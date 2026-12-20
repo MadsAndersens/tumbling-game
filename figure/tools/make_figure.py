@@ -9,6 +9,7 @@ Each segment's girths are scaled so volume x tissue density = de Leva mass.
 """
 import argparse, json, struct, sys, os
 import numpy as np
+from scipy import ndimage
 from skimage.measure import marching_cubes
 import trimesh, fast_simplification
 
@@ -222,6 +223,20 @@ def game_weights(V, faces, segs):
     Bp = fm.phys_bones(segs)
     names = [s["name"] for s in segs]
     W = fm.attach(V, [list(f) for f in faces], Bp, names, [s["parent"] for s in segs], sigma=0.012, iters=6)
+    # Shoulders: the attach transition is ~2 cm wide, which creased the armpit with the
+    # arms overhead (QA F4). Re-blend thorax <-> upper arm over ~12 cm along the arm
+    # axis, as deltoid, pec and lat skin do. [shape numbers: guesses by eye]
+    th = names.index("thorax")
+    arm_ids = [i for i, n_ in enumerate(names) if n_.startswith(("upperarm", "forearm", "hand"))]
+    w_arm0 = W[:, arm_ids].sum(1)   # before the re-blend: places the singlet armholes
+    for nm in ("upperarm_l", "upperarm_r"):
+        ua = names.index(nm); seg = segs[ua]
+        ax = seg["R"] @ np.array([0, 0, -1.0])
+        rel = V - seg["o"]; sa = rel @ ax
+        near = (np.linalg.norm(rel, axis=1) < 0.16) & (W[:, th] + W[:, ua] > 0.6)
+        u = np.clip((sa + 0.05) / 0.12, 0, 1); t = u * u * (3 - 2 * u)
+        tot = W[near, th] + W[near, ua]
+        W[near, ua] = tot * t[near]; W[near, th] = tot * (1 - t[near])
     Wh = []
     for h in HELPERS_META:
         p, c = h["parent"], h["child"]
@@ -229,7 +244,7 @@ def game_weights(V, faces, segs):
     W = np.c_[W, np.stack(Wh, 1)]
     J = np.argsort(-W, 1)[:, :4]
     w = np.take_along_axis(W, J, 1); w[w < 0.02] = 0; w /= w.sum(1, keepdims=True)
-    return J.astype(np.uint8), w.astype(np.float32), W[:, :16].argmax(1)
+    return J.astype(np.uint8), w.astype(np.float32), W[:, :16].argmax(1), w_arm0
 
 # ---------------------------------------------------------------- clothing, hair, eyes
 def _ell(P, c, r):
@@ -311,7 +326,10 @@ def garment(G, name, fns, tris):
     h = G.h
     sl = tuple(slice(max(0, int((blo[d] - G.lo[d]) / h)), min(G.n[d], int((bhi[d] - G.lo[d]) / h) + 1)) for d in range(3))
     P = G.points(sl)
-    f = np.maximum(G.tot[sl].reshape(-1) - thick(P), region(P)).reshape(G.tot[sl].shape)
+    # The region terms (arm-weight armholes, cut planes) are not distance fields and
+    # are noisy at voxel scale, which gave saw-tooth hems: low-pass them first.
+    R = ndimage.gaussian_filter(region(P).reshape(G.tot[sl].shape), sigma=2.0)
+    f = np.maximum(G.tot[sl] - thick(P).reshape(G.tot[sl].shape), R)
     pad = np.pad(f, 1, constant_values=1.0)   # close the shell at the box faces
     lo = np.array([G.axes[d][sl[d].start] for d in range(3)]) - h
     m, _ = polygonise(pad, lo, h, tris, smooth=6, keep_largest=False)
@@ -600,7 +618,7 @@ def main():
         ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
         V, Fc = m.vertices, m.faces
         N = m.vertex_normals
-        J, W, own = game_weights(V, Fc, segs)
+        J, W, own, w_arm0 = game_weights(V, Fc, segs)
         world_eyes = [eyes_w["l"], eyes_w["r"]]
     else:
         # 1) calibrate girth scales so volume * density = de Leva mass (coarse grid, symmetric pairs averaged)
@@ -639,14 +657,14 @@ def main():
     global ARM_WEIGHT
     arm_bones = [i for i, s_ in enumerate(segs) if s_["name"].startswith(("upperarm", "forearm", "hand"))] + \
                 [16 + k for k, h_ in enumerate(HELPERS_META) if segs[h_["child"]]["name"].startswith("upperarm")]
-    w_arm = (W * np.isin(J, arm_bones)).sum(1)
+    w_arm = w_arm0 if a.body == "makehuman" else (W * np.isin(J, arm_bones)).sum(1)
     vtree = cKDTree(V)
     ARM_WEIGHT = lambda P: w_arm[vtree.query(P, k=8)[1]].mean(1)
     for name, fns in kit_regions(segs).items():
-        gm = garment(G, name, fns, {"singlet": 9000, "shorts": 9000, "hair": 5000}[name])
+        gm = garment(G, name, fns, {"singlet": 20000, "shorts": 14000, "hair": 6000}[name])
         Jg, Wg = transfer_weights(body_mesh, J, W, gm.vertices,
                                   remap={i: 16 + k for k, h in enumerate(HELPERS_META) for i in [h["child"]]
-                                         if segs[h["child"]]["name"].startswith("upperarm")} if name == "singlet" else None)
+                                         if segs[h["child"]]["name"].startswith("upperarm")} if name == "singlet" and a.body != "makehuman" else None)
         k = KIT[name]
         parts.append(dict(name=name, V=gm.vertices, N=gm.vertex_normals, F=gm.faces, J=Jg, W=Wg, C=None,
                           material={"pbrMetallicRoughness": {"baseColorFactor": list(srgb_to_linear(k["colour"])) + [1],

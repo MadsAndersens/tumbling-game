@@ -243,16 +243,40 @@ layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec3 aCol;
 layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
-uniform mat4 uBones[24];
 uniform mat4 uVP;
 uniform mat4 uLightVP;
 uniform float uInflate;     // push clothes out along the normal (m)
 out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec4 vLight;
+
+uniform vec4 uDQ[48];       // per bone: real part (rotation quat xyzw), dual part (translation)
+// Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
+// volume loss of linear blend skinning (shoulders with arms overhead, tucks).
+void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
+    ivec4 b = ivec4(j);
+    // hemisphere reference = the most weighted bone (a zero-weight entry can be any bone)
+    int m = 0;
+    for (int k = 1; k < 4; ++k) if (w[k] > w[m]) m = k;
+    vec4 r0 = uDQ[b[m] * 2];
+    r = vec4(0.0); d = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
+        float wk = w[k] * (dot(rk, r0) < 0.0 ? -1.0 : 1.0);   // shortest path
+        r += wk * rk; d += wk * dk;
+    }
+    float n = length(r);
+    r /= n; d /= n;
+}
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
+uniform mat4 uBones[24];
+uniform float uDQMix;       // 0 = linear blend skinning, 1 = dual quaternion
 void main() {
+    vec4 r, d;
+    dqBlend(aJoints, aWeights, r, d);
     mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
-    vec3 n = normalize(mat3(S) * aNrm);
-    vec3 p = (S * vec4(aPos, 1.0)).xyz + n * uInflate;
+    vec3 n = normalize(mix(mat3(S) * aNrm, qrot(r, aNrm), uDQMix));
+    vec3 p = mix((S * vec4(aPos, 1.0)).xyz, qrot(r, aPos) + dqTrans(r, d), uDQMix) + n * uInflate;
     vPos = p; vNrm = n; vCol = aCol;
     vLight = uLightVP * vec4(p, 1.0);
     gl_Position = uVP * vec4(p, 1.0);
@@ -292,12 +316,36 @@ const char* kShadowSkinVS = R"GLSL(
 layout(location = 0) in vec3 aPos;
 layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
-uniform mat4 uBones[24];
 uniform mat4 uLightVP;
+
+uniform vec4 uDQ[48];       // per bone: real part (rotation quat xyzw), dual part (translation)
+// Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
+// volume loss of linear blend skinning (shoulders with arms overhead, tucks).
+void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
+    ivec4 b = ivec4(j);
+    // hemisphere reference = the most weighted bone (a zero-weight entry can be any bone)
+    int m = 0;
+    for (int k = 1; k < 4; ++k) if (w[k] > w[m]) m = k;
+    vec4 r0 = uDQ[b[m] * 2];
+    r = vec4(0.0); d = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
+        float wk = w[k] * (dot(rk, r0) < 0.0 ? -1.0 : 1.0);   // shortest path
+        r += wk * rk; d += wk * dk;
+    }
+    float n = length(r);
+    r /= n; d /= n;
+}
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
+uniform mat4 uBones[24];
+uniform float uDQMix;
 void main() {
+    vec4 r, d;
+    dqBlend(aJoints, aWeights, r, d);
     mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
-    gl_Position = uLightVP * (S * vec4(aPos, 1.0));
+    gl_Position = uLightVP * vec4(mix((S * vec4(aPos, 1.0)).xyz, qrot(r, aPos) + dqTrans(r, d), uDQMix), 1.0);
 }
 )GLSL";
 const char* kShadowFS = R"GLSL(
@@ -537,8 +585,28 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     k.R = s.R;
     k.origin = s.o;
     const auto sk = tumble_figure::skinMatrices(k, bind_);
-    float bones[tumble_figure::kNumBones * 16];
-    for (int i = 0; i < tumble_figure::kNumBones; ++i) std::memcpy(bones + i * 16, sk[i].data(), 64);
+    // Skin matrices are rigid (rotation + translation): convert each to a unit
+    // dual quaternion (real = rotation, dual = 0.5 * t * real).
+    float mats[tumble_figure::kNumBones * 16];
+    for (int i = 0; i < tumble_figure::kNumBones; ++i) std::memcpy(mats + i * 16, sk[i].data(), 64);
+    float bones[tumble_figure::kNumBones * 8];
+    for (int i = 0; i < tumble_figure::kNumBones; ++i) {
+        const auto& m = sk[i];   // column-major
+        tumble::Mat3 R;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c) R(r, c) = m[c * 4 + r];
+        const auto q = tumble_figure::detail::quatOf(R);
+        const double n = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+        const double qx = q.x / n, qy = q.y / n, qz = q.z / n, qw = q.w / n;
+        const double tx = m[12], ty = m[13], tz = m[14];
+        // dual = 0.5 * (t, 0) * q
+        const double dx = 0.5 * (tx * qw + ty * qz - tz * qy);
+        const double dy = 0.5 * (-tx * qz + ty * qw + tz * qx);
+        const double dz = 0.5 * (tx * qy - ty * qx + tz * qw);
+        const double dw = -0.5 * (tx * qx + ty * qy + tz * qz);
+        const float v[8] = {float(qx), float(qy), float(qz), float(qw), float(dx), float(dy), float(dz), float(dw)};
+        std::memcpy(bones + i * 8, v, sizeof v);
+    }
 
     const float aspect = float(w_) / float(h_);
     const M4 view = lookAt(c.eye, c.at, {0, 0, 1});
@@ -557,7 +625,9 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glUseProgram(shadowSkinProg_);
-    glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, bones);
+    glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
+    glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
+    setF(shadowSkinProg_, "uDQMix", 0.f);
     setM4(shadowSkinProg_, "uLightVP", lightVP);
     for (const auto& part : figure_.parts) {
         glBindVertexArray(part.vao);
@@ -598,7 +668,8 @@ void Renderer::draw(const Sample& s, const Camera& c) {
 
     // figure
     setFrameUniforms(skinProg_, s, c, vp, lightVP);
-    glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, bones);
+    glUniform4fv(glGetUniformLocation(skinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
+    glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
     for (const auto& part : figure_.parts) {
         int kind = 0;
         if (part.name == "singlet") kind = 1;
@@ -609,6 +680,12 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         setV3(skinProg_, "uBase", part.base);
         setF(skinProg_, "uRough", part.roughness);
         setF(skinProg_, "uInflate", 0.f);
+        {
+            static const char* env = std::getenv("TUMBLE_DQ");   // test override: "body,clothes" mix
+            float mb = 0.f, mc = 0.f;   // LBS by default: DQS tears the singlet at the shoulder with arms overhead (see README)
+            if (env) std::sscanf(env, "%f,%f", &mb, &mc);
+            setF(skinProg_, "uDQMix", kind == 0 || kind == 4 ? mb : mc);
+        }
         if (part.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
         glBindVertexArray(part.vao);
         glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);

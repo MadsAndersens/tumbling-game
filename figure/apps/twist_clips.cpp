@@ -22,10 +22,11 @@
 using namespace tumble;
 
 struct Opt {
+    std::map<std::string, double> simParams;   // p.key=value : physics technique parameter of the twist element
     std::string tech = "tuck_full";
     double speed = 4.46, contactTwist = 60, tWrap = 0.05, armLag = 0.06, bend = 0.15, twists = 1,
            openAngle = 4.6, unwrapLead = 0.25, wrapTime = 0.14, tuckBase = 0, cutAfter = 0,
-           hipFlex = 2.2, kneeFlex = 2.3, wristFlex = 0.2, wristAbd = 0, armRot = 0, armFlex = 0.55, armAdd = 0.35, elbowFlex = 2.3, neckFlex = -1;
+           hipFlex = 2.2, kneeFlex = 2.3, wristFlex = 0.2, wristAbd = 0, armRot = 0, armFlex = 0.55, armAdd = 0.35, elbowFlex = 2.3, neckFlex = -1, startVz = 0, hipAbd = 0;
 };
 
 static Pose chestWrap(Pose p, double flex, double adduct, double elbow, double wflex = 0.2, double wabd = 0, double rot = 0) {
@@ -42,8 +43,10 @@ static Result run(const Opt& o, FILE* out) {
     static Body body;
     Simulator sim(body);
     std::vector<Params> prm(2);
-    prm[0]["contactTwist"] = o.contactTwist;
-    if (o.tech == "tuck_full" && o.tuckBase > 0.5) {
+    if (o.contactTwist >= 0) prm[0]["contactTwist"] = o.contactTwist;
+    if (o.startVz != 0) prm[0]["startVz"] = o.startVz;
+    for (auto& kv : o.simParams) prm[0][kv.first] = kv.second;
+    if ((o.tech == "tuck_full" || o.tech == "tuck_sim") && o.tuckBase > 0.5) {
         // takeoff technique of the sim's (tuned) back tuck: lower and faster
         // rotating than a layout; the full_twist skill only adds the contact twist
         const Params bt = defaultParams(SkillId::BackTuck), ft = defaultParams(SkillId::FullTwist);
@@ -51,8 +54,9 @@ static Result run(const Opt& o, FILE* out) {
     }
     PassController pc(sim, {SkillId::FullTwist}, prm);
     pc.reset(o.speed);
+    const bool simArms = o.tech == "tuck_sim";   // v3 physics: autopilot twists (arm wrap, unwrap, spotting, landing)
     const bool tuck = o.tech == "tuck_full";
-    const double dt = 2e-4, frameDt = 1.0 / 60;
+    const double dt = 4e-4, frameDt = 1.0 / 60;
     double next = sim.state().t, tTO = -1, th0 = 0, ps0 = 0, peak = 0;
     double somTD = 0, twTD = 0, tTD = 0;
     bool touched = false, wrapped = false, unwrapped = false, opened = false;
@@ -75,10 +79,18 @@ static Result run(const Opt& o, FILE* out) {
         const double t = sim.state().t;
         if (sim.feetInContact()) touched = true;
         if (touched && tTO < 0 && !sim.inContact()) {   // takeoff: take over the flight technique
-            tTO = t; pc.autopilot = false; th0 = pc.somersaultAngle(); ps0 = pc.twistAngle();
+            tTO = t; th0 = pc.somersaultAngle(); ps0 = pc.twistAngle();
+            if (!simArms) pc.autopilot = false;
         }
         if (tTO >= 0 && t - tTO > 0.1 && sim.feetInContact() && somTD == 0) { somTD = pc.somersaultAngle() - th0; twTD = pc.twistAngle() - ps0; tTD = t; }
-        if (tTO >= 0 && !opened) {
+        if (simArms) {
+            if (tTO >= 0 && !wrapped && t - tTO > o.tWrap) {
+                wrapped = true;   // legs into an open tuck; the autopilot opens them again when it spots the landing
+                for (int h : {HipL, HipR}) { m.moveDof(h, 0, o.hipFlex, t, o.wrapTime); if (o.hipAbd != 0) m.moveDof(h, 1, o.hipAbd, t, o.wrapTime); }
+                for (int kn : {KneeL, KneeR}) m.moveDof(kn, 0, o.kneeFlex, t, o.wrapTime);
+            }
+            if (tTO >= 0) peak = std::max(peak, sim.state().com.z);
+        } else if (tTO >= 0 && !opened) {
             peak = std::max(peak, sim.state().com.z);
             const double rot = pc.somersaultAngle() - th0, tw = pc.twistAngle() - ps0;
             if (!wrapped && t - tTO > o.tWrap) {
@@ -149,11 +161,12 @@ int main(int argc, char** argv) {
     std::map<std::string, double*> keys = {{"speed", &o.speed}, {"contactTwist", &o.contactTwist}, {"tWrap", &o.tWrap}, {"armLag", &o.armLag},
         {"bend", &o.bend}, {"twists", &o.twists}, {"openAngle", &o.openAngle}, {"unwrapLead", &o.unwrapLead}, {"wrapTime", &o.wrapTime}, {"tuckBase", &o.tuckBase}, {"cutAfter", &o.cutAfter},
         {"hipFlex", &o.hipFlex}, {"kneeFlex", &o.kneeFlex}, {"wristFlex", &o.wristFlex}, {"wristAbd", &o.wristAbd}, {"armRot", &o.armRot},
-        {"armFlex", &o.armFlex}, {"armAdd", &o.armAdd}, {"elbowFlex", &o.elbowFlex}, {"neckFlex", &o.neckFlex}};
+        {"armFlex", &o.armFlex}, {"armAdd", &o.armAdd}, {"elbowFlex", &o.elbowFlex}, {"neckFlex", &o.neckFlex}, {"startVz", &o.startVz}, {"hipAbd", &o.hipAbd}};
     for (int i = 3; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--search") { search = true; continue; }
         auto e = a.find('=');
+        if (a.rfind("p.", 0) == 0 && e != std::string::npos) { o.simParams[a.substr(2, e - 2)] = std::stod(a.substr(e + 1)); continue; }
         if (e == std::string::npos || !keys.count(a.substr(0, e))) { fprintf(stderr, "bad arg %s\n", a.c_str()); return 2; }
         *keys[a.substr(0, e)] = std::stod(a.substr(e + 1));
     }
@@ -162,10 +175,14 @@ int main(int argc, char** argv) {
         // random search (fixed seed) over the technique timing
         unsigned seed = 12345;
         auto rnd = [&](double lo, double hi) { seed = seed * 1103515245u + 12345u; return lo + (hi - lo) * ((seed >> 8) & 0xFFFF) / 65535.0; };
-        for (int it = 0; it < 2500; ++it) {
+        for (int it = 0; it < (o.tech == "tuck_sim" ? 400 : 2500); ++it) {
             Opt c = o;
             c.contactTwist = rnd(0, o.contactTwist); c.bend = rnd(0, 0.3); c.openAngle = rnd(2.6, 6.2);
             c.tWrap = rnd(0.0, 0.3); c.wrapTime = rnd(0.1, 0.22); c.unwrapLead = rnd(0.05, 0.5); c.armLag = rnd(0.0, 0.12);
+            if (o.tech == "tuck_sim") {   // the autopilot owns arms and landing: search its twist timing, the entry and the tuck
+                c.simParams["armLagTime"] = rnd(0.0, 0.1); c.simParams["unwrapLead"] = rnd(0.1, 1.2); c.simParams["twistStart"] = rnd(0.0, 0.2);
+                c.speed = rnd(4.4, 5.2); c.hipFlex = rnd(1.4, 1.75); c.kneeFlex = rnd(1.9, 2.2); c.tWrap = rnd(0.0, 0.15);
+            }
             if (it == 0) c = o;
             const Result r = run(c, nullptr);
             const bool bad = r.crashed && !(o.cutAfter > 0 && r.why.find("bounced") != std::string::npos);
@@ -173,6 +190,11 @@ int main(int argc, char** argv) {
             if (cost < bestCost) { bestCost = cost; best = c; }
         }
         o = best;
+        if (o.tech == "tuck_sim") {
+            fprintf(stderr, "search: speed=%.3f contactTwist=%.1f tWrap=%.3f wrapTime=%.3f hipFlex=%.3f kneeFlex=%.3f", o.speed, o.contactTwist, o.tWrap, o.wrapTime, o.hipFlex, o.kneeFlex);
+            for (auto& kv : o.simParams) fprintf(stderr, " p.%s=%.3f", kv.first.c_str(), kv.second);
+            fprintf(stderr, " (cost %.3f)\n", bestCost);
+        } else
         fprintf(stderr, "search: contactTwist=%.1f bend=%.3f openAngle=%.3f tWrap=%.3f unwrapLead=%.3f armLag=%.3f (cost %.3f)\n", o.contactTwist, o.bend, o.openAngle, o.tWrap, o.unwrapLead, o.armLag, bestCost);
     }
     FILE* f = fopen(argv[1], "w");

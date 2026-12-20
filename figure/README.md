@@ -58,30 +58,29 @@ again. Blender is optional, not required.
 
 ## Clips in the glb (preview only; the game drives the bones from the sim)
 
-| clip | source | result |
+Built against the v3 physics (Kane's method, torque-driven legs), each element
+started from the touchdown state the physics validation uses.
+
+| clip | source | notes |
 |---|---|---|
-| reference_poses | physics poses | bind, standing, arms up, tuck, pike, arch, twist wrap |
-| back_layout, double_back_tuck, double_full | the physics as is | measured takeoff speeds |
-| **full_twist** | `apps/twist_clips` | arms wrap in front of the chest; 0.97 somersault, 1.02 twist, lands |
-| **double_full_wrap** | `apps/twist_clips` | same, 0.95 somersault, 1.91 twists, lands 0.24 m off |
-| **twisting_tuck** | `apps/twist_clips` | open tuck (hips ~86 deg flexed, knees ~115), forearms crossed in front of the chest with hands flat on it, head neutral; 0.96 somersault, 1.01 twist, lands. Needs a 5.2 m/s entry (see below) |
+| reference_poses | physics poses + figure | bind, standing, arms up, tuck, pike, arch, twist wrap. Tuck: hands grip the outside of the shins, elbows wide, knees apart (from Worlds footage; arm angles by search, figure only). Twist wrap = the physics' own wrap angles |
+| round_off | physics | cut 0.2 s into the handspring (the physics can't chain round-off -> handspring yet) |
+| back_handspring, whip | physics | entry 4.8 m/s; cut 0.25 s into the following layout |
+| back_tuck, back_layout, full_twist, double_full | physics | entry 4.46 m/s (Yeadon & King touchdown). full_twist/double_full use the physics' arm wrap (forearms crossed) |
+| double_back_tuck | physics | entry 4.83 m/s |
+| twisting_tuck | `apps/twist_clips tuck_sim` | the physics' full twist (its wrap, unwrap, spotting, landing) with the legs held in an open tuck: hips ~82 deg, knees ~118 deg, knees apart. 0.95 somersault, 0.98 twist, lands |
 
-The physics' own FullTwist/DoubleFull programs drop the arms to the sides;
-real tumblers wrap them in front of the chest. Until the physics changes,
-`twist_clips` runs the physics' full-twist takeoff, then takes over the motor
-with a chest wrap (left arm first, right arm a little later, slight lateral
-bend), unwraps before landing and kicks out. Its technique numbers came from
-a random search (`--search`) for 1 somersault + N twists and a stable landing.
+Removed: the v2 full_twist/double_full_wrap clips (own arm program): the v3
+physics now wraps the arms itself.
 
-Twisting tuck (changed after Mads' feedback: hips more open, hands not
-pointing outwards). The open tuck has a larger somersault inertia than the
-back tuck, so at the back tuck's 4.46 m/s entry it under-rotates and lands on
-the head; 5.2 m/s works (a guess at a fast round-off/flick entry, not
-measured). Arms crossed on the chest twist much faster than the old wrap:
-contact twist 100 deg/s now gives one twist (was 145). It still only twists
-if most of the twist starts on the floor; mostly aerial twisting stays at ~0.
-The clip is cut 0.35 s after touchdown because the sim's landing then sinks.
-These are physics findings, not figure ones.
+Known look problems that come from the physics, not the figure: the arm wrap
+passes a forearm across the face; in the twisting tuck the physics' unwrap
+throws the arms out sideways early (real tumblers keep them in until the
+landing); the double full lands hands-down.
+
+The preview draws the track and a landing mat that dent where the feet and
+hands go below the surface (the physics' foam and sole springs let them sink
+5-20 cm), instead of letting the feet pass through a flat floor.
 
 ## Checks (`out/checks.txt`, `out/figure_report.json`)
 
@@ -109,7 +108,11 @@ Rig and skinning:
 * C++ `skinMatrices()` and the glb agree to 2.2e-5 for all 24 bones in 7 poses.
 * Helper bones never jump: largest frame-to-frame turn 25 deg vs 21 deg for
   the fastest physics joint at 60 fps (the arm wrap is fast).
-* Skinned volume change from bind: standing -2.0%, arms up -3.1%, tuck
+* Shoulders: the thorax/upper-arm skin blend is spread over ~12 cm along the
+  arm (was ~2 cm) to soften the armpit crease with the arms overhead. It is
+  better but still a linear-blend-skinning collapse; dual-quaternion skinning
+  is the real fix. It costs some volume in other poses (standing -4.3%).
+* Skinned volume change from bind (see out/checks.txt for current values): standing -2.0%, arms up -3.1%, tuck
   -11.9%, pike -8.4%, arch -0.1%, twist wrap -2.4%. The tuck and pike losses
   are larger than v1's (3%) because the denser mesh folds more at hip and
   knee with linear blend skinning. Dual-quaternion skinning or corrective

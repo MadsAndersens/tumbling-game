@@ -17,6 +17,49 @@ static void quatFromMat(const Mat3& R, double q[4]) {  // x y z w
     else { double s = std::sqrt(1 + R(2, 2) - R(0, 0) - R(1, 1)) * 2; q[3] = (R(1, 0) - R(0, 1)) / s; q[0] = (R(0, 2) + R(2, 0)) / s; q[1] = (R(1, 2) + R(2, 1)) / s; q[2] = s / 4; }
 }
 
+// Reference tuck as seen in elite footage (Worlds 2025, end view): knees about
+// shoulder width apart, hands gripping the shins from the outside, elbows wide.
+// Arm angles by a small search: hand centre on the outer face of the upper shin,
+// elbows pushed out. Figure reference only; the physics' own tuckPose() is unchanged.
+static Pose gripTuck(const Body& body) {
+    Pose p = tuckPose();
+    for (int h : {HipL, HipR}) p[h].y = 0.22;   // knees apart [estimate from video]
+    auto cost = [&](const Pose& q) {
+        const auto f = body.fk(q);
+        double c = 0;
+        for (int side = 0; side < 2; ++side) {
+            const int sh = side ? ShankR : ShankL, ha = side ? HandR : HandL, fo = side ? ForearmR : ForearmL, ua = side ? UpperArmR : UpperArmL;
+            const double sg = side ? -1 : 1;
+            const Vec3 target = f.o[sh] + f.R[sh] * Vec3{0.01, sg * 0.065, -0.14};
+            const Vec3 hand = f.o[ha] + f.R[ha] * Vec3{0, 0, -0.07};
+            const Vec3 d = hand - target;
+            c += dot(d, d);
+            const double elbowOut = sg * (f.o[fo].y - f.o[ua].y);   // elbow outside the shoulder
+            c += 0.02 * std::max(0.0, 0.10 - elbowOut);
+        }
+        return c;
+    };
+    const int dofs[][2] = {{ShoulderL, 0}, {ShoulderL, 1}, {ShoulderL, 2}, {ElbowL, 0}, {WristL, 0}, {WristL, 1}};
+    double best = cost(p), step = 0.3;
+    for (int it = 0; it < 400 && step > 1e-3; ++it) {
+        bool improved = false;
+        for (auto& d : dofs)
+            for (double sgn : {1.0, -1.0}) {
+                Pose q = p;
+                auto set = [&](Pose& r, int j, int c, double v) { (c == 0 ? r[j].x : c == 1 ? r[j].y : r[j].z) += v; };
+                set(q, d[0], d[1], sgn * step);
+                const int mirror = d[0] == ShoulderL ? ShoulderR : d[0] == ElbowL ? ElbowR : WristR;   // symmetric
+                set(q, mirror, d[1], sgn * step);
+                const double c = cost(q);
+                if (c < best) { best = c; p = q; improved = true; }
+            }
+        if (!improved) step *= 0.5;
+    }
+    fprintf(stderr, "grip tuck: residual %.3f m; shoulder (%.2f %.2f %.2f) elbow %.2f wrist (%.2f %.2f)\n", std::sqrt(best / 2),
+            p[ShoulderL].x, p[ShoulderL].y, p[ShoulderL].z, p[ElbowL].x, p[WristL].x, p[WristL].y);
+    return p;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: export_rig skeleton.json [--anim anim.json [--speed v] skills...]\n"); return 2; }
     Body body;
@@ -49,7 +92,19 @@ int main(int argc, char** argv) {
         fclose(f);
     }
     std::string animOut, posesOut; double speed = 6.5; std::vector<SkillId> pass;
+    // --set i.key=value : technique parameter of element i (as tumble_cli)
+    // --until k         : stop once element k starts (e.g. round_off alone: --until 1)
+    // --tail s          : keep s seconds after that
+    std::vector<std::pair<int, std::pair<std::string, double>>> sets;
+    int until = -1; double tail = 0;
     for (int i = 2; i < argc; ++i) {
+        if (!strcmp(argv[i], "--set") && i + 1 < argc) {
+            std::string a = argv[++i]; auto d = a.find('.'), e = a.find('=');
+            sets.push_back({std::stoi(a.substr(0, d)), {a.substr(d + 1, e - d - 1), std::stod(a.substr(e + 1))}});
+            continue;
+        }
+        if (!strcmp(argv[i], "--until") && i + 1 < argc) { until = atoi(argv[++i]); continue; }
+        if (!strcmp(argv[i], "--tail") && i + 1 < argc) { tail = atof(argv[++i]); continue; }
         if (!strcmp(argv[i], "--anim") && i + 1 < argc) animOut = argv[++i];
         else if (!strcmp(argv[i], "--speed") && i + 1 < argc) speed = atof(argv[++i]);
         else if (!strcmp(argv[i], "--poses") && i + 1 < argc) posesOut = argv[++i];
@@ -60,10 +115,11 @@ int main(int argc, char** argv) {
         arch[Lumbar].x = -0.45; arch[Thoracic].x = -0.30; arch[Neck].x = -0.4;
         for (int h : {HipL, HipR}) arch[h].x = -0.25;
         Pose twist = armsUpPose();   // twisting wrap: arms in, slight lateral bend
-        twist[ShoulderL] = {0.3, 0.15, 0}; twist[ShoulderR] = {0.3, 0.15, 0};
-        twist[ElbowL].x = twist[ElbowR].x = 2.0; twist[Lumbar].y = 0.12; twist[Lumbar].z = 0.25;
+        // the physics' own wrap (skills.cpp, Input::Twist): forearms crossed in front of the chest
+        twist[ShoulderL] = {0.20, 0.35, -0.90}; twist[ShoulderR] = {0.20, 0.35, -0.90};
+        twist[ElbowL].x = twist[ElbowR].x = 2.25; twist[Lumbar].y = 0.12;
         const std::vector<std::pair<const char*, Pose>> P = {{"bind", tumble_figure::bindPose()}, {"standing", standingPose()},
-            {"arms_up", armsUpPose()}, {"tuck", tuckPose()}, {"pike", pikePose()}, {"arch", arch}, {"twist_wrap", twist},
+            {"arms_up", armsUpPose()}, {"tuck", gripTuck(body)}, {"pike", pikePose()}, {"arch", arch}, {"twist_wrap", twist},
             {"bind", tumble_figure::bindPose()}};
         FILE* f = fopen(posesOut.c_str(), "w");
         FILE* fs = fopen((posesOut + ".skin.json").c_str(), "w");   // C++ skin matrices at each hold, for check_figure.py
@@ -101,13 +157,15 @@ int main(int argc, char** argv) {
     if (animOut.empty()) return 0;
     if (pass.empty()) pass = {SkillId::RoundOff, SkillId::BackHandspring, SkillId::BackLayout};
     Simulator sim(body);
-    PassController pc(sim, pass);
+    std::vector<Params> prm(pass.size() + 1);
+    for (auto& st : sets) prm[st.first][st.second.first] = st.second.second;
+    PassController pc(sim, pass, prm);
     pc.reset(speed);
     FILE* f = fopen(animOut.c_str(), "w");
     fprintf(f, "{\"fps\":60,\"skills\":[");
     for (size_t i = 0; i < pass.size(); ++i) fprintf(f, "%s\"%s\"", i ? "," : "", skillName(pass[i]));
     fprintf(f, "],\"frames\":[\n");
-    const double dt = 2e-4, frameDt = 1.0 / 60; double next = sim.state().t; int n = 0;
+    const double dt = 4e-4, frameDt = 1.0 / 60; double next = sim.state().t; int n = 0;
     double maxErr = 0;
     auto dump = [&]() {
         const auto k = sim.kinematics();
@@ -125,7 +183,9 @@ int main(int argc, char** argv) {
         }
         fprintf(f, "]}");
     };
-    while (!pc.finished() && sim.state().t < 12.0) {
+    double tStop = 1e9;
+    while (!pc.finished() && sim.state().t < 12.0 && sim.state().t < tStop + tail) {
+        if (until >= 0 && tStop > 1e8 && pc.currentSkill() >= until) tStop = sim.state().t;
         if (sim.state().t >= next) { dump(); next += frameDt; }
         pc.step(dt);
     }
