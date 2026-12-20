@@ -5,10 +5,11 @@
 namespace tumble {
 
 MuscleModel::MuscleModel() {
+    resetGains();
     // + direction = anatomical + (hip flexion, knee flexion, ankle plantarflexion)
     for (int j : {HipL, HipR}) joint[j] = {250, 450, -0.6, 2.7};      // flexors / extensors
     for (int j : {KneeL, KneeR}) joint[j] = {180, 450, -0.05, 2.6};   // flexors / extensors
-    for (int j : {AnkleL, AnkleR}) joint[j] = {350, 100, -0.45, 1.3}; // plantar / dorsiflexors
+    for (int j : {AnkleL, AnkleR}) joint[j] = {350, 100, -0.6, 1.3};  // plantar / dorsiflexors (dorsiflexion to ~34 deg with the knee bent)
     // Shoulder flexion (torque-driven during hand support only): flexors /
     // extensors per side. [GUESS: order of Wilson, King & Yeadon 2006 shoulder
     // flexion T0 190 N m for an elite athlete; gymnasts are stronger.] Range
@@ -22,7 +23,7 @@ MuscleModel::MuscleModel() {
 double MuscleModel::secTorque(int j, double q, double qd, double qce, double qT, double qdT, double& dqce) const {
     const auto& s = joint[j];
     const double tSec = s.kSec * (qce - q);           // transmitted torque
-    const double pd = kp * (qT - q) + kd * (qdT - qd);
+    const double pd = kp * kpScale[j] * (qT - q) + kd * kdScale[j] * (qdT - qd);
     const double sgn = pd >= 0 ? 1.0 : -1.0;          // active group's direction
     const double T0 = sgn > 0 ? s.T0pos : s.T0neg;
     const double a = std::clamp(std::fabs(pd) / T0, aMin, 1.0);
@@ -40,7 +41,7 @@ double MuscleModel::secTorque(int j, double q, double qd, double qce, double qT,
 
 double MuscleModel::torque(int j, double q, double qd, double qT, double qdT) const {
     const auto& s = joint[j];
-    double tau = kp * (qT - q) + kd * (qdT - qd);
+    double tau = kp * kpScale[j] * (qT - q) + kd * kdScale[j] * (qdT - qd);
     const double T0 = tau >= 0 ? s.T0pos : s.T0neg;
     const double w = tau >= 0 ? qd : -qd;  // shortening speed of the active muscle group
     double Tmax;

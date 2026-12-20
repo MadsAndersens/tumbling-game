@@ -22,6 +22,7 @@ static SkillReport runSingle(SkillId id, double speed, std::vector<Params> prm =
     static Body body;
     Simulator sim(body);
     PassController pc(sim, {id}, prm);
+    pc.adaptive = false;  // single skills: the tuned technique itself
     pc.reset(speed);
     pc.run(6.0);
     (void)keep;
@@ -36,11 +37,14 @@ int main() {
         auto r = runSingle(SkillId::BackLayout, 4.46);
         const char* s = "Yeadon & King 2002";
         add("back_layout", "takeoff vertical velocity (m/s)", r.vTakeoff.z, 5.06, 0.30, s, true);
+        add("back_layout", "takeoff vertical velocity vs Y&K's own torque-driven model (m/s)", r.vTakeoff.z, 4.69, 0.15,
+            "Yeadon & King 2002, matching simulation", false);
         add("back_layout", "takeoff horizontal velocity (m/s)", r.vTakeoff.x, 2.75, 0.40, s, true);
         add("back_layout", "takeoff angular momentum (kg m^2/s)", r.LTakeoff.y, 56, 6, s, true);
         add("back_layout", "contact time (s)", r.contactTime, 0.12, 0.02, s, true);
         add("back_layout", "peak vertical GRF (N), range 6874-8423", r.peakGrf, 7648, 775, "Mkaouer 2013", false);
         add("back_layout", "somersault in flight (rev), lands upright", r.somersault, 1.0, 0.1, "definition", false);
+        add("back_layout", "lands on the mat (autopilot spotting), 1 = yes", r.landedOnFeet ? 1 : 0, 1, 0.5, "simulation outcome", false);
         add("back_layout", "joint strength ratio", r.strengthRatio, 0.7, 0.7, "limits (guess); <= 1.4 allows eccentric", false);
     }
     // --- Double back tuck from the Yeadon & King double-layout touchdown (4.83, -0.27)
@@ -54,6 +58,7 @@ int main() {
         add("double_back_tuck", "peak COM height (m)", r.peakCom, 2.16, 0.15, g, false);
         add("double_back_tuck", "vertical landing speed (m/s)", -r.vLandVert, 4.97, 0.32, g, false);
         add("double_back_tuck", "somersault in flight (rev)", r.somersault, 2.0, 0.15, "definition", false);
+        add("double_back_tuck", "lands on the mat (autopilot spotting), 1 = yes", r.landedOnFeet ? 1 : 0, 1, 0.5, "simulation outcome", false);
         add("double_back_tuck", "joint strength ratio", r.strengthRatio, 0.7, 0.7, "limits (guess); <= 1.4 allows eccentric", false);
     }
     // --- Twisting: twist achieved and the tilt it needed (Yeadon 1993 theory:
@@ -63,15 +68,18 @@ int main() {
         auto r1 = runSingle(SkillId::FullTwist, 4.46);
         add("full_twist", "twists in flight (rev)", r1.twist, 1.0, 0.08, "definition", true);
         add("full_twist", "peak tilt angle (deg)", r1.maxTilt, 6.2, 4.0, "research ref. estimate", false);
+        add("full_twist", "lands on the mat (autopilot spotting), 1 = yes", r1.landedOnFeet ? 1 : 0, 1, 0.5, "simulation outcome", false);
         add("full_twist", "joint strength ratio", r1.strengthRatio, 0.7, 0.7, "limits (guess); <= 1.4 allows eccentric", false);
         auto r2 = runSingle(SkillId::DoubleFull, 4.46);
         add("double_full", "twists in flight (rev)", r2.twist, 2.0, 0.1, "definition", true);
         add("double_full", "peak tilt angle (deg)", r2.maxTilt, 12.4, 5.0, "research ref. estimate", false);
+        add("double_full", "lands on the mat (autopilot spotting), 1 = yes", r2.landedOnFeet ? 1 : 0, 1, 0.5, "simulation outcome", false);
         add("double_full", "joint strength ratio", r2.strengthRatio, 0.7, 0.7, "limits (guess); <= 1.4 allows eccentric", false);
     }
     {
         auto r = runSingle(SkillId::BackTuck, 4.46);
         add("back_tuck", "takeoff vertical velocity (m/s)", r.vTakeoff.z, 3.6, 0.5, "research ref. estimate (guess)", true);
+        add("back_tuck", "lands on the mat (autopilot spotting), 1 = yes", r.landedOnFeet ? 1 : 0, 1, 0.5, "simulation outcome", false);
         add("back_tuck", "somersault in flight (rev)", r.somersault, 1.0, 0.12, "definition", false);
         add("back_tuck", "joint strength ratio", r.strengthRatio, 0.7, 0.7, "limits (guess); <= 1.4 allows eccentric", false);
     }

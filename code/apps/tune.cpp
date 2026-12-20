@@ -31,6 +31,10 @@ static double field(const SkillReport& r, const std::string& f) {
     if (f == "facingBack") return 180.0 - std::fabs(r.facingLand);   // 0 when facing -x
     if (f == "facingFwd") return std::fabs(r.facingLand);            // 0 when facing +x
     if (f == "vland") return r.vLandVert; if (f == "trunk") return r.trunkAngleLand;
+    // state handed to the next element at touchdown (compare with its start* values)
+    if (f == "Lx") return r.LTakeoff.x; if (f == "Lz") return r.LTakeoff.z;   // cartwheel / twist momentum
+    if (f == "tdvx") return r.vLandHoriz; if (f == "tdvz") return r.vLandVert;
+    if (f == "tdlean") return r.leanLand; if (f == "tdomega") return r.omegaLand;
     fprintf(stderr, "unknown field %s\n", f.c_str()); exit(2);
 }
 
@@ -60,6 +64,7 @@ int main(int argc, char** argv) {
         for (size_t k = 0; k < vars.size(); ++k) prm[skill][vars[k].key] = x[k];
         Simulator sim(body);
         PassController pc(sim, pass, prm);
+        pc.adaptive = false;  // tune the nominal technique itself
         pc.reset(speed);
         pc.run(8.0, 4e-4);
         const auto& R = pc.reports();

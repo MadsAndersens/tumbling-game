@@ -44,6 +44,9 @@ struct SkillReport {
     double twist = 0;            // twist rotation during flight (rev)
     double maxTilt = 0;          // max tilt of the trunk long axis away from the plane normal to L (deg)
     double vLandVert = 0;        // vertical COM speed at landing
+    double vLandHoriz = 0;       // horizontal COM speed at landing (+ = direction of travel)
+    double leanLand = 0;         // pelvis lean at landing (rad, same convention as startLean)
+    double omegaLand = 0;        // pelvis somersault angular velocity at landing (rad/s, as startOmega)
     double trunkAngleLand = 0;   // trunk angle from vertical at landing (deg, + = leaning back relative to travel)
     bool landedOnFeet = true;
     double facingLand = 0;       // heading of the pelvis front at landing (deg; 0 = +x, 180 = -x)
@@ -77,6 +80,10 @@ public:
     void step(double dt);
     void input(Input in);           // player input
     bool autopilot = true;          // issue inputs automatically
+    // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
+    // variations of the contact technique in short look-ahead simulations and
+    // keeps the one that best delivers what comes next (see adaptContact()).
+    bool adaptive = true;
 
     const std::vector<SkillReport>& reports() const { return reports_; }
     const std::vector<Params>& params() const { return params_; }
@@ -99,12 +106,21 @@ private:
     void beginSkill(int idx);
     void closeSkillLoads();
     void setupLanding();
+    void landingBalance();
+    void footFlatten();
+    void applyOpen(MotorProgram& m, double t, double arms = -1) const;
+    struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0; };
+    enum class Until { Takeoff, NextTouchdown };
+    Rollout rollout(const Params& trial, bool hands, Until until) const;
+    void adaptContact(bool hands);
+    bool inRollout_ = false;
+    double predictLandingH(bool openNow, double arms = -1) const;
     double p(const char* key) const;
     SkillId id() const;
     void updateAngles();
     Frame captureFrame() const;
 
-    Simulator& sim_;
+    Simulator* sim_;
     JointLoadMonitor loads_;
     StrengthLimits strength_;
     std::vector<SkillId> pass_;
@@ -123,6 +139,11 @@ private:
     double peakGrf_ = 0;
     double tContactStart_ = 0;
     double tLanding_ = -1;
+    double tNextBalance_ = 0, tNextFlat_ = 0, tNextSpot_ = 0;
+    double spotPrev_ = 0;
+    bool spotHave_ = false;
+    bool absorbed_ = false;
+    double holdKnee_ = 0, holdHip_ = 0, holdAnkle_ = 0, holdArms_ = 0;
     bool yawTorqueOn_ = false;
     double yawTarget_ = 0;
     double yawStart_ = 0;

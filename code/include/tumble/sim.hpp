@@ -39,6 +39,9 @@ struct TrackParams {
     // [GUESS: soft, heavily damped; typical of 20-30 cm gymnastics landing mats]
     double kMat = 30000;       // N/m (lumped, feet)
     double cMat = 2500;        // N s/m
+    double kMatH = 30000;      // N/m horizontal (foam shear) [GUESS]
+    double cMatH = 2500;       // N s/m: foam is lossy, so near-critical damping [GUESS]
+    double matUnload = 0.3;    // fraction of the foam force while it recovers (hysteresis) [GUESS]
 };
 
 struct State {

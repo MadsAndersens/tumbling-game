@@ -1,0 +1,646 @@
+#include "scene.hpp"
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+
+using namespace gfx;
+
+namespace {
+
+enum Material { MatPlain = 0, MatTrack = 1, MatLanding = 2, MatFloor = 3, MatWall = 4, MatEmissive = 5, MatSafety = 6, MatSkirt = 7, MatLED = 8, MatCrowd = 9 };
+
+// ---------------------------------------------------------------- shaders
+const char* kCommon = R"GLSL(
+uniform vec3 uEye;
+uniform vec3 uKeyDir;   // towards the light
+uniform vec3 uKeyCol;
+uniform vec3 uFillDir;
+uniform vec3 uFillCol;
+uniform vec3 uRimDir;
+uniform vec3 uRimCol;
+uniform vec3 uSkyCol;
+uniform vec3 uGroundCol;
+uniform sampler2DShadow uShadow;
+uniform vec4 uOcc[16];  // occluder spheres (centre, radius) for contact AO on the environment
+uniform int uNumOcc;
+
+const float PI = 3.14159265;
+
+float shadowAt(vec4 lp, vec3 N) {
+    vec3 p = lp.xyz / lp.w * 0.5 + 0.5;
+    if (p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
+    float bias = 0.0008 + 0.0015 * (1.0 - clamp(dot(N, uKeyDir), 0.0, 1.0));
+    float s = 0.0;
+    vec2 texel = 1.0 / vec2(textureSize(uShadow, 0));
+    for (int y = -2; y <= 2; ++y)
+        for (int x = -2; x <= 2; ++x)
+            s += texture(uShadow, vec3(p.xy + vec2(x, y) * texel * 1.2, p.z - bias));
+    return s / 25.0;
+}
+
+float sphereAO(vec3 P, vec3 N) {
+    float ao = 1.0;
+    for (int i = 0; i < uNumOcc; ++i) {
+        vec3 d = uOcc[i].xyz - P;
+        float l = length(d);
+        float r = uOcc[i].w;
+        float occ = clamp(dot(N, d / l), 0.0, 1.0) * (r * r) / (l * l);
+        ao *= 1.0 - clamp(occ * 1.1, 0.0, 0.9);
+    }
+    return ao;
+}
+
+float D_GGX(float NoH, float a) { float a2 = a * a; float d = NoH * NoH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
+float V_SmithGGX(float NoV, float NoL, float a) {
+    float k = a * 0.5;
+    return 0.25 / ((NoV * (1.0 - k) + k) * (NoL * (1.0 - k) + k));
+}
+
+// wrap > 0 softens the terminator (skin, cloth); sss tints the wrapped part.
+vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 sss, float shadow, float ao, float sheen) {
+    vec3 V = normalize(uEye - P);
+    float NoV = max(dot(N, V), 1e-3);
+    float a = max(rough * rough, 0.02);
+    vec3 col = vec3(0.0);
+    // key light
+    {
+        vec3 L = uKeyDir;
+        float nl = dot(N, L);
+        float plain = max(nl, 0.0);
+        float wrapped = max((nl + wrap) / (1.0 + wrap), 0.0);
+        vec3 diff = albedo * (plain + (wrapped - plain) * sss) / PI * PI;  // energy kept simple
+        vec3 H = normalize(L + V);
+        float NoL = max(nl, 0.0), NoH = max(dot(N, H), 0.0);
+        float F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+        float spec = D_GGX(NoH, a) * V_SmithGGX(NoV, NoL, a) * F * NoL;
+        float sh = shadow;
+        col += uKeyCol * (diff * sh + spec * sh);
+        // fabric sheen at grazing angles
+        col += uKeyCol * sheen * pow(1.0 - NoV, 4.0) * plain * albedo * 2.0 * sh;
+    }
+    // fill light (no shadow)
+    {
+        vec3 L = uFillDir;
+        float nl = dot(N, L);
+        float wrapped = max((nl + wrap) / (1.0 + wrap), 0.0);
+        col += uFillCol * albedo * wrapped;
+    }
+    // rim light from behind/above (arena back lights), no shadow
+    {
+        float rl = max(dot(N, uRimDir), 0.0);
+        col += uRimCol * albedo * rl * pow(1.0 - NoV, 3.0) * 0.8;
+    }
+    // hemisphere ambient + glossy environment
+    float up = N.z * 0.5 + 0.5;
+    vec3 amb = mix(uGroundCol, uSkyCol, up);
+    col += albedo * amb * ao;
+    vec3 R = reflect(-V, N);
+    vec3 env = mix(uGroundCol, uSkyCol, clamp(R.z * 0.5 + 0.5, 0.0, 1.0));
+    float Fr = f0 + (max(1.0 - rough, f0) - f0) * pow(1.0 - NoV, 5.0);
+    col += env * Fr * ao * (1.0 - rough * 0.7);
+    return col;
+}
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; ++i) { s += a * vnoise(p); p *= 2.03; a *= 0.5; } return s; }
+)GLSL";
+
+const char* kLitVS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec3 aCol;
+layout(location = 5) in vec2 aUV;
+uniform mat4 uVP;
+uniform mat4 uLightVP;
+uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam)
+uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
+uniform int uNumPress;
+out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec2 vUV; out vec4 vLight;
+
+float depthAt(vec2 p) {
+    float core = uDeform == 1 ? 0.10 : 0.07;     // flat under the sole/hand
+    float rad  = uDeform == 1 ? 0.65 : 0.38;     // rods spread the load; foam dishes locally
+    float d = 0.0;
+    for (int i = 0; i < uNumPress; ++i) {
+        float r = length(p - uPress[i].xy);
+        float f = 1.0 - smoothstep(core, rad, r);
+        d = max(d, uPress[i].z * f);
+    }
+    return d;
+}
+
+void main() {
+    vec3 p = aPos;
+    vec3 n = aNrm;
+    if (uDeform > 0 && aNrm.z > 0.5 && abs(aPos.z) < 1e-3) {
+        float e = 0.02;
+        float d0 = depthAt(p.xy);
+        float dx = depthAt(p.xy + vec2(e, 0)) - depthAt(p.xy - vec2(e, 0));
+        float dy = depthAt(p.xy + vec2(0, e)) - depthAt(p.xy - vec2(0, e));
+        p.z -= d0;
+        n = normalize(vec3(dx / (2.0 * e), dy / (2.0 * e), 1.0));
+    }
+    vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
+    vLight = uLightVP * vec4(p, 1.0);
+    gl_Position = uVP * vec4(p, 1.0);
+}
+)GLSL";
+
+const char* kLitFS = R"GLSL(
+in vec3 vPos; in vec3 vNrm; in vec3 vCol; in vec2 vUV; in vec4 vLight;
+uniform int uMaterial;
+uniform float uRough;
+uniform vec3 uFogCol;
+out vec4 fragColor;
+void main() {
+    vec3 N = normalize(vNrm);
+    vec3 albedo = vCol;
+    float rough = uRough, f0 = 0.04, sheen = 0.0;
+    vec3 emit = vec3(0.0);
+    vec2 p = vPos.xy;
+    if (uMaterial == 1 && N.z > 0.5) {            // rod floor track: needle-felt carpet
+        float n = fbm(p * 38.0) * 0.5 + fbm(p * 4.0) * 0.5;
+        albedo *= 0.82 + 0.3 * n;
+        float lane = smoothstep(0.03, 0.022, abs(abs(p.y) - 0.75));          // FIG lane lines 1.5 m apart
+        float seam = smoothstep(0.006, 0.0, abs(fract(p.x / 1.2) - 0.5) - 0.497) * 0.0;
+        float panel = 1.0 - 0.06 * smoothstep(0.004, 0.0, abs(fract(p.x / 1.2 + 0.5) - 0.5) * 1.2);
+        albedo *= panel;
+        albedo = mix(albedo, vec3(0.80, 0.80, 0.78), lane);
+        float startLine = smoothstep(0.03, 0.022, abs(vUV.x - 0.0)) * 0.0;
+        albedo = mix(albedo, vec3(0.8), startLine + seam);
+        rough = 0.95; sheen = 0.25;
+    } else if (uMaterial == 2 && N.z > 0.5) {     // landing mat: vinyl cover, landing zone marked
+        float n = fbm(p * 20.0);
+        albedo *= 0.93 + 0.12 * n;
+        vec2 q = vUV;                              // mat-local coordinates (x along, y across)
+        float zone = max(smoothstep(0.03, 0.02, abs(abs(q.x - 3.0) - 2.0)) * step(abs(q.y), 1.02),
+                         smoothstep(0.03, 0.02, abs(abs(q.y) - 1.0)) * step(abs(q.x - 3.0), 2.02));
+        albedo = mix(albedo, vec3(0.75, 0.75, 0.73), zone);
+        float seam = smoothstep(0.01, 0.0, abs(q.x - 3.0)) * 0.35;
+        albedo *= 1.0 - seam;
+        rough = 0.55;
+    } else if (uMaterial == 3) {                  // arena floor: competition carpet
+        albedo *= 0.85 + 0.25 * fbm(p * 30.0) + 0.1 * fbm(p * 2.0);
+        rough = 0.95; sheen = 0.2;
+    } else if (uMaterial == 4) {                  // walls: painted block / panels
+        float n = fbm(vUV * 3.0);
+        albedo *= 0.92 + 0.1 * n;
+        float joint = smoothstep(0.012, 0.0, abs(fract(vUV.y / 0.4) - 0.5) - 0.488) + smoothstep(0.012, 0.0, abs(fract(vUV.x / 0.8 + 0.5 * floor(vUV.y / 0.4)) - 0.5) - 0.49);
+        albedo *= 1.0 - 0.12 * clamp(joint, 0.0, 1.0);
+        rough = 0.9;
+    } else if (uMaterial == 5) {                  // light panels / windows
+        emit = vCol * 6.0;
+        albedo = vec3(0.0);
+    } else if (uMaterial == 6) {                  // safety mats beside the track
+        albedo *= 0.9 + 0.15 * fbm(p * 25.0);
+        rough = 0.7;
+    } else if (uMaterial == 8) {                  // LED boards: soft colour blocks, no text
+        vec2 q = vUV;
+        float block = floor(q.x / 7.0);
+        vec3 c1 = mix(vec3(0.05, 0.22, 0.75), vec3(0.85, 0.88, 0.95), step(0.7, hash(vec2(block, 1.0))));
+        c1 = mix(c1, vec3(0.75, 0.10, 0.18), step(0.88, hash(vec2(block, 7.0))));
+        float edge = smoothstep(0.0, 0.25, fract(q.x / 7.0)) * smoothstep(1.0, 0.75, fract(q.x / 7.0));
+        float sweep = 0.6 + 0.4 * smoothstep(0.0, 1.0, q.y / 0.9);
+        emit = c1 * mix(0.35, 1.0, edge) * sweep * 0.9;
+        albedo = vec3(0.0);
+    } else if (uMaterial == 9) {                  // stands: dim crowd in the dark
+        vec2 cell = floor(vec2(vUV.x / 0.5, (vPos.z + 0.3) / 0.45));
+        float h = hash(cell);
+        vec3 shirt = 0.35 + 0.35 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67)));
+        float fx = abs(fract(vUV.x / 0.5) - 0.5);
+        float fz = fract((vPos.z + 0.3) / 0.45);
+        float body = step(0.3, h) * smoothstep(0.36, 0.28, fx) * step(0.1, fz) * step(fz, 0.75);
+        float head = step(0.3, h) * smoothstep(0.14, 0.10, length(vec2(fx, (fz - 0.86) * 0.9)));
+        vec3 skin = 0.5 * vec3(0.35, 0.22, 0.16) * (0.6 + 0.6 * hash(cell + 3.0));
+        float vertical = 1.0 - step(0.5, N.z);
+        albedo = mix(albedo, shirt * 0.22, body * vertical);
+        albedo = mix(albedo, skin, head * vertical);
+        rough = 0.9;
+    } else if (uMaterial == 7) {                  // track side skirt (fabric)
+        albedo *= 0.85 + 0.2 * fbm(vec2(vUV.x * 40.0, vUV.y * 3.0));
+        rough = 1.0; sheen = 0.3;
+    }
+    float sh = shadowAt(vLight, N);
+    sh *= mix(0.12, 1.0, 1.0 - smoothstep(3.5, 9.0, abs(vPos.y)));   // lights aimed at the track
+    float ao = sphereAO(vPos, N);
+    vec3 col = shade(vPos, N, albedo, rough, f0, 0.0, vec3(0.0), sh, ao, sheen) + emit;
+    // distance haze
+    float dist = length(uEye - vPos);
+    col = mix(col, uFogCol, 1.0 - exp(-dist * 0.03));
+    fragColor = vec4(col, 1.0);
+}
+)GLSL";
+
+const char* kSkinVS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec3 aCol;
+layout(location = 3) in vec4 aJoints;
+layout(location = 4) in vec4 aWeights;
+uniform mat4 uBones[24];
+uniform mat4 uVP;
+uniform mat4 uLightVP;
+uniform float uInflate;     // push clothes out along the normal (m)
+out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec4 vLight;
+void main() {
+    mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
+           + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
+    vec3 n = normalize(mat3(S) * aNrm);
+    vec3 p = (S * vec4(aPos, 1.0)).xyz + n * uInflate;
+    vPos = p; vNrm = n; vCol = aCol;
+    vLight = uLightVP * vec4(p, 1.0);
+    gl_Position = uVP * vec4(p, 1.0);
+}
+)GLSL";
+
+const char* kSkinFS = R"GLSL(
+in vec3 vPos; in vec3 vNrm; in vec3 vCol; in vec4 vLight;
+uniform vec3 uBase;
+uniform float uRough;
+uniform int uKind;          // 0 skin, 1 singlet (lycra), 2 shorts, 3 hair, 4 eyes
+uniform vec3 uFogCol;
+out vec4 fragColor;
+void main() {
+    vec3 N = normalize(vNrm);
+    if (!gl_FrontFacing) N = -N;
+    vec3 albedo = uBase * vCol;
+    float wrap = 0.0, sheen = 0.0, f0 = 0.04;
+    vec3 sss = vec3(0.0);
+    if (uKind == 0) { wrap = 0.45; sss = vec3(1.0, 0.45, 0.30); f0 = 0.028; }
+    else if (uKind == 1) { wrap = 0.15; sheen = 0.6; f0 = 0.05; }
+    else if (uKind == 2) { wrap = 0.2; sheen = 0.5; }
+    else if (uKind == 3) {
+        wrap = 0.3; sheen = 0.2;
+        albedo *= 0.85 + 0.3 * fbm(vec2(vPos.z * 300.0, (vPos.x + vPos.y) * 40.0));
+    }
+    float sh = shadowAt(vLight, N);
+    float ao = 0.85 + 0.15 * clamp(N.z * 0.5 + 0.5, 0.0, 1.0);   // a little sky occlusion under the body
+    vec3 col = shade(vPos, N, albedo, uRough, f0, wrap, sss, sh, ao, sheen);
+    float dist = length(uEye - vPos);
+    col = mix(col, uFogCol, 1.0 - exp(-dist * 0.03));
+    fragColor = vec4(col, 1.0);
+}
+)GLSL";
+
+const char* kShadowSkinVS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 3) in vec4 aJoints;
+layout(location = 4) in vec4 aWeights;
+uniform mat4 uBones[24];
+uniform mat4 uLightVP;
+void main() {
+    mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
+           + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
+    gl_Position = uLightVP * (S * vec4(aPos, 1.0));
+}
+)GLSL";
+const char* kShadowFS = R"GLSL(
+void main() {}
+)GLSL";
+
+const char* kPostVS = R"GLSL(
+out vec2 vUV;
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    vUV = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)GLSL";
+const char* kPostFS = R"GLSL(
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform sampler2D uDepth;
+uniform float uExposure;
+uniform float uFocus;       // focus distance (m)
+uniform vec2 uNearFar;
+uniform float uMaxCoc;      // px
+out vec4 fragColor;
+float linDepth(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNearFar.x * uNearFar.y / (uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x)); }
+float coc(vec2 uv) {
+    float z = linDepth(texture(uDepth, uv).r);
+    return clamp(abs(z - uFocus) / z * 2.2, 0.0, 1.0) * uMaxCoc;
+}
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+void main() {
+    // depth of field (broadcast lens): blur what is far from the focus distance
+    vec2 px0 = 1.0 / vec2(textureSize(uTex, 0));
+    float r = coc(vUV);
+    vec3 c = texture(uTex, vUV).rgb;
+    if (r > 0.6) {
+        vec3 acc = c; float wsum = 1.0;
+        for (int i = 0; i < 24; ++i) {
+            float a = float(i) * 2.39996;
+            float rr = sqrt(float(i) + 0.5) / sqrt(24.0);
+            vec2 o = vec2(cos(a), sin(a)) * rr * r * px0;
+            float rs = coc(vUV + o);
+            float dist = rr * r;
+            float w = smoothstep(dist - 1.0, dist + 0.5, rs);   // a sample counts only if its own blur reaches here
+            
+            acc += texture(uTex, vUV + o).rgb * w; wsum += w;
+        }
+        c = acc / wsum;
+    }
+    c *= uExposure;
+    // cheap glow around very bright pixels (light panels)
+    vec2 px = 1.0 / vec2(textureSize(uTex, 0));
+    vec3 glow = vec3(0.0);
+    for (int i = -3; i <= 3; ++i)
+        for (int j = -3; j <= 3; ++j) {
+            vec3 s = texture(uTex, vUV + vec2(i, j) * px * 3.0).rgb;
+            glow += max(s - 3.0, 0.0);
+        }
+    c += glow / 49.0 * 0.6 * uExposure;
+    c = aces(c);
+    vec2 d = vUV - 0.5;
+    c *= 1.0 - 0.35 * dot(d, d);
+    c = pow(c, vec3(1.0 / 2.2));
+    c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    fragColor = vec4(c, 1.0);
+}
+)GLSL";
+
+V3 srgb(float r, float g, float b) { auto f = [](float c) { return std::pow(c, 2.2f); }; return {f(r), f(g), f(b)}; }
+
+void setM4(GLuint p, const char* n, const M4& m) { glUniformMatrix4fv(glGetUniformLocation(p, n), 1, GL_FALSE, m.data()); }
+void setV3(GLuint p, const char* n, const V3& v) { glUniform3f(glGetUniformLocation(p, n), v.x, v.y, v.z); }
+void setF(GLuint p, const char* n, float v) { glUniform1f(glGetUniformLocation(p, n), v); }
+void setI(GLuint p, const char* n, int v) { glUniform1i(glGetUniformLocation(p, n), v); }
+
+const V3 kKeyDir = normalize(V3{0.15f, 0.45f, 1.0f});   // overhead arena lights, a little towards the camera side
+V3 toV3(const tumble::Vec3& v) { return {float(v.x), float(v.y), float(v.z)}; }
+
+}  // namespace
+
+bool Renderer::init(std::string* err) {
+    try {
+        litProg_ = compileProgram(kLitVS, std::string(kCommon) + kLitFS);
+        skinProg_ = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS);
+        shadowSkinProg_ = compileProgram(kShadowSkinVS, kShadowFS);
+        postProg_ = compileProgram(kPostVS, kPostFS);
+    } catch (const std::exception& e) {
+        if (err) *err = e.what();
+        return false;
+    }
+    if (!figure_.load(FIGURE_GLB, err)) return false;
+    bind_ = tumble_figure::bindFrames(body_);
+    shadow_ = makeShadowTarget(2048);
+    glGenVertexArrays(1, &fsVao_);
+    buildEnvironment();
+    return true;
+}
+
+void Renderer::resize(int w, int h) {
+    if (w == w_ && h == h_) return;
+    w_ = w; h_ = h;
+    destroy(hdr_);
+    destroy(resolve_);
+    hdr_ = makeHdrTarget(w, h, 4);
+    resolve_ = makeHdrTarget(w, h, 1);
+}
+
+void Renderer::buildEnvironment() {
+    for (auto& p : env_) { glDeleteVertexArrays(1, &p.mesh.vao); glDeleteBuffers(1, &p.mesh.vbo); glDeleteBuffers(1, &p.mesh.ebo); }
+    env_.clear();
+    const Layout& L = layout;
+    const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
+    const float floorZ = -L.platform;
+    const float hallX0 = x0 - 8, hallX1 = xm + 16, hallY = 22, hallH = 14;
+
+    // Track + run-up top surface: fine grid so it can dip under the feet.
+    {
+        MeshBuilder b;
+        const int nx = int((x1 - x0) / 0.05f), ny = 40;
+        b.gridZ(x0, x1, -1.0f, 1.0f, 0.0f, nx, ny, srgb(0.13f, 0.33f, 0.68f));
+        for (auto& v : b.v) { v.uv[0] = v.p[0] - (x1 - L.trackLen); v.uv[1] = v.p[1]; }
+        env_.push_back({b.build(), MatTrack, 0.9f});
+    }
+    {   // track skirt (sides and start), dark navy fabric
+        MeshBuilder b;
+        const V3 c = srgb(0.07f, 0.09f, 0.20f);
+        b.quad({x0, -1, floorZ}, {x1, -1, floorZ}, {x1, -1, 0}, {x0, -1, 0}, c);
+        b.quad({x1, 1, floorZ}, {x0, 1, floorZ}, {x0, 1, 0}, {x1, 1, 0}, c);
+        b.quad({x0, 1, floorZ}, {x0, -1, floorZ}, {x0, -1, 0}, {x0, 1, 0}, c);
+        env_.push_back({b.build(), MatSkirt, 1.0f});
+    }
+    // Landing mat: top grid in mat-local uv (x from the track end, y across).
+    {
+        MeshBuilder b;
+        const int nx = int(L.matLen / 0.03f), ny = int(L.matWid / 0.03f);
+        b.gridZ(x1, xm, -L.matWid / 2, L.matWid / 2, 0.0f, nx, ny, srgb(0.16f, 0.26f, 0.62f));
+        for (auto& v : b.v) { v.uv[0] = v.p[0] - x1; v.uv[1] = v.p[1]; }
+        env_.push_back({b.build(), MatLanding, 0.55f});
+        MeshBuilder s;   // sides: vinyl, slightly rounded look via darker band
+        const V3 c = srgb(0.12f, 0.20f, 0.52f);
+        const float w = L.matWid / 2;
+        s.quad({x1, -w, floorZ}, {xm, -w, floorZ}, {xm, -w, 0}, {x1, -w, 0}, c);
+        s.quad({xm, w, floorZ}, {x1, w, floorZ}, {x1, w, 0}, {xm, w, 0}, c);
+        s.quad({xm, -w, floorZ}, {xm, w, floorZ}, {xm, w, 0}, {xm, -w, 0}, c);
+        env_.push_back({s.build(), MatPlain, 0.45f});
+    }
+    // Safety mats beside the track (FIG safety zone), 20 cm thick on the arena floor.
+    {
+        MeshBuilder b;
+        const V3 c = srgb(0.16f, 0.20f, 0.30f);
+        for (float side : {-1.f, 1.f}) {
+            const float ya = side < 0 ? -2.6f : 1.0f, yb = side < 0 ? -1.0f : 2.6f;
+            for (float x = x0 + 4; x < x1 - 0.1f; x += 2.0f)
+                b.box({x + 0.01f, ya + 0.01f, floorZ}, {std::min(x + 2.0f, x1) - 0.01f, yb - 0.01f, floorZ + 0.2f}, c);
+        }
+        env_.push_back({b.build(), MatSafety, 0.7f});
+    }
+    // Arena floor: competition carpet
+    {
+        MeshBuilder b;
+        b.gridZ(hallX0, hallX1, -hallY, hallY, floorZ, 8, 8, srgb(0.10f, 0.13f, 0.22f));
+        env_.push_back({b.build(), MatFloor, 0.9f});
+    }
+    // LED advertising boards behind the track (far side) - emissive, abstract pattern
+    {
+        MeshBuilder b;
+        const float y = -7.5f, h = 0.8f;
+        b.quad({x0 - 2, y, floorZ}, {xm + 8, y, floorZ}, {xm + 8, y, floorZ + h}, {x0 - 2, y, floorZ + h}, srgb(0.15f, 0.45f, 0.95f));
+        for (auto& v : b.v) { v.uv[0] = v.p[0]; v.uv[1] = v.p[2] - floorZ; }
+        env_.push_back({b.build(), MatLED, 1.0f});
+        MeshBuilder f;   // board frames / backs
+        f.box({x0 - 2, y - 0.25f, floorZ}, {xm + 8, y - 0.01f, floorZ + h + 0.02f}, srgb(0.03f, 0.03f, 0.04f));
+        env_.push_back({f.build(), MatPlain, 0.6f});
+    }
+    // Stands with a dim crowd behind the boards, and walls/ceiling in darkness.
+    {
+        MeshBuilder b;
+        const V3 st = srgb(0.10f, 0.10f, 0.12f);
+        for (int r = 0; r < 14; ++r) {
+            const float yA = -9.0f - 0.85f * r, z = floorZ + 1.0f + 0.45f * r;
+            b.box({hallX0 + 4, yA - 0.85f, floorZ}, {hallX1 - 4, yA, z}, st);
+        }
+        for (auto& v : b.v) { v.uv[0] = v.p[0]; v.uv[1] = v.p[2]; }
+        env_.push_back({b.build(), MatCrowd, 0.9f});
+        MeshBuilder w;
+        const V3 wc = srgb(0.07f, 0.075f, 0.09f);
+        const float zt = floorZ + hallH, zb = floorZ;
+        w.quad({hallX0, -hallY, zb}, {hallX1, -hallY, zb}, {hallX1, -hallY, zt}, {hallX0, -hallY, zt}, wc);
+        w.quad({hallX1, hallY, zb}, {hallX0, hallY, zb}, {hallX0, hallY, zt}, {hallX1, hallY, zt}, wc);
+        w.quad({hallX0, hallY, zb}, {hallX0, -hallY, zb}, {hallX0, -hallY, zt}, {hallX0, hallY, zt}, wc);
+        w.quad({hallX1, -hallY, zb}, {hallX1, hallY, zb}, {hallX1, hallY, zt}, {hallX1, -hallY, zt}, wc);
+        w.quad({hallX0, -hallY, zt}, {hallX0, hallY, zt}, {hallX1, hallY, zt}, {hallX1, -hallY, zt}, srgb(0.05f, 0.05f, 0.06f));
+        env_.push_back({w.build(), MatWall, 0.9f});
+    }
+    // Lighting rig: rows of fixtures high above the floor (emissive).
+    {
+        MeshBuilder b;
+        const float zt = floorZ + hallH - 1.5f;
+        for (float x = hallX0 + 4; x < hallX1 - 4; x += 4.0f)
+            for (float y : {-10.f, -4.f, 3.f, 9.f})
+                b.quad({x, y + 0.35f, zt}, {x, y - 0.35f, zt}, {x + 0.7f, y - 0.35f, zt}, {x + 0.7f, y + 0.35f, zt}, srgb(1.0f, 0.97f, 0.92f));
+        env_.push_back({b.build(), MatEmissive, 1.0f});
+    }
+}
+
+void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, const M4& vp, const M4& lightVP) {
+    glUseProgram(p);
+    setM4(p, "uVP", vp);
+    setM4(p, "uLightVP", lightVP);
+    setV3(p, "uEye", c.eye);
+    setV3(p, "uKeyDir", kKeyDir);
+    setV3(p, "uKeyCol", V3{3.4f, 3.25f, 3.0f});
+    setV3(p, "uFillDir", normalize(V3{-0.3f, 1.0f, 0.3f}));
+    setV3(p, "uFillCol", V3{0.35f, 0.38f, 0.45f});
+    setV3(p, "uRimDir", normalize(V3{0.2f, -1.0f, 0.6f}));
+    setV3(p, "uRimCol", V3{0.9f, 0.95f, 1.1f});
+    setV3(p, "uSkyCol", V3{0.16f, 0.17f, 0.20f});
+    setV3(p, "uGroundCol", V3{0.05f, 0.06f, 0.10f});
+    setV3(p, "uFogCol", V3{0.025f, 0.03f, 0.045f});
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, shadow_.depth);
+    setI(p, "uShadow", 0);
+    // occluder spheres for contact AO: one per segment at its centre
+    float occ[16 * 4];
+    for (int i = 0; i < tumble::kNumSeg; ++i) {
+        const auto& sg = body_.segments()[i];
+        const tumble::Vec3 cpos = s.o[i] + s.R[i] * sg.com;
+        static const float rad[16] = {0.14f, 0.12f, 0.15f, 0.10f, 0.05f, 0.04f, 0.04f, 0.05f, 0.04f, 0.04f, 0.08f, 0.055f, 0.045f, 0.08f, 0.055f, 0.045f};
+        occ[i * 4 + 0] = float(cpos.x); occ[i * 4 + 1] = float(cpos.y); occ[i * 4 + 2] = float(cpos.z); occ[i * 4 + 3] = rad[i];
+    }
+    glUniform4fv(glGetUniformLocation(p, "uOcc"), 16, occ);
+    setI(p, "uNumOcc", 16);
+}
+
+void Renderer::draw(const Sample& s, const Camera& c) {
+    // ---- bones from the physics frames
+    tumble::Kinematics k;
+    k.R = s.R;
+    k.origin = s.o;
+    const auto sk = tumble_figure::skinMatrices(k, bind_);
+    float bones[tumble_figure::kNumBones * 16];
+    for (int i = 0; i < tumble_figure::kNumBones; ++i) std::memcpy(bones + i * 16, sk[i].data(), 64);
+
+    const float aspect = float(w_) / float(h_);
+    const M4 view = lookAt(c.eye, c.at, {0, 0, 1});
+    const M4 proj = perspective(c.fovy, aspect, 0.1f, 200.f);
+    const M4 vp = proj * view;
+    // Shadow camera: orthographic box around the athlete along the key light.
+    const V3 keyDir = kKeyDir;
+    const V3 centre = toV3(s.com);
+    const M4 lview = lookAt(centre + keyDir * 8.f, centre, {1, 0, 0});
+    const M4 lightVP = ortho(-2.6f, 2.6f, -2.6f, 2.6f, 1.f, 16.f) * lview;
+
+    // ---- shadow pass
+    glBindFramebuffer(GL_FRAMEBUFFER, shadow_.fbo);
+    glViewport(0, 0, shadow_.w, shadow_.h);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glUseProgram(shadowSkinProg_);
+    glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, bones);
+    setM4(shadowSkinProg_, "uLightVP", lightVP);
+    for (const auto& part : figure_.parts) {
+        glBindVertexArray(part.vao);
+        glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
+    }
+
+    // ---- main pass (HDR, MSAA)
+    glBindFramebuffer(GL_FRAMEBUFFER, hdr_.fbo);
+    glViewport(0, 0, w_, h_);
+    glClearColor(0.4f, 0.4f, 0.42f, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+
+    // environment
+    setFrameUniforms(litProg_, s, c, vp, lightVP);
+    {
+        // contact points pressing into the track / mat
+        float press[16 * 4] = {};
+        int n = 0;
+        for (size_t j = 0; j < s.cp.size() && n < 16; ++j) {
+            const float depth = float(-s.cp[j].z);
+            if (depth <= 0.f) continue;
+            press[n * 4 + 0] = float(s.cp[j].x); press[n * 4 + 1] = float(s.cp[j].y); press[n * 4 + 2] = depth;
+            ++n;
+        }
+        glUniform4fv(glGetUniformLocation(litProg_, "uPress"), 16, press);
+        setI(litProg_, "uNumPress", n);
+    }
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    for (const auto& p : env_) {
+        setI(litProg_, "uMaterial", p.material);
+        setF(litProg_, "uRough", p.roughness);
+        setI(litProg_, "uDeform", p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
+        if (p.material == MatWall || p.material == MatEmissive || p.material == MatLED) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
+        p.mesh.draw();
+    }
+
+    // figure
+    setFrameUniforms(skinProg_, s, c, vp, lightVP);
+    glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, bones);
+    for (const auto& part : figure_.parts) {
+        int kind = 0;
+        if (part.name == "singlet") kind = 1;
+        else if (part.name == "shorts") kind = 2;
+        else if (part.name == "hair") kind = 3;
+        else if (part.name == "eyes") kind = 4;
+        setI(skinProg_, "uKind", kind);
+        setV3(skinProg_, "uBase", part.base);
+        setF(skinProg_, "uRough", part.roughness);
+        setF(skinProg_, "uInflate", 0.f);
+        if (part.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
+        glBindVertexArray(part.vao);
+        glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
+    }
+
+    // ---- resolve + tonemap
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, hdr_.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_.fbo);
+    glBlitFramebuffer(0, 0, w_, h_, 0, 0, w_, h_, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, w_, h_);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glUseProgram(postProg_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, resolve_.color);
+    setI(postProg_, "uTex", 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, resolve_.depth);
+    setI(postProg_, "uDepth", 1);
+    setF(postProg_, "uFocus", length(toV3(s.com) - c.eye));
+    glUniform2f(glGetUniformLocation(postProg_, "uNearFar"), 0.1f, 200.f);
+    setF(postProg_, "uMaxCoc", std::getenv("NO_DOF") ? 0.f : h_ / 110.f);
+    setF(postProg_, "uExposure", 1.0f);
+    glBindVertexArray(fsVao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+std::vector<unsigned char> Renderer::readPixels() const {
+    std::vector<unsigned char> px(size_t(w_) * h_ * 3);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, w_, h_, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    return px;
+}

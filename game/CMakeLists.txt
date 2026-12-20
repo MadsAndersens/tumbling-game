@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.16)
+project(tumbling_game CXX C)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# Physics engine (owned by the physics work in ../code) and the figure rig header (../figure).
+set(TUMBLE_CODE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../code CACHE PATH "physics engine source")
+set(TUMBLE_FIGURE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../figure CACHE PATH "figure rig source")
+file(GLOB TUMBLE_SRC ${TUMBLE_CODE_DIR}/src/*.cpp)
+add_library(tumble_engine STATIC ${TUMBLE_SRC})
+target_include_directories(tumble_engine PUBLIC ${TUMBLE_CODE_DIR}/include)
+
+# GLFW: system package if present, otherwise fetched from GitHub.
+find_package(glfw3 3.3 QUIET)
+if(NOT glfw3_FOUND)
+  include(FetchContent)
+  set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4)
+  FetchContent_MakeAvailable(glfw)
+endif()
+find_package(OpenGL REQUIRED)
+find_package(Threads REQUIRED)
+
+add_executable(tumbling_game
+  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/scene.cpp src/game.cpp src/hud.cpp
+  third_party/glad/src/gl.c src/third_party_impl.cpp)
+target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
+target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads)
+target_compile_definitions(tumbling_game PRIVATE
+  GAME_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  FIGURE_GLB="${TUMBLE_FIGURE_DIR}/out/gymnast.glb")

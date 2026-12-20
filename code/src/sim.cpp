@@ -168,10 +168,13 @@ void Simulator::contactForces(const Kinematics& k, std::vector<Vec3>& F) const {
     F.assign(cps.size(), Vec3{});
     std::vector<double> fe; double sDep, vFloor;
     footSolve(k, fe, sDep, vFloor);
-    double fet = 0;
-    for (double x : fe) fet += x;
     const double cv = onMat_ ? track_.cMat : track_.cVert;
     const double footDamp = -cv * std::min(1.0, sDep / track_.dampRamp) * vFloor;
+    // Landing-mat foam is hysteretic: it pushes back with only a fraction of
+    // its loading force while it recovers, so it does not rebound like a spring.
+    if (onMat_ && vFloor > 0) for (double& x : fe) x *= track_.matUnload;
+    double fet = 0;
+    for (double x : fe) fet += x;
     for (size_t j = 0; j < cps.size(); ++j) {
         const Vec3& x = k.cp[j];
         if (x.z >= 0) continue;
@@ -185,7 +188,7 @@ void Simulator::contactForces(const Kinematics& k, std::vector<Vec3>& F) const {
         } else {
             const double w = fet > 0 ? fe[j] / fet : 0.0;
             fz = fe[j] + footDamp * w;
-            kh = track_.kHoriz * w; ch = track_.cHoriz * w;
+            kh = (onMat_ ? track_.kMatH : track_.kHoriz) * w; ch = (onMat_ ? track_.cMatH : track_.cHoriz) * w;
         }
         if (fz <= 0) continue;
         Vec3 anchor = cs_[j].active ? cs_[j].anchor : x;

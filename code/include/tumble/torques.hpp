@@ -29,7 +29,11 @@ struct MuscleModel {
     double ecc = 1.4;     // eccentric / isometric ratio
     double kp = 3000.0;   // N m/rad: activation gain toward the target (high = stiff tracking)
     double kd = 60.0;     // N m s/rad
-    double kStop = 3000.0, cStop = 30.0;  // passive stops (N m/rad, N m s/rad)
+    double kStop = 3000.0, cStop = 30.0;  // passive stops (N m/rad, N m s/rad); more damping is unstable at 0.4 ms with light feet
+    // Per-joint scaling of kp / kd: the athlete can make a joint compliant
+    // (e.g. yielding knees on landing) or stiff. 1 = default.
+    std::array<double, kNumSeg> kpScale, kdScale;
+    void resetGains() { kpScale.fill(1.0); kdScale.fill(1.0); }
     MuscleModel();
 
     // Net joint torque (anatomical sign) for current angle/rate and target angle/rate.

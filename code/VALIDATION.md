@@ -31,8 +31,8 @@ PASS  motor program: joint speed limited to maxSpeed (rad/s)         got        
 PASS  inverse dynamics: shoulder moment holding arm horizontal (N m) got      8.64299  want      8.64899
 PASS  free flight: knee follows the tuck target (rad)                got      2.43869  want      2.44346
 PASS  free flight: hip follows the tuck target (rad)                 got      2.25947  want      2.26893
-PASS  hard landing: knee yields > 0.1 rad beyond its target          got      1.17344  want          1.1
-PASS  hard landing: knee torque within eccentric strength (N m)      got      605.456  want          630
+PASS  hard landing: knee yields > 0.1 rad beyond its target          got      1.27983  want          1.1
+PASS  hard landing: knee torque within eccentric strength (N m)      got          630  want          630
 PASS  ankle SEC: isometric torque settles at PD demand (N m)         got          150  want          150
 PASS  ankle SEC: fast stretch loads the tendon, torque stays below eccentric max (N m) got      396.116  want          490
 
@@ -47,31 +47,37 @@ Each skill starts from a measured touchdown state (Yeadon & King 2002) and runs 
 | skill | quantity | simulated | published | tolerance | result | tuned? | source |
 |---|---|---|---|---|---|---|---|
 | back_layout | takeoff vertical velocity (m/s) | 4.69 | 5.06 | ±0.3 | **FAIL** | yes | Yeadon & King 2002 |
+| back_layout | takeoff vertical velocity vs Y&K's own torque-driven model (m/s) | 4.69 | 4.69 | ±0.15 | pass | no | Yeadon & King 2002, matching simulation |
 | back_layout | takeoff horizontal velocity (m/s) | 2.94 | 2.75 | ±0.4 | pass | yes | Yeadon & King 2002 |
 | back_layout | takeoff angular momentum (kg m^2/s) | 59.8 | 56 | ±6 | pass | yes | Yeadon & King 2002 |
 | back_layout | contact time (s) | 0.129 | 0.12 | ±0.02 | pass | yes | Yeadon & King 2002 |
 | back_layout | peak vertical GRF (N), range 6874-8423 | 5.01e+03 | 7.65e+03 | ±775 | **FAIL** | no | Mkaouer 2013 |
-| back_layout | somersault in flight (rev), lands upright | 0.92 | 1 | ±0.1 | pass | no | definition |
+| back_layout | somersault in flight (rev), lands upright | 0.878 | 1 | ±0.1 | **FAIL** | no | definition |
+| back_layout | lands on the mat (autopilot spotting), 1 = yes | 1 | 1 | ±0.5 | pass | no | simulation outcome |
 | back_layout | joint strength ratio | 0.846 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
 | double_back_tuck | takeoff vertical velocity (m/s) | 3.97 | 4.2 | ±0.25 | pass | yes | Geiblinger et al. 1995 (Worlds, men) |
 | double_back_tuck | takeoff horizontal velocity (m/s) | 2.65 | 3.21 | ±0.4 | **FAIL** | yes | Geiblinger et al. 1995 (Worlds, men) |
 | double_back_tuck | contact time (s) | 0.131 | 0.13 | ±0.02 | pass | yes | Geiblinger et al. 1995 (Worlds, men) |
 | double_back_tuck | peak vertical GRF (N), range 6874-8423 | 6.65e+03 | 7.65e+03 | ±775 | **FAIL** | yes | Mkaouer 2013 |
 | double_back_tuck | peak COM height (m) | 1.87 | 2.16 | ±0.15 | **FAIL** | no | Geiblinger et al. 1995 (Worlds, men) |
-| double_back_tuck | vertical landing speed (m/s) | 4.14 | 4.97 | ±0.32 | **FAIL** | no | Geiblinger et al. 1995 (Worlds, men) |
-| double_back_tuck | somersault in flight (rev) | 2.02 | 2 | ±0.15 | pass | no | definition |
+| double_back_tuck | vertical landing speed (m/s) | 4.31 | 4.97 | ±0.32 | **FAIL** | no | Geiblinger et al. 1995 (Worlds, men) |
+| double_back_tuck | somersault in flight (rev) | 1.96 | 2 | ±0.15 | pass | no | definition |
+| double_back_tuck | lands on the mat (autopilot spotting), 1 = yes | 1 | 1 | ±0.5 | pass | no | simulation outcome |
 | double_back_tuck | joint strength ratio | 1 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
-| full_twist | twists in flight (rev) | 1.01 | 1 | ±0.08 | pass | yes | definition |
-| full_twist | peak tilt angle (deg) | 17.4 | 6.2 | ±4 | **FAIL** | no | research ref. estimate |
-| full_twist | joint strength ratio | 0.86 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
-| double_full | twists in flight (rev) | 1.99 | 2 | ±0.1 | pass | yes | definition |
-| double_full | peak tilt angle (deg) | 19.7 | 12.4 | ±5 | **FAIL** | no | research ref. estimate |
-| double_full | joint strength ratio | 1.41 | 0.7 | ±0.7 | **FAIL** | no | limits (guess); <= 1.4 allows eccentric |
+| full_twist | twists in flight (rev) | 0.942 | 1 | ±0.08 | pass | yes | definition |
+| full_twist | peak tilt angle (deg) | 15.3 | 6.2 | ±4 | **FAIL** | no | research ref. estimate |
+| full_twist | lands on the mat (autopilot spotting), 1 = yes | 1 | 1 | ±0.5 | pass | no | simulation outcome |
+| full_twist | joint strength ratio | 0.855 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
+| double_full | twists in flight (rev) | 2.04 | 2 | ±0.1 | pass | yes | definition |
+| double_full | peak tilt angle (deg) | 21.5 | 12.4 | ±5 | **FAIL** | no | research ref. estimate |
+| double_full | lands on the mat (autopilot spotting), 1 = yes | 1 | 1 | ±0.5 | pass | no | simulation outcome |
+| double_full | joint strength ratio | 1.32 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
 | back_tuck | takeoff vertical velocity (m/s) | 3.83 | 3.6 | ±0.5 | pass | yes | research ref. estimate (guess) |
-| back_tuck | somersault in flight (rev) | 1.05 | 1 | ±0.12 | pass | no | definition |
-| back_tuck | joint strength ratio | 0.959 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
+| back_tuck | lands on the mat (autopilot spotting), 1 = yes | 1 | 1 | ±0.5 | pass | no | simulation outcome |
+| back_tuck | somersault in flight (rev) | 0.973 | 1 | ±0.12 | pass | no | definition |
+| back_tuck | joint strength ratio | 0.919 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
 
-15/24 within tolerance; independent checks: 7/13.
+21/30 within tolerance; independent checks: 13/19.
 
 ## Passes (autopilot)
 
@@ -79,12 +85,12 @@ Each skill starts from a measured touchdown state (Yeadon & King 2002) and runs 
 |---|---|---|
 | round_off, back_handspring, back_layout | failed in element 3 (back_layout): fell on the seat/back | - |
 | round_off, back_handspring, back_tuck | failed in element 3 (back_tuck): fell on the seat/back | - |
-| round_off, back_handspring, full_twist | failed in element 4 (landing): bounced off on landing | - |
-| round_off, back_handspring, double_full | failed in element 4 (landing): bounced off on landing | - |
+| round_off, back_handspring, full_twist | failed in element 3 (full_twist): fell on the seat/back | - |
+| round_off, back_handspring, double_full | failed in element 3 (double_full): fell on the seat/back | - |
 | round_off, back_handspring, double_back_tuck | failed in element 3 (double_back_tuck): fell on the seat/back | - |
-| round_off, back_handspring, whip, back_layout | failed in element 3 (whip): landed on hands | - |
-| round_off, back_handspring, back_handspring, back_handspring, whip, back_handspring, back_handspring, double_back_tuck | failed in element 3 (back_handspring): landed on feet without hand support | - |
-| round_off, back_handspring, whip, whip, whip, back_handspring, back_handspring, back_layout | failed in element 3 (whip): landed on hands | - |
+| round_off, back_handspring, whip, back_layout | failed in element 4 (back_layout): head hit the floor | - |
+| round_off, back_handspring, back_handspring, back_handspring, whip, back_handspring, back_handspring, double_back_tuck | failed in element 3 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, whip, whip, whip, back_handspring, back_handspring, back_layout | failed in element 4 (whip): head hit the floor | - |
 
 ## How to read this
 

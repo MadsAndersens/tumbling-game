@@ -1,0 +1,50 @@
+// Renderer: gym hall, rod floor track, landing mat, skinned gymnast, lighting.
+#pragma once
+#include <string>
+#include <vector>
+#include "figure_mesh.hpp"
+#include "game.hpp"
+#include "gfx.hpp"
+#include "tumble_figure/bone_pose.hpp"
+
+struct Camera {
+    gfx::V3 eye{0, 8, 1.6}, at{0, 0, 1.1};
+    float fovy = 0.6f;
+};
+
+struct Layout {
+    // Track geometry along x (physics frame), top surface at z = 0.
+    float trackEnd = 0.35f;       // x where the track meets the landing mat
+    float trackLen = 25.f;        // FIG: 25 m x 2 m
+    float runUp = 10.f;           // FIG: 10 m run-up
+    float matLen = 6.f, matWid = 3.f, matThick = 0.3f;   // FIG landing area 6 x 3 x 0.3 m
+    float platform = 0.3f;        // height of the track above the hall floor [FIG max 0.3]
+};
+
+class Renderer {
+public:
+    bool init(std::string* err);
+    void resize(int w, int h);
+    // Draw a frame for sample s seen from camera c into the default framebuffer.
+    void draw(const Sample& s, const Camera& c);
+    int width() const { return w_; }
+    int height() const { return h_; }
+    Layout layout;
+    void setLayout(const Layout& l) { layout = l; buildEnvironment(); }
+    // Read the default framebuffer (RGB, bottom-up).
+    std::vector<unsigned char> readPixels() const;
+
+private:
+    void buildEnvironment();
+    void setFrameUniforms(GLuint prog, const Sample& s, const Camera& c, const gfx::M4& vp, const gfx::M4& lightVP);
+    tumble::Body body_;
+    tumble_figure::BindFrames bind_;
+    FigureMesh figure_;
+    struct Piece { gfx::Mesh mesh; int material; float roughness; };
+    std::vector<Piece> env_;
+    GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, postProg_ = 0, skyProg_ = 0;
+    gfx::Target hdr_, resolve_, shadow_;
+    GLuint fsVao_ = 0;
+    int w_ = 0, h_ = 0;
+    std::array<gfx::M4, tumble_figure::kNumBones> bones_;
+};
