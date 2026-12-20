@@ -47,6 +47,11 @@ struct SkillReport {
     double vLandHoriz = 0;       // horizontal COM speed at landing (+ = direction of travel)
     double leanLand = 0;         // pelvis lean at landing (rad, same convention as startLean)
     double omegaLand = 0;        // pelvis somersault angular velocity at landing (rad/s, as startOmega)
+    double yawLand = 0;          // heading error at landing: pelvis lateral axis vs facing back down the track (deg)
+    double twistRateLand = 0;    // angular velocity about the long axis at landing (rad/s)
+    double rollLand = 0;
+    double comLand = 0;          // COM height at landing (m)
+    double legLand = 0;          // feet relative to the hips at landing: angle of hip->ankle line from vertical, + = feet ahead in +x (deg)         // long axis tipped sideways out of the x-z plane at landing (deg)
     double trunkAngleLand = 0;   // trunk angle from vertical at landing (deg, + = leaning back relative to travel)
     bool landedOnFeet = true;
     double facingLand = 0;       // heading of the pelvis front at landing (deg; 0 = +x, 180 = -x)
@@ -101,6 +106,7 @@ private:
     void onFeetTouchdown();
     void onTakeoff();
     void onHandTouchdown();
+    Vec3 steerTorque(const Kinematics& k, const std::vector<Vec3>& F, bool twisting, double contactTwist) const;
     void onHandTakeoff();
     void flightUpdate();
     void beginSkill(int idx);
@@ -145,6 +151,7 @@ private:
     bool absorbed_ = false;
     double holdKnee_ = 0, holdHip_ = 0, holdAnkle_ = 0, holdArms_ = 0;
     bool yawTorqueOn_ = false;
+    bool snapPending_ = false;
     double yawTarget_ = 0;
     double yawStart_ = 0;
 };

@@ -93,6 +93,10 @@ Params defaultParams(SkillId id) {
     // where landing-only simulations stick (see tools/validation_notes.md).
     p.insert({"spot", 1.0});
     p.insert({"landH", 100.0});
+    p.insert({"steerKp", 900.0});   // steering in support: PD on heading/roll [GUESS, ~30 rad/s bandwidth]
+    p.insert({"steerKd", 60.0});
+    p.insert({"roKp", 900.0});      // round-off: heading feedback on the hands [GUESS]
+    p.insert({"roKd", 60.0});
     return p;
 }
 
@@ -108,7 +112,8 @@ Params defaultTechnique(SkillId id) {
         case SkillId::BackHandspring:
             return {{"kneeAbs", 0.45}, {"tExt", 0.03}, {"extTime", 0.07}, {"hipExt", -0.35}, {"archSpine", -0.55},
                     {"armSwing", 3.4}, {"armTime", 0.12}, {"snapHip", 0.5}, {"snapTime", 0.10},
-                    {"shoulderPush", 0.0}, {"landHip", 0.35}, {"landKnee", 0.2}, {"landShoulder", 1.6}};
+                    {"shoulderPush", 0.0}, {"landHip", 0.35}, {"landKnee", 0.2}, {"landShoulder", 1.6},
+                    {"snapFb", 1.0}, {"snapX", 0.0}, {"pushK", 0.0}};
         case SkillId::Whip:
             return {{"kneeAbs", 0.4}, {"tExt", 0.03}, {"extTime", 0.07}, {"hipExt", -0.4}, {"archSpine", -0.6},
                     {"armSwing", 3.3}, {"armTime", 0.11}, {"snapAngle", 3.6}, {"snapHip", 0.45}, {"snapTime", 0.12},
@@ -174,6 +179,25 @@ double PassController::p(const char* key) const {
     return it->second;
 }
 
+namespace {
+void traceEvent(const Simulator& sim, const char* what, const char* skill, bool rollout) {
+    static const bool on = std::getenv("TUMBLE_TRACE") || std::getenv("TUMBLE_TRACE2");
+    if (!on || rollout) return;
+    const auto k = sim.kinematics();
+    const auto& st = sim.state();
+    const Vec3 ly = k.R[Pelvis].col(1), z = k.R[Pelvis].col(2);
+    const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
+    const Vec3 hip = (k.origin[ThighL] + k.origin[ThighR]) * 0.5, ank = (k.origin[FootL] + k.origin[FootR]) * 0.5;
+    const Vec3 hd = k.origin[Head] - k.origin[Pelvis];
+    std::fprintf(stderr, "leg=%4.0f trunk=%4.0f hipflex=%4.0f ", deg(std::atan2(ank.x - hip.x, hip.z - ank.z)), deg(std::atan2(hd.x, hd.z)),
+                 deg(sim.jointAngle(HipL, 0)));
+    std::fprintf(stderr, "EV %-14s %-16s t=%.3f v=(%.2f %.2f %.2f) L=(%.1f %.1f %.1f) wtw=%.1f yaw=%.0f roll=%.0f lean=%.2f com=%.2f\n",
+                 what, skill, st.t, st.vcom.x, st.vcom.y, st.vcom.z, st.L.x, st.L.y, st.L.z,
+                 dot(k.omegaRoot, ax), std::atan2(ly.x, -ly.y) * 57.2958, std::asin(std::clamp(ax.y, -1.0, 1.0)) * 57.2958,
+                 std::atan2(z.x, z.z), st.com.z);
+}
+}  // namespace
+
 void PassController::reset(double approachSpeed) {
     reports_.clear();
     loads_.reset();
@@ -217,6 +241,15 @@ void PassController::reset(double approachSpeed) {
         // the first skill; used for isolated tests and tuning).
         Pose st = pass_[0] == SkillId::Landing ? makePose(0.15, 1.6, p("tdHip"), p("tdKnee"), 0.3)   // landing tests
                                                 : entryPose();
+        // Optional start shape (e.g. the piked, chest-down round-off snap-down
+        // landing measured from competition video): hip/knee flexion, arms.
+        {
+            const auto& pr = params_[0];
+            auto has = [&](const char* k) { return pr.find(k) != pr.end(); };
+            if (has("startHip")) for (int h : {HipL, HipR}) st[h] = {pr.at("startHip"), 0, 0};
+            if (has("startKnee")) for (int kk : {KneeL, KneeR}) st[kk] = {pr.at("startKnee"), 0, 0};
+            if (has("startArms")) setBoth(st, ShoulderL, ShoulderR, {pr.at("startArms"), 0.1, 0});
+        }
         sim_->motor() = MotorProgram(st, 0);
         Quat q = Quat::fromAxisAngle({0, 1, 0}, p("startLean")) * Quat::fromAxisAngle({0, 0, 1}, kPi);
         sim_->placeOnGround(0, q, {approachSpeed, 0, p("startVz")}, {0, p("startOmega"), 0});
@@ -269,6 +302,7 @@ void PassController::beginSkill(int idx) {
 }
 
 void PassController::onFeetTouchdown() {
+    traceEvent(*sim_, "feet-down", skillName(id()), inRollout_);
     if (adaptive && autopilot && !inRollout_) adaptContact(false);
     auto& m = sim_->motor();
     const double t = sim_->state().t;
@@ -305,11 +339,11 @@ void PassController::onFeetTouchdown() {
                 // (mu * N * 0.08 m effective lever) and by contactTwist (N m).
                 const double tq = p("contactTwist");
                 sim_->extTorque = [this, tq](const State&, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
-                    double N = 0;
-                    for (const auto& f : F) N += f.z;
-                    const double lim = sim_->track().mu * N * 0.08;
-                    const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
-                    return ax * std::clamp(tq, -lim, lim);
+                    return steerTorque(k, F, true, tq);
+                };
+            } else {
+                sim_->extTorque = [this](const State&, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
+                    return steerTorque(k, F, false, 0.0);
                 };
             }
             break;
@@ -335,6 +369,7 @@ void PassController::onFeetTouchdown() {
 }
 
 void PassController::onTakeoff() {
+    traceEvent(*sim_, "feet-off", skillName(id()), inRollout_);
     spotHave_ = false;
     auto& m = sim_->motor();
     const double t = sim_->state().t;
@@ -396,7 +431,63 @@ void PassController::onTakeoff() {
     if (pass_[cur_ + 1] == SkillId::Landing) sim_->setOnLandingMat(true);
 }
 
+Vec3 PassController::steerTorque(const Kinematics& k, const std::vector<Vec3>& F, bool twisting, double contactTwist) const {
+    // Steering in support [APPROXIMATION]. A tumbler keeps the pass straight
+    // by turning the hips/shoulders against the floor and pushing harder with
+    // one foot or hand. That is modelled as a torque on the body, PD on the
+    // heading (twist about the long axis, so the body faces back down the
+    // track) and on the roll (long axis tipped out of the sagittal plane),
+    // limited by what the contacts can transmit: twist <= mu N r, roll <= N r,
+    // with r = 0.15 m for the hands (shoulder-width placement) and 0.08 m for
+    // the feet (half foot width). Zero in flight (N = 0). Only with the
+    // autopilot; a skill with contact twist keeps its own twist torque.
+    if (!autopilot) {
+        if (!twisting) return {};
+    }
+    const auto& cps = sim_->body().contacts();
+    double Nh = 0, Nf = 0;
+    for (size_t j = 0; j < F.size() && j < cps.size(); ++j) {
+        if (F[j].z <= 0) continue;
+        if (isHand(cps[j].seg)) Nh += F[j].z; else Nf += F[j].z;
+    }
+    const double N = Nh + Nf;
+    if (N <= 0) return {};
+    const double r = (Nh * 0.15 + Nf * 0.08) / N;
+    const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
+    const Vec3 w = k.omegaRoot;
+    Vec3 tau;
+    // twist: pelvis lateral axis toward -y (facing back down the track)
+    double twistTau = twisting ? contactTwist : 0.0;
+    if (!twisting && autopilot) {
+        const Vec3 ly = k.R[Pelvis].col(1);
+        Vec3 ld = Vec3{0, -1, 0} - ax * dot(Vec3{0, -1, 0}, ax);
+        if (norm(ld) > 0.2) {
+            ld = normalized(ld);
+            const double e = std::atan2(dot(cross(ly, ld), ax), dot(ly, ld));
+            const double I = dot(ax, k.inertia * ax);
+            twistTau = I * (p("steerKp") * e - p("steerKd") * dot(w, ax));
+        }
+    }
+    const double tLim = sim_->track().mu * N * r;
+    tau += ax * std::clamp(twistTau, -tLim, tLim);
+    // roll: bring the long axis back into the x-z plane (not for twisting
+    // takeoffs, whose contact twist deliberately tilts the body)
+    if (autopilot && !twisting) {
+        Vec3 u = cross(ax, Vec3{0, 1, 0});
+        if (norm(u) > 0.2) {
+            u = normalized(u);
+            const double e = std::asin(std::clamp(ax.y, -1.0, 1.0));
+            const double I = dot(u, k.inertia * u);
+            const double rollTau = -I * (p("steerKp") * e + p("steerKd") * dot(w, u));
+            const double rLim = N * r;
+            tau += u * std::clamp(rollTau, -rLim, rLim);
+        }
+    }
+    return tau;
+}
+
 void PassController::onHandTouchdown() {
+    traceEvent(*sim_, "hands-down", skillName(id()), inRollout_);
     if (adaptive && autopilot && !inRollout_) adaptContact(true);
     auto& m = sim_->motor();
     const double t = sim_->state().t;
@@ -414,10 +505,22 @@ void PassController::onHandTouchdown() {
     snap[Lumbar] = {0.15, 0, 0};
     snap[Thoracic] = {0.1, 0, 0};
     snap[Neck] = {0.0, 0, 0};
-    m.moveTo(snap, t, p("snapTime"), &kLegs);
-    m.moveTo(snap, t, p("snapTime"), &kSpine);
+    // Handspring with feedback (autopilot): the snap starts when the hips
+    // pass over the hands (COM snapX m beyond the hand midpoint in the
+    // direction of travel), so a fast or slow arrival on the hands is
+    // answered with an early or late snap; see step(). Otherwise it starts
+    // at touchdown as before.
+    snapPending_ = id() == SkillId::BackHandspring && autopilot && p("snapFb") > 0;
+    if (!snapPending_) {
+        m.moveTo(snap, t, p("snapTime"), &kLegs);
+        m.moveTo(snap, t, p("snapTime"), &kSpine);
+    }
     // Shoulders: during support the arms are kept near vertical under the
     // shoulders (reactive technique, see step()), offset by shoulderPush.
+    if (id() != SkillId::RoundOff && autopilot)
+        sim_->extTorque = [this](const State&, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
+            return steerTorque(k, F, false, 0.0);
+        };
     if (id() == SkillId::RoundOff) {
         // Legs join and the body makes its half turn over the hands. The turn is
         // produced by a yaw torque from the hands, limited by friction
@@ -429,23 +532,26 @@ void PassController::onHandTouchdown() {
             yawTarget_ = psi_ + kPi;
             const double halfTurnTime = p("halfTurnTime");
             const double tauMax = p("yawTorqueMax");
-            sim_->extTorque = [this, halfTurnTime, tauMax, t0, entryTwist](const State& s, const Kinematics& k,
-                                                                                       const std::vector<Vec3>& F) -> Vec3 {
+            // Feedback on the heading (pelvis lateral axis toward -y, i.e.
+            // facing back down the track) and on the twist rate: the hands
+            // finish the half turn and brake it, limited by friction
+            // (support points ~0.3 m apart: torque <= mu N 0.15) and yawTorqueMax.
+            (void)halfTurnTime; (void)t0; (void)entryTwist;
+            const double kp = p("roKp"), kd = p("roKd");
+            sim_->extTorque = [this, tauMax, kp, kd](const State&, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
                 if (!yawTorqueOn_) return {};
                 const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
-                // desired twist rate profile: smooth half turn over halfTurnTime
-                const double u = std::clamp((s.t - t0) / halfTurnTime, 0.0, 1.0);
-                const double rem = kPi - entryTwist;
-                const double target = yawStart_ + rem * (3 * u * u - 2 * u * u * u);
-                const double rateTarget = (s.t - t0) < halfTurnTime ? rem * (6 * u - 6 * u * u) / halfTurnTime : 0;
+                const Vec3 ly = k.R[Pelvis].col(1);
+                Vec3 ld = Vec3{0, -1, 0} - ax * dot(Vec3{0, -1, 0}, ax);
+                if (norm(ld) < 0.2) return {};
+                ld = normalized(ld);
+                const double e = std::atan2(dot(cross(ly, ld), ax), dot(ly, ld));
                 const double Izz = dot(ax, k.inertia * ax);
-                double tau = Izz * (400 * (target - psi_) + 40 * (rateTarget - dot(k.omegaRoot, ax)));
-                // friction limit: support points ~0.3 m apart, torque <= mu * N * 0.15
+                double tau = Izz * (kp * e - kd * dot(k.omegaRoot, ax));
                 double N = 0;
                 for (const auto& f : F) N += f.z;
                 const double lim = std::min(tauMax, sim_->track().mu * N * 0.15);
-                tau = std::clamp(tau, -lim, lim);
-                return ax * tau;
+                return ax * std::clamp(tau, -lim, lim);
             };
         // legs join overhead into an arch, then snap down (hip flexion, hollow)
         Pose join = m.pose(t);
@@ -464,6 +570,7 @@ void PassController::onHandTouchdown() {
 }
 
 void PassController::onHandTakeoff() {
+    traceEvent(*sim_, "hands-off", skillName(id()), inRollout_);
     for (int sh : {ShoulderL, ShoulderR}) sim_->setJointFree(sh, false);
     auto& m = sim_->motor();
     const double t = sim_->state().t;
@@ -639,6 +746,8 @@ void PassController::step(double dt) {
         fz += cs[j].force.z;
     }
     if (feet || hands) tLastContact_ = t;
+    if (!inRollout_ && std::getenv("TUMBLE_TRACE2") && std::fmod(t + 1e-9, 0.01) < dt)
+        traceEvent(*sim_, feet ? (hands ? "tick F+H" : "tick F") : (hands ? "tick H" : "tick air"), skillName(id()), false);
     const double noContactFor = t - tLastContact_;
 
     // crash detection: head or pelvis hits the floor
@@ -698,6 +807,31 @@ void PassController::step(double dt) {
             const auto k = sim_->kinematics();
             const Mat3& Rt = k.R[Thorax];
             double f = std::atan2(-Rt(2, 0), Rt(2, 2)) + p("shoulderPush");
+            if (id() == SkillId::BackHandspring && autopilot && p("snapFb") > 0) {
+                // Block: the shoulders push harder the faster the body still
+                // falls onto the hands (pushK rad per m/s of downward speed).
+                f += p("pushK") * std::min(0.0, sim_->state().vcom.z);
+                if (snapPending_) {
+                    const auto& cpl = sim_->body().contacts();
+                    const auto& csl = sim_->contacts();
+                    double hx = 0; int nh = 0;
+                    for (size_t j = 0; j < cpl.size(); ++j)
+                        if (isHand(cpl[j].seg) && csl[j].active) { hx += k.cp[j].x; ++nh; }
+                    if (nh) hx /= nh;
+                    if ((nh && sim_->state().com.x - hx > p("snapX")) || t - tPhase_ > 0.15) {
+                        snapPending_ = false;
+                        Pose snap = sim_->motor().pose(t);
+                        for (int h : {HipL, HipR}) snap[h] = {p("snapHip"), 0, 0};
+                        for (int kk : {KneeL, KneeR}) snap[kk] = {0.0, 0, 0};
+                        for (int a : {AnkleL, AnkleR}) snap[a] = {0.4, 0, 0};
+                        snap[Lumbar] = {0.15, 0, 0};
+                        snap[Thoracic] = {0.1, 0, 0};
+                        snap[Neck] = {0.0, 0, 0};
+                        sim_->motor().moveTo(snap, t, p("snapTime"), &kLegs);
+                        sim_->motor().moveTo(snap, t, p("snapTime"), &kSpine);
+                    }
+                }
+            }
             while (f < 0) f += 2 * kPi;
             while (f > 2 * kPi) f -= 2 * kPi;
             f = std::clamp(f, 0.3, 3.6);
@@ -736,6 +870,17 @@ void PassController::step(double dt) {
                     const Vec3 z = k.R[Pelvis].col(2);
                     r.leanLand = std::atan2(z.x, z.z);
                     r.omegaLand = k.omegaRoot.y;
+                    const Vec3 ly = k.R[Pelvis].col(1);
+                    const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
+                    r.yawLand = deg(std::atan2(ly.x, -ly.y));
+                    r.twistRateLand = dot(k.omegaRoot, ax);
+                    r.rollLand = deg(std::asin(std::clamp(ax.y, -1.0, 1.0)));
+                    {
+                        const Vec3 hip = (k.origin[ThighL] + k.origin[ThighR]) * 0.5;
+                        const Vec3 ank = (k.origin[FootL] + k.origin[FootR]) * 0.5;
+                        r.legLand = deg(std::atan2(ank.x - hip.x, hip.z - ank.z));
+                        r.comLand = sim_->state().com.z;
+                    }
                 }
                 const Vec3 a = k.origin[Head] - k.origin[Pelvis];
                 r.trunkAngleLand = deg(std::atan2(a.x, a.z));

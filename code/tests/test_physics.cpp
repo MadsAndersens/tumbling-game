@@ -265,9 +265,32 @@ static void testMuscles() {
     }
 }
 
+// Free (torque-driven) shoulders switched back to prescribed in flight, as at
+// hand takeoff: no jump in L or linear momentum (regression: the old motor
+// track was used by the bias-acceleration central difference).
+static void testFreeToPrescribed() {
+    Body b;
+    Simulator sim(b);
+    sim.motor() = MotorProgram(armsUpPose(), 0);
+    sim.place({0, 0, 3}, Quat::fromAxisAngle({0, 1, 0}, 2.5), {4, 0, 1}, {0, 9, 0});
+    for (int sh : {ShoulderL, ShoulderR}) sim.setJointFree(sh, true);
+    // the motor track drifts away from the free joint, as in hand support
+    sim.motor().moveDof(ShoulderL, 0, 0.5, 0.0, 0.05);
+    sim.motor().moveDof(ShoulderR, 0, 0.5, 0.0, 0.05);
+    for (int i = 0; i < 250; ++i) sim.step(4e-4);
+    const Vec3 L0 = sim.state().L, v0 = sim.state().vcom;
+    const double t0 = sim.state().t;
+    for (int sh : {ShoulderL, ShoulderR}) sim.setJointFree(sh, false);
+    for (int i = 0; i < 100; ++i) sim.step(4e-4);
+    const Vec3 vExp = v0 + Vec3{0, 0, -9.81} * (sim.state().t - t0);
+    near("free -> prescribed shoulders in flight: |dL| / |L|", norm(sim.state().L - L0) / norm(L0), 0.0, 1e-3);
+    near("free -> prescribed shoulders in flight: COM velocity jump (m/s)", norm(sim.state().vcom - vExp), 0.0, 1e-3);
+}
+
 int main() {
     testAnthropometrics();
     testFlightConservation();
+    testFreeToPrescribed();
     testRigidTorqueFree();
     testTuckSpinUp();
     testTrack();

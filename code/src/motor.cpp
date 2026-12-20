@@ -14,7 +14,9 @@ MotorProgram::MotorProgram(const Pose& initial, double t0) : dofs_(kNumSeg * 3) 
 void MotorProgram::eval(const Seg& s, double t, double& q, double& v) {
     if (s.T <= 0 || t >= s.t0 + s.T) { q = s.q1; v = 0; return; }
     double u = (t - s.t0) / s.T;
-    if (u <= 0) { q = s.q0; v = s.v0; return; }
+    // Before the start: extrapolate with the start rate, so central differences
+    // across a restart (free -> prescribed) see a smooth trajectory.
+    if (u <= 0) { q = s.q0 + s.v0 * (t - s.t0); v = s.v0; return; }
     // Cubic Hermite: p0=q0, m0=v0*T, p1=q1, m1=0
     double u2 = u * u, u3 = u2 * u;
     double h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2;
@@ -54,7 +56,10 @@ void MotorProgram::restartDof(int j, int c, double t, double q, double v, double
     const int idx = j * 3 + c;
     auto& list = dofs_[idx];
     const double target = list.back().q1;
-    while (list.size() > 1 && list.back().t0 > t) list.pop_back();
+    // The joint was not following this track (it was torque-driven), so the
+    // old transitions are discarded: evaluation just before t must not see
+    // them, or the bias accelerations get a spurious spike.
+    list.clear();
     const double T = std::max({duration, 1.5 * std::fabs(target - q) / limits.maxSpeed, 1e-3});
     list.push_back({t, T, q, v, target});
 }

@@ -16,6 +16,8 @@ PASS  flight: |L - L0| / |L0| (3D, joints moving, RK4 0.2 ms)        got  0.0001
 PASS  flight: COM follows the ballistic parabola over 1 s (m)        got  0.000100724  want            0
 PASS  kinematics: sum of segment momenta reproduces L (rel)          got            0  want            0
 PASS  kinematics: sum of segment momenta reproduces M v_com (rel)    got  4.37989e-17  want            0
+PASS  free -> prescribed shoulders in flight: |dL| / |L|             got  4.67215e-05  want            0
+PASS  free -> prescribed shoulders in flight: COM velocity jump (m/s) got  0.000134751  want            0
 PASS  torque-free body: relative energy drift over 4 s               got  2.67367e-05  want            0
 PASS  torque-free body: |L - L0| / |L0|                              got  3.26042e-09  want            0
 INFO  intermediate-axis check: min somersault rate over 4 s = 6.960 rad/s (start 7)
@@ -36,7 +38,7 @@ PASS  hard landing: knee torque within eccentric strength (N m)      got        
 PASS  ankle SEC: isometric torque settles at PD demand (N m)         got          150  want          150
 PASS  ankle SEC: fast stretch loads the tendon, torque stays below eccentric max (N m) got      396.116  want          490
 
-29 checks, 0 failures
+31 checks, 0 failures
 ```
 
 ## Skill-level comparison with published data
@@ -83,14 +85,14 @@ Each skill starts from a measured touchdown state (Yeadon & King 2002) and runs 
 
 | pass | result | landing |
 |---|---|---|
-| round_off, back_handspring, back_layout | failed in element 3 (back_layout): fell on the seat/back | - |
-| round_off, back_handspring, back_tuck | failed in element 3 (back_tuck): fell on the seat/back | - |
-| round_off, back_handspring, full_twist | failed in element 3 (full_twist): fell on the seat/back | - |
-| round_off, back_handspring, double_full | failed in element 3 (double_full): fell on the seat/back | - |
-| round_off, back_handspring, double_back_tuck | failed in element 3 (double_back_tuck): fell on the seat/back | - |
-| round_off, back_handspring, whip, back_layout | failed in element 4 (back_layout): head hit the floor | - |
-| round_off, back_handspring, back_handspring, back_handspring, whip, back_handspring, back_handspring, double_back_tuck | failed in element 3 (back_handspring): fell on the seat/back | - |
-| round_off, back_handspring, whip, whip, whip, back_handspring, back_handspring, back_layout | failed in element 4 (whip): head hit the floor | - |
+| round_off, back_handspring, back_layout | failed in element 2 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, back_tuck | failed in element 2 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, full_twist | failed in element 2 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, double_full | failed in element 2 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, double_back_tuck | failed in element 2 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, whip, back_layout | failed in element 2 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, back_handspring, back_handspring, whip, back_handspring, back_handspring, double_back_tuck | failed in element 2 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, whip, whip, whip, back_handspring, back_handspring, back_layout | failed in element 2 (back_handspring): fell on the seat/back | - |
 
 ## How to read this
 

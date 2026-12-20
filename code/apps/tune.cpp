@@ -35,6 +35,8 @@ static double field(const SkillReport& r, const std::string& f) {
     if (f == "Lx") return r.LTakeoff.x; if (f == "Lz") return r.LTakeoff.z;   // cartwheel / twist momentum
     if (f == "tdvx") return r.vLandHoriz; if (f == "tdvz") return r.vLandVert;
     if (f == "tdlean") return r.leanLand; if (f == "tdomega") return r.omegaLand;
+    if (f == "tdyaw") return r.yawLand; if (f == "tdtwist") return r.twistRateLand; if (f == "tdroll") return r.rollLand;
+    if (f == "tdleg") return r.legLand; if (f == "tdcom") return r.comLand;
     fprintf(stderr, "unknown field %s\n", f.c_str()); exit(2);
 }
 
