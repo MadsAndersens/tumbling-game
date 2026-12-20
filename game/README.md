@@ -95,13 +95,14 @@ down instead of jumping.
   24 bones from `tumble_figure::skinMatrices`. Skin has wrapped diffuse with a
   red subsurface tint; kit has a fabric sheen. Recorded at 240 Hz and drawn
   with slerped segment rotations, so playback at any speed is smooth.
-* **Skinning**: linear blend (LBS) by default. Dual-quaternion skinning is in
-  the shader too (`TUMBLE_DQ=body,clothes` sets the DQS share, e.g. `1,1`). In
-  an arched layout with the arms overhead the upper arm turns ~170 deg from the
-  thorax, and DQS then tears the singlet at the shoulder (adjacent vertices
-  pick opposite quaternion hemispheres) and lets the skin poke through the kit
-  when used on the body only. Comparison: `shots/skinning_dqs_vs_lbs.png`
-  (columns DQS all, DQS body only, 50/50, LBS).
+* **Skinning**: dual-quaternion (DQS). Each bone's dual quaternion is
+  flipped on the CPU to agree with its parent along the helper chain (thorax ->
+  shoulder helper -> upper arm -> elbow helper -> forearm, likewise for the
+  legs), so the shader blends without a per-vertex sign test; the glb only
+  blends chain neighbours (< 90 deg apart). Compared with linear blend it
+  keeps the shoulder and singlet full with the arms overhead and the hips and
+  knees full in the tuck: `shots/skinning_dqs_vs_lbs.png` (left DQS, right
+  LBS). `TUMBLE_DQ=0,0` switches back to linear blend (body,clothes shares).
 * **HUD**: takeoff, phase, held shape, assist level; after landing the
   element is named from the measured somersault and twist (e.g. 0.97 som,
   0.00 twist, tucked = "Back tuck").

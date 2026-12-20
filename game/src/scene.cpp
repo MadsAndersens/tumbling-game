@@ -253,14 +253,12 @@ uniform vec4 uDQ[48];       // per bone: real part (rotation quat xyzw), dual pa
 // volume loss of linear blend skinning (shoulders with arms overhead, tucks).
 void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
     ivec4 b = ivec4(j);
-    // hemisphere reference = the most weighted bone (a zero-weight entry can be any bone)
-    int m = 0;
-    for (int k = 1; k < 4; ++k) if (w[k] > w[m]) m = k;
-    vec4 r0 = uDQ[b[m] * 2];
+    // Hemispheres are made consistent per bone on the CPU (each bone agrees
+    // with its parent along the helper chain), so no per-vertex sign test.
     r = vec4(0.0); d = vec4(0.0);
     for (int k = 0; k < 4; ++k) {
         vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
-        float wk = w[k] * (dot(rk, r0) < 0.0 ? -1.0 : 1.0);   // shortest path
+        float wk = w[k];
         r += wk * rk; d += wk * dk;
     }
     float n = length(r);
@@ -323,14 +321,12 @@ uniform vec4 uDQ[48];       // per bone: real part (rotation quat xyzw), dual pa
 // volume loss of linear blend skinning (shoulders with arms overhead, tucks).
 void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
     ivec4 b = ivec4(j);
-    // hemisphere reference = the most weighted bone (a zero-weight entry can be any bone)
-    int m = 0;
-    for (int k = 1; k < 4; ++k) if (w[k] > w[m]) m = k;
-    vec4 r0 = uDQ[b[m] * 2];
+    // Hemispheres are made consistent per bone on the CPU (each bone agrees
+    // with its parent along the helper chain), so no per-vertex sign test.
     r = vec4(0.0); d = vec4(0.0);
     for (int k = 0; k < 4; ++k) {
         vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
-        float wk = w[k] * (dot(rk, r0) < 0.0 ? -1.0 : 1.0);   // shortest path
+        float wk = w[k];
         r += wk * rk; d += wk * dk;
     }
     float n = length(r);
@@ -607,6 +603,23 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         const float v[8] = {float(qx), float(qy), float(qz), float(qw), float(dx), float(dy), float(dz), float(dw)};
         std::memcpy(bones + i * 8, v, sizeof v);
     }
+    {
+        // Align every bone's dual quaternion with its parent's (parents first),
+        // walking pelvis -> spine, thorax -> shoulder helper -> upper arm ->
+        // elbow helper -> forearm -> hand, pelvis -> hip helper -> thigh -> knee
+        // helper -> shank -> foot. Adjacent bones on this chain are < 90 deg apart.
+        static const int parent[24] = {-1, 0, 1, 2, 16, 18, 5, 17, 19, 8, 20, 22, 11, 21, 23, 14,
+                                       2, 2, 4, 7, 0, 0, 10, 13};
+        static const int order[24] = {0, 1, 2, 3, 16, 17, 4, 7, 18, 19, 5, 8, 6, 9, 20, 21, 10, 13, 22, 23, 11, 14, 12, 15};
+        for (int i : order) {
+            const int p = parent[i];
+            if (p < 0) continue;
+            const float* a = bones + p * 8;
+            float* b = bones + i * 8;
+            if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.f)
+                for (int k = 0; k < 8; ++k) b[k] = -b[k];
+        }
+    }
 
     const float aspect = float(w_) / float(h_);
     const M4 view = lookAt(c.eye, c.at, {0, 0, 1});
@@ -682,7 +695,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         setF(skinProg_, "uInflate", 0.f);
         {
             static const char* env = std::getenv("TUMBLE_DQ");   // test override: "body,clothes" mix
-            float mb = 0.f, mc = 0.f;   // LBS by default: DQS tears the singlet at the shoulder with arms overhead (see README)
+            float mb = 1.f, mc = 1.f;   // dual quaternion skinning everywhere (TUMBLE_DQ=0,0 for linear blend)
             if (env) std::sscanf(env, "%f,%f", &mb, &mc);
             setF(skinProg_, "uDQMix", kind == 0 || kind == 4 ? mb : mc);
         }
