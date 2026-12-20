@@ -72,27 +72,27 @@ Each skill starts from a measured touchdown state (Yeadon & King 2002) and runs 
 | full_twist | joint strength ratio | 0.855 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
 | double_full | twists in flight (rev) | 2.04 | 2 | ±0.1 | pass | yes | definition |
 | double_full | peak tilt angle (deg) | 21.5 | 12.4 | ±5 | **FAIL** | no | research ref. estimate |
-| double_full | lands on the mat (autopilot spotting), 1 = yes | 1 | 1 | ±0.5 | pass | no | simulation outcome |
+| double_full | lands on the mat (autopilot spotting), 1 = yes | 0 | 1 | ±0.5 | **FAIL** | no | simulation outcome |
 | double_full | joint strength ratio | 1.32 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
 | back_tuck | takeoff vertical velocity (m/s) | 3.83 | 3.6 | ±0.5 | pass | yes | research ref. estimate (guess) |
 | back_tuck | lands on the mat (autopilot spotting), 1 = yes | 1 | 1 | ±0.5 | pass | no | simulation outcome |
 | back_tuck | somersault in flight (rev) | 0.973 | 1 | ±0.12 | pass | no | definition |
 | back_tuck | joint strength ratio | 0.919 | 0.7 | ±0.7 | pass | no | limits (guess); <= 1.4 allows eccentric |
 
-21/30 within tolerance; independent checks: 13/19.
+20/30 within tolerance; independent checks: 12/19.
 
 ## Passes (autopilot)
 
 | pass | result | landing |
 |---|---|---|
-| round_off, back_handspring, back_layout | failed in element 2 (back_handspring): fell on the seat/back | - |
-| round_off, back_handspring, back_tuck | failed in element 2 (back_handspring): fell on the seat/back | - |
-| round_off, back_handspring, full_twist | failed in element 2 (back_handspring): fell on the seat/back | - |
-| round_off, back_handspring, double_full | failed in element 2 (back_handspring): fell on the seat/back | - |
-| round_off, back_handspring, double_back_tuck | failed in element 2 (back_handspring): fell on the seat/back | - |
-| round_off, back_handspring, whip, back_layout | failed in element 2 (back_handspring): fell on the seat/back | - |
-| round_off, back_handspring, back_handspring, back_handspring, whip, back_handspring, back_handspring, double_back_tuck | failed in element 2 (back_handspring): fell on the seat/back | - |
-| round_off, back_handspring, whip, whip, whip, back_handspring, back_handspring, back_layout | failed in element 2 (back_handspring): fell on the seat/back | - |
+| round_off, back_handspring, back_layout | failed in element 3 (back_layout): landed on hands | - |
+| round_off, back_handspring, back_tuck | failed in element 3 (back_tuck): landed on hands | - |
+| round_off, back_handspring, full_twist | failed in element 3 (full_twist): head hit the floor | - |
+| round_off, back_handspring, double_full | failed in element 3 (double_full): head hit the floor | - |
+| round_off, back_handspring, double_back_tuck | failed in element 4 (landing): bounced off on landing | - |
+| round_off, back_handspring, whip, back_layout | failed in element 3 (whip): landed on hands | - |
+| round_off, back_handspring, back_handspring, back_handspring, whip, back_handspring, back_handspring, double_back_tuck | failed in element 6 (back_handspring): landed on feet without hand support | - |
+| round_off, back_handspring, whip, whip, whip, back_handspring, back_handspring, back_layout | failed in element 3 (whip): landed on hands | - |
 
 ## How to read this
 

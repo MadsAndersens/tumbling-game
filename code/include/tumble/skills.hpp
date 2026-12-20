@@ -115,7 +115,7 @@ private:
     void landingBalance();
     void footFlatten();
     void applyOpen(MotorProgram& m, double t, double arms = -1) const;
-    struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0; };
+    struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0;  double yaw = 0, roll = 0; };
     enum class Until { Takeoff, NextTouchdown };
     Rollout rollout(const Params& trial, bool hands, Until until) const;
     void adaptContact(bool hands);

@@ -36,6 +36,9 @@ On a Retina screen the framebuffer is sized in pixels, so the HUD scales with it
 ### Linux
 
 `sudo apt install cmake libglfw3-dev libgl1-mesa-dev` then the same commands.
+Install `libglfw3-dev`: CMake then uses the system GLFW. Without it CMake
+builds GLFW from source (X11 only), which needs the X11 headers:
+`sudo apt install libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev`.
 
 The figure mesh path is baked in at configure time (`../figure/out/gymnast.glb`).
 Override the engine/figure locations with `-DTUMBLE_CODE_DIR=... -DTUMBLE_FIGURE_DIR=...`.
@@ -103,6 +106,9 @@ down instead of jumping.
   keeps the shoulder and singlet full with the arms overhead and the hips and
   knees full in the tuck: `shots/skinning_dqs_vs_lbs.png` (left DQS, right
   LBS). `TUMBLE_DQ=0,0` switches back to linear blend (body,clothes shares).
+* **Landing verdict**: besides the engine's crash checks, the game calls it a
+  fall when the pass ends with the hips below 0.45 m or the trunk more than
+  55 deg from vertical (the engine can report a landing that later tips over).
 * **HUD**: takeoff, phase, held shape, assist level; after landing the
   element is named from the measured somersault and twist (e.g. 0.97 som,
   0.00 twist, tucked = "Back tuck").
@@ -113,9 +119,13 @@ down instead of jumping.
   chain past the back handspring yet, so free-play 8-element passes aren't
   possible. `LiveRun` will become a pass runner once the engine gets a
   runtime `chooseNext()` and `input()` outside flight.
-* **Each attempt starts just before the takeoff touchdown** (the engine's
-  standalone start), behind a short fade. A run-up animation comes with full
-  passes (the engine starts those at the round-off hand contact).
+* **Passes that start with a round-off get an animated run-up** (`src/leadin.cpp`):
+  stand, sprint (stride and arm swing scale with speed), hurdle with arms
+  swinging overhead, left-leg lunge, then a 0.25 s joint-space blend into the
+  engine's round-off start pose, arriving with its start velocity (5 m/s).
+  This part is animation, not physics. Single-salto attempts still start
+  just before the takeoff touchdown, (the engine's
+  behind a short fade.
 * **Adaptive look-ahead is off** in live play (1-3 s of CPU per contact). Demos
   (1-8) are simulated with it in the background, then played back.
 * With **Elite** assist almost every landing fails (bounces off or sits down):

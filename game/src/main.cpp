@@ -29,7 +29,7 @@ struct Options {
     int width = 1600, height = 900;
     std::string shotsDir;              // non-empty: headless capture mode
     double fps = 30;
-    double from = 0, to = -1;
+    double from = -1e9, to = -1;
     std::vector<SkillId> demo;
     bool live = false;
     std::string takeoff = "none";      // keys held at Space in --live capture
@@ -222,6 +222,7 @@ struct App {
                     if (t - resultAt > 1.2) {
                         lastTimeline = live->timeline();
                         lastOutcome = live->outcome();
+                        judgeFinalPosture(lastTimeline, lastOutcome);
                         state = State::Result;
                     }
                 }
@@ -288,7 +289,7 @@ struct App {
             float wmax = 0;
             for (auto& l : lines) wmax = std::max(wmax, hud.textWidth(l, s));
             const float ph = (lines.size() * 12 + 10) * s;
-            const float px = (W - wmax) / 2 - 10 * s, py = H - ph - 60 * s;
+            const float px = (W - wmax) / 2 - 10 * s, py = 14 * s;   // top: keeps the landing visible
             hud.panel(px, py, wmax + 20 * s, ph, 0.02f, 0.03f, 0.06f, 0.6f);
             for (size_t i = 0; i < lines.size(); ++i) {
                 const bool last = i + 1 == lines.size();
@@ -352,7 +353,8 @@ int capture(App& app) {
         if (ks) ev.insert(ev.begin(), {Key::Shift, true, 0});
         std::sort(ev.begin(), ev.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
         while (!run.done() && run.time() < 8.0) run.advance(run.time() + 0.1, ev, 1e9);
-        tl = run.timeline(); out = run.outcome(); label = pretty(tk) + " takeoff";
+        tl = run.timeline(); out = run.outcome();
+        judgeFinalPosture(tl, out); label = pretty(tk) + " takeoff";
     }
     std::printf("%s: %s\n", label.c_str(), out.crashed ? ("FALL: " + out.reason).c_str() : (out.stuck ? "stuck" : "landed"));
     for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f flight %.2f vz %.2f\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.flight, e.vz);

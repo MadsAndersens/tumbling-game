@@ -1011,6 +1011,10 @@ PassController::Rollout PassController::rollout(const Params& trial, bool hands,
             r.Ly = s2.state().L.y;
             r.lean = std::atan2(z.x, z.z);
             r.omega = k.omegaRoot.y;
+            const Vec3 ly = k.R[Pelvis].col(1);
+            const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
+            r.yaw = deg(std::atan2(ly.x, -ly.y));
+            r.roll = deg(std::asin(std::clamp(ax.y, -1.0, 1.0)));
             return r;
         }
     }
@@ -1057,7 +1061,9 @@ void PassController::adaptContact(bool hands) {
         }
         const double a = (r.v.x - np.at("startSpeed")) / 0.4, b = (r.v.z - np.at("startVz")) / 0.6;
         const double c = (r.lean - np.at("startLean")) / 0.15, d = (r.omega - np.at("startOmega")) / 2.5;
-        return a * a + b * b + c * c + d * d;
+        // stay square to the track: heading and sideways tilt at the next touchdown
+        const double e = r.yaw / 8.0, f = r.roll / 5.0, g = r.v.y / 0.3;
+        return a * a + b * b + c * c + d * d + e * e + f * f + g * g;
     };
     const Until until = linking ? Until::NextTouchdown : Until::Takeoff;
     Params best = params_[cur_];

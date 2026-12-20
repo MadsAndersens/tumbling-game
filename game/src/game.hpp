@@ -113,6 +113,9 @@ private:
 
 // Keys held when Space is pressed choose the takeoff (controls doc).
 tumble::SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, bool ctrl);
+// Judge the end of the timeline: a body lying down or sitting is a fall even
+// if the engine reports a landing.
+void judgeFinalPosture(const Timeline& tl, PassOutcome& o);
 std::string classify(const tumble::SkillReport& r, bool tucked, bool piked);
 Sample sampleFrom(const tumble::Simulator& sim, int skill);
 // Standing pose sample (idle).

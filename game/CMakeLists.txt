@@ -20,6 +20,7 @@ if(NOT glfw3_FOUND)
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)   # X11 only: no wayland-scanner needed
   FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4)
   FetchContent_MakeAvailable(glfw)
 endif()
@@ -27,7 +28,7 @@ find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
 
 add_executable(tumbling_game
-  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/scene.cpp src/game.cpp src/hud.cpp
+  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/scene.cpp src/game.cpp src/hud.cpp src/leadin.cpp
   third_party/glad/src/gl.c src/third_party_impl.cpp)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads)

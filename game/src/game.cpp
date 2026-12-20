@@ -1,7 +1,10 @@
 #include "game.hpp"
+#include "leadin.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <algorithm>
 
 using namespace tumble;
 
@@ -89,6 +92,20 @@ SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, bool ctrl) {
     if (left) return ctrl ? SkillId::DoubleBackTuck : SkillId::BackTuck;
     if (shift) return ctrl ? SkillId::DoubleFull : SkillId::FullTwist;
     return SkillId::BackLayout;
+}
+
+void judgeFinalPosture(const Timeline& tl, PassOutcome& o) {
+    if (tl.s.empty() || o.crashed) return;
+    const Sample& e = tl.s.back();
+    const Vec3 ax = e.o[Head] - e.o[Pelvis];
+    const double up = ax.z / std::max(1e-9, std::sqrt(ax.x * ax.x + ax.y * ax.y + ax.z * ax.z));
+    // trunk more than 55 deg from vertical, or hips below 0.45 m (sitting/kneeling)
+    if (std::getenv("TUMBLE_DEBUG")) std::fprintf(stderr, "final posture: pelvis z %.2f, trunk %.0f deg from vertical\n", e.o[Pelvis].z, std::acos(std::clamp(up, -1.0, 1.0)) * 180 / kPi);
+    if (up < std::cos(55 * kPi / 180) || e.o[Pelvis].z < 0.45) {
+        o.crashed = true;
+        o.stuck = false;
+        o.reason = e.o[Pelvis].z < 0.45 ? "sat down after landing" : "fell over after landing";
+    }
 }
 
 std::string classify(const SkillReport& r, bool tucked, bool piked) {
@@ -309,8 +326,10 @@ DemoRun::DemoRun(std::vector<SkillId> pass, bool adaptive) {
         Simulator sim(body);
         PassController pc(sim, pass);
         pc.adaptive = adaptive;
-        pc.reset(pass[0] == SkillId::RoundOff ? 6.5 : defaultParams(pass[0]).at("startSpeed"));
+        pc.reset(pass[0] == SkillId::RoundOff ? 5.0 : defaultParams(pass[0]).at("startSpeed"));
         Timeline tl;
+        // A pass starts at the round-off hand contact: animate the run-up first.
+        if (pass[0] == SkillId::RoundOff) tl.s = makeRunUp(runUpStartFrom(sim));
         double next = 0;
         while (!pc.finished() && sim.time() < 12.0) {
             if (sim.time() >= next) { tl.s.push_back(sampleFrom(sim, pc.currentSkill())); next = sim.time() + kRecordDt; }
@@ -330,6 +349,7 @@ DemoRun::DemoRun(std::vector<SkillId> pass, bool adaptive) {
             e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet;
             o.elements.push_back(e);
         }
+        judgeFinalPosture(tl, o);
         tl_ = std::move(tl);
         out_ = o;
         ready_ = true;

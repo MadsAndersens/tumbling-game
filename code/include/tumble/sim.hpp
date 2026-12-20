@@ -31,10 +31,14 @@ struct TrackParams {
     double kSole = 2.0e5;      // N/m per foot point: heel pad / forefoot soft tissue [GUESS]
     double dampRamp = 0.01;    // m: damping ramps in over the first cm of depression
     double mu = 1.0;           // friction coefficient bare feet/hands on carpet [GUESS]
-    // Hands: one point per hand; stiffness and damping per hand include the
-    // compliance of arms and shoulders. [GUESS, tuned for plausible hand contact]
-    double kHand = 22500;      // N/m per hand
-    double cHand = 1500;       // N s/m per hand
+    // Hands: one point per hand on the same sprung track. Per hand: half the
+    // track's vertical stiffness (Yeadon & King 2002; the track rebounds under
+    // the hands as under the feet) and light damping. The old near-critically
+    // damped 22.5 kN/m let the hands sink 15-19 cm and gave no repulsion
+    // (visual QA, 2026-12-20). [Track values sourced; sharing between hands
+    // and the small extra arm/wrist compliance are GUESSES]
+    double kHand = 37764;      // N/m per hand (75528 / 2)
+    double cHand = 150;        // N s/m per hand
     // Landing mat (FIG: 0.3 m thick landing area at the end of the track).
     // [GUESS: soft, heavily damped; typical of 20-30 cm gymnastics landing mats]
     double kMat = 30000;       // N/m (lumped, feet)
