@@ -1,0 +1,125 @@
+"""Fit the MakeHuman base mesh (CC0) to the physics skeleton's bind pose.
+
+Each MakeHuman vertex is attached to the bones it is near (MakeHuman joint
+positions define the bones). Every bone gets an affine map from its MakeHuman
+frame to the physics bind frame: rotation (axis and a secondary direction:
+elbow/knee bend direction, thumb, foot), stretch along the bone to the physics
+segment length, and a girth factor across it. Vertices take the weighted blend
+of their bones' maps. The girth factors are later calibrated so that each
+segment's mass (volume x density) equals de Leva's.
+"""
+import numpy as np
+import scipy.sparse as sp
+import makehuman as mh
+
+TRUNK = ["pelvis", "abdomen", "thorax", "head"]
+
+def unit(v): return v / np.linalg.norm(v)
+def perp(v, a): v = v - a * (v @ a); return unit(v)
+
+def mh_bones(J, Vtop_z):
+    """MakeHuman bone frames: name -> (origin, axis, secondary, length)."""
+    hips = 0.5 * (J["l-upper-leg"] + J["r-upper-leg"])
+    sh = 0.5 * (J["l-shoulder"] + J["r-shoulder"])
+    up = np.array([0, 0, 1.0]); fwd = np.array([1.0, 0, 0])
+    H = sh[2] - hips[2]
+    base = np.array([hips[0], 0, 0])
+    z = {"pelvis": hips[2], "abdomen": hips[2] + 0.291 * H, "thorax": hips[2] + 0.719 * H,
+         "head": hips[2] + 1.060 * H, "top": Vtop_z}
+    B = {}
+    order = TRUNK + ["top"]
+    for a, b in zip(order[:-1], order[1:]):
+        B[a] = (base + up * z[a], up, fwd, z[b] - z[a])
+    for s, side in (("l", 1), ("r", -1)):
+        S, E, W, T = J[f"{s}-shoulder"], J[f"{s}-elbow"], J[f"{s}-hand"], J[f"{s}-finger-3-4"]
+        au, af, ah = unit(E - S), unit(W - E), unit(T - W)
+        bend = perp(af, au)                           # elbow bends toward the front
+        B[f"upperarm_{s}"] = (S, au, bend, np.linalg.norm(E - S))
+        B[f"forearm_{s}"] = (E, af, perp(bend, af), np.linalg.norm(W - E))
+        thumb = perp(J[f"{s}-finger-1-3"] - W, ah)
+        B[f"hand_{s}"] = (W, ah, thumb, np.linalg.norm(T - W) * 1.08)   # finger-3-4 is the last joint, not the tip
+        Hp, K, A, Toe = J[f"{s}-upper-leg"], J[f"{s}-knee"], J[f"{s}-ankle"], J[f"{s}-foot-2"]
+        at, ak = unit(K - Hp), unit(A - K)
+        foot = unit(Toe - A)
+        B[f"thigh_{s}"] = (Hp, at, perp(foot, at), np.linalg.norm(K - Hp))
+        B[f"shank_{s}"] = (K, ak, perp(foot, ak), np.linalg.norm(A - K))
+        B[f"foot_{s}"] = (A, foot, perp(up, foot), np.linalg.norm(Toe - A))
+    return B
+
+def phys_bones(segs):
+    """Same frames for the physics bind pose."""
+    B = {}
+    for s in segs:
+        n, R, o = s["name"], s["R"], s["o"]
+        L = float(np.linalg.norm(s["distal"]))
+        side = -1 if n.endswith("_r") else 1
+        if n in TRUNK: B[n] = (o, R[:, 2], R[:, 0], L)
+        elif n.startswith("foot"): B[n] = (o, R[:, 0], R[:, 2], np.linalg.norm(s["distal"][:1]) + 0.058 * 0)
+        elif n.startswith("hand"): B[n] = (o, -R[:, 2], R[:, 1] * side, L)
+        else: B[n] = (o, -R[:, 2], R[:, 0], L)
+    # the foot "length" is ankle -> toe tip along x
+    for s in segs:
+        if s["name"].startswith("foot"):
+            o, a, sec, _ = B[s["name"]]; B[s["name"]] = (o, a, sec, float(s["distal"][0]))
+    return B
+
+def frame(axis, sec):
+    a = unit(axis); b = perp(sec, a); return np.c_[a, b, np.cross(a, b)]
+
+# Typical flesh radius round each bone (m): distances are measured to the
+# surface of a capsule, so the chest and lats belong to the thorax, not the arm.
+RADIUS = {"pelvis": 0.11, "abdomen": 0.10, "thorax": 0.11, "head": 0.075, "upperarm": 0.042, "forearm": 0.035,
+          "hand": 0.018, "thigh": 0.075, "shank": 0.045, "foot": 0.03}
+
+def attach(V, faces, Bm, names, parent, sigma=0.015, iters=6):
+    """Weights of each vertex on the bones: nearest bone and its neighbours, smoothed on the mesh."""
+    D = []
+    for n in names:
+        o, a, _, L = Bm[n]
+        t = np.clip((V - o) @ a, 0, L)
+        D.append(np.linalg.norm(V - o - np.outer(t, a), axis=1) - RADIUS[n.split("_")[0]])
+    D = np.stack(D, 1)
+    own = D.argmin(1)
+    nb = {i: {i} for i in range(len(names))}
+    for i, n in enumerate(names):
+        p = parent[i]
+        if p >= 0: nb[i].add(p); nb[p].add(i)
+    W = np.zeros_like(D)
+    for i in range(len(names)):
+        r = own == i; c = sorted(nb[i])
+        W[np.ix_(r, c)] = np.exp(-(D[np.ix_(r, c)] - D[r, i][:, None]) / sigma)
+    W /= W.sum(1, keepdims=True)
+    e = np.vstack([[f[k], f[(k + 1) % len(f)]] for f in faces for k in range(len(f))])
+    A = sp.coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(len(V), len(V))).tocsr()
+    A.data[:] = 1; A = A + sp.identity(len(V), format="csr"); deg = np.asarray(A.sum(1)).ravel()
+    for _ in range(iters): W = (A @ W) / deg[:, None]
+    return W
+
+def fit(segs, girth, muscle=0.7, weight=0.0):
+    """Returns fitted vertices (physics bind pose), triangle faces, eye centres, and the attach weights."""
+    V, faces, J, eyes = mh.build(muscle, weight)
+    used = np.array(sorted({i for f in faces for i in f}))
+    remap = -np.ones(len(V), int); remap[used] = np.arange(len(used))
+    faces = [[remap[i] for i in f] for f in faces]
+    V = V[used]
+    Bm = mh_bones(J, V[:, 2].max())
+    Bp = phys_bones(segs)
+    names = [s["name"] for s in segs]
+    parent = [s["parent"] for s in segs]
+    W = attach(V, faces, Bm, names, parent, sigma=0.006, iters=2)   # sharp: MakeHuman's bent elbows must not be blended away
+    out = np.zeros_like(V)
+    maps = {}
+    for i, n in enumerate(names):
+        om, am, sm, Lm = Bm[n]; op, ap, spp, Lp = Bp[n]
+        Fm, Fp = frame(am, sm), frame(ap, spp)
+        S = np.diag([Lp / Lm, girth[i], girth[i]])
+        M = Fp @ S @ Fm.T
+        maps[n] = (M, om, op)
+        out += W[:, i:i + 1] * ((V - om) @ M.T + op)
+    tris = np.array([t for f in faces for t in ([f[0], f[1], f[2]], [f[0], f[2], f[3]])] if True else [])
+    eye_c = {}
+    for s in "lr":
+        c = eyes[s].mean(0); r = 0.5 * (eyes[s].max(0) - eyes[s].min(0)).mean()
+        M, om, op = maps["head"]
+        eye_c[s] = (M @ (c - om) + op, r * np.cbrt(abs(np.linalg.det(M))))
+    return out, tris, eye_c, W

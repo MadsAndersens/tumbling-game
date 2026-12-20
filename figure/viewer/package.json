@@ -1,0 +1,6 @@
+{
+  "name": "gymnast-figure-preview",
+  "private": true,
+  "description": "Builds the self-contained three.js preview page for gymnast.glb",
+  "devDependencies": { "three": "^0.187.0", "esbuild": "^0.28.2", "puppeteer-core": "^26.3.0" }
+}

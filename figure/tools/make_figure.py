@@ -1,0 +1,709 @@
+"""Build the skinned gymnast mesh (glTF .glb) whose skeleton is the physics body.
+
+usage: python3 make_figure.py skeleton.json out.glb [--anim name=anim.json ...] [--report report.json] [--voxel 0.004]
+
+skeleton.json and anim.json come from build/export_rig. The mesh is an
+implicit surface (smooth union of swept ellipses, tools/shape.py), polygonised
+with marching cubes, smoothed and decimated, then skinned to the 16 bones.
+Each segment's girths are scaled so volume x tissue density = de Leva mass.
+"""
+import argparse, json, struct, sys, os
+import numpy as np
+from skimage.measure import marching_cubes
+import trimesh, fast_simplification
+
+sys.path.insert(0, os.path.dirname(__file__))
+from shape import SHAPE, SEG_SHAPE, SYMMETRIC, DENSITY, BLEND, EYES, KIT, SKIN as SKIN_SRGB
+from scipy.spatial import cKDTree
+
+# ---------------------------------------------------------------- skeleton
+def load_skeleton(path):
+    d = json.load(open(path))
+    segs = d["segments"]
+    for s in segs:
+        s["R"] = np.array(s["R"]).reshape(3, 3)
+        s["o"] = np.array(s["origin"])
+        for k in ("jointPos", "distal", "com", "inertia"):
+            s[k] = np.array(s[k])
+    return d, segs
+
+# ---------------------------------------------------------------- implicit surface
+def prims_for(seg, scale):
+    """Primitives of one segment in its LOCAL frame, girths scaled."""
+    shape, side = SEG_SHAPE[seg["name"]]
+    out = []
+    for p in SHAPE[shape]:
+        opts = p[-1] if isinstance(p[-1], dict) else {}
+        if opts: p = p[:-1]
+        k = opts.get("k", 0.012); cut = opts.get("cut", False)
+        off_mid = abs(p[1][1]) > 1e-9 or (p[0] == "tube" and abs(p[2][1]) > 1e-9)
+        variants = [1, -1] if (shape in SYMMETRIC and off_mid) else [side]
+        for sg in variants:
+            m = np.array([1, sg, 1.0])
+            if p[0] == "ell":
+                out.append(("ell", np.array(p[1]) * m, np.array(p[2]) * scale, k, cut))
+            else:
+                _, a, b, ref, prof, cap = p
+                prof = [(t, r1 * scale, r2 * scale) for t, r1, r2 in prof]
+                out.append(("tube", np.array(a) * m, np.array(b) * m, np.array(ref, float), prof, cap, k, cut))
+    return out
+
+def prim_sdf(p, P):
+    """Approximate signed distance (exact zero set) of one primitive; P: (N,3) local points."""
+    if p[0] == "ell":
+        c, r = p[1], p[2]
+        k = np.sqrt((((P - c) / r) ** 2).sum(1))
+        return (k - 1) * r.min()
+    _, a, b, ref, prof, cap = p[:6]
+    w = b - a; L = np.linalg.norm(w); w = w / L
+    e1 = ref - w * (ref @ w); e1 /= np.linalg.norm(e1); e2 = np.cross(w, e1)
+    q = P - a
+    t = np.clip(q @ w / L, 0, 1)
+    ts = np.array([x[0] for x in prof])
+    r1 = np.interp(t, ts, [x[1] for x in prof]); r2 = np.interp(t, ts, [x[2] for x in prof])
+    q = q - np.outer(t * L, w)
+    u, v, s = q @ e1, q @ e2, q @ w
+    rc = cap * 0.5 * (r1 + r2)
+    k = np.sqrt((u / r1) ** 2 + (v / r2) ** 2 + (s / rc) ** 2)
+    return (k - 1) * np.minimum(r1, r2)
+
+def smin(a, b, k):
+    h = np.maximum(k - np.abs(a - b), 0) / k
+    return np.minimum(a, b) - h * h * k * 0.25
+
+def seg_field(seg, scale, Pw):
+    """Field of one segment at world (bind-pose) points."""
+    Pl = (Pw - seg["o"]) @ seg["R"]          # world -> local
+    f = None
+    prims = prims_for(seg, scale)
+    for p in [q for q in prims if not q[-1]]:        # unions first
+        d = prim_sdf(p, Pl)
+        f = d if f is None else smin(f, d, p[-2])
+    for p in [q for q in prims if q[-1]]:            # then carving (eye sockets, spine groove, ...)
+        f = -smin(-f, prim_sdf(p, Pl), p[-2])
+    return f
+
+def seg_bbox(seg, scale, margin=0.03):
+    pts = []
+    for p in prims_for(seg, scale):
+        if p[0] == "ell":
+            c, r = p[1], p[2]
+            pts += [c - r.max(), c + r.max()]
+        else:
+            rmax = max(max(x[1], x[2]) for x in p[4]) * max(1, p[5])
+            for e in (p[1], p[2]):
+                pts += [e - rmax, e + rmax]
+    pts = np.array(pts)
+    corners = np.array([[x, y, z] for x in pts[:, 0] for y in pts[:, 1] for z in pts[:, 2]])
+    W = corners @ seg["R"].T + seg["o"]
+    return W.min(0) - margin, W.max(0) + margin
+
+class Grid:
+    """Body field on a regular grid; each segment's own field is kept only inside its box."""
+    def __init__(self, segs, scales, h):
+        self.h = h
+        boxes = [seg_bbox(s, scales[i]) for i, s in enumerate(segs)]
+        lo = np.min([b[0] for b in boxes], 0); hi = np.max([b[1] for b in boxes], 0)
+        lo[2] = -2.37 * h   # keep grid nodes off the sole plane z = 0 (avoids degenerate MC faces)
+        self.lo = lo
+        n = np.ceil((hi - lo) / h).astype(int) + 1
+        self.n = n
+        self.axes = [lo[d] + h * np.arange(n[d]) for d in range(3)]
+        self.sl, self.F = [], []
+        for i, s in enumerate(segs):
+            bl, bh = boxes[i]
+            sl = tuple(slice(max(0, int((bl[d] - lo[d]) / h)), min(n[d], int((bh[d] - lo[d]) / h) + 2)) for d in range(3))
+            self.sl.append(sl)
+            self.F.append(self.eval_box(sl, lambda P: seg_field(s, scales[i], P)))
+        self.tot = np.full(n, 1.0, np.float32)
+        for i, s in enumerate(segs):   # smooth union along parent-child joints only (hands never fuse to thighs)
+            if s["parent"] < 0: continue
+            k = BLEND[SEG_SHAPE[s["name"]][0]]
+            U = tuple(slice(min(a.start, b.start), max(a.stop, b.stop)) for a, b in zip(self.sl[s["parent"]], self.sl[i]))
+            e = smin(self.local(s["parent"], U), self.local(i, U), k)
+            np.minimum(self.tot[U], e, out=self.tot[U])
+        zz = self.axes[2][None, None, :]
+        np.maximum(self.tot, -zz, out=self.tot)    # flat soles: nothing below the floor in the bind pose
+        best = np.full(n, 1e3, np.float32); self.owner = np.full(n, -1, np.int8)
+        for i in range(len(segs)):
+            b, o = best[self.sl[i]], self.owner[self.sl[i]]
+            upd = self.F[i] < b; b[upd] = self.F[i][upd]; o[upd] = i
+
+    def points(self, sl):
+        return np.stack(np.meshgrid(*(self.axes[d][sl[d]] for d in range(3)), indexing="ij"), -1).reshape(-1, 3)
+
+    def eval_box(self, sl, fn, chunk=2_000_000):
+        P = self.points(sl); out = np.empty(len(P), np.float32)
+        for c in range(0, len(P), chunk): out[c:c + chunk] = fn(P[c:c + chunk])
+        return out.reshape(tuple(x.stop - x.start for x in sl))
+
+    def local(self, i, U):
+        out = np.full(tuple(x.stop - x.start for x in U), 1.0, np.float32)
+        sl = self.sl[i]
+        out[tuple(slice(a.start - u.start, a.stop - u.start) for a, u in zip(sl, U))] = self.F[i]
+        return out
+
+def segment_mass_props(G, segs):
+    """Volume, mass, COM and inertia of the voxelised body, each voxel to its nearest segment."""
+    h = G.h; res = []
+    for i, s in enumerate(segs):
+        sl = G.sl[i]
+        m = (G.tot[sl] < 0) & (G.owner[sl] == i)
+        idx = np.nonzero(m)
+        P = np.stack([G.axes[d][sl[d]][idx[d]] for d in range(3)], 1)
+        rho = DENSITY[SEG_SHAPE[s["name"]][0]] * 1000
+        com = P.mean(0) if len(P) else np.zeros(3)
+        Pl = (P - com) @ s["R"]
+        Iloc = rho * h ** 3 * np.array([(Pl[:, 1] ** 2 + Pl[:, 2] ** 2).sum(), (Pl[:, 0] ** 2 + Pl[:, 2] ** 2).sum(), (Pl[:, 0] ** 2 + Pl[:, 1] ** 2).sum()])
+        res.append(dict(V=len(P) * h ** 3, mass=len(P) * h ** 3 * rho, com_world=com, com_local=(com - s["o"]) @ s["R"], I=Iloc, P=P, rho=rho))
+    return res
+
+def polygonise(field, lo, h, tris, smooth=10, keep_largest=True):
+    verts, faces, _, _ = marching_cubes(field, 0.0, spacing=(h, h, h))
+    m = trimesh.Trimesh(verts + lo, faces, process=True)
+    # drop tiny islands BEFORE smoothing: Taubin smoothing blows up a few-vertex island into long spikes
+    comps = m.split(only_watertight=False)
+    if keep_largest: m = max(comps, key=lambda c: len(c.faces))
+    else: m = trimesh.util.concatenate([c for c in comps if len(c.faces) > 200])
+    trimesh.smoothing.filter_taubin(m, lamb=0.5, nu=-0.53, iterations=smooth)
+    vs, fs = fast_simplification.simplify(m.vertices, m.faces, target_count=tris)
+    m = trimesh.Trimesh(vs, fs, process=True)
+    if keep_largest:
+        parts = m.split(only_watertight=False)
+        if len(parts) > 1:   # decimation can leave a stray sliver
+            m = max(parts, key=lambda c: len(c.faces)); trimesh.repair.fill_holes(m)
+    e = m.edges_unique; L = np.linalg.norm(m.vertices[e[:, 0]] - m.vertices[e[:, 1]], axis=1)
+    if L.max() > 0.10: print(f"warning: polygonised mesh has a {L.max():.3f} m edge", file=sys.stderr)
+    return m, len(comps)
+
+# ---------------------------------------------------------------- MakeHuman body
+class VoxGrid:
+    """Signed distance (m, negative inside) of a closed mesh on a regular grid, plus per-voxel owner bone."""
+    def __init__(self, mesh, W, h, pad=0.04):
+        from scipy.ndimage import distance_transform_edt
+        lo = mesh.bounds[0] - pad; hi = mesh.bounds[1] + pad
+        lo[2] = -2.37 * h if mesh.bounds[0][2] > -0.02 else lo[2]
+        self.h, self.lo = h, lo
+        self.n = np.ceil((hi - lo) / h).astype(int) + 1
+        self.axes = [lo[d] + h * np.arange(self.n[d]) for d in range(3)]
+        vg = mesh.voxelized(pitch=h).fill()
+        occ = np.zeros(self.n, bool)
+        idx = np.round((vg.points - lo) / h).astype(int)
+        ok = np.all((idx >= 0) & (idx < self.n), 1)
+        occ[tuple(idx[ok].T)] = True
+        # trimesh marks every voxel the body touches; boundary voxels are about half inside
+        from scipy.ndimage import binary_erosion
+        inner = binary_erosion(occ)
+        self.tot = (distance_transform_edt(~occ) * h - distance_transform_edt(inner) * h).astype(np.float32)
+        ins = np.nonzero(occ)
+        P = np.stack([self.axes[d][ins[d]] for d in range(3)], 1)
+        _, nn = cKDTree(mesh.vertices).query(P)
+        self.inside_pts, self.inside_owner = P, W[nn].argmax(1)
+        self.inside_w = np.where(inner[ins], 1.0, 0.5)
+
+    def points(self, sl):
+        return np.stack(np.meshgrid(*(self.axes[d][sl[d]] for d in range(3)), indexing="ij"), -1).reshape(-1, 3)
+
+def mesh_mass_props(G, segs):
+    h = G.h; res = []
+    for i, s in enumerate(segs):
+        sel = G.inside_owner == i
+        P, w = G.inside_pts[sel], G.inside_w[sel]
+        rho = DENSITY[SEG_SHAPE[s["name"]][0]] * 1000
+        com = (P * w[:, None]).sum(0) / w.sum() if len(P) else np.zeros(3)
+        Pl = (P - com) @ s["R"]
+        Iloc = rho * h ** 3 * np.array([(w * (Pl[:, 1] ** 2 + Pl[:, 2] ** 2)).sum(), (w * (Pl[:, 0] ** 2 + Pl[:, 2] ** 2)).sum(), (w * (Pl[:, 0] ** 2 + Pl[:, 1] ** 2)).sum()])
+        res.append(dict(V=w.sum() * h ** 3, mass=w.sum() * h ** 3 * rho, com_world=com, com_local=(com - s["o"]) @ s["R"], I=Iloc, P=P, w=w, rho=rho))
+    return res
+
+def game_weights(V, faces, segs):
+    """Skin weights on the physics bones (bind pose), then split onto the helper bones; top 4."""
+    import fit_makehuman as fm
+    Bp = fm.phys_bones(segs)
+    names = [s["name"] for s in segs]
+    W = fm.attach(V, [list(f) for f in faces], Bp, names, [s["parent"] for s in segs], sigma=0.012, iters=6)
+    Wh = []
+    for h in HELPERS_META:
+        p, c = h["parent"], h["child"]
+        m = np.minimum(W[:, p], W[:, c]); W[:, p] -= m; W[:, c] -= m; Wh.append(2 * m)
+    W = np.c_[W, np.stack(Wh, 1)]
+    J = np.argsort(-W, 1)[:, :4]
+    w = np.take_along_axis(W, J, 1); w[w < 0.02] = 0; w /= w.sum(1, keepdims=True)
+    return J.astype(np.uint8), w.astype(np.float32), W[:, :16].argmax(1)
+
+# ---------------------------------------------------------------- clothing, hair, eyes
+def _ell(P, c, r):
+    return np.sqrt((((P - np.array(c)) / np.array(r)) ** 2).sum(1)) - 1
+
+ARM_WEIGHT = None   # set in main(): upper-arm skin weight of the nearest body vertex
+
+def kit_regions(segs):
+    """Region functions (negative inside) in the bind-pose world frame, and per-point fabric offset."""
+    seg = {s["name"]: s for s in segs}
+    S, SH = KIT["singlet"], KIT["shorts"]
+    head = seg["head"]
+
+    def singlet(P):
+        y = np.abs(P[:, 1]); Q = np.c_[P[:, 0], y, P[:, 2]]
+        neck = -_ell(P, S["neck_centre"], S["neck_radii"]) * 0.08
+        arm = S["armhole_radius"] - np.linalg.norm(Q - np.array(S["armhole_centre"]), axis=1)
+        low = S["z_low"] - P[:, 2]
+        out_arm = y - 0.25
+        top = P[:, 2] - 1.47
+        terms = [neck, arm, low, out_arm, top]
+        if ARM_WEIGHT is not None:   # the armhole sits where the skin stops following the upper arm
+            terms.append((ARM_WEIGHT(P) - 0.35) * 0.2)
+        return np.max(np.stack(terms), 0)
+
+    def leg_s(P):   # distance down the thigh axis on the point's own side
+        out = np.empty(len(P))
+        for side, nm in ((1, "thigh_l"), (-1, "thigh_r")):
+            t = seg[nm]; d = t["R"] @ np.array([0, 0, -1.0])
+            m = np.sign(P[:, 1] + 1e-9) == side
+            out[m] = (P[m] - t["o"]) @ d
+        return out
+
+    def shorts(P):
+        return np.maximum(P[:, 2] - SH["waist_z"], leg_s(P) - SH["hem_below_hip"])
+
+    def shorts_t(P):
+        u = np.clip(leg_s(P) / SH["hem_below_hip"], 0, 1)
+        t = SH["thickness_waist"] + (SH["thickness_hem"] - SH["thickness_waist"]) * u ** 1.5
+        band = np.clip((P[:, 2] - (SH["waist_z"] - SH["band"])) / SH["band"], 0, 1)
+        return t + 0.003 * band
+
+    def hair(P):
+        L = (P - head["o"]) @ head["R"]
+        x, y, z = L.T
+        line = 0.205 - 0.55 * np.clip(0.03 - x, 0, 0.16)      # hairline: high at the forehead, low at the nape
+        ears = np.where((np.abs(y) > 0.062) & (x > -0.045), 0.198, -1)   # keep the ears and sideburn area clear
+        return np.maximum(line - z, ears - z)
+
+    def singlet_t(P):   # fabric stands off a little more round the armholes, where the shoulder moves most under it
+        Q = np.c_[P[:, 0], np.abs(P[:, 1]), P[:, 2]]
+        edge = np.linalg.norm(Q - np.array(S["armhole_centre"]), axis=1) - S["armhole_radius"]
+        return S["thickness"] + 0.005 * np.clip(1 - edge / 0.05, 0, 1)
+
+    return {"singlet": (singlet, singlet_t, (np.array([-0.2, -0.33, 0.85]), np.array([0.2, 0.33, 1.52]))),
+            "shorts": (shorts, shorts_t, (np.array([-0.22, -0.3, 0.55]), np.array([0.22, 0.3, 1.06]))),
+            "hair": (hair, lambda P: np.full(len(P), KIT["hair"]["thickness"]),
+                     (head["o"] + np.array([-0.15, -0.12, 0.08]), head["o"] + np.array([0.13, 0.12, 0.30])))}
+
+def transfer_weights(body, J, W, P, remap=None):
+    """Skin weights at points P: interpolated (barycentric) from the closest point on the body surface.
+    remap moves one bone's weight onto another (the singlet's armholes follow the shoulder helper,
+    not the whole arm, so the fabric isn't dragged into a sleeve)."""
+    nb = 16 + len(HELPERS_META)
+    D = np.zeros((len(J), nb)); np.put_along_axis(D, J.astype(int), W, 1)
+    for a_, b_ in (remap or {}).items():
+        D[:, b_] += D[:, a_]; D[:, a_] = 0
+    cp, _, tri = trimesh.proximity.closest_point(body, P)
+    bc = trimesh.triangles.points_to_barycentric(body.triangles[tri], cp)
+    f = body.faces[tri]
+    Dp = sum(bc[:, k:k + 1] * D[f[:, k]] for k in range(3))
+    Jp = np.argsort(-Dp, 1)[:, :4]
+    wp = np.take_along_axis(Dp, Jp, 1); wp[wp < 0.02] = 0; wp /= wp.sum(1, keepdims=True)
+    return Jp.astype(np.uint8), wp.astype(np.float32)
+
+def garment(G, name, fns, tris):
+    """Fabric shell: everything within thickness(p) of the body, inside the region."""
+    region, thick, (blo, bhi) = fns
+    h = G.h
+    sl = tuple(slice(max(0, int((blo[d] - G.lo[d]) / h)), min(G.n[d], int((bhi[d] - G.lo[d]) / h) + 1)) for d in range(3))
+    P = G.points(sl)
+    f = np.maximum(G.tot[sl].reshape(-1) - thick(P), region(P)).reshape(G.tot[sl].shape)
+    pad = np.pad(f, 1, constant_values=1.0)   # close the shell at the box faces
+    lo = np.array([G.axes[d][sl[d].start] for d in range(3)]) - h
+    m, _ = polygonise(pad, lo, h, tris, smooth=6, keep_largest=False)
+    return m
+
+def eye_meshes(segs, world_eyes=None):
+    head = next(s for s in segs if s["name"] == "head")
+    parts = []
+    specs = [(np.array(e["centre"]) * np.array([1, sd, 1]), e["radius"]) for e in EYES for sd in (1, -1)] if world_eyes is None else \
+        [((c - head["o"]) @ head["R"], r) for c, r in world_eyes]
+    for c, rad in specs:
+            sph = trimesh.creation.icosphere(subdivisions=3, radius=rad)
+            V = sph.vertices
+            ang = np.degrees(np.arccos(np.clip(V[:, 0] / rad, -1, 1)))  # angle from straight ahead
+            col = np.where((ang < 13)[:, None], srgb_to_linear([0.03, 0.02, 0.02]),
+                  np.where((ang < 30)[:, None], srgb_to_linear([0.30, 0.20, 0.12]), srgb_to_linear([0.93, 0.92, 0.90])))
+            Vw = (V + c) @ head["R"].T + head["o"]
+            parts.append((Vw, sph.faces, col))
+    V = np.vstack([p[0] for p in parts]); F = np.vstack([p[1] + sum(len(q[0]) for q in parts[:k]) for k, p in enumerate(parts)])
+    C = np.vstack([p[2] for p in parts])
+    return trimesh.Trimesh(V, F, process=False), C
+
+# ---------------------------------------------------------------- skinning + colour
+# Helper bones (not in the physics): at each big joint a bone that takes half the
+# joint's rotation, so the skin round the joint bends half-way instead of pinching.
+# A helper is the child segment with half of its swing since the bind pose taken
+# away (it keeps the full axial twist), at the child's joint centre:
+# with L = R_parent^T R_child and Lb its bind value (skeleton.json "helpers"
+# qref), D = Lb^T L = swing * twist about the limb axis z, and the helper's
+# local rotation is Lb * half(swing) * twist. Must match bone_pose.hpp.
+HELPER_NAMES = ["shoulder_l", "shoulder_r", "elbow_l", "elbow_r", "hip_l", "hip_r", "knee_l", "knee_r"]
+
+def half_quat(q):
+    """Half of the rotation q (x,y,z,w), shortest arc."""
+    q = np.array(q, float); q = q if q[..., 3].mean() >= 0 else -q
+    h = q + np.array([0, 0, 0, 1.0]); return h / np.linalg.norm(h, axis=-1, keepdims=True)
+
+def swing_quat(da, db):
+    """Shortest-arc rotation (x,y,z,w) taking unit vectors da to db (rows)."""
+    q = np.c_[np.cross(da, db), 1 + (da * db).sum(-1)]
+    return q / np.linalg.norm(q, axis=-1, keepdims=True)
+
+def half_of(q):
+    q = q * np.where(q[:, 3:4] < 0, -1, 1)
+    h = q + np.array([0, 0, 0, 1.0]); return h / np.linalg.norm(h, axis=-1, keepdims=True)
+
+def helper_local(qL, qLb):  # qLb: the reference
+    """Helper local quaternions for child local rotations qL (N,4)."""
+    n = len(qL)
+    conjb = np.tile(qLb * np.array([-1, -1, -1, 1]), (n, 1))
+    D = quat_mul(conjb, qL)
+    tw = np.c_[np.zeros((n, 2)), D[:, 2], D[:, 3]]
+    tw /= np.maximum(np.linalg.norm(tw, axis=-1, keepdims=True), 1e-12)
+    sw = quat_mul(D, tw * np.array([-1, -1, -1, 1]))
+    return quat_mul(np.tile(qLb, (n, 1)), quat_mul(half_of(sw), tw))
+
+def helper_bind(segs, meta):
+    out = []
+    for name, h in zip(HELPER_NAMES, meta["helpers"]):
+        p, c = segs[h["parent"]], segs[h["child"]]
+        qref = np.array(h["qref"])
+        qloc = helper_local(mat_to_quat(p["R"].T @ c["R"])[None], qref)[0]
+        out.append(dict(name=name, p=h["parent"], c=h["child"], R=p["R"] @ qmat_np(qloc), o=c["o"].copy(),
+                        jointPos=c["jointPos"], qref=qref))
+    return out
+
+def qmat_np(q):
+    x, y, z, w = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+def neighbours_avg(X, faces, n_iter):
+    """Average each vertex value with its mesh neighbours (umbrella operator)."""
+    import scipy.sparse as sp
+    nV = len(X)
+    e = np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    A = sp.coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(nV, nV)).tocsr()
+    A.data[:] = 1
+    A = A + sp.identity(nV, format="csr")
+    D = np.asarray(A.sum(1)).ravel()
+    for _ in range(n_iter):
+        X = (A @ X) / D[:, None]
+    return X
+
+def skin_weights(V, faces, segs, scales, sigma=0.012, smooth_iter=4):
+    Fv = np.stack([seg_field(s, scales[i], V) for i, s in enumerate(segs)], 1)  # (N,16)
+    nb = {i: {i} for i in range(len(segs))}
+    for i, s in enumerate(segs):
+        if s["parent"] >= 0: nb[i].add(s["parent"]); nb[s["parent"]].add(i)
+    own = Fv.argmin(1)
+    W = np.zeros_like(Fv)
+    for i in range(len(segs)):
+        rows = own == i
+        cols = sorted(nb[i])
+        d = Fv[np.ix_(rows, cols)] - Fv[rows, i][:, None]
+        W[np.ix_(rows, cols)] = np.exp(-np.maximum(d, 0) / sigma)
+    W /= W.sum(1, keepdims=True)
+    W = neighbours_avg(W, faces, smooth_iter)   # soften creases at joints
+    idx = {s["name"]: i for i, s in enumerate(segs)}
+    Wh = []
+    for h in HELPERS_META:   # move the shared part of parent/child weight onto the half-rotation helper
+        p, c = h["parent"], h["child"]
+        m = np.minimum(W[:, p], W[:, c]); W[:, p] -= m; W[:, c] -= m; Wh.append(2 * m)
+    W = np.c_[W, np.stack(Wh, 1)]
+    J = np.argsort(-W, 1)[:, :4]
+    w = np.take_along_axis(W, J, 1)
+    w[w < 0.02] = 0
+    w /= w.sum(1, keepdims=True)
+    return J.astype(np.uint8), w.astype(np.float32), own
+
+def srgb_to_linear(c):
+    c = np.asarray(c, float)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+SKIN = srgb_to_linear(SKIN_SRGB)
+
+def colours(V, own, segs):
+    """Skin tone with slightly redder lips, knuckles and knees, darker brows (vertex colours)."""
+    C = np.tile(SKIN, (len(V), 1))
+    head = next(s for s in segs if s["name"] == "head")
+    L = (V - head["o"]) @ head["R"]
+    x, y, z = L.T
+    lips = (own == 3) & (x > 0.075) & (np.abs(y) < 0.026) & (z > 0.092) & (z < 0.116)
+    brow = (own == 3) & (x > 0.066) & (np.abs(y) > 0.012) & (np.abs(y) < 0.052) & (z > 0.186) & (z < 0.200)
+    C[lips] = srgb_to_linear([0.72, 0.45, 0.42])
+    C[brow] = srgb_to_linear([0.30, 0.21, 0.16])
+    return C
+
+# ---------------------------------------------------------------- glTF writer
+C_YUP = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)   # physics z-up -> glTF y-up
+Q_YUP = [-np.sqrt(0.5), 0, 0, np.sqrt(0.5)]                     # same rotation as quaternion (x,y,z,w)
+
+def mat_to_quat(R):
+    t = np.trace(R)
+    if t > 0:
+        s = np.sqrt(t + 1) * 2; return np.array([(R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s, s / 4])
+    i = int(np.argmax(np.diag(R))); j, k = (i + 1) % 3, (i + 2) % 3
+    s = np.sqrt(1 + R[i, i] - R[j, j] - R[k, k]) * 2
+    q = np.zeros(4); q[i] = s / 4; q[j] = (R[j, i] + R[i, j]) / s; q[k] = (R[k, i] + R[i, k]) / s; q[3] = (R[k, j] - R[j, k]) / s
+    return q
+
+def quat_mul(a, b):
+    ax, ay, az, aw = a.T; bx, by, bz, bw = b.T
+    return np.stack([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz], -1)
+
+class GLB:
+    def __init__(self): self.bin = bytearray(); self.views = []; self.acc = []
+    def add(self, arr, ctype, typ, target=None, minmax=False, normalized=False):
+        arr = np.ascontiguousarray(arr)
+        while len(self.bin) % 4: self.bin += b"\0"
+        v = {"buffer": 0, "byteOffset": len(self.bin), "byteLength": arr.nbytes}
+        if target: v["target"] = target
+        self.bin += arr.tobytes(); self.views.append(v)
+        a = {"bufferView": len(self.views) - 1, "componentType": ctype, "count": int(arr.shape[0]), "type": typ}
+        if normalized: a["normalized"] = True
+        if minmax:
+            a["min"] = arr.reshape(arr.shape[0], -1).min(0).tolist(); a["max"] = arr.reshape(arr.shape[0], -1).max(0).tolist()
+        self.acc.append(a); return len(self.acc) - 1
+
+def write_glb(path, parts, segs, anims, extras, meta):
+    """parts: list of dict(name, V, N, F, J, W, C or None, material=dict). Part 0 must be the body."""
+    helpers = helper_bind(segs, meta)
+    g = GLB()
+    prims, mats = [], []
+    for p in parts:
+        attrs = {"POSITION": g.add((p["V"] @ C_YUP.T).astype(np.float32), 5126, "VEC3", 34962, minmax=True),
+                 "NORMAL": g.add((p["N"] @ C_YUP.T).astype(np.float32), 5126, "VEC3", 34962),
+                 "JOINTS_0": g.add(p["J"].astype(np.uint8), 5121, "VEC4", 34962),
+                 "WEIGHTS_0": g.add(p["W"].astype(np.float32), 5126, "VEC4", 34962)}
+        if p.get("C") is not None:
+            attrs["COLOR_0"] = g.add(np.c_[p["C"], np.ones(len(p["C"]))].astype(np.float32), 5126, "VEC4", 34962)
+        mats.append(dict(p["material"], name=p["name"]))
+        ex = {"part": p["name"]}
+        if p.get("F_hidden") is not None and len(p["F_hidden"]):
+            ex["hidden_faces_accessor"] = g.add(p["F_hidden"].astype(np.uint32).reshape(-1), 5125, "SCALAR")
+        prims.append({"attributes": attrs, "indices": g.add(p["F"].astype(np.uint32).reshape(-1), 5125, "SCALAR", 34963),
+                      "material": len(mats) - 1, "extras": ex})
+    ibm = []
+    for s in list(segs) + helpers:
+        M = np.eye(4); M[:3, :3] = C_YUP @ s["R"]; M[:3, 3] = C_YUP @ s["o"]
+        ibm.append(np.linalg.inv(M).T.reshape(-1))   # column-major
+    ibma = g.add(np.array(ibm, np.float32), 5126, "MAT4")
+    nodes = [{"name": "physics_frame_zup", "rotation": Q_YUP, "children": [1]}]
+    for i, s in enumerate(segs):
+        if s["parent"] < 0: t, R = s["o"], s["R"]
+        else:
+            P = segs[s["parent"]]; t, R = s["jointPos"], P["R"].T @ s["R"]
+        n = {"name": s["name"], "translation": [float(x) for x in t], "rotation": [float(x) for x in mat_to_quat(R)],
+             "extras": {"mass_kg": s["mass"], "physics_segment": i}}
+        ch = [k + 1 for k, c in enumerate(segs) if c["parent"] == i] + [17 + k for k, h in enumerate(helpers) if h["p"] == i]
+        if ch: n["children"] = ch
+        nodes.append(n)
+    for h in helpers:
+        nodes.append({"name": "helper_" + h["name"], "translation": [float(x) for x in h["jointPos"]],
+                      "rotation": [float(x) for x in mat_to_quat(segs[h["p"]]["R"].T @ h["R"])],
+                      "extras": {"helper": "half of the swing of " + segs[h["c"]]["name"]}})
+    nodes.append({"name": "gymnast", "mesh": 0, "skin": 0})
+    gl = {"asset": {"version": "2.0", "generator": "tumbling/figure/tools/make_figure.py"},
+          "scene": 0, "scenes": [{"nodes": [0, len(nodes) - 1]}], "nodes": nodes,
+          "skins": [{"name": "physics_skeleton", "joints": list(range(1, 17 + len(helpers))), "inverseBindMatrices": ibma, "skeleton": 1}],
+          "materials": mats,
+          "meshes": [{"name": "gymnast", "primitives": prims}],
+          "extras": extras}
+    if anims:
+        gl["animations"] = []
+        for name, A in anims.items():
+            fr = A["frames"]; t0 = fr[0]["t"]
+            T = np.array([f["t"] - t0 for f in fr], np.float32)
+            B = np.array([f["b"] for f in fr]).reshape(len(fr), 16, 7)
+            O, Q = B[:, :, :3], B[:, :, 3:]
+            Q = Q / np.linalg.norm(Q, axis=2, keepdims=True)
+            tin = g.add(T, 5126, "SCALAR", minmax=True)
+            ch, sm = [], []
+            locq = {}
+            for i, s in enumerate(segs):
+                if s["parent"] < 0: q = Q[:, i]
+                else:
+                    qp = Q[:, s["parent"]] * np.array([-1, -1, -1, 1]); q = quat_mul(qp, Q[:, i])
+                locq[i] = q.copy()
+                for k in range(1, len(q)):       # keep hemisphere continuity for slerp
+                    if np.dot(q[k], q[k - 1]) < 0: q[k] = -q[k]
+                sm.append({"input": tin, "output": g.add(q.astype(np.float32), 5126, "VEC4"), "interpolation": "LINEAR"})
+                ch.append({"sampler": len(sm) - 1, "target": {"node": i + 1, "path": "rotation"}})
+                if s["parent"] < 0:
+                    sm.append({"input": tin, "output": g.add(O[:, i].astype(np.float32), 5126, "VEC3"), "interpolation": "LINEAR"})
+                    ch.append({"sampler": len(sm) - 1, "target": {"node": i + 1, "path": "translation"}})
+            for k, h in enumerate(helpers):
+                q = helper_local(locq[h["c"]], h["qref"])
+                for j in range(1, len(q)):
+                    if np.dot(q[j], q[j - 1]) < 0: q[j] = -q[j]
+                sm.append({"input": tin, "output": g.add(q.astype(np.float32), 5126, "VEC4"), "interpolation": "LINEAR"})
+                ch.append({"sampler": len(sm) - 1, "target": {"node": 17 + k, "path": "rotation"}})
+            gl["animations"].append({"name": name, "channels": ch, "samplers": sm,
+                                     "extras": {"skills": A["skills"], "crashed": A["crashed"], "fps": A["fps"]}})
+    gl["bufferViews"] = g.views; gl["accessors"] = g.acc
+    gl["buffers"] = [{"byteLength": len(g.bin)}]
+    js = json.dumps(gl, separators=(",", ":")).encode()
+    js += b" " * ((4 - len(js) % 4) % 4)
+    while len(g.bin) % 4: g.bin += b"\0"
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(g.bin)))
+        f.write(struct.pack("<II", len(js), 0x4E4F534A)); f.write(js)
+        f.write(struct.pack("<II", len(g.bin), 0x004E4942)); f.write(bytes(g.bin))
+
+# ---------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("skeleton"); ap.add_argument("out")
+    ap.add_argument("--anim", action="append", default=[])
+    ap.add_argument("--report"); ap.add_argument("--voxel", type=float, default=0.003)
+    ap.add_argument("--tris", type=int, default=60000)
+    ap.add_argument("--body", choices=["makehuman", "procedural"], default="makehuman")
+    a = ap.parse_args()
+    meta, segs = load_skeleton(a.skeleton)
+    global HELPERS_META; HELPERS_META = meta["helpers"]
+    n = len(segs)
+    scales = np.ones(n)
+    if a.body == "makehuman":
+        import fit_makehuman as fm
+        # 1) calibrate girths of the fitted MakeHuman mesh so volume * density = de Leva mass
+        for it in range(5):
+            Vf, Tf, eyes_w, Wa = fm.fit(segs, scales)
+            G = VoxGrid(trimesh.Trimesh(Vf, Tf, process=False), Wa, 0.006)
+            mp = mesh_mass_props(G, segs)
+            ratio = np.array([segs[i]["mass"] / max(mp[i]["mass"], 1e-6) for i in range(n)])
+            trunk = [i for i, s in enumerate(segs) if s["name"] in ("pelvis", "abdomen", "thorax")]
+            ratio[trunk] = sum(segs[i]["mass"] for i in trunk) / sum(mp[i]["mass"] for i in trunk)
+            for sd in ("_l", "_r"):   # the shoulder's split between trunk and upper arm is ambiguous: fit each arm as one
+                arm = [i for i, s in enumerate(segs) if s["name"] in ("upperarm" + sd, "forearm" + sd, "hand" + sd)]
+                ratio[arm] = sum(segs[i]["mass"] for i in arm) / sum(mp[i]["mass"] for i in arm)
+            for i, s in enumerate(segs):
+                if s["name"].endswith("_l"):
+                    j = [k for k, t in enumerate(segs) if t["name"] == s["name"][:-2] + "_r"][0]
+                    ratio[i] = ratio[j] = 0.5 * (ratio[i] + ratio[j])
+            print(f"calibration pass {it}: mass ratio target/mesh " + " ".join(f"{segs[i]['name']}={ratio[i]:.3f}" for i in range(n)), file=sys.stderr)
+            scales *= ratio ** 0.5
+        Vf, Tf, eyes_w, Wa = fm.fit(segs, scales)
+        base = trimesh.Trimesh(Vf, Tf, process=False)
+        G = VoxGrid(base, Wa, a.voxel)
+        h = G.h
+        mp = mesh_mass_props(G, segs)
+        vs, fs = trimesh.remesh.subdivide_loop(base.vertices, base.faces, iterations=1)   # smooth (MakeHuman is made for subdivision)
+        m = trimesh.Trimesh(vs, fs, process=True)
+        ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
+        V, Fc = m.vertices, m.faces
+        N = m.vertex_normals
+        J, W, own = game_weights(V, Fc, segs)
+        world_eyes = [eyes_w["l"], eyes_w["r"]]
+    else:
+        # 1) calibrate girth scales so volume * density = de Leva mass (coarse grid, symmetric pairs averaged)
+        for it in range(5):
+            G = Grid(segs, scales, 0.007)
+            mp = segment_mass_props(G, segs)
+            ratio = np.array([segs[i]["mass"] / max(mp[i]["mass"], 1e-6) for i in range(n)])
+            trunk = [i for i, s in enumerate(segs) if s["name"] in ("pelvis", "abdomen", "thorax")]
+            ratio[trunk] = sum(segs[i]["mass"] for i in trunk) / sum(mp[i]["mass"] for i in trunk)  # trunk split is landmark-defined; fit it as one
+            for i, s in enumerate(segs):   # mirror pairs share one scale
+                if s["name"].endswith("_l"):
+                    j = [k for k, t in enumerate(segs) if t["name"] == s["name"][:-2] + "_r"][0]
+                    ratio[i] = ratio[j] = 0.5 * (ratio[i] + ratio[j])
+            print(f"calibration pass {it}: mass ratio target/mesh " + " ".join(f"{segs[i]['name']}={ratio[i]:.3f}" for i in range(n)), file=sys.stderr)
+            scales *= ratio ** 0.5
+        # 2) final fine grid
+        G = Grid(segs, scales, a.voxel)
+        h = G.h
+        mp = segment_mass_props(G, segs)
+        m, ncomp = polygonise(G.tot, G.lo, h, a.tris)
+        comps = [None] * ncomp
+        V, Fc = m.vertices, m.faces
+        N = m.vertex_normals
+        J, W, own = skin_weights(V, Fc, segs, scales)
+        Cl = neighbours_avg(colours(V, own, segs), Fc, 1)
+        parts = [dict(name="body", V=V, N=N, F=Fc, J=J, W=W, C=Cl,
+                      material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.6}})]
+
+        world_eyes = None
+    Cl = neighbours_avg(colours(V, own, segs), Fc, 1) if a.body == "procedural" else np.tile(SKIN, (len(V), 1))
+    parts = [dict(name="body", V=V, N=N, F=Fc, J=J, W=W, C=Cl,
+                  material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.6}})]
+    # 3) clothing and hair: offset shells of the body inside each region; they copy the skin
+    #    weights of the nearest body vertex so they move exactly with the skin under them
+    body_mesh = trimesh.Trimesh(V, Fc, process=False)
+    global ARM_WEIGHT
+    arm_bones = [i for i, s_ in enumerate(segs) if s_["name"].startswith(("upperarm", "forearm", "hand"))] + \
+                [16 + k for k, h_ in enumerate(HELPERS_META) if segs[h_["child"]]["name"].startswith("upperarm")]
+    w_arm = (W * np.isin(J, arm_bones)).sum(1)
+    vtree = cKDTree(V)
+    ARM_WEIGHT = lambda P: w_arm[vtree.query(P, k=8)[1]].mean(1)
+    for name, fns in kit_regions(segs).items():
+        gm = garment(G, name, fns, {"singlet": 9000, "shorts": 9000, "hair": 5000}[name])
+        Jg, Wg = transfer_weights(body_mesh, J, W, gm.vertices,
+                                  remap={i: 16 + k for k, h in enumerate(HELPERS_META) for i in [h["child"]]
+                                         if segs[h["child"]]["name"].startswith("upperarm")} if name == "singlet" else None)
+        k = KIT[name]
+        parts.append(dict(name=name, V=gm.vertices, N=gm.vertex_normals, F=gm.faces, J=Jg, W=Wg, C=None,
+                          material={"pbrMetallicRoughness": {"baseColorFactor": list(srgb_to_linear(k["colour"])) + [1],
+                                                             "metallicFactor": 0, "roughnessFactor": k["roughness"]},
+                                    "doubleSided": True}))
+        print(f"{name}: {len(gm.faces)} triangles", file=sys.stderr)
+    # skin fully under the singlet or shorts is removed (it could only poke through the fabric);
+    # it is kept in the file, unused by the mesh, for the volume check
+    regs = kit_regions(segs)
+    covered = np.zeros(len(V), bool)
+    for nm in ("singlet", "shorts"):
+        covered |= regs[nm][0](V) < -0.004
+    hide = covered[Fc].all(1)
+    parts[0]["F"], parts[0]["F_hidden"] = Fc[~hide], Fc[hide]
+    print(f"body: {hide.sum()} of {len(Fc)} triangles hidden under the kit", file=sys.stderr)
+    eyes, ec = eye_meshes(segs, world_eyes)
+    head = next(i for i, s in enumerate(segs) if s["name"] == "head")
+    Je = np.zeros((len(eyes.vertices), 4), np.uint8); Je[:, 0] = head
+    We = np.zeros((len(eyes.vertices), 4), np.float32); We[:, 0] = 1
+    parts.append(dict(name="eyes", V=eyes.vertices, N=eyes.vertex_normals, F=eyes.faces, J=Je, W=We, C=ec,
+                      material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.15}}))
+    anims = {}
+    for spec in a.anim:
+        name, p = spec.split("=", 1); anims[name] = json.load(open(p))
+    report = {"voxel_m": h, "triangles": int(len(Fc)), "vertices": int(len(V)), "components_before_cleanup": len(comps),
+              "watertight": bool(m.is_watertight), "mesh_volume_L": float(m.volume * 1000),
+              "girth_scale": {segs[i]["name"]: float(scales[i]) for i in range(n)}, "segments": []}
+    # whole-body checks from the voxel model
+    Mtot = sum(r["mass"] for r in mp)
+    com = sum(r["mass"] * r["com_world"] for r in mp) / Mtot
+    Mphys = sum(s["mass"] for s in segs)
+    comp = sum(s["mass"] * (s["o"] + s["R"] @ s["com"]) for s in segs) / Mphys
+    def body_inertia(use_mesh):
+        I = np.zeros((3, 3))
+        c = com if use_mesh else comp
+        for i, s in enumerate(segs):
+            if use_mesh:
+                P = mp[i]["P"] - c; w = mp[i]["rho"] * h ** 3 * mp[i].get("w", np.ones(len(P)))
+                I += np.eye(3) * (w * (P ** 2).sum(1)).sum() - (P * w[:, None]).T @ P
+            else:
+                r = s["o"] + s["R"] @ s["com"] - c
+                I += s["R"] @ np.diag(s["inertia"]) @ s["R"].T + s["mass"] * (np.eye(3) * (r @ r) - np.outer(r, r))
+        return np.diag(I)
+    report["whole_body"] = {"mass_mesh": float(Mtot), "mass_physics": float(Mphys),
+                            "com_mesh": com.tolist(), "com_physics": comp.tolist(),
+                            "inertia_mesh_xyz": body_inertia(True).tolist(), "inertia_physics_xyz": body_inertia(False).tolist()}
+    for i, s in enumerate(segs):
+        L = np.linalg.norm(s["distal"]) or 1
+        report["segments"].append({"name": s["name"], "mass_physics": s["mass"], "mass_mesh": mp[i]["mass"],
+                                   "com_physics_local": s["com"].tolist(), "com_mesh_local": mp[i]["com_local"].tolist(), "length": L,
+                                   "inertia_physics": s["inertia"].tolist(), "inertia_mesh": mp[i]["I"].tolist()})
+    extras = {"physics": "16-segment de Leva body, see tumbling/code; bone i == tumble::Seg i",
+              "bind_pose": "tumble_figure::bindPose() (A-pose), physics frame z-up converted to glTF y-up by root node",
+              "girth_scale": report["girth_scale"]}
+    write_glb(a.out, parts, segs, anims, extras, meta)
+    if a.report: json.dump(report, open(a.report, "w"), indent=1)
+    print(json.dumps({k: report[k] for k in ("triangles", "vertices", "components_before_cleanup", "watertight", "mesh_volume_L")}), file=sys.stderr)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tumbling pass replay</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f5f1; --fg:#1d1d1b; --muted:#6b6a64; --line:#d9d7cf; --accent:#c2462c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151514; --fg:#eceae4; --muted:#9a988f; --line:#33322e; --accent:#e0694e; } }
+  html,body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, sans-serif; }
+  header { padding:14px 18px 6px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0; font-weight:600; }
+  #info { color:var(--muted); font-variant-numeric: tabular-nums; }
+  canvas { display:block; width:100%; height:calc(100vh - 110px); touch-action:none; cursor:grab; }
+  .bar { display:flex; gap:12px; align-items:center; padding:8px 18px 12px; flex-wrap:wrap; }
+  button { font:inherit; padding:5px 12px; border:1px solid var(--line); background:transparent; color:var(--fg); border-radius:6px; cursor:pointer; }
+  input[type=range] { flex:1; min-width:160px; }
+  label { color:var(--muted); }
+</style>
+</head>
+<body>
+<header><h1 id="title"></h1><span id="info"></span></header>
+<canvas id="c"></canvas>
+<div class="bar">
+  <button id="play">Pause</button>
+  <input id="scrub" type="range" min="0" max="1" step="1" value="0" aria-label="Time">
+  <label>Speed <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select></label>
+  <label><input id="follow" type="checkbox" checked> Follow athlete</label>
+  <span style="color:var(--muted)">Drag to orbit, scroll to zoom.</span>
+</div>
+<script>
+const D = __DATA__;
+const F = D.frames, P = D.parents;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const scrub = document.getElementById('scrub');
+scrub.max = F.length - 1;
+document.getElementById('title').textContent = D.skills.join(' → ') + (D.crashed ? '  (did not finish)' : '');
+let yaw = -0.5, pitch = 0.15, dist = 7, idx = 0, playing = true, last = null, acc = 0;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function resize() { const r = devicePixelRatio || 1; cv.width = cv.clientWidth * r; cv.height = cv.clientHeight * r; }
+addEventListener('resize', resize); resize();
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+cv.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - drag[0]) * 0.008; pitch = Math.max(-0.2, Math.min(1.3, pitch + (e.clientY - drag[1]) * 0.006)); drag = [e.clientX, e.clientY]; });
+cv.addEventListener('pointerup', () => { drag = null; cv.style.cursor = 'grab'; });
+cv.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(2, Math.min(30, dist * (1 + e.deltaY * 0.001))); }, { passive: false });
+document.getElementById('play').onclick = () => { playing = !playing; document.getElementById('play').textContent = playing ? 'Pause' : 'Play'; };
+scrub.oninput = () => { idx = +scrub.value; playing = false; document.getElementById('play').textContent = 'Play'; };
+function project(p, tgt) {
+  // camera orbiting target; world z up
+  const x = p[0] - tgt[0], y = p[1] - tgt[1], z = p[2] - tgt[2];
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const xr = cy * x + sy * y, yr = -sy * x + cy * y;          // rotate about z
+  const depth = yr * cp + z * sp, up = -yr * sp + z * cp;    // tilt
+  const d = dist + depth, f = cv.height * 0.9;
+  return [cv.width / 2 + xr * f / d, cv.height * 0.6 - up * f / d, d];
+}
+function draw() {
+  const fr = F[idx];
+  const tgt = document.getElementById('follow').checked ? [fr.com[0], 0, 1.0] : [F[0].com[0] + 4, 0, 1.0];
+  ctx.fillStyle = css('--bg'); ctx.fillRect(0, 0, cv.width, cv.height);
+  // track: 2 m wide strip with panel lines every 1.2 m
+  ctx.strokeStyle = css('--line'); ctx.lineWidth = 1 * devicePixelRatio;
+  for (let x = Math.floor(tgt[0] - 12); x <= tgt[0] + 12; x += 1.2) {
+    const a = project([x, -1, 0], tgt), b = project([x, 1, 0], tgt);
+    if (a[2] > 0.1 && b[2] > 0.1) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  }
+  for (const yy of [-1, 1]) { const a = project([tgt[0] - 12, yy, 0], tgt), b = project([tgt[0] + 12, yy, 0], tgt); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  // COM trail
+  ctx.strokeStyle = css('--accent'); ctx.globalAlpha = 0.5; ctx.beginPath();
+  for (let i = 0; i <= idx; i++) { const q = project(F[i].com, tgt); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }
+  ctx.stroke(); ctx.globalAlpha = 1;
+  // shadow
+  ctx.strokeStyle = css('--line'); ctx.lineWidth = 3 * devicePixelRatio;
+  for (const s of fr.seg) { const a = project([s[0], s[1], 0], tgt), b = project([s[3], s[4], 0], tgt); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  // body: draw far segments first; left side lighter
+  const order = fr.seg.map((s, i) => [i, project([(s[0]+s[3])/2, (s[1]+s[4])/2, (s[2]+s[5])/2], tgt)[2]]).sort((a, b) => b[1] - a[1]);
+  for (const [i] of order) {
+    const s = fr.seg[i], a = project(s.slice(0, 3), tgt), b = project(s.slice(3), tgt);
+    const left = D.segments[i].endsWith('_l');
+    ctx.strokeStyle = css('--fg'); ctx.globalAlpha = left ? 0.55 : 1;
+    ctx.lineWidth = (i < 3 ? 9 : i === 3 ? 7 : 5) * devicePixelRatio * 6 / dist; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    if (i === 3) { ctx.beginPath(); ctx.arc(b[0], b[1], 0.09 * cv.height * 0.9 / b[2], 0, 7); ctx.fillStyle = css('--fg'); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  const c = project(fr.com, tgt); ctx.fillStyle = css('--accent'); ctx.beginPath(); ctx.arc(c[0], c[1], 4 * devicePixelRatio, 0, 7); ctx.fill();
+  document.getElementById('info').textContent =
+    `t = ${fr.t.toFixed(2)} s · ${D.skills[fr.skill] || ''} · COM height ${fr.com[2].toFixed(2)} m · ground force ${(fr.grf/1000).toFixed(1)} kN`;
+  scrub.value = idx;
+}
+function tick(ts) {
+  if (last !== null && playing) {
+    acc += (ts - last) / 1000 * +document.getElementById('speed').value;
+    while (acc > 0 && idx < F.length - 1 && F[idx + 1].t - F[idx].t <= acc) { acc -= F[idx + 1].t - F[idx].t; idx++; }
+    if (idx >= F.length - 1) { idx = 0; acc = -0.8; }
+  }
+  last = ts; draw(); requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

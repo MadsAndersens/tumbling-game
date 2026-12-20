@@ -1,0 +1,517 @@
+{
+ "about": "Power tumbling physics reference data. Units SI. status: sourced|derived|guess. See Claude Doc \"Power tumbling physics reference\".",
+ "apparatus": {
+  "run_up_m": 10,
+  "track_m": [
+   25,
+   2
+  ],
+  "track_height_max_m": 0.3,
+  "lane_lines_apart_m": 1.5,
+  "landing_area_m": [
+   6,
+   3,
+   0.3
+  ],
+  "landing_zone_m": [
+   4,
+   2
+  ],
+  "panels": 21,
+  "panel_m": [
+   1.2,
+   2.0
+  ],
+  "rods_per_panel": 16
+ },
+ "segments_de_leva_1996": {
+  "male": {
+   "reference_stature_m": 1.741,
+   "reference_mass_kg": 73.0,
+   "segments": {
+    "head": {
+     "length_mm": 242.9,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0694,
+     "com_frac_from_proximal": 0.5002,
+     "r_sagittal": 0.303,
+     "r_transverse": 0.315,
+     "r_longitudinal": 0.261
+    },
+    "trunk": {
+     "length_mm": 603.3,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.4346,
+     "com_frac_from_proximal": 0.5138,
+     "r_sagittal": 0.328,
+     "r_transverse": 0.306,
+     "r_longitudinal": 0.169
+    },
+    "upper_arm": {
+     "length_mm": 281.7,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0271,
+     "com_frac_from_proximal": 0.5772,
+     "r_sagittal": 0.285,
+     "r_transverse": 0.269,
+     "r_longitudinal": 0.158
+    },
+    "forearm": {
+     "length_mm": 268.9,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0162,
+     "com_frac_from_proximal": 0.4574,
+     "r_sagittal": 0.276,
+     "r_transverse": 0.265,
+     "r_longitudinal": 0.121
+    },
+    "hand": {
+     "length_mm": 86.2,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0061,
+     "com_frac_from_proximal": 0.79,
+     "r_sagittal": 0.628,
+     "r_transverse": 0.513,
+     "r_longitudinal": 0.401
+    },
+    "thigh": {
+     "length_mm": 422.2,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.1416,
+     "com_frac_from_proximal": 0.4095,
+     "r_sagittal": 0.329,
+     "r_transverse": 0.329,
+     "r_longitudinal": 0.149
+    },
+    "shank": {
+     "length_mm": 434.0,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0433,
+     "com_frac_from_proximal": 0.4395,
+     "r_sagittal": 0.251,
+     "r_transverse": 0.246,
+     "r_longitudinal": 0.102
+    },
+    "foot": {
+     "length_mm": 258.1,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0137,
+     "com_frac_from_proximal": 0.4415,
+     "r_sagittal": 0.257,
+     "r_transverse": 0.245,
+     "r_longitudinal": 0.124
+    }
+   }
+  },
+  "female": {
+   "reference_stature_m": 1.735,
+   "reference_mass_kg": 61.9,
+   "segments": {
+    "head": {
+     "length_mm": 243.7,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0668,
+     "com_frac_from_proximal": 0.4841,
+     "r_sagittal": 0.271,
+     "r_transverse": 0.295,
+     "r_longitudinal": 0.261
+    },
+    "trunk": {
+     "length_mm": 614.8,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.4257,
+     "com_frac_from_proximal": 0.4964,
+     "r_sagittal": 0.307,
+     "r_transverse": 0.292,
+     "r_longitudinal": 0.147
+    },
+    "upper_arm": {
+     "length_mm": 275.1,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0255,
+     "com_frac_from_proximal": 0.5754,
+     "r_sagittal": 0.278,
+     "r_transverse": 0.26,
+     "r_longitudinal": 0.148
+    },
+    "forearm": {
+     "length_mm": 264.3,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0138,
+     "com_frac_from_proximal": 0.4559,
+     "r_sagittal": 0.261,
+     "r_transverse": 0.257,
+     "r_longitudinal": 0.094
+    },
+    "hand": {
+     "length_mm": 78.0,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0056,
+     "com_frac_from_proximal": 0.7474,
+     "r_sagittal": 0.531,
+     "r_transverse": 0.454,
+     "r_longitudinal": 0.335
+    },
+    "thigh": {
+     "length_mm": 368.5,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.1478,
+     "com_frac_from_proximal": 0.3612,
+     "r_sagittal": 0.369,
+     "r_transverse": 0.364,
+     "r_longitudinal": 0.162
+    },
+    "shank": {
+     "length_mm": 432.3,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0481,
+     "com_frac_from_proximal": 0.4352,
+     "r_sagittal": 0.267,
+     "r_transverse": 0.263,
+     "r_longitudinal": 0.092
+    },
+    "foot": {
+     "length_mm": 228.3,
+     "length_status": "verified against de Leva 1996 Table 4",
+     "mass_frac": 0.0129,
+     "com_frac_from_proximal": 0.4014,
+     "r_sagittal": 0.299,
+     "r_transverse": 0.279,
+     "r_longitudinal": 0.139
+    }
+   }
+  },
+  "note": "lengths and reference mass/stature verified"
+ },
+ "whole_body_inertia_derived_1p65m_60kg": {
+  "layout_arms_overhead": 12.090036268805429,
+  "layout_arms_by_side": 9.129229829845668,
+  "layout_arms_across_chest": 9.566171020352682,
+  "pike": 4.070668062858562,
+  "tuck": 2.96812661695798,
+  "long_arms_in": 0.5673370180101502
+ },
+ "skills_ballistic_check": [
+  {
+   "skill": "back_tuck_elite_target",
+   "vy": 3.6,
+   "vx": 2.5,
+   "h0": 1.05,
+   "hL": 0.9,
+   "flight_s": 0.773,
+   "peak_com_m": 1.71,
+   "v_land_vert": 3.99,
+   "horiz_dist_m": 1.93,
+   "H_kgm2s": 32.2,
+   "max_somersault_rate_revps": 1.73,
+   "source": "guess (scaled up from Burgess&Noffal 2001 junior 2.58 m/s)"
+  },
+  {
+   "skill": "back_tuck_junior_Burgess2001",
+   "vy": 2.58,
+   "vx": 1.86,
+   "h0": 0.85,
+   "hL": 0.75,
+   "flight_s": 0.562,
+   "peak_com_m": 1.19,
+   "v_land_vert": 2.94,
+   "horiz_dist_m": 1.05,
+   "H_kgm2s": 30.7,
+   "max_somersault_rate_revps": 2.45,
+   "source": "Burgess & Noffal 2001 (33.9 kg, 1.39 m; I scaled)"
+  },
+  {
+   "skill": "layout_Mkaouer2013",
+   "vy": 4.5,
+   "vx": 3.74,
+   "h0": 1.1,
+   "hL": 0.9,
+   "flight_s": 0.96,
+   "peak_com_m": 2.13,
+   "v_land_vert": 4.92,
+   "horiz_dist_m": 3.59,
+   "H_kgm2s": 63.0,
+   "max_somersault_rate_revps": 0.95,
+   "source": "Mkaouer 2013 RFS vy/vx; heights guessed"
+  },
+  {
+   "skill": "full_twist_layout",
+   "vy": 4.3,
+   "vx": 3.6,
+   "h0": 1.1,
+   "hL": 0.9,
+   "flight_s": 0.921,
+   "peak_com_m": 2.04,
+   "v_land_vert": 4.73,
+   "horiz_dist_m": 3.32,
+   "H_kgm2s": 60.0,
+   "max_somersault_rate_revps": 1.0,
+   "source": "guess based on layout",
+   "avg_twist_rate_revps": 1.81,
+   "tilt_deg_needed": 6.2
+  },
+  {
+   "skill": "double_full",
+   "vy": 4.5,
+   "vx": 3.7,
+   "h0": 1.1,
+   "hL": 0.9,
+   "flight_s": 0.96,
+   "peak_com_m": 2.13,
+   "v_land_vert": 4.92,
+   "horiz_dist_m": 3.55,
+   "H_kgm2s": 57.6,
+   "max_somersault_rate_revps": 0.95,
+   "source": "guess based on layout",
+   "avg_twist_rate_revps": 3.47,
+   "tilt_deg_needed": 12.4
+  },
+  {
+   "skill": "double_back_tuck_Geiblinger",
+   "vy": 4.2,
+   "vx": 3.21,
+   "h0": 1.3,
+   "hL": 0.87,
+   "flight_s": 0.949,
+   "peak_com_m": 2.2,
+   "v_land_vert": 5.11,
+   "horiz_dist_m": 3.05,
+   "H_kgm2s": 48.2,
+   "max_somersault_rate_revps": 2.58,
+   "source": "Geiblinger et al. 1994 Worlds, men"
+  },
+  {
+   "skill": "whip",
+   "vy": 1.8,
+   "vx": 5.0,
+   "h0": 0.95,
+   "hL": 0.95,
+   "flight_s": 0.367,
+   "peak_com_m": 1.12,
+   "v_land_vert": 1.8,
+   "horiz_dist_m": 1.83,
+   "H_kgm2s": 129.8,
+   "max_somersault_rate_revps": 2.27,
+   "source": "guess (peak below shoulder height per CoP 12.2)"
+  }
+ ],
+ "validation_targets": [
+  {
+   "check": "double back peak CoM",
+   "value": 2.16,
+   "sd": 0.15,
+   "unit": "m",
+   "status": "sourced",
+   "src": "Geiblinger takeoff"
+  },
+  {
+   "check": "double back vertical landing speed",
+   "value": 4.97,
+   "sd": 0.32,
+   "unit": "m/s",
+   "status": "sourced",
+   "src": "Geiblinger landing"
+  },
+  {
+   "check": "double back takeoff vy men/women",
+   "value": [
+    4.2,
+    3.54
+   ],
+   "unit": "m/s",
+   "status": "sourced",
+   "src": "Geiblinger"
+  },
+  {
+   "check": "double back contact time men/women",
+   "value": [
+    0.13,
+    0.12
+   ],
+   "unit": "s",
+   "status": "sourced",
+   "src": "Geiblinger"
+  },
+  {
+   "check": "layout after RO-flic vx,vy",
+   "value": [
+    3.743,
+    4.5
+   ],
+   "sd": [
+    0.367,
+    0.385
+   ],
+   "unit": "m/s",
+   "status": "sourced",
+   "src": "Mkaouer 2013"
+  },
+  {
+   "check": "layout after RO-whip vx,vy",
+   "value": [
+    3.513,
+    3.572
+   ],
+   "sd": [
+    0.808,
+    0.531
+   ],
+   "unit": "m/s",
+   "status": "sourced",
+   "src": "Mkaouer 2013"
+  },
+  {
+   "check": "peak vertical GRF salto takeoff after flic/whip",
+   "value": [
+    6874,
+    8423
+   ],
+   "unit": "N",
+   "status": "sourced",
+   "src": "Mkaouer 2013"
+  },
+  {
+   "check": "salto takeoff contact sprung floor",
+   "value": [
+    0.112,
+    0.125
+   ],
+   "unit": "s",
+   "status": "sourced",
+   "src": "Kerwin 1998; Sands"
+  },
+  {
+   "check": "max approach speed",
+   "value": 7.0,
+   "unit": "m/s",
+   "status": "sourced",
+   "src": "King & Yeadon 2004"
+  },
+  {
+   "check": "tumbling-track layout takeoff vx,vy",
+   "value": [
+    2.75,
+    5.06
+   ],
+   "unit": "m/s",
+   "status": "sourced",
+   "src": "Yeadon & King 2002"
+  },
+  {
+   "check": "tumbling-track layout H",
+   "value": 56,
+   "unit": "kg m^2/s",
+   "status": "sourced",
+   "src": "Yeadon & King 2002"
+  },
+  {
+   "check": "tumbling-track double layout takeoff vx,vy",
+   "value": [
+    2.48,
+    4.71
+   ],
+   "unit": "m/s",
+   "status": "sourced",
+   "src": "Yeadon & King 2002"
+  },
+  {
+   "check": "tumbling-track double layout H",
+   "value": 96,
+   "unit": "kg m^2/s",
+   "status": "sourced",
+   "src": "Yeadon & King 2002"
+  },
+  {
+   "check": "touchdown vx,vy layout / double layout",
+   "value": [
+    [
+     4.46,
+     -0.67
+    ],
+    [
+     4.83,
+     -0.27
+    ]
+   ],
+   "unit": "m/s",
+   "status": "sourced",
+   "src": "Yeadon & King 2002"
+  },
+  {
+   "check": "contact time layout / double layout",
+   "value": [
+    0.12,
+    0.11
+   ],
+   "unit": "s",
+   "status": "sourced",
+   "src": "Yeadon & King 2002"
+  }
+ ],
+ "difficulty": {
+  "round_off": 0.1,
+  "back_handspring": 0.1,
+  "whip": 0.2,
+  "back_tuck": 0.5,
+  "back_layout": 0.6,
+  "full_twist": 0.9,
+  "double_full": 1.3,
+  "double_back_tuck": 2.0
+ },
+ "track_model_yeadon_king_2002": {
+  "status": "sourced",
+  "springs": {
+   "horizontal": {
+    "k_N_per_m": 57052,
+    "c_Ns_per_m": 226
+   },
+   "vertical": {
+    "k_N_per_m": 75528,
+    "c_Ns_per_m": 124
+   }
+  },
+  "max_depression_m": {
+   "horizontal": [
+    0.03,
+    0.04
+   ],
+   "vertical": 0.06
+  },
+  "ankle_series_elastic_Nm_per_rad": 465,
+  "min_activation_ramp_s": 0.05,
+  "gymnast_mass_kg": 65.78,
+  "five_segment_inertia": {
+   "foot": {
+    "L": 0.15,
+    "com": 0.076,
+    "m": 1.59,
+    "I": 0.0048
+   },
+   "shank": {
+    "L": 0.397,
+    "com": 0.169,
+    "m": 6.53,
+    "I": 0.0761
+   },
+   "thigh": {
+    "L": 0.403,
+    "com": 0.171,
+    "m": 15.41,
+    "I": 0.2123
+   },
+   "trunk_head": {
+    "L": 0.515,
+    "com": 0.351,
+    "m": 34.45,
+    "I": 1.6158
+   },
+   "arm_hand": {
+    "L": 0.735,
+    "com": 0.295,
+    "m": 7.8,
+    "I": 0.2519
+   }
+  },
+  "note": "five-segment values combine both limbs"
+ }
+}

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gymnast figure preview</title>
+<style>
+html,body{margin:0;height:100%;background:#eeece6;color:#1d1d1b;font:14px/1.4 system-ui,sans-serif}
+header{padding:10px 16px;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+h1{font-size:15px;margin:0;font-weight:600} #info{color:#6b6a64;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100%;height:calc(100vh - 100px)}
+.bar{display:flex;gap:12px;align-items:center;padding:6px 16px;flex-wrap:wrap}
+button,select{font:inherit;padding:4px 10px;border:1px solid #c9c6bc;background:#fff;border-radius:6px}
+input[type=range]{flex:1;min-width:160px} label{color:#4b4a45}
+</style></head><body>
+<header><h1>Gymnast figure: physics skeleton driving the skinned mesh</h1><span id="info"></span></header>
+<canvas id="c"></canvas>
+<div class="bar">
+<select id="clip"></select><button id="play">Pause</button>
+<input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time">
+<label>Speed <select id="speed"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select></label>
+<label><input id="follow" type="checkbox" checked> Follow</label>
+<label><input id="bones" type="checkbox"> Show bones</label>
+<label><input id="wire" type="checkbox"> Wireframe</label>
+</div>
+<script type="text/plain" id="glb">__GLB__</script>
+<script>__JS__</script>
+</body></html>

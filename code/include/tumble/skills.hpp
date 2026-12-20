@@ -1,0 +1,131 @@
+// Skills, techniques and the pass controller.
+//
+// A skill is a technique: a schedule of joint targets for the MotorProgram that
+// reacts to contact events (feet/hands touchdown, takeoff) and to flight
+// progress (somersault/twist angles). The physics decides what actually
+// happens: the same technique executed at the wrong time gives a different
+// (possibly failed) result.
+#pragma once
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+#include "tumble/loads.hpp"
+#include "tumble/sim.hpp"
+
+namespace tumble {
+
+enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullTwist, DoubleFull, DoubleBackTuck, Landing };
+const char* skillName(SkillId id);
+SkillId skillFromName(const std::string& n);
+std::vector<SkillId> allSkills();  // the 8 skills (not Landing)
+
+using Params = std::map<std::string, double>;
+Params defaultParams(SkillId id);
+
+// Player inputs that can be issued during a skill. The autopilot issues the
+// same inputs at good times; a human player issues them via the game front end.
+enum class Input { Tuck, Open, Twist, Push };
+
+struct SkillReport {
+    SkillId id;
+    double tStart = 0;           // touchdown that started the skill (feet, or lunge foot)
+    double tTakeoff = 0;         // last foot/hand leaving the floor before final flight
+    double contactTime = 0;      // final takeoff contact duration
+    double preHandFlight = 0;    // handsprings: flight from feet takeoff to hand contact
+    double tFeetOff = 0;
+    double peakGrf = 0;          // peak vertical ground reaction during takeoff contact (N)
+    Vec3 vTakeoff;               // COM velocity at takeoff
+    Vec3 LTakeoff;               // angular momentum about COM at takeoff
+    double comTakeoff = 0;       // COM height at takeoff
+    double flightTime = 0;       // final flight duration
+    double peakCom = 0;          // highest COM during final flight
+    double somersault = 0;       // somersault rotation from takeoff to landing (rev)
+    double twist = 0;            // twist rotation during flight (rev)
+    double maxTilt = 0;          // max tilt of the trunk long axis away from the plane normal to L (deg)
+    double vLandVert = 0;        // vertical COM speed at landing
+    double trunkAngleLand = 0;   // trunk angle from vertical at landing (deg, + = leaning back relative to travel)
+    bool landedOnFeet = true;
+    double facingLand = 0;       // heading of the pelvis front at landing (deg; 0 = +x, 180 = -x)
+    double strengthRatio = 0;    // worst peak joint moment / strength limit during the skill
+    int worstJoint = 0;
+    // Landing (last element): balance at the end of the landing phase
+    double comOverFeet = 0;      // horizontal COM offset from the middle of the feet along x (m)
+    bool stuck = false;          // COM over the feet and almost stopped
+    std::array<double, kNumSeg> peakMoment{};
+};
+
+struct Frame {
+    double t;
+    std::array<Vec3, kNumSeg> origin, distal;
+    Vec3 com;
+    std::vector<Vec3> grf;  // per contact point
+    int skill;
+};
+
+class PassController {
+public:
+    PassController(Simulator& sim, std::vector<SkillId> pass, std::vector<Params> params = {});
+
+    // Initialize at the start of the round-off approach (hurdle flight) or, if the
+    // pass does not start with a round-off, standing on feet with an initial speed.
+    void reset(double approachSpeed = 6.5);
+
+    // Run until the pass ends (landed and settled, crashed, or tMax).
+    void run(double tMax = 12.0, double dt = 4e-4, std::vector<Frame>* frames = nullptr, double frameDt = 1.0 / 120);
+    // Advance by one step (for interactive use).
+    void step(double dt);
+    void input(Input in);           // player input
+    bool autopilot = true;          // issue inputs automatically
+
+    const std::vector<SkillReport>& reports() const { return reports_; }
+    const std::vector<Params>& params() const { return params_; }
+    bool finished() const { return finished_; }
+    bool crashed() const { return crashed_; }
+    std::string crashReason() const { return crashReason_; }
+    int currentSkill() const { return cur_; }
+
+    // Somersault angle (rad, unwrapped, + = rotation in the direction of travel)
+    double somersaultAngle() const { return theta_; }
+    double twistAngle() const { return psi_; }
+
+private:
+    enum class Phase { PreContact, FeetContact, Flight1, HandContact, Flight, Done };
+    void onFeetTouchdown();
+    void onTakeoff();
+    void onHandTouchdown();
+    void onHandTakeoff();
+    void flightUpdate();
+    void beginSkill(int idx);
+    void closeSkillLoads();
+    void setupLanding();
+    double p(const char* key) const;
+    SkillId id() const;
+    void updateAngles();
+    Frame captureFrame() const;
+
+    Simulator& sim_;
+    JointLoadMonitor loads_;
+    StrengthLimits strength_;
+    std::vector<SkillId> pass_;
+    std::vector<Params> params_;
+    std::vector<SkillReport> reports_;
+    int cur_ = 0;
+    Phase phase_ = Phase::PreContact;
+    double tPhase_ = 0;          // time phase started
+    double tLastContact_ = -1;
+    double theta_ = 0, psi_ = 0;
+    double thetaTakeoff_ = 0, psiTakeoff_ = 0;
+    Vec3 prevAxis_;
+    bool tucked_ = false, opened_ = false, twisting_ = false, unwrapped_ = false;
+    bool finished_ = false, crashed_ = false;
+    std::string crashReason_;
+    double peakGrf_ = 0;
+    double tContactStart_ = 0;
+    double tLanding_ = -1;
+    bool yawTorqueOn_ = false;
+    double yawTarget_ = 0;
+    double yawStart_ = 0;
+};
+
+}  // namespace tumble
