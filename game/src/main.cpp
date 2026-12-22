@@ -362,6 +362,35 @@ struct App {
                 y += 10 * s;
             }
         }
+        if (state == State::Live && live && live->isFreePlay() && t >= 0) {
+            // speed meter (bottom left): horizontal speed now; whips should build it
+            const float bw = 220 * s / 2, bh = 10 * s / 2, bx = 18 * s / 2 + 6, by = H - 40 * s;
+            const double v = std::max(0.0, live->speed());
+            hud.panel(bx - 4, by - 16 * s / 2 - 4, bw + 8, bh + 16 * s / 2 + 8, 0.02f, 0.03f, 0.06f, 0.45f);
+            hud.panel(bx, by, float(bw * std::min(1.0, v / 7.0)), bh, 0.3f, 0.85f, 1.0f, 0.9f);
+            char sp[64];
+            std::snprintf(sp, sizeof sp, "SPEED %.1f m/s", v);
+            hud.text(bx, by - 14 * s / 2, sp, s * 0.9f, 0.85f, 0.95f, 1.0f);
+            // punch cue (bottom centre): fills as the next contact comes; green
+            // in the Perfect window (0.10 s before touchdown until takeoff)
+            const double ttd = live->inContactNow() ? 0.0 : live->timeToTouchdown();
+            const bool perfect = ttd <= 0.10;
+            const double fill = std::clamp(1.0 - ttd / 0.6, 0.0, 1.0);
+            const float cw = 160 * s / 2, cx = (W - cw) / 2, cy = H - 34 * s;
+            hud.panel(cx - 4, cy - 4, cw + 8, bh + 8, 0.02f, 0.03f, 0.06f, 0.45f);
+            hud.panel(cx, cy, float(cw * fill), bh, perfect ? 0.3f : 0.9f, perfect ? 1.0f : 0.8f, perfect ? 0.4f : 0.3f, 0.9f);
+            const auto& el = live->elements();
+            const int cur = live->currentElement();
+            const bool snap = cur >= 1 && cur < int(el.size()) && el[cur] == tumble::SkillId::Whip;
+            const std::string cue = snap ? "SNAP" : "PUNCH";
+            hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s / 2, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
+            // instant grade of the last press
+            if (!live->lastGrade().empty() && live->time() - live->lastGradeAt() < 0.6) {
+                const std::string& g = live->lastGrade();
+                const float gr = g == "Perfect" ? 0.4f : g == "Good" ? 1.0f : 1.0f, gg = g == "Perfect" ? 1.0f : g == "Good" ? 1.0f : 0.5f, gb = g == "Perfect" ? 0.5f : g == "Good" ? 1.0f : 0.4f;
+                hud.text((W - hud.textWidth(g, s * 1.6f)) / 2, cy - 40 * s / 2, g, s * 1.6f, gr, gg, gb);
+            }
+        }
         if (timeScale < 1.0 && state != State::Idle) hud.text(W - hud.textWidth("SLOW 0.4x", s * 1.2f) - 20, 20, timeScale < 0.39 ? "SLOW 0.35x" : "SLOW 0.4x", s * 1.2f, 1, 0.8f, 0.3f);
         // result panel
         if ((state == State::Result || state == State::DemoPlay || state == State::Replay) && !lastOutcome.elements.empty() &&
@@ -375,6 +404,20 @@ struct App {
             std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : "Landed (step)");
             lines.push_back(verdict);
             if (!lastOutcome.note.empty()) lines.push_back(lastOutcome.note);
+            // final skill: height and length, and why
+            for (int i = int(lastOutcome.elements.size()) - 1; i >= 0; --i) {
+                const auto& e = lastOutcome.elements[i];
+                if (e.name.find("Whip") != std::string::npos || e.name.find("handspring") != std::string::npos || e.name == "Round-off") continue;
+                char b[200];
+                // what happened, in the player's terms (thresholds: double back reference ~1.9 m high)
+                std::string why;
+                if (!e.timing.empty()) why = (e.timing == "Perfect" ? "on-beat snap" : e.timing == "Good" ? "slightly early snap" : e.timing == "Late" ? "late snap" : "early snap");
+                why += std::string(why.empty() ? "" : ", ") + (e.vx >= 4.5 ? "fast in" : "slow in");
+                why += std::string(" -> ") + (e.peakCom >= 1.9 ? "high" : "low") + (e.distance >= 3.0 ? " and long" : "");
+                std::snprintf(b, sizeof b, "%s: height %.2f m, length %.2f m, speed in %.1f m/s  %s", e.name.c_str(), e.peakCom, e.distance, e.vx, why.c_str());
+                lines.push_back(b);
+                break;
+            }
             {
                 int graded = 0;
                 for (const auto& e : lastOutcome.elements) graded += !e.timing.empty();

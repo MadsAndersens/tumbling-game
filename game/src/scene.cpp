@@ -518,7 +518,14 @@ bool Renderer::init(std::string* err) {
     }
     {
         const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure (e.g. figure/out_next)
-        if (!figure_.load(glb ? glb : FIGURE_GLB, err)) return false;
+        const std::string path = glb ? glb : FIGURE_GLB;
+        if (!figure_.load(path, err)) return false;
+        // which figure this is (stale copies of the glb have shown an old model)
+        std::string names;
+        for (const auto& pt : figure_.parts) names += (names.empty() ? "" : ",") + pt.name;
+        long bytes = 0;
+        if (FILE* f = std::fopen(path.c_str(), "rb")) { std::fseek(f, 0, SEEK_END); bytes = std::ftell(f); std::fclose(f); }
+        std::fprintf(stderr, "figure: %s (%.1f MB, %zu parts: %s)\n", path.c_str(), bytes / 1048576.0, figure_.parts.size(), names.c_str());
     }
     bind_ = tumble_figure::bindFrames(body_);
     shadow_ = makeShadowTarget(2048);

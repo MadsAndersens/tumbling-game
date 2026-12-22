@@ -45,6 +45,8 @@ struct ElementResult {
     std::string technique;     // takeoff technique the engine used
     double somersault = 0, twist = 0, peakCom = 0, flight = 0, vz = 0;
     double tTakeoff = 0;       // sim time the element left the floor
+    double vx = 0;             // horizontal speed at takeoff (m/s)
+    double distance = 0;       // COM travel in the flight (m)
     bool landedOnFeet = true;
     // Free play: how Space was timed for this element (seconds before the
     // touchdown of the element before it; < 0 = not the player) and its grade.
@@ -140,6 +142,13 @@ public:
     bool tucked() const { return tuckHeld_; }
     bool twisting() const { return twistHeld_; }
     double somersault() const { return pc_.somersaultAngle(); }
+    // Free-play feedback
+    double speed() const { return sim_.state().vcom.x; }     // horizontal speed now (m/s)
+    double timeToTouchdown() const { return predictedLead(); }   // airborne: s to the next touchdown; contact: 1
+    bool inContactNow() const { return sim_.inContact(); }
+    // the last Space press: predicted grade and when (sim time)
+    const std::string& lastGrade() const { return lastGrade_; }
+    double lastGradeAt() const { return lastGradeAt_; }
     tumble::SkillId takeoff() const { return pass_.back(); }
     const std::vector<tumble::SkillId>& pass() const { return pass_; }
     double trackEnd() const { return trackEnd_; }
@@ -172,6 +181,8 @@ private:
     bool free_ = false;
     std::vector<double> pressT_;   // per element: sim time Space chose it (-1 = not the player)
     std::vector<double> touchT_;   // per element: touchdown that started it
+    std::string lastGrade_;
+    double lastGradeAt_ = -1;
 };
 
 // True when this build's engine can choose the next element at runtime.

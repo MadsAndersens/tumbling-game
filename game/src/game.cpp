@@ -470,6 +470,7 @@ bool LiveRun::chooseNext(SkillId next) {
         // beat; airborne: by the ballistic time to the touchdown
         const double lead = predictedLead();
         const std::string g = sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
+        lastGrade_ = g; lastGradeAt_ = sim_.time();
         // Coach: timing can only help (Early stays neutral); Elite: full range
         // Coach: only saltos get the bonus (links stay neutral: a +3 % whip
         // series compounds and bounced the double back off the mat)
@@ -648,6 +649,9 @@ PassOutcome LiveRun::outcome() const {
         e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), player && pk);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
+        e.vx = r.vTakeoff.x;
+        if (r.tTakeoff > 0 && r.flightTime > 0 && tl_.s.size() > 1 && tl_.t1() >= r.tTakeoff + r.flightTime)
+            e.distance = tl_.at(r.tTakeoff + r.flightTime).com.x - tl_.at(r.tTakeoff).com.x;
         if (free_ && i >= 2 && i < pressT_.size() && pressT_[i] >= 0 && i - 1 < touchT_.size() && touchT_[i - 1] >= 0) {
             const double td = touchT_[i - 1], to = reps[i - 1].tTakeoff;
             e.lead = td - pressT_[i];
