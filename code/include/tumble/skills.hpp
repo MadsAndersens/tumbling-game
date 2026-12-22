@@ -244,13 +244,17 @@ private:
     Quat kinD_;
     // foot IK in kinematic contact: the ball of each foot stays where it was
     // put down (x, y), its height and the foot's direction are the clip's;
-    // legs solved for it each step
+    // legs solved for it each step. In a handspring's hand contact the same
+    // goes for the palms and the arms.
     struct KinFoot {
-        Vec3 ball;                 // ball of the foot at touchdown (world)
+        Vec3 ball;                 // ball of the foot (palm) at touchdown (world)
         double dz = 0;             // its height there against the clip's
-        Vec3 turn;                 // the foot's direction there against the clip's (axis * angle)
-        double corr[5] = {};       // last correction: hip (3), knee, ankle
+        Vec3 turn;                 // the foot's (hand's) direction there against the clip's (axis * angle)
+        double corr[7] = {};       // last correction: hip (3), knee, ankle; shoulder (3), elbow, forearm, wrist (2)
     };
+    bool kinHands_ = false;        // the kinematic contact is the hand contact of a handspring
+    double kinAirEnd_ = -1;        // when the scheduled air phase ends (s)
+    bool flyingFree() const;       // in the air, every joint on the program, nothing pulling at him
     std::array<KinFoot, 2> kinFoot_;
     // where a leg hung from a pelvis at (p, R) puts its foot: ankle, foot rotation
     void legFk(int side, const Vec3& p, const Mat3& R, const Pose& pose, Vec3& ankle, Mat3& foot) const;
@@ -258,6 +262,11 @@ private:
     Pose kinPrevPose_;
     bool kinPrevOk_ = false;
     void kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    // where an arm of a body with the pelvis at (p, R) puts its hand: wrist, hand rotation
+    void armFk(int side, const Vec3& p, const Mat3& R, const Pose& pose, Vec3& wrist, Mat3& hand) const;
+    Vec3 palmLocal(int side) const;
+    void kinHandIK(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    bool clipDrivesHands() const;   // the current element (a handspring) plays its hand contact from its clip
     Pose kinPose0_, kinRate0_;   // joints at touchdown against the clip's start: angles and rates
     void kinStart();
     void kinStep(double dt);
