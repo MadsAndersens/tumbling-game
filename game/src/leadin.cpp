@@ -230,7 +230,10 @@ RunUpStart runUpStartFrom(const Simulator& sim) {
 std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
     static Body body;
     const double dt = 1.0 / 240;
-    const double tHurdle = -0.62, tLunge = -0.40, tReach = -0.25, tRelease = -0.06;
+    // hurdle: skip off the right foot, land on it again (back leg takes the
+    // weight), step the left foot forward and roll over onto it, push off it
+    // while the right leg sweeps up (Mads, 2026-12-22)
+    const double tHurdle = -0.62, tBackTd = -0.47, tLunge = -0.38, tBackOff = -0.30, tReach = -0.25, tRelease = -0.06;
     const double tSet = -D;                  // pre-run routine: shake-out, arms up, rock forward
     const double tRun = -D + 1.25;           // first step
     const double vmax = std::max(3.0, st.v0.x);   // speed into the round-off (engine)
@@ -272,6 +275,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         const int jb = pointIndex(body, FootL, "ball");
         const double off = pointWorld(body, lp, jb).x;
         stances.push_back({FootL, tLunge, tRelease, {xAt(tLunge) + off, kHipW, 0}, 0.0});
+        stances.push_back({FootR, tBackTd, tBackOff, {xAt(tBackTd) + 0.12, -kHipW, 0}, 0.10});   // hurdle landing, back leg
         // hurdle takeoff (right), then running steps alternating backwards
         int foot = FootR;
         double t1 = tHurdle, t0 = tHurdle - tsAt(vmax);
@@ -329,8 +333,8 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         if (pv && nx) {
             const double sw = (t - pv->t1) / (nx->t0 - pv->t1);
             const double vmid = vAt(0.5 * (pv->t1 + nx->t0));
-            const bool hurdle = nx->t0 >= tLunge - 1e-6;
-            const double H = hurdle ? 0.32 : std::min(0.62, 0.03 + 0.10 * vmid);
+            const bool hurdle = nx->t0 >= tBackTd - 1e-6;
+            const double H = hurdle ? (foot == FootR ? 0.14 : 0.32) : std::min(0.62, 0.03 + 0.10 * vmid);
             const double k = std::min(1.0, vmid / 5);
             ft.on = true;
             if (hurdle) {
@@ -365,12 +369,12 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             (void)H;
             return ft;
         }
-        if (foot == FootR && pv && std::fabs(pv->t1 - tHurdle) < 1e-6 && t < tReach) {
-            // hurdle takeoff leg trails behind and rises as the body pitches into the lunge
-            const double u = smooth(tHurdle, tReach, t);
+        if (foot == FootR && pv && std::fabs(pv->t1 - tBackOff) < 1e-6 && t < tReach) {
+            // back leg leaves after the weight has rolled onto the front foot and
+            // starts its sweep up behind as the body pitches into the lunge
+            const double u = smooth(tBackOff, tReach, t);
             ft.on = true;
-            ft.ball = pv->ball + Vec3{0.55 * (xAt(t) - xAt(tHurdle)), 0, 0.06 + 0.40 * u};
-            ft.ball.z += 0.10 * std::sin(kPi * smooth(tHurdle, tLunge, t));
+            ft.ball = pv->ball + Vec3{0.45 * (xAt(t) - xAt(tBackOff)), 0, 0.02 + 0.45 * u};
             ft.theta = rollEnd + 0.3 * u;
             return ft;
         }

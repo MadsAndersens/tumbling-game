@@ -904,8 +904,8 @@ void Renderer::buildEnvironment() {
         };
         tripod(xm + 2.6f, 2.6f, 1.3f, 0.3f);
         tripod(xm + 2.6f, -2.8f, 1.3f, -0.4f);
-        tripod(x1 - 6.0f, 4.0f, 1.4f, 1.0f);
-        tripod(x0 + 1.0f, 2.6f, 1.2f, 2.0f);
+        tripod(x1 - 6.0f, -4.6f, 1.4f, 1.0f);   // far side: never between the broadcast camera and the athlete
+        tripod(x0 + 1.0f, -4.6f, 1.2f, 2.0f);
         if (!std::getenv("TUMBLE_BLOCK_PEOPLE")) addProp(b, "coach_m_blue.glb", {xm + 3.2f, 2.9f, floorZ}, 2.4f);   // camera operator
         else person(xm + 3.2f, 2.9f, dark, dark, 1.8f, false);
         env_.push_back({b.build(), MatPlain, 0.8f});
