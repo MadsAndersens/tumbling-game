@@ -247,8 +247,11 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         return run * (1 - d) + vmax * d;
     };
     // cadence and contact time after the CMU sprint (5.5 steps/s, ~0.09 s contact at 6.5 m/s)
-    auto fsAt = [](double v) { return 2.6 + 0.45 * v; };                       // steps per second
-    auto tsAt = [](double v) { return std::max(0.085, 0.30 - 0.033 * v); };     // stance time
+    auto fsAt = [](double v) { return 2.4 + 0.27 * v; };   // tumblers: ~4 steps/s at 6 m/s (Worlds side video)                       // steps per second
+    auto tsAt = [](double v) {   // ~0.14-0.16 s contact, but never longer than the leg can follow the hips
+        const double ahead = 0.03 + 0.25 * std::min(1.0, v / 5.0);
+        return std::min(std::max(0.13, 0.31 - 0.028 * v), (0.50 + ahead) / std::max(v, 0.5));
+    };     // stance time
 
     // ---- root x on a uniform grid (unshifted), extrapolated at vmax
     std::vector<double> ts, xs;
@@ -286,7 +289,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             // forefoot strike 0.2-0.3 m ahead of the hips at speed, nearly under them
             // in the first steps; heel 2-4 cm up (mocap / QA v8)
             (void)tmid;
-            stances.push_back({foot, t0, t1, {xAt(t0) + 0.03 + 0.22 * std::min(1.0, v / 5.0), yb, 0}, 0.17 * std::min(1.0, v / 3.0)});
+            stances.push_back({foot, t0, t1, {xAt(t0) + 0.03 + 0.25 * std::min(1.0, v / 5.0), yb, 0}, 0.17 * std::min(1.0, v / 3.0)});
             if (t0 < tRun + 0.35) break;
             const double tdNext = t0;
             foot = foot == FootL ? FootR : FootL;
@@ -297,7 +300,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         Stance& first = stances.back();
         const int other = first.foot == FootL ? FootR : FootL;
         first.t0 = -D;
-        first.t1 = std::min(first.t1, tRun + 0.22);   // push-off: the back foot leaves early
+        first.t1 = std::clamp(first.t1, tRun + 0.05, tRun + 0.22);   // push-off: the back foot leaves early (never before the run starts)
         first.ball = {xAt(-D) + 0.124, first.foot == FootL ? kHipW : -kHipW, 0};
         first.thetaTd = 0;
         stances.push_back({other, -D, tRun, {xAt(-D) + 0.124, other == FootL ? kHipW : -kHipW, 0}, 0.0});
@@ -313,7 +316,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         }
         return nullptr;
     };
-    const double rollEnd = 0.9;
+    const double rollEnd = 1.1;   // toe-off: foot pointed 40-60 deg past neutral
     auto targetOf = [&](int foot, double t) {
         FootTarget ft;
         const Stance *nx, *pv;
@@ -363,8 +366,8 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             ft.ball.y = nx->ball.y;
             ft.ball.z = std::max(0.0, sz * (cyc(tz, uu) - (cyc(tz, u0) * (1 - sw) + cyc(tz, u1) * sw)))
                       + 0.03 * std::pow(std::sin(kPi * sw), 0.5)
-                      + 0.30 * k * std::sin(kPi * smooth(0.0, 0.62, sw));   // heel folds up under the hips
-                      + 0.26 * k * std::sin(kPi * smooth(0.40, 0.95, sw));   // knee drive: foot rises in front before it paws down
+                      + 0.30 * k * std::sin(kPi * smooth(0.0, 0.62, sw))     // heel folds up under the hips
+                      + 0.28 * k * std::sin(kPi * smooth(0.35, 0.95, sw));   // knee drive: foot rises in front before it paws down
             ft.theta = rollEnd * (1 - smooth(0, 0.25, sw)) - 0.30 * k * std::sin(kPi * smooth(0.2, 0.85, sw)) + nx->thetaTd * smooth(0.8, 1, sw);
             (void)H;
             return ft;
@@ -422,8 +425,8 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                     // the hip; elbow ~90 deg, a little more closed in front;
                     // forearm turned thumb-up (no palm-up "tray")
                     const double swL = 1.45 * a * (cyc(kSprint_shL, u) - mL), swR = 1.45 * a * (cyc(kSprint_shR, u) - mR);
-                    r[ShoulderL] = {-0.05 + swL, 0.10, kArmRot};
-                    r[ShoulderR] = {-0.05 + swR, 0.10, kArmRot};
+                    r[ShoulderL] = {0.34 * a + swL, 0.10, kArmRot};   // swing centred a bit forward: hand to the cheek, back to just behind the hip
+                    r[ShoulderR] = {0.34 * a + swR, 0.10, kArmRot};
                     r[ElbowL] = {std::clamp(1.45 + 0.25 * swL, 1.1, 1.85) * (0.6 + 0.4 * a), 0, kForeRot};
                     r[ElbowR] = {std::clamp(1.45 + 0.25 * swR, 1.1, 1.85) * (0.6 + 0.4 * a), 0, kForeRot};
                     (void)sl; (void)sr; (void)e0;
@@ -588,7 +591,10 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 const double dx = hipP.x - ank.x, lmax = 0.99 * kLegLen;
                 if (std::fabs(dx) >= lmax) continue;
                 const double zmax = ank.z + std::sqrt(lmax * lmax - dx * dx);
-                drop[i] = std::max(drop[i], hipP.z - zmax);
+                // running: never sink the hips more than a few cm to keep a trailing
+                // foot down - it toes off instead (a 20 cm dip per step read as sitting)
+                const double lim = tt[i] > tRun + 0.4 && tt[i] < tHurdle ? 0.03 : 1e9;
+                drop[i] = std::max(drop[i], std::min(lim, hipP.z - zmax));
             }
         }
         std::vector<double> sm = drop;
