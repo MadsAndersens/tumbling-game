@@ -212,7 +212,7 @@ private:
 bool freePlayAvailable();
 // The element picked by the keys held at Space in free play: Up = back
 // handspring, Down = whip, otherwise the salto from chooseTakeoff.
-tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, bool ctrl);
+tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos);
 // Free play: distance from the round-off's first hand to the landing mat. An
 // 8-element round-off, 6 whips, double back takes off for the last time 22-24.4 m
 // from the hands and lands 1-3 m into the mat (engine a0d0d45, presses up to
@@ -242,11 +242,11 @@ private:
 };
 
 // Keys held when Space is pressed choose the takeoff (controls doc).
-tumble::SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, bool ctrl);
+tumble::SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, int saltos);   // saltos: 1, 2 or 3
 // The live pass for the keys held at Space: round-off, back handspring, then
 // the salto from chooseTakeoff (Up / Down are not used until the engine can
 // link handsprings and whips; physics thread).
-std::vector<tumble::SkillId> livePass(bool left, bool shift, bool ctrl);
+std::vector<tumble::SkillId> livePass(bool left, bool shift, int saltos);
 // First sample of a pass (standing at the start of the run-up).
 Sample passStartSample(const std::vector<tumble::SkillId>& pass);
 // The five live passes, in planning order.

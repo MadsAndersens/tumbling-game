@@ -193,14 +193,39 @@ Sample standingSample(double x) {
     return s;
 }
 
-SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, bool ctrl) {
-    // INTERIM mapping (differs from the controls doc, see README): the engine's
-    // layout takeoff rotates too much to tuck out of it, so the shape is
-    // chosen at Space too. Ctrl doubles the rotation or twist.
+SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, int saltos) {
+    // Keys held at Space: the number of somersaults (hold 2 or 3, or Ctrl for
+    // 2; none = 1), the shape (Left = tuck, none = straight) and Shift for a
+    // twisting salto (the amount is then set by holding Shift in the air).
     if (up) return SkillId::BackHandspring;
     if (down) return SkillId::Whip;
-    if (left) return ctrl ? SkillId::DoubleBackTuck : SkillId::BackTuck;
-    if (shift) return ctrl ? SkillId::DoubleFull : SkillId::FullTwist;
+    if (saltos >= 3) {
+#ifdef TUMBLE_HAS_TRIPLE
+        return SkillId::TripleBackTuck;
+#else
+        return SkillId::DoubleBackTuck;   // INTERIM until the engine has a triple
+#endif
+    }
+    if (saltos == 2) {
+        if (left) {
+#ifdef TUMBLE_HAS_FULL_FULL
+            if (shift) return SkillId::FullFull;
+#endif
+            return SkillId::DoubleBackTuck;
+        }
+#ifdef TUMBLE_HAS_MILLER
+        if (shift) return SkillId::Miller;
+#else
+        if (shift) return SkillId::DoubleFull;   // INTERIM: single salto, two twists, until the engine has the Miller
+#endif
+#ifdef TUMBLE_HAS_DOUBLE_LAYOUT
+        return SkillId::DoubleLayout;
+#else
+        return SkillId::DoubleBackTuck;   // INTERIM until the engine has a double layout
+#endif
+    }
+    if (left) return SkillId::BackTuck;
+    if (shift) return SkillId::FullTwist;
     return SkillId::BackLayout;
 }
 
@@ -236,9 +261,13 @@ std::string classify(const SkillReport& r, bool tucked, bool piked) {
         else if (halfTw == 1) name = std::string("Half twist");
         else name = std::string("Back ") + shape;
     } else if (nS == 2) {
-        if (halfTw >= 2) name = std::string("Double back with twist");
-        else name = std::string("Double back ") + shape;
-    } else name = "Triple back";
+        const std::string sh = piked ? " (pike)" : (tucked ? " (tuck)" : "");
+        if (halfTw >= 6) name = "Miller" + sh;                       // double, three twists
+        else if (halfTw >= 4) name = "Full-full" + sh;               // double, two twists
+        else if (halfTw >= 2) name = "Double with a full" + sh;
+        else if (halfTw == 1) name = "Double with a half" + sh;
+        else name = piked || tucked ? std::string("Double back ") + shape : std::string("Double layout");
+    } else name = std::string("Triple back ") + shape;
     if (halfTw == 2 && (tucked || piked) && nS == 1) name = std::string("Full-twisting ") + shape;
     return name;
 }
@@ -292,8 +321,8 @@ Sample passStartSample(const std::vector<SkillId>& pass) {
     return sampleFrom(sim, 0);
 }
 
-std::vector<SkillId> livePass(bool left, bool shift, bool ctrl) {
-    return {SkillId::RoundOff, SkillId::BackHandspring, chooseTakeoff(false, false, left, shift, ctrl)};
+std::vector<SkillId> livePass(bool left, bool shift, int saltos) {
+    return {SkillId::RoundOff, SkillId::BackHandspring, chooseTakeoff(false, false, left, shift, saltos)};
 }
 
 bool freePlayAvailable() {
@@ -304,10 +333,10 @@ bool freePlayAvailable() {
 #endif
 }
 
-SkillId chooseElement(bool up, bool down, bool left, bool shift, bool ctrl) {
+SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos) {
     if (up) return SkillId::BackHandspring;
     if (down) return SkillId::Whip;
-    return chooseTakeoff(false, false, left, shift, ctrl);
+    return chooseTakeoff(false, false, left, shift, saltos);
 }
 
 std::vector<std::vector<SkillId>> livePasses() {
@@ -555,7 +584,7 @@ void LiveRun::apply(const KeyEvent& e) {
             if (!e.down || e.arg < 0) break;
             if (clock_ < 0) {
                 go_ = true;
-                if (SkillId(e.arg) == chooseElement(false, false, false, false, false)) break;   // no keys held: keep the element picked at the start
+                if (SkillId(e.arg) == chooseElement(false, false, false, false, 1)) break;   // no keys held: keep the element picked at the start
             }
             chooseNext(SkillId(e.arg));
             break;

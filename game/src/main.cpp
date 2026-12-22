@@ -178,11 +178,17 @@ struct App {
 
     bool held(int key) const { return win && glfwGetKey(win, key) == GLFW_PRESS; }
 
-    void startLive(bool up, bool down, bool left, bool shift, bool ctrl) {
+    // somersaults chosen by the keys held: 3, 2 (or Ctrl), otherwise 1
+    int saltosHeld() const {
+        if (held(GLFW_KEY_3) || held(GLFW_KEY_KP_3)) return 3;
+        if (held(GLFW_KEY_2) || held(GLFW_KEY_KP_2) || held(GLFW_KEY_LEFT_CONTROL) || held(GLFW_KEY_RIGHT_CONTROL)) return 2;
+        return 1;
+    }
+    void startLive(bool up, bool down, bool left, bool shift, int saltos) {
         if (freePlayAvailable()) {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
-            live = LiveRun::freePlay(chooseElement(up, down, left, shift, ctrl), !opt.elite);
+            live = LiveRun::freePlay(chooseElement(up, down, left, shift, saltos), !opt.elite);
             state = State::Live;
             t = live->startTime();
             pending.clear();
@@ -192,7 +198,7 @@ struct App {
             setTrackEnd(live->trackEnd());
             return;
         }
-        const auto pass = livePass(left, shift, ctrl);
+        const auto pass = livePass(left, shift, saltos);
         auto plan = planner ? planner->get(pass) : nullptr;
         live = std::make_unique<LiveRun>(pass, !opt.elite, plan);
         state = State::Live;
@@ -247,15 +253,13 @@ struct App {
                 if (state == State::Live && live && live->isFreePlay()) {
                     const double tEv = t + (glfwGetTime() - frameWall) * timeScale;
                     const SkillId next = chooseElement(held(GLFW_KEY_UP), held(GLFW_KEY_DOWN), held(GLFW_KEY_LEFT),
-                                                       held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT),
-                                                       held(GLFW_KEY_LEFT_CONTROL) || held(GLFW_KEY_RIGHT_CONTROL));
+                                                       held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT), saltosHeld());
                     pending.push_back({Key::Space, true, tEv, int(next)});
                     break;
                 }
                 if (state == State::Idle || state == State::Result || state == State::Replay || state == State::DemoPlay)
                     startLive(held(GLFW_KEY_UP), held(GLFW_KEY_DOWN), held(GLFW_KEY_LEFT),
-                              held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT),
-                              held(GLFW_KEY_LEFT_CONTROL) || held(GLFW_KEY_RIGHT_CONTROL));
+                              held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT), saltosHeld());
                 break;
             case GLFW_KEY_R: state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; break;
             case GLFW_KEY_P:
@@ -533,7 +537,7 @@ std::vector<KeyEvent> parseScript(const std::string& s) {
         if (ks.rfind("space", 0) == 0 && ks.size() > 5) {
             // free play: "space+ctrl+left" = Space with those keys held
             auto has = [&](const char* m) { return ks.find(m) != std::string::npos; };
-            ev.push_back({Key::Space, d != 0, t, int(chooseElement(has("+up"), has("+down"), has("+left"), has("+shift"), has("+ctrl")))});
+            ev.push_back({Key::Space, d != 0, t, int(chooseElement(has("+up"), has("+down"), has("+left"), has("+shift"), has("+3") ? 3 : (has("+2") || has("+ctrl")) ? 2 : 1))});
         } else if (ks == "space") ev.push_back({Key::Space, d != 0, t, int(chooseElement(false, false, false, false, false))});
         else if (km.count(ks)) ev.push_back({km.at(ks), d != 0, t});
     }
@@ -591,11 +595,11 @@ int capture(App& app) {
         tl = d.timeline(); out = d.outcome(); label = "Demo: " + d.label;
     } else {
         const std::string& k = app.opt.takeoff;
-        const bool ctrl = k.find("ctrl") != std::string::npos;
+        const int saltos = k.find("3") != std::string::npos ? 3 : (k.find("ctrl") != std::string::npos || k.find("2") != std::string::npos) ? 2 : 1;
         const bool kl = k.find("left") != std::string::npos, ks = k.find("shift") != std::string::npos;
         if (app.opt.free) {
             if (!freePlayAvailable()) { std::fprintf(stderr, "--free: this engine has no chooseNext yet\n"); return 1; }
-            auto run = LiveRun::freePlay(chooseElement(k == "up", k == "down", kl, ks, ctrl), !app.opt.elite);
+            auto run = LiveRun::freePlay(chooseElement(k == "up", k == "down", kl, ks, saltos), !app.opt.elite);
             auto ev = parseScript(app.opt.script);
             std::sort(ev.begin(), ev.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
             // Space at a time before 0 asks for the round-off, as in the game; without one it starts at once
@@ -607,7 +611,7 @@ int capture(App& app) {
             fixedTrackEnd = run->trackEnd();   // fixed mat, not behind the last takeoff
             extraRun = run->extraRun();
         }
-        const auto pass = livePass(kl, ks, ctrl);
+        const auto pass = livePass(kl, ks, saltos);
         if (!app.opt.free) {
         // As the player gets it once the background planner is done (--no-plan: before).
         std::shared_ptr<const PassResult> plan;
