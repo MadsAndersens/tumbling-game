@@ -265,7 +265,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             const double v = vAt(t0);
             const double tmid = 0.5 * (t0 + t1);
             const double yb = foot == FootL ? kHipW : -kHipW;
-            stances.push_back({foot, t0, t1, {xAt(tmid) + 0.09, yb, 0}, std::clamp(-0.15 + 0.06 * v, -0.15, 0.15)});
+            stances.push_back({foot, t0, t1, {xAt(tmid) + 0.09, yb, 0}, 0.40 * std::min(1.0, v / 4.0)});   // ball strike at speed
             if (t0 < tRun + 0.35) break;
             const double tdNext = t0;
             foot = foot == FootL ? FootR : FootL;
@@ -303,14 +303,17 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             const double thOff = s->t1 >= tRelease - 1e-6 ? 0.3 : rollEnd;
             ft.on = true;
             ft.ball = s->ball;
-            ft.theta = s->thetaTd * (1 - smooth(s->t0, s->t0 + land, t)) + thOff * smooth(s->t1 - roll, s->t1, t);
+            // running stance stays on the ball (heel just off the floor), with
+            // the heel settling a little as the weight comes on
+            const double heelUp = s->t0 > -D + 1e-6 && s->t1 < tHurdle - 1e-6 ? 0.55 * s->thetaTd : 0.0;
+            ft.theta = std::max(heelUp, s->thetaTd * (1 - smooth(s->t0, s->t0 + land, t))) * (1 - smooth(s->t1 - roll, s->t1, t)) + thOff * smooth(s->t1 - roll, s->t1, t);
             return ft;
         }
         if (pv && nx) {
             const double sw = (t - pv->t1) / (nx->t0 - pv->t1);
             const double vmid = vAt(0.5 * (pv->t1 + nx->t0));
             const bool hurdle = nx->t0 >= tLunge - 1e-6;
-            const double H = hurdle ? 0.32 : 0.08 + 0.09 * vmid;
+            const double H = hurdle ? 0.32 : std::min(0.62, 0.03 + 0.10 * vmid);
             const double k = std::min(1.0, vmid / 5);
             ft.on = true;
             // heel kicks up behind, then the knee drives through high and the
@@ -374,7 +377,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 r[WristR] = {0.1, 0, 0};
                 r[Lumbar] = {0.04, 0, 0.08 * std::cos(psi) * std::min(1.0, v / 3)};
                 // drive phase lean: strong while accelerating, ~10 deg at speed
-                pitch = (0.18 + 0.25 * std::clamp(1 - v / vpk, 0.0, 1.0) * smooth(tRun, tRun + 0.3, t)) * w;
+                pitch = (0.18 + 0.42 * std::clamp(1 - v / vpk, 0.0, 1.0) * smooth(tRun, tRun + 0.3, t)) * w;   // drive phase
                 r[Neck] = {-0.5 * pitch, 0, -0.05 * std::cos(psi) * std::min(1.0, v / 3)};
                 // Before the first step: shake the hands loose with a little
                 // bounce, snap the arms up overhead, then drop them down and
@@ -382,26 +385,35 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 Pose pre = p;
                 double prePitch = 0, preZ = 0;
                 if (t < tRun + 0.1) {
-                    const double u = (t - tSet) / (tRun - tSet);
+                    // loose, irregular shake-out (~2.5 Hz, varying) with toe
+                    // bounces; arms snap up; weight shifts back, then he leans
+                    // into the first step
+                    const double u = (t - tSet) / (tRun - tSet), tl = t - tSet;
                     const double shake = 1 - smooth(0.30, 0.40, u);
-                    const double up = smooth(0.34, 0.52, u) * (1 - smooth(0.66, 0.86, u));
-                    const double back = smooth(0.70, 0.90, u);
-                    const double fl = std::sin(2 * kPi * 7.5 * (t - tSet));
-                    for (int sh : {ShoulderL, ShoulderR}) pre[sh] = {2.85 * up - 0.75 * back + 0.06 * shake * fl, 0.12 + 0.08 * shake * std::fabs(fl), 0};
-                    for (int el : {ElbowL, ElbowR}) pre[el] = {0.35 * shake + 0.15 * up + 0.5 * back, 0, 0};
-                    pre[WristL] = {0.55 * shake * fl, 0, 0};
-                    pre[WristR] = {-0.55 * shake * fl, 0, 0};
-                    pre[Lumbar] = {-0.08 * up + 0.05 * back, 0, 0};
-                    pre[Neck] = {-0.05 * up, 0, 0.04 * shake * std::sin(2 * kPi * 1.5 * (t - tSet))};
-                    prePitch = 0.22 * back;
-                    preZ = -0.025 * shake * std::fabs(std::sin(2 * kPi * 3.75 * (t - tSet))) + 0.012 * up - 0.03 * back;
+                    const double up = smooth(0.34, 0.50, u) * (1 - smooth(0.60, 0.76, u));
+                    const double backW = smooth(0.58, 0.72, u) * (1 - smooth(0.72, 0.86, u));   // weight back
+                    const double fwd = smooth(0.74, 0.95, u);                                  // lean into step
+                    const double ph = 2 * kPi * (2.3 * tl + 0.25 * std::sin(2 * kPi * 0.9 * tl));
+                    const double fl = std::sin(ph) * (0.7 + 0.3 * std::sin(2 * kPi * 0.6 * tl + 1.0));
+                    const double fr = std::sin(ph + 1.9 + 0.6 * std::sin(2 * kPi * 0.7 * tl)) * (0.7 + 0.3 * std::cos(2 * kPi * 0.5 * tl));
+                    pre[ShoulderL] = {2.85 * up - 0.7 * fwd + 0.10 * shake * fl, 0.15 + 0.10 * shake * std::fabs(fl), 0};
+                    pre[ShoulderR] = {2.85 * up - 0.7 * fwd + 0.10 * shake * fr, 0.15 + 0.10 * shake * std::fabs(fr), 0};
+                    pre[ElbowL] = {0.3 * shake + 0.25 * shake * std::fabs(fl) + 0.15 * up + 0.5 * fwd, 0, 0};
+                    pre[ElbowR] = {0.3 * shake + 0.25 * shake * std::fabs(fr) + 0.15 * up + 0.5 * fwd, 0, 0};
+                    pre[WristL] = {0.6 * shake * fl, 0, 0};
+                    pre[WristR] = {0.6 * shake * fr, 0, 0};
+                    pre[Lumbar] = {-0.08 * up + 0.05 * fwd, 0, 0};
+                    pre[Neck] = {-0.05 * up, 0, 0.05 * shake * std::sin(2 * kPi * 0.8 * tl)};
+                    prePitch = -0.10 * backW + 0.32 * fwd;
+                    // toe bounces: hips rise and drop twice per shake cycle
+                    preZ = shake * 0.03 * std::max(0.0, std::sin(ph)) + 0.012 * up - 0.04 * backW - 0.03 * fwd;
                 }
                 rp.pose = lerpPose(pre, r, w);
                 // blend into the hurdle over its last 0.08 s
                 const double b = smooth(tHurdle - 0.16, tHurdle, t);
                 if (b > 0) rp.pose = lerpPose(rp.pose, hurdlePose(0), b);
                 // height: a little lower when running, lowest at mid-stance
-                const double A = 0.006 * v;
+                const double A = 0.011 * v;   // give at mid-stance
                 double bob = 0;
                 for (const auto& s : stances) if (s.t0 > -D + 1e-6) {
                     const double tm = 0.5 * (s.t0 + s.t1), T = 1.0 / fsAt(v);
@@ -451,6 +463,49 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             rps[i].q = slerpQ(lungeEnd.q, st.q0, smooth(0, 1, s));
         }
     }
+    // ---- reach: each palm follows a path that settles sideways early and
+    // comes down onto its spot from above (a joint-space blend under the
+    // round-off quarter turn swept the right palm ~0.5 m along the floor)
+    {
+        size_t iR = 0;
+        while (iR < tt.size() && tt[iR] < tReach) ++iR;
+        if (iR < tt.size()) {
+            for (int hand : {HandL, HandR}) {
+                const int jp = pointIndex(body, hand, "palm");
+                const int sh = hand == HandL ? ShoulderL : ShoulderR, el = hand == HandL ? ElbowL : ElbowR;
+                const Vec3 A = pointWorld(body, rps[iR], jp), B = pointWorld(body, rps.back(), jp);
+                for (size_t i = iR + 1; i + 1 < rps.size(); ++i) {
+                    const double u = (tt[i] - tReach) / (-tReach);
+                    const double eh = smooth(0.0, 0.85, u), ey = smooth(0.0, 0.55, u);
+                    Vec3 T{A.x + (B.x - A.x) * eh, A.y + (B.y - A.y) * ey, A.z + (B.z - A.z) * smooth(0.0, 1.0, u)};
+                    T.z = std::max(T.z, B.z + 0.10 * (1 - smooth(0.80, 1.0, u)));
+                    RootPose& rp = rps[i];
+                    const Pose ref = rp.pose;
+                    auto cost = [&](const RootPose& r) {
+                        const Vec3 d = pointWorld(body, r, jp) - T;
+                        double c = dot(d, d);
+                        for (int dof = 0; dof < 3; ++dof) { const double e = r.pose[sh][dof] - ref[sh][dof]; c += 0.002 * e * e; }
+                        const double e2 = r.pose[el][0] - ref[el][0]; c += 0.002 * e2 * e2;
+                        return c;
+                    };
+                    double best = cost(rp), step = 0.2;
+                    for (int it = 0; it < 30 && step > 0.002; ++it) {
+                        bool imp = false;
+                        for (int k = 0; k < 4; ++k)
+                            for (double sg : {1.0, -1.0}) {
+                                RootPose tr = rp;
+                                double& q = k < 3 ? tr.pose[sh][k] : tr.pose[el][0];
+                                q += sg * step;
+                                if (k == 3) q = std::clamp(q, 0.0, 2.4);
+                                const double c = cost(tr);
+                                if (c < best) { best = c; rp = tr; imp = true; }
+                            }
+                        if (!imp) step *= 0.5;
+                    }
+                }
+            }
+        }
+    }
     // ---- keep planted legs within reach: lower the hips where needed, smoothly
     {
         std::vector<double> drop(rps.size(), 0.0);
@@ -485,7 +540,10 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         for (size_t i = 0; i < rps.size(); ++i) {
             if (tt[i] < tReach) continue;
             const double zl = pointWorld(body, rps[i], pl).z, zr = pointWorld(body, rps[i], pr).z;
-            const double lift = std::max(0.0, -std::min(zl, zr) + 0.002);
+            // clearance shrinks to 0 only in the last 50 ms, so the hand comes
+            // down onto its spot instead of sweeping along the floor (QA v6)
+            const double clear = 0.002 + 0.07 * (1 - smooth(-0.05, 0.0, tt[i]));
+            const double lift = std::max(0.0, -std::min(zl, zr) + clear);
             rps[i].p.z += lift;
         }
     }

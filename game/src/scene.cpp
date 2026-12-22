@@ -183,12 +183,21 @@ void main() {
         albedo *= 0.82 + 0.3 * n;
         // Worlds 2025 look: orange-red needle felt, white centre line and two
         // side lines, darker edge band, short cross marks every 5 m on the centre
-        float lane = smoothstep(0.03, 0.022, abs(abs(p.y) - 0.80));
+        float lane = smoothstep(0.03, 0.022, abs(abs(p.y) - 0.75));
         float centre = smoothstep(0.022, 0.016, abs(p.y));
         float cross = smoothstep(0.022, 0.016, abs(fract((vUV.x + 0.5) / 5.0) - 0.5) * 5.0) * step(abs(p.y), 0.2) * step(0.0, vUV.x);
-        float panel = 1.0 - 0.05 * smoothstep(0.004, 0.0, abs(fract(p.x / 1.2 + 0.5) - 0.5) * 1.2);
-        albedo *= panel;
-        albedo *= 1.0 - 0.28 * smoothstep(0.93, 0.97, abs(p.y));
+        // panel seams every 1.2 m and a woven texture that streams past as he
+        // runs, so the floor visibly moves under the feet (QA v6)
+        float seamD = abs(fract(p.x / 1.2 + 0.5) - 0.5) * 1.2;
+        albedo *= 1.0 - 0.35 * smoothstep(0.014, 0.004, seamD);
+        float weave = 0.5 + 0.5 * sin(p.x * 260.0) * sin(p.y * 260.0);
+        albedo *= 0.94 + 0.08 * weave + 0.10 * (fbm(p * vec2(3.0, 9.0)) - 0.5);
+        // red side borders
+        albedo = mix(albedo, vec3(0.42, 0.05, 0.05), smoothstep(0.90, 0.91, abs(p.y)));
+        // printed marks along the sides every 3 m (white blocks, no text)
+        vec2 mk = vec2(fract(vUV.x / 3.0) * 3.0, abs(p.y) - 0.86);
+        float mark = step(1.2, mk.x) * step(mk.x, 1.8) * step(abs(mk.y), 0.025);
+        albedo = mix(albedo, vec3(0.85), mark * 0.8);
         albedo = mix(albedo, vec3(0.86, 0.85, 0.82), max(max(lane, centre), cross));
         rough = 0.95; sheen = 0.25;
     } else if (uMaterial == 2 && N.z > 0.5) {     // landing mat: vinyl cover, landing zone marked
