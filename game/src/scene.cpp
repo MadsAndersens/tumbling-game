@@ -181,13 +181,15 @@ void main() {
     if (uMaterial == 1 && N.z > 0.5) {            // rod floor track: needle-felt carpet
         float n = fbm(p * 38.0) * 0.5 + fbm(p * 4.0) * 0.5;
         albedo *= 0.82 + 0.3 * n;
-        float lane = smoothstep(0.03, 0.022, abs(abs(p.y) - 0.75));          // FIG lane lines 1.5 m apart
-        float seam = smoothstep(0.006, 0.0, abs(fract(p.x / 1.2) - 0.5) - 0.497) * 0.0;
-        float panel = 1.0 - 0.06 * smoothstep(0.004, 0.0, abs(fract(p.x / 1.2 + 0.5) - 0.5) * 1.2);
+        // Worlds 2025 look: orange-red needle felt, white centre line and two
+        // side lines, darker edge band, short cross marks every 5 m on the centre
+        float lane = smoothstep(0.03, 0.022, abs(abs(p.y) - 0.80));
+        float centre = smoothstep(0.022, 0.016, abs(p.y));
+        float cross = smoothstep(0.022, 0.016, abs(fract((vUV.x + 0.5) / 5.0) - 0.5) * 5.0) * step(abs(p.y), 0.2) * step(0.0, vUV.x);
+        float panel = 1.0 - 0.05 * smoothstep(0.004, 0.0, abs(fract(p.x / 1.2 + 0.5) - 0.5) * 1.2);
         albedo *= panel;
-        albedo = mix(albedo, vec3(0.80, 0.80, 0.78), lane);
-        float startLine = smoothstep(0.03, 0.022, abs(vUV.x - 0.0)) * 0.0;
-        albedo = mix(albedo, vec3(0.8), startLine + seam);
+        albedo *= 1.0 - 0.28 * smoothstep(0.93, 0.97, abs(p.y));
+        albedo = mix(albedo, vec3(0.86, 0.85, 0.82), max(max(lane, centre), cross));
         rough = 0.95; sheen = 0.25;
     } else if (uMaterial == 2 && N.z > 0.5) {     // landing mat: vinyl cover, landing zone marked
         float n = fbm(p * 20.0);
@@ -195,7 +197,7 @@ void main() {
         vec2 q = vUV;                              // mat-local coordinates (x along, y across)
         float zone = max(smoothstep(0.03, 0.02, abs(abs(q.x - 3.0) - 2.0)) * step(abs(q.y), 1.02),
                          smoothstep(0.03, 0.02, abs(abs(q.y) - 1.0)) * step(abs(q.x - 3.0), 2.02));
-        albedo = mix(albedo, vec3(0.75, 0.75, 0.73), zone);
+        albedo = mix(albedo, albedo * 0.88, zone);
         float seam = smoothstep(0.01, 0.0, abs(q.x - 3.0)) * 0.35;
         albedo *= 1.0 - seam;
         // Pressed-in cover: shallow creases radiating from the feet, darker
@@ -227,12 +229,12 @@ void main() {
         rough = 0.7;
     } else if (uMaterial == 8) {                  // LED boards: soft colour blocks, no text
         vec2 q = vUV;
-        float block = floor(q.x / 7.0);
-        vec3 c1 = mix(vec3(0.05, 0.22, 0.75), vec3(0.85, 0.88, 0.95), step(0.7, hash(vec2(block, 1.0))));
-        c1 = mix(c1, vec3(0.75, 0.10, 0.18), step(0.88, hash(vec2(block, 7.0))));
-        float edge = smoothstep(0.0, 0.25, fract(q.x / 7.0)) * smoothstep(1.0, 0.75, fract(q.x / 7.0));
-        float sweep = 0.6 + 0.4 * smoothstep(0.0, 1.0, q.y / 0.9);
-        emit = c1 * mix(0.35, 1.0, edge) * sweep * 0.9;
+        float wv = sin(q.x * 0.18) * 0.25 + sin(q.x * 0.07 + 1.3) * 0.2;
+        float band = q.y / 0.9 - 0.5 - wv;
+        vec3 c1 = mix(vec3(0.35, 0.12, 0.75), vec3(0.95, 0.25, 0.25), smoothstep(-0.4, 0.3, band));
+        c1 = mix(c1, vec3(1.0, 0.55, 0.25), smoothstep(0.2, 0.6, band));
+        float streak = 0.75 + 0.25 * sin(q.x * 2.3 + band * 9.0);
+        emit = c1 * streak * 0.9;
         albedo = vec3(0.0);
     } else if (uMaterial == 9) {                  // stands: dim crowd in the dark
         vec2 cell = floor(vec2(vUV.x / 0.5, (vPos.z + 0.3) / 0.45));
@@ -537,13 +539,13 @@ void Renderer::buildEnvironment() {
     {
         MeshBuilder b;
         const int nx = int((x1 - x0) / 0.05f), ny = 40;
-        b.gridZ(x0, x1, -1.0f, 1.0f, 0.0f, nx, ny, srgb(0.13f, 0.33f, 0.68f));
+        b.gridZ(x0, x1, -1.0f, 1.0f, 0.0f, nx, ny, srgb(0.80f, 0.27f, 0.14f));
         for (auto& v : b.v) { v.uv[0] = v.p[0] - (x1 - L.trackLen); v.uv[1] = v.p[1]; }
         env_.push_back({b.build(), MatTrack, 0.9f});
     }
-    {   // track skirt (sides and start), dark navy fabric
+    {   // track skirt (sides and start), red fabric
         MeshBuilder b;
-        const V3 c = srgb(0.07f, 0.09f, 0.20f);
+        const V3 c = srgb(0.55f, 0.12f, 0.10f);
         b.quad({x0, -1, floorZ}, {x1, -1, floorZ}, {x1, -1, 0}, {x0, -1, 0}, c);
         b.quad({x1, 1, floorZ}, {x0, 1, floorZ}, {x0, 1, 0}, {x1, 1, 0}, c);
         b.quad({x0, 1, floorZ}, {x0, -1, floorZ}, {x0, -1, 0}, {x0, 1, 0}, c);
@@ -553,32 +555,50 @@ void Renderer::buildEnvironment() {
     {
         MeshBuilder b;
         const int nx = int(L.matLen / 0.03f), ny = int(L.matWid / 0.03f);
-        b.gridZ(x1, xm, -L.matWid / 2, L.matWid / 2, 0.0f, nx, ny, srgb(0.16f, 0.26f, 0.62f));
+        b.gridZ(x1, xm, -L.matWid / 2, L.matWid / 2, 0.0f, nx, ny, srgb(0.92f, 0.87f, 0.70f));
         for (auto& v : b.v) { v.uv[0] = v.p[0] - x1; v.uv[1] = v.p[1]; }
         env_.push_back({b.build(), MatLanding, 0.55f});
         MeshBuilder s;   // sides: vinyl, slightly rounded look via darker band
-        const V3 c = srgb(0.12f, 0.20f, 0.52f);
+        const V3 c = srgb(0.70f, 0.14f, 0.12f);
         const float w = L.matWid / 2;
         s.quad({x1, -w, floorZ}, {xm, -w, floorZ}, {xm, -w, 0}, {x1, -w, 0}, c);
         s.quad({xm, w, floorZ}, {x1, w, floorZ}, {x1, w, 0}, {xm, w, 0}, c);
         s.quad({xm, -w, floorZ}, {xm, w, floorZ}, {xm, w, 0}, {xm, -w, 0}, c);
         env_.push_back({s.build(), MatPlain, 0.45f});
     }
-    // Safety mats beside the track (FIG safety zone), 20 cm thick on the arena floor.
+    // Safety mats beside the track (FIG safety zone): light grey, 5 cm on the floor.
     {
         MeshBuilder b;
-        const V3 c = srgb(0.16f, 0.20f, 0.30f);
+        const V3 c = srgb(0.55f, 0.55f, 0.58f);
         for (float side : {-1.f, 1.f}) {
-            const float ya = side < 0 ? -2.6f : 1.0f, yb = side < 0 ? -1.0f : 2.6f;
+            const float ya = side < 0 ? -3.0f : 1.0f, yb = side < 0 ? -1.0f : 3.0f;
             for (float x = x0 + 4; x < x1 - 0.1f; x += 2.0f)
-                b.box({x + 0.01f, ya + 0.01f, floorZ}, {std::min(x + 2.0f, x1) - 0.01f, yb - 0.01f, floorZ + 0.2f}, c);
+                b.box({x + 0.005f, ya + 0.005f, floorZ}, {std::min(x + 2.0f, x1) - 0.005f, yb - 0.005f, floorZ + 0.05f}, c);
+        }
+        env_.push_back({b.build(), MatSafety, 0.7f});
+    }
+    // Surround mats round the landing mat: red and white blocks.
+    {
+        MeshBuilder b;
+        const float w = L.matWid / 2;
+        int k = 0;
+        for (float x = x1 - 2.0f; x < xm + 2.0f - 0.01f; x += 1.0f, ++k)
+            for (float side : {-1.f, 1.f}) {
+                const V3 c = (k % 2) ? srgb(0.92f, 0.90f, 0.88f) : srgb(0.75f, 0.12f, 0.12f);
+                const float h = x < x1 ? 0.12f : 0.22f;
+                const float ya = side < 0 ? -w - 1.0f : w, yb = side < 0 ? -w : w + 1.0f;
+                b.box({x + 0.01f, ya + 0.01f, floorZ}, {x + 0.99f, yb - 0.01f, floorZ + h}, c);
+            }
+        for (float y = -w - 1.0f; y < w + 1.0f - 0.01f; y += 1.0f, ++k) {
+            const V3 c = (k % 2) ? srgb(0.92f, 0.90f, 0.88f) : srgb(0.75f, 0.12f, 0.12f);
+            b.box({xm + 0.01f, y + 0.01f, floorZ}, {xm + 1.2f, y + 0.99f, floorZ + 0.22f}, c);
         }
         env_.push_back({b.build(), MatSafety, 0.7f});
     }
     // Arena floor: competition carpet
     {
         MeshBuilder b;
-        b.gridZ(hallX0, hallX1, -hallY, hallY, floorZ, 8, 8, srgb(0.10f, 0.13f, 0.22f));
+        b.gridZ(hallX0, hallX1, -hallY, hallY, floorZ, 8, 8, srgb(0.46f, 0.46f, 0.48f));
         env_.push_back({b.build(), MatFloor, 0.9f});
     }
     // LED advertising boards behind the track (far side) - emissive, abstract pattern
@@ -603,7 +623,7 @@ void Renderer::buildEnvironment() {
         for (auto& v : b.v) { v.uv[0] = v.p[0]; v.uv[1] = v.p[2]; }
         env_.push_back({b.build(), MatCrowd, 0.9f});
         MeshBuilder w;
-        const V3 wc = srgb(0.20f, 0.21f, 0.25f);
+        const V3 wc = srgb(0.07f, 0.07f, 0.10f);
         const float zt = floorZ + hallH, zb = floorZ;
         w.quad({hallX0, -hallY, zb}, {hallX1, -hallY, zb}, {hallX1, -hallY, zt}, {hallX0, -hallY, zt}, wc);
         w.quad({hallX1, hallY, zb}, {hallX0, hallY, zb}, {hallX0, hallY, zt}, {hallX1, hallY, zt}, wc);

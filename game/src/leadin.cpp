@@ -229,7 +229,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         const double d = smooth(tHurdle - 0.3, tLunge, t);
         return run * (1 - d) + vmax * d;
     };
-    auto fsAt = [](double v) { return 1.8 + 0.25 * v; };                       // steps per second
+    auto fsAt = [](double v) { return 2.0 + 0.32 * v; };                       // steps per second
     auto tsAt = [&](double v) { return std::clamp(0.62 - 0.085 * v, 0.2, 0.62) * 2 / fsAt(v); };   // stance time
 
     // ---- root x on a uniform grid (unshifted), extrapolated at vmax
@@ -309,15 +309,15 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             const double sw = (t - pv->t1) / (nx->t0 - pv->t1);
             const double vmid = vAt(0.5 * (pv->t1 + nx->t0));
             const bool hurdle = nx->t0 >= tLunge - 1e-6;
-            const double H = hurdle ? 0.32 : 0.06 + 0.075 * vmid;
+            const double H = hurdle ? 0.32 : 0.08 + 0.09 * vmid;
             const double k = std::min(1.0, vmid / 5);
             ft.on = true;
             // heel kicks up behind, then the knee drives through high and the
             // foot reaches past the landing spot and paws back onto it
-            const double ex = smooth(0.15, 0.85, sw) + 0.10 * k * std::sin(kPi * smooth(0.6, 1.0, sw));
+            const double ex = smooth(0.22, 0.88, sw) + 0.10 * k * std::sin(kPi * smooth(0.6, 1.0, sw));
             ft.ball.x = pv->ball.x + (nx->ball.x - pv->ball.x) * ex;
             ft.ball.y = nx->ball.y;
-            ft.ball.z = H * std::pow(std::sin(kPi * std::clamp(sw, 0.0, 1.0)), 0.8);
+            ft.ball.z = H * std::pow(std::sin(kPi * std::pow(std::clamp(sw, 0.0, 1.0), 0.75)), 0.7);   // heel snaps up behind first
             ft.theta = rollEnd * (1 - smooth(0, 0.6, sw)) + nx->thetaTd * smooth(0.6, 1, sw) + 0.5 * std::sin(kPi * sw) * k;
             return ft;
         }
