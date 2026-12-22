@@ -43,6 +43,7 @@ struct Options {
     bool elite = false;
     bool free = false;                 // capture --live --free: free play (engine chooseNext)
     std::string clip;                  // capture --clip FILE: show a reference clip (tumble-clip/1 JSON), no simulation
+    std::string trackFile;             // capture --track-file FILE: writes "t x y z" of the centre of mass per frame, to build a --cam-file from
     std::string camFile;               // capture --cam-file FILE: camera per time ("t ex ey ez ax ay az fovy" lines), e.g. the broadcast camera of a traced video
     bool plan = true;                  // capture --live: use the planned technique (--no-plan: as before planning finishes)
 };
@@ -82,6 +83,7 @@ struct CameraRig {
     gfx::V3 focus{0, 0, 1.1f};
     bool init = false;
     float matEnd = 6.4f;              // far end of the landing mat (x)
+    float wide = 0;                   // extra angle of view in a high salto (rad)
     float matEndSeen = 6.4f;          // the same, eased: the mat moves when the run takes extra steps
     static constexpr int kModes = 5;
     const char* name() const {
@@ -90,20 +92,24 @@ struct CameraRig {
     }
     Camera update(const Sample& s, double dt) {
         const gfx::V3 com{float(s.com.x), float(s.com.y), float(s.com.z)};
-        // Follow the athlete smoothly; vertical framing follows the COM only partly.
-        const gfx::V3 target{com.x + 0.3f, 0.f, 0.75f + 0.45f * std::max(com.z, 0.6f)};
+        // Follow the athlete smoothly; vertical framing follows the COM only
+        // partly at whip height and more in a high salto. The aim leads by the
+        // way he runs on while the follow catches up.
+        const float high = std::max(0.f, com.z - 1.25f);
+        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f + 0.45f * std::clamp(com.z, 0.6f, 1.25f) + 0.6f * high};
         if (!init) { focus = target; matEndSeen = matEnd; init = true; }
         // horizontal follow is quick; vertical is slow so the camera doesn't
-        // nod down at every landing (QA v4 #9)
+        // nod down at every landing (QA v4 #9), quicker when far off
         const float a = 1.f - std::exp(-float(dt) * 4.0f);
-        const float az = 1.f - std::exp(-float(dt) * 1.2f);
+        const float az = 1.f - std::exp(-float(dt) * (1.2f + 6.f * std::clamp(std::fabs(target.z - focus.z) - 0.12f, 0.f, 0.5f)));
         focus.x += (target.x - focus.x) * a;
         focus.y += (target.y - focus.y) * a;
         focus.z += (target.z - focus.z) * az;
         matEndSeen += (matEnd - matEndSeen) * a;
+        wide += (0.05f * high - wide) * az;
         Camera c;
         switch (mode) {
-            case 0: c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = 0.46f; break;
+            case 0: c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = 0.46f + wide; break;
             case 1: c.eye = {focus.x + 5.2f, 4.6f, 2.1f}; c.at = {focus.x - 0.3f, 0, focus.z}; c.fovy = 0.62f; break;
             case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = 0.75f; break;
             case 3: c.eye = {focus.x - 8.5f, 1.3f, 2.3f}; c.at = {focus.x + 0.5f, 0, focus.z}; c.fovy = 0.5f; break;
@@ -370,15 +376,18 @@ struct App {
                 y += 10 * s;
             }
         }
+        const float low = showHelp ? H - 4 * 11 * s - 18 : float(H);   // the play cues stay above the help text
         if (state == State::Live && live && live->isFreePlay() && t < 0) {
             // run-up: Space asks for the round-off
             const bool asked = live->roundOffAsked();
             const std::string cue = asked ? "ROUND-OFF" : "SPACE: ROUND-OFF";
-            hud.text((W - hud.textWidth(cue, s)) / 2, H - 34 * s - 14 * s / 2, cue, s, asked ? 0.4f : 0.9f, asked ? 1.0f : 0.9f, asked ? 0.5f : 0.9f);
+            const float cs = 1.2f * s, cw = hud.textWidth(cue, cs), cx = (W - cw) / 2, cy = low - 24 * s;
+            hud.panel(cx - 6 * s, cy - 5 * s, cw + 12 * s, 19 * s, 0.02f, 0.03f, 0.06f, 0.55f);
+            hud.text(cx, cy, cue, cs, asked ? 0.4f : 1.0f, asked ? 1.0f : 1.0f, asked ? 0.5f : 1.0f);
         }
         if (state == State::Live && live && live->isFreePlay() && t >= 0) {
             // speed meter (bottom left): horizontal speed now; whips should build it
-            const float bw = 220 * s / 2, bh = 10 * s / 2, bx = 18 * s / 2 + 6, by = H - 40 * s;
+            const float bw = 220 * s / 2, bh = 10 * s / 2, bx = 18 * s / 2 + 6, by = low - 40 * s;
             const double v = std::max(0.0, live->speed());
             hud.panel(bx - 4, by - 16 * s / 2 - 4, bw + 8, bh + 16 * s / 2 + 8, 0.02f, 0.03f, 0.06f, 0.45f);
             hud.panel(bx, by, float(bw * std::min(1.0, v / 7.0)), bh, 0.3f, 0.85f, 1.0f, 0.9f);
@@ -390,7 +399,7 @@ struct App {
             const double ttd = live->inContactNow() ? 0.0 : live->timeToTouchdown();
             const bool perfect = ttd <= 0.10;
             const double fill = std::clamp(1.0 - ttd / 0.6, 0.0, 1.0);
-            const float cw = 160 * s / 2, cx = (W - cw) / 2, cy = H - 34 * s;
+            const float cw = 160 * s / 2, cx = (W - cw) / 2, cy = low - 34 * s;
             hud.panel(cx - 4, cy - 4, cw + 8, bh + 8, 0.02f, 0.03f, 0.06f, 0.45f);
             hud.panel(cx, cy, float(cw * fill), bh, perfect ? 0.3f : 0.9f, perfect ? 1.0f : 0.8f, perfect ? 0.4f : 0.3f, 0.9f);
             const auto& el = live->elements();
@@ -581,6 +590,13 @@ int capture(App& app) {
     std::printf("%s: %s\n", label.c_str(), out.crashed ? ("FALL: " + out.reason).c_str() : (out.stuck ? "stuck" : "landed"));
     if (!tl.s.empty()) std::printf("  final COM x %.2f, mat starts %.2f\n", tl.s.back().com.x, fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl));
     for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f takeoff %.3f flight %.2f vz %.2f %s\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.tTakeoff, e.flight, e.vz, e.timing.c_str());
+    if (!app.opt.trackFile.empty()) {
+        std::ofstream f(app.opt.trackFile);
+        for (double t = tl.t0(); t <= tl.t1(); t += 0.02) {
+            const Vec3 c = tl.at(t).com;
+            f << t << ' ' << c.x << ' ' << c.y << ' ' << c.z << '\n';
+        }
+    }
     if (app.opt.fps <= 0) return out.crashed ? 2 : 0;   // simulate only
     app.lastTimeline = tl; app.lastOutcome = out; app.lastLabel = label;
     app.state = State::DemoPlay;
@@ -633,6 +649,7 @@ int main(int argc, char** argv) {
         else if (a == "--free") o.free = true;
         else if (a == "--clip") o.clip = next();
         else if (a == "--cam-file") o.camFile = next();
+        else if (a == "--track-file") o.trackFile = next();
         else if (a == "--size") std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height);
         else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
     }

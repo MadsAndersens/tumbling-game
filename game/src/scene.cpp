@@ -698,7 +698,7 @@ void Renderer::buildEnvironment() {
     const Layout& L = layout;
     const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
     const float floorZ = -L.platform;
-    const float hallX0 = x0 - 8, hallX1 = xm + 16, hallY = 22, hallH = 14;
+    const float hallX0 = x0 - 12, hallX1 = xm + 16, hallY = 22, hallH = 14;
 
     // Track + run-up top surface: fine grid so it can dip under the feet.
     {
@@ -801,7 +801,7 @@ void Renderer::buildEnvironment() {
     // generic wave banner across its foot (no text or logos).
     {
         MeshBuilder c;
-        const float xc = x0 - 5.0f;
+        const float xc = x0 - 9.0f;   // behind the down-the-track camera at the start
         c.quad({xc, hallY, floorZ}, {xc, -hallY, floorZ}, {xc, -hallY, floorZ + 11}, {xc, hallY, floorZ + 11}, srgb(0.03f, 0.03f, 0.03f));
         for (auto& v : c.v) { v.uv[0] = v.p[1]; v.uv[1] = v.p[2]; }
         env_.push_back({c.build(), MatCurtain, 0.95f});
@@ -894,13 +894,14 @@ void Renderer::buildEnvironment() {
             b.box({x - 0.075f * s, y - 0.085f * s, sh + 0.20f * s}, {x + 0.075f * s, y + 0.085f * s, sh + 0.26f * s}, srgb(0.05f + 0.3f * rnd(), 0.04f, 0.03f));
         };
         const V3 navy = srgb(0.08f, 0.10f, 0.22f), dark = srgb(0.06f, 0.06f, 0.07f), royal = srgb(0.10f, 0.25f, 0.65f);
-        // officials and coaches in a loose group near the start of the run-up
+        // officials and coaches in a loose group behind the start of the run-up,
+        // out of the line from the side cameras to the athlete
         for (int i = 0; i < 14; ++i) {
-            const float x = x0 - 2.5f + 0.55f * i + 0.3f * rnd(), y = 3.6f + 1.4f * rnd();
+            const float x = x0 - 1.8f - 0.36f * i - 0.3f * rnd(), y = 2.6f + 2.6f * rnd();
             const float pick = rnd();
             const V3 top = pick < 0.3f ? royal : pick < 0.55f ? navy : pick < 0.75f ? srgb(0.85f, 0.85f, 0.85f) : srgb(0.2f + 0.6f * rnd(), 0.15f + 0.3f * rnd(), 0.1f + 0.3f * rnd());
             static const char* standing[4] = {"coach_m_blue.glb", "coach_m_red.glb", "coach_f_hoodie.glb", "official_m_suit.glb"};
-            if (!std::getenv("TUMBLE_BLOCK_PEOPLE")) addProp(b, standing[i % 4], {x, y, floorZ}, -0.4f + 0.8f * rnd());
+            if (!std::getenv("TUMBLE_BLOCK_PEOPLE")) addProp(b, standing[i % 4], {x, y, floorZ}, 0.6f + 0.8f * rnd());
             else person(x, y, top, dark, 1.65f + 0.2f * rnd(), false);
         }
         // a few along the far side and beside the mat
