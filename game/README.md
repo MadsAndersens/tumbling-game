@@ -182,6 +182,16 @@ down instead of jumping.
   full fail in the engine's own CLI too, so the demos are passes now.
   Handspring/whip links (BHS-BHS, whip) crash; physics is retuning them.
 
+## Motion capture credit
+
+The run-up (src/leadin.cpp) takes its cadence, contact time, forefoot strike,
+swing-foot path and arm swing from one stride of the CMU Graphics Lab Motion
+Capture Database, subject 143 trial 01 (sprint, about 6.5 m/s),
+http://mocap.cs.cmu.edu. The database was created with funding from NSF
+EIA-0196217. CMU allows the data to be used in products (not resold as raw
+data). The stride is baked into src/sprint_cycle.inc (64 samples per channel),
+scaled to our leg length and blended down at low speed.
+
 ## Files
 
 ```

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include "sprint_cycle.inc"
 
 using namespace tumble;
 
@@ -16,6 +17,15 @@ Pose lerpPose(const Pose& a, const Pose& b, double t) {
     for (int i = 0; i < kNumSeg; ++i) r[i] = a[i] + (b[i] - a[i]) * t;
     return r;
 }
+// Cyclic lookup in a mocap table (u in strides, wraps).
+double cyc(const double* tab, double u) {
+    u -= std::floor(u);
+    const double x = u * kSprintN;
+    const int i = int(x) % kSprintN, j = (i + 1) % kSprintN;
+    const double f = x - std::floor(x);
+    return tab[i] * (1 - f) + tab[j] * f;
+}
+
 Quat slerpQ(Quat a, Quat b, double t) {
     double d = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
     if (d < 0) { b = b * -1.0; d = -d; }
@@ -230,8 +240,9 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         const double d = smooth(tHurdle - 0.3, tLunge, t);
         return run * (1 - d) + vmax * d;
     };
-    auto fsAt = [](double v) { return 2.0 + 0.32 * v; };                       // steps per second
-    auto tsAt = [&](double v) { return std::clamp(0.62 - 0.085 * v, 0.2, 0.62) * 2 / fsAt(v); };   // stance time
+    // cadence and contact time after the CMU sprint (5.5 steps/s, ~0.09 s contact at 6.5 m/s)
+    auto fsAt = [](double v) { return 2.6 + 0.45 * v; };                       // steps per second
+    auto tsAt = [](double v) { return std::max(0.085, 0.30 - 0.033 * v); };     // stance time
 
     // ---- root x on a uniform grid (unshifted), extrapolated at vmax
     std::vector<double> ts, xs;
@@ -265,7 +276,10 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             const double v = vAt(t0);
             const double tmid = 0.5 * (t0 + t1);
             const double yb = foot == FootL ? kHipW : -kHipW;
-            stances.push_back({foot, t0, t1, {xAt(tmid) + 0.09, yb, 0}, 0.40 * std::min(1.0, v / 4.0)});   // ball strike at speed
+            // forefoot strike 0.2-0.3 m ahead of the hips at speed, nearly under them
+            // in the first steps; heel 2-4 cm up (mocap / QA v8)
+            (void)tmid;
+            stances.push_back({foot, t0, t1, {xAt(t0) + 0.03 + 0.22 * std::min(1.0, v / 5.0), yb, 0}, 0.17 * std::min(1.0, v / 3.0)});
             if (t0 < tRun + 0.35) break;
             const double tdNext = t0;
             foot = foot == FootL ? FootR : FootL;
@@ -305,7 +319,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             ft.ball = s->ball;
             // running stance stays on the ball (heel just off the floor), with
             // the heel settling a little as the weight comes on
-            const double heelUp = s->t0 > -D + 1e-6 && s->t1 < tHurdle - 1e-6 ? 0.55 * s->thetaTd : 0.0;
+            const double heelUp = s->t0 > -D + 1e-6 && s->t1 < tHurdle - 1e-6 ? 0.6 * s->thetaTd : 0.0;
             ft.theta = std::max(heelUp, s->thetaTd * (1 - smooth(s->t0, s->t0 + land, t))) * (1 - smooth(s->t1 - roll, s->t1, t)) + thOff * smooth(s->t1 - roll, s->t1, t);
             return ft;
         }
@@ -316,13 +330,35 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             const double H = hurdle ? 0.32 : std::min(0.62, 0.03 + 0.10 * vmid);
             const double k = std::min(1.0, vmid / 5);
             ft.on = true;
-            // heel kicks up behind, then the knee drives through high and the
-            // foot reaches past the landing spot and paws back onto it
-            const double ex = smooth(0.22, 0.88, sw) + 0.10 * k * std::sin(kPi * smooth(0.6, 1.0, sw));
-            ft.ball.x = pv->ball.x + (nx->ball.x - pv->ball.x) * ex;
+            if (hurdle) {
+                const double ex = smooth(0.22, 0.88, sw);
+                ft.ball.x = pv->ball.x + (nx->ball.x - pv->ball.x) * ex;
+                ft.ball.y = nx->ball.y;
+                ft.ball.z = H * std::pow(std::sin(kPi * std::clamp(sw, 0.0, 1.0)), 0.7);
+                ft.theta = rollEnd * (1 - smooth(0, 0.6, sw)) + nx->thetaTd * smooth(0.6, 1, sw);
+                return ft;
+            }
+            // swing path from the CMU sprint: toe offset from the straight line
+            // between toe-off and touchdown (relative to the hips), heel snapping
+            // up behind, knee through, foot down onto the next spot; ankle
+            // flexed with the toes up mid-swing (QA v8)
+            const bool L = foot == FootL;
+            const double* tx = L ? kSprint_toexL : kSprint_toexR;
+            const double* tz = L ? kSprint_toezL : kSprint_toezR;
+            const double u0 = L ? 16.0 / kSprintN : 45.0 / kSprintN, u1 = L ? 1.0 : 1.0 + 31.0 / kSprintN;
+            const double uu = u0 + (u1 - u0) * sw;
+            const double off = cyc(tx, uu) - (cyc(tx, u0) + (cyc(tx, u1) - cyc(tx, u0)) * sw);
+            const double sx = std::clamp(vmid / 6.5, 0.35, 1.1), sz = 1.2 * std::pow(std::clamp(vmid / 6.5, 0.3, 1.0), 0.6);   // elite tumblers fold the heel higher than this capture
+            // the foot lifts before it travels and is down before it stops:
+            // ends eased, mocap offset faded in/out over them
+            const double ends = smooth(0.0, 0.14, sw) * (1 - smooth(0.88, 1.0, sw));
+            ft.ball.x = pv->ball.x + (nx->ball.x - pv->ball.x) * (0.5 * sw + 0.5 * smooth(0.0, 1.0, sw)) + sx * (off > 0 ? off : 0.3 * off) * ends + 0.18 * k * std::sin(kPi * smooth(0.0, 0.7, sw)) * (1 - smooth(0.5, 0.9, sw));   // foot comes through with the hips, not trailing
             ft.ball.y = nx->ball.y;
-            ft.ball.z = H * std::pow(std::sin(kPi * std::pow(std::clamp(sw, 0.0, 1.0), 0.75)), 0.7);   // heel snaps up behind first
-            ft.theta = rollEnd * (1 - smooth(0, 0.6, sw)) + nx->thetaTd * smooth(0.6, 1, sw) + 0.5 * std::sin(kPi * sw) * k;
+            ft.ball.z = std::max(0.0, sz * (cyc(tz, uu) - (cyc(tz, u0) * (1 - sw) + cyc(tz, u1) * sw)))
+                      + 0.03 * std::pow(std::sin(kPi * sw), 0.5)
+                      + 0.30 * k * std::sin(kPi * smooth(0.0, 0.62, sw));   // heel folds up under the hips
+            ft.theta = rollEnd * (1 - smooth(0, 0.25, sw)) - 0.30 * k * std::sin(kPi * smooth(0.2, 0.85, sw)) + nx->thetaTd * smooth(0.8, 1, sw);
+            (void)H;
             return ft;
         }
         if (foot == FootR && pv && std::fabs(pv->t1 - tHurdle) < 1e-6 && t < tReach) {
@@ -369,10 +405,17 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 const double e0 = std::clamp(0.5 + 0.2 * v, 0.5, 1.3);
                 const double sl = mean - asw * std::cos(psi), sr = mean + asw * std::cos(psi);
                 Pose r = p;
-                r[ShoulderL] = {sl, 0.14, 0};
-                r[ShoulderR] = {sr, 0.14, 0};
-                r[ElbowL] = {e0 + 0.25 * std::max(0.0, sl) - 0.2 * std::max(0.0, -sl), 0, 0};
-                r[ElbowR] = {e0 + 0.25 * std::max(0.0, sr) - 0.2 * std::max(0.0, -sr), 0, 0};
+                // arms from the CMU sprint (phase-locked to the steps), scaled
+                // down at low speed; elbow ~90-110 deg, hand cheek to hip
+                {
+                    const double u = psi / (2 * kPi), a = std::clamp(0.35 + 0.65 * v / 6.5, 0.35, 1.0);
+                    const double mL = -0.58, mR = -0.69;
+                    r[ShoulderL] = {0.05 + a * (cyc(kSprint_shL, u) - mL) - 0.15 * a, 0.12, 0};
+                    r[ShoulderR] = {0.05 + a * (cyc(kSprint_shR, u) - mR) - 0.15 * a, 0.12, 0};
+                    r[ElbowL] = {std::min(1.9, 0.5 + a * (cyc(kSprint_elL, u) - 0.45)), 0, 0};
+                    r[ElbowR] = {std::min(1.9, 0.5 + a * (cyc(kSprint_elR, u) - 0.25)), 0, 0};
+                    (void)sl; (void)sr; (void)e0;
+                }
                 r[WristL] = {0.1, 0, 0};
                 r[WristR] = {0.1, 0, 0};
                 r[Lumbar] = {0.04, 0, 0.08 * std::cos(psi) * std::min(1.0, v / 3)};

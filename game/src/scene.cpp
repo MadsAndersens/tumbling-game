@@ -287,7 +287,7 @@ uniform float uInflate;     // push clothes out along the normal (m)
 out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec4 vLight;
 out vec2 vUV; out vec4 vTan;
 
-uniform vec4 uDQ[48];       // per bone: real part (rotation quat xyzw), dual part (translation)
+uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
 // Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
 // volume loss of linear blend skinning (shoulders with arms overhead, tucks).
 void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
@@ -305,7 +305,7 @@ void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
 }
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
-uniform mat4 uBones[24];
+uniform mat4 uBones[32];
 uniform float uDQMix;       // 0 = linear blend skinning, 1 = dual quaternion
 void main() {
     vec4 r, d;
@@ -391,7 +391,7 @@ layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
 uniform mat4 uLightVP;
 
-uniform vec4 uDQ[48];       // per bone: real part (rotation quat xyzw), dual part (translation)
+uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
 // Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
 // volume loss of linear blend skinning (shoulders with arms overhead, tucks).
 void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
@@ -409,7 +409,7 @@ void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
 }
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
-uniform mat4 uBones[24];
+uniform mat4 uBones[32];
 uniform float uDQMix;
 void main() {
     vec4 r, d;
@@ -726,10 +726,13 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         // walking pelvis -> spine, thorax -> shoulder helper -> upper arm ->
         // elbow helper -> forearm -> hand, pelvis -> hip helper -> thigh -> knee
         // helper -> shank -> foot. Adjacent bones on this chain are < 90 deg apart.
-        static const int parent[24] = {-1, 0, 1, 2, 16, 18, 5, 17, 19, 8, 20, 22, 11, 21, 23, 14,
-                                       2, 2, 4, 7, 0, 0, 10, 13};
-        static const int order[24] = {0, 1, 2, 3, 16, 17, 4, 7, 18, 19, 5, 8, 6, 9, 20, 21, 10, 13, 22, 23, 11, 14, 12, 15};
+        // 24, 25 = toe_l, toe_r (figure v5+, visual toe bend) under the feet.
+        static const int parent[28] = {-1, 0, 1, 2, 16, 18, 5, 17, 19, 8, 20, 22, 11, 21, 23, 14,
+                                       2, 2, 4, 7, 0, 0, 10, 13, tumble::FootL, tumble::FootR, tumble::Thorax, tumble::Thorax};
+        static const int order[28] = {0, 1, 2, 3, 16, 17, 4, 7, 18, 19, 5, 8, 6, 9, 20, 21, 10, 13, 22, 23, 11, 14, 12, 15, 24, 25, 26, 27};
+        static_assert(tumble_figure::kNumBones <= 28, "extend the DQS parent table for the new bones");
         for (int i : order) {
+            if (i >= tumble_figure::kNumBones) continue;
             const int p = parent[i];
             if (p < 0) continue;
             const float* a = bones + p * 8;
