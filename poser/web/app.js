@@ -66,12 +66,13 @@ const clip = () => by(skills[st.clip]), edit = () => st.edits[clip().id] ??= emp
 const edited = e => !!e && Object.keys(e.keys).length + Object.keys(e.durations).length > 0;
 const twisty = () => TWISTY.includes(clip().name);
 
-const state = () => ({ v: 2, edits: st.edits, notes: st.notes, clip: st.clip, pick: st.pick });
+const state = () => ({ v: 2, edits: st.edits, notes: st.notes, clip: skills[st.clip], pick: st.pick });
 function persist() { try { localStorage.setItem(STORE, JSON.stringify(state())); } catch { } }
+const FIRST8 = ['round_off', 'whip', 'back_handspring', 'back_tuck', 'back_layout', 'full_twist', 'double_full', 'double_back_tuck'];   // older saves kept the skill's number
 function restore(s) {   // edits of motions that are no longer here stay in st.edits, untouched
   if (!s?.edits) return;
   for (const e of [...Object.values(s.edits), ...Object.values(s.kept ?? {})]) if (e?.base) st.edits[e.base] = { clip: e.clip, base: e.base, keys: e.keys ?? {}, durations: e.durations ?? {} };
-  Object.assign(st.notes, s.notes); Object.assign(st.pick, s.pick); if (skills[s.clip]) st.clip = s.clip;
+  Object.assign(st.notes, s.notes); Object.assign(st.pick, s.pick); const n = skills.indexOf(typeof s.clip === 'number' ? FIRST8[s.clip] : s.clip); if (n >= 0) st.clip = n;
   if (!s.v) for (const n of skills) { const e = versions(n).find(c => edited(st.edits[c.id])); if (e) st.pick[n] = e.id; }   // open where the work was
 }
 const snap = () => ({ id: clip().id, edit: structuredClone(edit()) });
@@ -137,7 +138,7 @@ function dots(f) {
 new ResizeObserver(() => { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }).observe(view);
 
 // ---- neighbours: every skill is its own clip, so its first and last pose have to fit the skills around it
-const AFTER = { round_off: ['whip', 'back_handspring'], whip: ['whip', 'double_back_tuck'], back_handspring: ['back_layout', 'back_tuck', 'full_twist', 'double_full'] };
+const AFTER = { round_off: ['whip_first', 'whip', 'back_handspring'], whip_first: ['whip'], whip_last: ['double_back_tuck'], whip: ['whip', 'whip_last', 'double_back_tuck'], back_handspring: ['back_layout', 'back_tuck', 'full_twist', 'double_full'] };
 const before = n => Object.keys(AFTER).filter(k => AFTER[k].includes(n)).sort((a, b) => (b === n) - (a === n));
 const joinPick = {};   // skill -> {prev, next}
 const joins = () => { const n = clip().name, j = joinPick[n] ??= { prev: before(n)[0], next: AFTER[n]?.[0] }; return j; };
@@ -159,7 +160,7 @@ function joinPanel() {
 
 // ---- the whole pass, with every edit in it
 function buildChain() {
-  const n = clip().name, names = ['round_off', ...(['whip', 'double_back_tuck', 'round_off'].includes(n) ? [...Array(6).fill('whip'), 'double_back_tuck'] : ['back_handspring', n === 'back_handspring' ? 'back_layout' : n])];
+  const n = clip().name, names = ['round_off', ...(['whip_first', 'whip', 'whip_last', 'double_back_tuck', 'round_off'].includes(n) ? ['whip_first', ...Array(4).fill('whip'), 'whip_last', 'double_back_tuck'] : ['back_handspring', n === 'back_handspring' ? 'back_layout' : n])];
   let t = 0, x = 0, prev = null; const done = {};
   return names.map(name => {
     const c = by(name), fr = done[name] ??= c.evaluate(editOf(name)), foot = f => { const k = body.fk(f); return (k.o[S.foot_l][0] + k.o[S.foot_r][0]) / 2; };
