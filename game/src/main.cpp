@@ -352,6 +352,26 @@ struct App {
         return idle;
     }
 
+    // what the salto keys give in this build (big skills switch on as the engine gets them)
+    static const std::string& saltoHelp() {
+        static const std::string h = [] {
+            std::string t = "Salto with Space: nothing = straight, Left = tuck, Shift = twisting, hold 2 (or Ctrl) = double";
+#ifndef TUMBLE_HAS_DOUBLE_LAYOUT
+            t += " (tucked for now)";
+#endif
+#ifdef TUMBLE_HAS_TRIPLE
+            t += ", 3 = triple";
+#else
+            t += ", 3 = triple (not yet: gives the double)";
+#endif
+#ifndef TUMBLE_HAS_MILLER
+            t += ".  2+Shift = double full twist (one salto) until the Miller exists";
+#endif
+            return t;
+        }();
+        return h;
+    }
+
     void drawHud() {
         const int W = renderer.width(), H = renderer.height();
         const float s = std::max(1.5f, H / 450.f);
@@ -514,7 +534,7 @@ struct App {
             const char* help[] = {
                 freePlayAvailable() ? "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land"
                                     : "Space starts the pass: run-up, round-off, back handspring, salto.",
-                "Salto with Space: nothing = straight, Left = tuck, hold 2 = double, 3 = triple (Ctrl = 2), Shift = twisting.  For now a salto ends the pass",
+                saltoHelp().c_str(),
                 "In the air: hold Shift = twist, let go = stop on the next turn (counter top right).  Hold Left = tuck, Down = open.  A: assist Coach/Elite",
                 "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   H: hide help   F12: screenshot"};
             float y = H - 4 * 11 * s - 12;

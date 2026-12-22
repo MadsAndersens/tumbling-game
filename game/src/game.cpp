@@ -534,6 +534,7 @@ bool LiveRun::landsOnMat() const {
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there
+    if (pc_.currentSkill() == 0 && !tookOff() && isSaltoId(next)) next = SkillId::Whip;   // no salto straight out of the round-off yet (engine): whip
     const int cur = pc_.currentSkill();
     // On the floor (before the current element's takeoff) Space picks the
     // element after it; in its flight the engine refuses that (44f0b99), so
@@ -545,7 +546,8 @@ bool LiveRun::chooseNext(SkillId next) {
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces that element and cuts the pass after it.
     // the same element pressed again: keep the first press (and its punch)
-    if (int(pass_.size()) > idx && pass_[idx] == next) return true;
+    const bool wasAuto = idx < int(autoFill_.size()) && autoFill_[idx];
+    if (int(pass_.size()) > idx && pass_[idx] == next && !wasAuto) return true;
     // Punch: the timing grade predicted at the press (Perfect gives that
     // element's takeoff up to +3 %, Early -3 %; engine scales within physics).
     Params ov = isSaltoId(next) ? lentFlightParams(next, {}) : Params{};
@@ -564,7 +566,10 @@ bool LiveRun::chooseNext(SkillId next) {
         ov["punch"] = pu;
     }
     if (!pc_.setElement(idx, next, ov)) return false;
-    const bool same = int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
+    const bool same = !wasAuto && int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
+    autoFill_.resize(std::max<size_t>(autoFill_.size(), idx + 1), 0);
+    autoFill_[idx] = 0;
+    autoFill_.resize(idx + 1);
     pass_.resize(idx);
     pass_.push_back(next);
     pressT_.resize(pass_.size(), -1.0);
@@ -737,6 +742,20 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             wasTookOff_ = false;
             opened_ = everTucked_ = everTwisted_ = twistReleased_ = deferRelease_ = false;
             pc_.autopilot = true;
+            // A whip, handspring or round-off can't be landed: with nothing
+            // chosen after it yet, a weak whip is set now ("Missed"). A press
+            // during this contact replaces it; a late or missing press keeps it,
+            // so the pass goes on (the end mat stops it).
+            if (free_ && cur < int(pass_.size()) && !isSalto(pass_[cur]) && pass_[cur] != SkillId::Landing &&
+                int(pass_.size()) <= cur + 1 && cur + 1 < kMaxElements) {
+                Params ov; ov["punch"] = 0.2;
+                if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
+                    pass_.push_back(SkillId::Whip);
+                    pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
+                    autoFill_.resize(pass_.size(), 0); autoFill_[cur + 1] = 1;
+                    pressGrade_[cur + 1] = "Missed";
+                }
+            }
         }
         if (!wasTookOff_ && tookOff()) {
             wasTookOff_ = true;
@@ -823,7 +842,8 @@ PassOutcome LiveRun::outcome() const {
         e.vx = r.vTakeoff.x;
         if (r.tTakeoff > 0 && r.flightTime > 0 && tl_.s.size() > 1 && tl_.t1() >= r.tTakeoff + r.flightTime)
             e.distance = tl_.at(r.tTakeoff + r.flightTime).com.x - tl_.at(r.tTakeoff).com.x;
-        if (free_ && i >= 2 && i < pressT_.size() && pressT_[i] >= 0 && i - 1 < touchT_.size() && touchT_[i - 1] >= 0) {
+        if (free_ && i < autoFill_.size() && autoFill_[i]) e.timing = "Missed";
+        else if (free_ && i >= 2 && i < pressT_.size() && pressT_[i] >= 0 && i - 1 < touchT_.size() && touchT_[i - 1] >= 0) {
             const double td = touchT_[i - 1], to = reps[i - 1].tTakeoff;
             e.lead = td - pressT_[i];
             // the grade the punch was sent with (so the result matches the jump)

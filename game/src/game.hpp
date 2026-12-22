@@ -207,6 +207,7 @@ private:
     bool free_ = false;
     std::vector<double> pressT_;   // per element: sim time Space chose it (-1 = not the player)
     std::vector<double> touchT_;   // per element: touchdown that started it
+    std::vector<char> autoFill_;   // per element: set by the game (no press in time), a press may replace it
     std::vector<std::string> pressGrade_;   // per element: timing grade at the press (sent as the punch)
     std::string lastGrade_;
     double lastGradeAt_ = -1;
