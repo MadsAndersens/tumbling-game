@@ -159,6 +159,29 @@ def segment_mass_props(G, segs):
         res.append(dict(V=len(P) * h ** 3, mass=len(P) * h ** 3 * rho, com_world=com, com_local=(com - s["o"]) @ s["R"], I=Iloc, P=P, rho=rho))
     return res
 
+def tidy_edges(m, iters=3, smooth=12):
+    """Open garment shell: trim teeth (faces with two free edges) and smooth the free edge along
+    itself, so the cut (armholes, neck, hems) is a clean line rather than voxel-ragged."""
+    for _ in range(iters):
+        F = m.faces
+        e = np.sort(np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1)
+        u, inv, c = np.unique(e, axis=0, return_inverse=True, return_counts=True)
+        free = (c[inv.ravel()] == 1).reshape(3, -1).sum(0)
+        if not (free >= 2).any(): break
+        m = trimesh.Trimesh(m.vertices, F[free < 2], process=False); m.remove_unreferenced_vertices()
+    F = m.faces
+    e = np.sort(np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1)
+    u, c = np.unique(e, axis=0, return_counts=True); b = u[c == 1]
+    if len(b) == 0: return m
+    nb = {}
+    for a_, b_ in b.tolist():
+        nb.setdefault(a_, []).append(b_); nb.setdefault(b_, []).append(a_)
+    ids = np.array([k for k, v in nb.items() if len(v) == 2]); nbr = np.array([nb[k] for k in ids])
+    V = m.vertices.copy()
+    for _ in range(smooth):   # 1D Laplacian along each edge loop
+        V[ids] = 0.5 * V[ids] + 0.25 * (V[nbr[:, 0]] + V[nbr[:, 1]])
+    return trimesh.Trimesh(V, F, process=False)
+
 def fan_fill(m, max_loop=40):
     """Close small boundary loops (holes the simplifier tears) with a fan round their centroid."""
     F = m.faces
@@ -268,7 +291,7 @@ def mesh_mass_props(G, segs):
 # Rocketbox avatar (assets/rocketbox, MIT): which model, extra girth per segment, Loop steps
 RB = {"model": "sports_male_01", "subdiv": 2, "normal_flip_g": False,
       # a little more muscle on a fit but slim source man (QA: world-class tumbler, not a bodybuilder)
-      "girth": {"upperarm": 1.14, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
+      "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
 
 def rocketbox_maps(bk, ao, thick, size):
     """Body+head atlas (4096 x 2048, body left, head right) from the avatar's own photo
@@ -288,12 +311,23 @@ def rocketbox_maps(bk, ao, thick, size):
     a_img = np.asarray(Image.fromarray((bk.image(sss)[..., 0] * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
     ao_img = np.asarray(Image.fromarray((np.clip(bk.image(bk.interp(ao)[:, 0])[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
     sl = spec.astype(float).mean(2) / 255
-    rough = np.clip(0.78 - 1.1 * sl, 0.32, 0.85)
+    rough = np.clip(0.80 - 0.9 * sl, 0.48, 0.85)   # QA v7: shiny under the arena lights
+    # QA v7: slightly orange and veiny: a touch less saturation and warmth, and a softer body
+    # normal map (the veins are in it); the face keeps its detail
+    c = col.astype(float)
+    g = c.mean(2, keepdims=True)
+    c = g + (c - g) * 0.86
+    c[..., 0] *= 0.97; c[..., 2] *= 1.03
+    col = np.clip(c, 0, 255).astype(np.uint8)
+    n = nrm.astype(float).copy()
+    n[:, :2048, :2] = 128 + (n[:, :2048, :2] - 128) * 0.55
+    nrm = np.clip(n, 0, 255).astype(np.uint8)
     base = np.dstack([col, a_img])
     orm = np.dstack([ao_img, (rough * 255).astype(np.uint8), np.zeros_like(ao_img)])
     return base, nrm, orm
 
 SHOULDER_SPREAD = {"radius": 0.20, "iters": 60}
+if os.environ.get("FIG_SPREAD"): SHOULDER_SPREAD = dict(zip(("radius", "iters"), (float(os.environ["FIG_SPREAD"].split(",")[0]), int(os.environ["FIG_SPREAD"].split(",")[1]))))
 
 def chain_only(W, parent):
     """Per vertex, keep only the dominant bone and its direct parent/children: weight on any
@@ -481,7 +515,7 @@ def transfer_weights(body, J, W, P, remap=None):
     wp = np.take_along_axis(Dp, Jp, 1); wp[wp < 0.02] = 0; wp /= wp.sum(1, keepdims=True)
     return Jp.astype(np.uint8), wp.astype(np.float32)
 
-LYCRA_BRIDGE = {"singlet": 0.010, "shorts": 0.012}   # m, blur of the body SDF the fabric follows
+LYCRA_BRIDGE = {"singlet": 0.010, "shorts": 0.007}   # m, blur of the body SDF the fabric follows
 
 def garment(G, name, fns, tris):
     """Fabric shell: everything within thickness(p) of the body, inside the region."""
@@ -942,6 +976,7 @@ def main():
         else:   # two legs' worth of fabric may come apart at the crotch: keep the big pieces only
             pcs = gm.split(only_watertight=False)
             gm = trimesh.util.concatenate([c for c in pcs if len(c.faces) > 0.05 * len(gm.faces)])
+        gm = tidy_edges(gm)
         if name == "singlet":   # the part tucked into the shorts would show through their fabric
             inside = kit_regions(segs)["shorts"][0](gm.vertices) < -0.002
             gm = trimesh.Trimesh(gm.vertices, gm.faces[~inside[gm.faces].all(1)], process=False)
@@ -955,6 +990,8 @@ def main():
             th_ = [s_["name"] for s_ in segs].index("thorax")
             Rb = fns[0](V)
             keep = 0.25 + 0.75 * np.clip((Rb + 0.05) / 0.04, 0, 1)
+            if a.body == "rocketbox":   # its artist weights move skin and fabric together: no flaps
+                keep = np.ones_like(keep)
             arm = np.isin(J, arm_bones)
             Wf = W.astype(float).copy()
             moved = (Wf * arm).sum(1) * (1 - keep)
@@ -979,7 +1016,7 @@ def main():
             # distance gradient (thin pockets of the polygonised shell) use the gradient side
             sgn = np.sign(sdf_at(G, Vg + 0.004 * Ng) - sdf_at(G, Vg - 0.004 * Ng))
             aog, _ = vertex_ao_thickness(G, Vg, Ng * np.where(sgn < 0, -1.0, 1.0)[:, None])
-            aog = np.maximum(aog, 0.45)
+            aog = np.maximum(aog, 0.45 if name == "shorts" else 0.8)   # deep AO on the singlet read as printed muscles (QA v7)
             extra = {"zt": segs[[s_["name"] for s_ in segs].index("head")]["o"][2], "waist_z": KIT["shorts"]["waist_z"],
                      "band": KIT["shorts"]["band"], "head": next(s_ for s_ in segs if s_["name"] == "head"), "ao": aog}
             cb = cloth.bake_part(name, Vg, Ng, gm.faces, a.tex // 2, fns[0], extra)

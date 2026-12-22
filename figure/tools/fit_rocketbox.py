@@ -59,6 +59,49 @@ def load(glb):
     return names, joints, prims
 
 
+# Relaxed hand (QA v7: the avatar's open, splayed hands look like claws in motion). Curl per
+# finger joint (knuckle, middle, end), degrees, and how much of the spread to take out.
+HAND_POSE = {"curl": (14, 30, 18), "thumb_curl": (0, 12, 12), "close": 0.5}
+
+def _axis_rot(axis, deg):
+    a = axis / np.linalg.norm(axis); t = np.radians(deg)
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K
+
+def pose_fingers(prims, names, joints):
+    """Pose the Biped finger bones (linear blend with the artist weights) into a relaxed hand."""
+    T = {}   # bone name -> (R, t): x -> R x + t
+    for S in "LR":
+        jn = lambda b: joints[f"Bip01 {S} {b}"]
+        fdir = jn("Finger22") - jn("Finger2"); fdir /= np.linalg.norm(fdir)
+        lat = jn("Finger4") - jn("Finger1"); lat -= (lat @ fdir) * fdir; lat /= np.linalg.norm(lat)
+        pn = np.cross(fdir, lat)
+        if (jn("Finger02") - jn("Finger1")) @ pn < 0: pn = -pn       # palm side: where the thumb sits
+        for f in "01234":
+            chain = [f"Finger{f}", f"Finger{f}1", f"Finger{f}2"]
+            d = jn(chain[2]) - jn(chain[0]); d /= np.linalg.norm(d)
+            R = np.eye(3); t = np.zeros(3)
+            if f != "0":   # take out part of the spread: turn the finger about the palm normal towards fdir
+                dp = d - (d @ pn) * pn; dp /= np.linalg.norm(dp)
+                ang = np.degrees(np.arctan2(np.cross(dp, fdir) @ pn, dp @ fdir)) * HAND_POSE["close"]
+                Rs = _axis_rot(pn, ang); o = jn(chain[0]); R, t = Rs, o - Rs @ o
+                d = Rs @ d
+            curls = HAND_POSE["thumb_curl"] if f == "0" else HAND_POSE["curl"]
+            for b, deg in zip(chain, curls):
+                o = R @ jn(b) + t                       # the joint where it is now
+                ax = np.cross(R @ d, pn) if f != "0" else np.cross(R @ d, fdir)
+                Rc = _axis_rot(ax, deg)
+                R, t = Rc @ R, Rc @ (t - o) + o
+                T[f"Bip01 {S} {b}"] = (R.copy(), t.copy())
+    for p in prims:
+        P = p["P"]; out = np.zeros_like(P)
+        for k in range(4):
+            Rk = np.stack([T.get(names[j], (np.eye(3), np.zeros(3)))[0] for j in p["J"][:, k]])
+            tk = np.stack([T.get(names[j], (np.eye(3), np.zeros(3)))[1] for j in p["J"][:, k]])
+            out += p["W"][:, k:k + 1] * (np.einsum("nij,nj->ni", Rk, P) + tk)
+        p["P"] = out / np.maximum(p["W"].sum(1, keepdims=True), 1e-9)
+    return prims
+
 def weld(prims, atlas_u):
     """One welded vertex set across primitives (position match), faces with per-corner atlas UVs."""
     P = np.vstack([p["P"] for p in prims])
@@ -75,11 +118,52 @@ def weld(prims, atlas_u):
     return P[first], np.vstack(F), np.vstack(FUV), np.concatenate(part), first
 
 
+def _rot(a, b):
+    """Rotation matrix taking unit vector a onto unit vector b."""
+    v = np.cross(a, b); c = float(a @ b)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + K + K @ K / (1 + c)
+
+EYE_LOOK = np.array([1.0, 0.0, -0.09])   # straight ahead, a touch down (physics bind: facing +x, z up)
+
+def aim_eyes(V, F, FUV, glb):
+    """The avatar's eyeballs are posed glancing sideways (QA v7: a side-eye stare). Turn each
+    eyeball about its centre so its pupil (darkest texels) looks where the head faces."""
+    import os, trimesh
+    from PIL import Image
+    tex = np.asarray(Image.open(os.path.join(os.path.dirname(glb), os.path.basename(glb)[:-4],
+                                             "m021_head_color.png")).convert("L"), float) / 255
+    m = trimesh.Trimesh(V, F, process=False)
+    lab = trimesh.graph.connected_component_labels(m.face_adjacency, node_count=len(F))
+    V = V.copy(); look = EYE_LOOK / np.linalg.norm(EYE_LOOK)
+    for c in np.unique(lab):
+        fi = np.where(lab == c)[0]
+        if len(fi) > 1000: continue          # the body
+        uv = FUV[fi].reshape(-1, 2)         # atlas: head in the right half
+        hu = np.c_[(uv[:, 0] - 0.5) * 2, uv[:, 1]]
+        h, w = tex.shape
+        # the pupil: dark pixels near the middle of the eye's texture island (its rim is dark too)
+        lo_, hi_ = hu.min(0), hu.max(0); mid = (lo_ + hi_) / 2; half = (hi_ - lo_) * 0.3
+        x0, x1 = int((mid[0] - half[0]) * w), int((mid[0] + half[0]) * w)
+        y0, y1 = int((mid[1] - half[1]) * h), int((mid[1] + half[1]) * h)
+        win = tex[y0:y1, x0:x1]; ys, xs = np.where(win < np.quantile(win, 0.03))
+        puv = np.array([(xs.mean() + x0) / w, (ys.mean() + y0) / h])
+        vi = F[fi].reshape(-1)
+        ctr = V[np.unique(vi)].mean(0)
+        near = np.argsort(np.linalg.norm(hu - puv, axis=1))[:3]
+        d = V[vi[near]].mean(0) - ctr; d /= np.linalg.norm(d)
+        lk = look - np.array([0, ctr[1] / 3.0, 0]); lk /= np.linalg.norm(lk)   # both eyes on a point ~3 m ahead
+        R = _rot(d, lk)
+        ids = np.unique(vi); V[ids] = (V[ids] - ctr) @ R.T + ctr
+        print(f"eye at {np.round(ctr, 3)}: pupil turned {np.degrees(np.arccos(np.clip(d @ look, -1, 1))):.1f} deg", flush=True)
+    return V
+
 def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head")):
     """Returns V (physics bind pose), tris, eye centres (l, r: (centre, radius)), segment weights W (n,16),
     per-corner atlas UVs FUV, face part index (0 body, 1 head)."""
     names, joints, prims = load(glb)
     prims = sorted(prims, key=lambda p: [o in p["name"] for o in order].index(True) if any(o in p["name"] for o in order) else 9)
+    prims = pose_fingers(prims, names, joints)
     V, F, FUV, part, first = weld(prims, atlas_u)
     seg_names = [s["name"] for s in segs]
     # artist weights summed per physics segment
@@ -112,6 +196,7 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
         M = Fp @ np.diag([Lp / Lm, girth[i], girth[i]]) @ Fm.T
         maps[n] = (M, om, op)
         out += W[:, i:i + 1] * ((V - om) @ M.T + op)
+    out = aim_eyes(out, F, FUV, glb)
     eyes = {}
     for s, S in (("l", "L"), ("r", "R")):
         M, om, op = maps["head"]
