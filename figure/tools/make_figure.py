@@ -303,7 +303,7 @@ SETTLE = {"inset": 0.035, "width": 0.045}
 
 def settle_shoulders(V, W, segs):
     names = [s_["name"] for s_ in segs]; th = names.index("thorax")
-    W = W.copy()
+    W = W.copy(); settled = np.zeros((len(W), 2))
     for sd in "lr":
         ua = names.index("upperarm_" + sd); sh = segs[ua]["o"]
         lat = np.abs(V[:, 1]) ; ys = abs(sh[1])
@@ -313,7 +313,8 @@ def settle_shoulders(V, W, segs):
         k = (1 - f) * top * side
         mv = W[:, ua] * k
         W[:, ua] -= mv; W[:, th] += mv
-    return W
+        settled[:, "lr".index(sd)] = mv
+    return W, settled
 
 def rocketbox_maps(bk, ao, thick, size):
     """Body+head atlas (4096 x 2048, body left, head right) from the avatar's own photo
@@ -778,6 +779,79 @@ def add_toes(V, J, W, segs, share, mtp):
         if e > 0.001: print(f"warning: bone_pose.hpp kToes {sd} is {e*1000:.1f} mm off; update it to the values above", file=sys.stderr)
     return J, W.astype(np.float32)
 
+def add_clavicles(V, F, J, W, segs, share, sc):
+    """Visual-only collarbones (bones 26, 27: clav_l, clav_r), children of the thorax at the
+    sternoclavicular joint. A vertex's collarbone share (the avatar's Clavicle weights plus the
+    top-of-shoulder skin settle_shoulders took off the arm) moves off its thorax weight."""
+    names = [s_["name"] for s_ in segs]; th = names.index("thorax")
+    J = J.copy(); W = W.astype(float).copy()
+    nb = 16 + len(HELPERS_META) + len(TOES)
+    share = neighbours_avg(share, F, 6)   # Biped clavicle weights end in a hard edge
+    for c, sd in enumerate("lr"):
+        ci = nb + c
+        slot = np.where(J == th, W, 0).argmax(1); wt = W[np.arange(len(W)), slot]
+        has = (J[np.arange(len(J)), slot] == th) & (wt > 0) & (share[:, c] > 0.01)
+        move = np.minimum(wt, share[:, c])
+        for v in np.nonzero(has)[0]:
+            W[v, slot[v]] -= move[v]
+            free = np.nonzero(W[v] <= 1e-6)[0]
+            k = free[0] if len(free) else int(np.argmin(W[v]))
+            if not len(free): W[v, slot[v]] += W[v, k]
+            J[v, k] = ci; W[v, k] = move[v]
+        tho = segs[th]
+        TOES.append(dict(name="clav_" + sd, p=th, R=tho["R"].copy(), o=np.asarray(sc[sd], float),
+                         jointPos=tho["R"].T @ (np.asarray(sc[sd], float) - tho["o"])))
+        print(f"clav_{sd}: SC joint (thorax frame) {np.round(TOES[-1]['jointPos'], 4).tolist()}, "
+              f"{int((move[has] > 0.3).sum())} vertices > 0.3", file=sys.stderr)
+    W /= W.sum(1, keepdims=True)
+    import re
+    hp = open(os.path.join(os.path.dirname(__file__), "..", "include", "tumble_figure", "bone_pose.hpp")).read()
+    rows = re.findall(r"\{tumble::UpperArm[LR], ([+-]1), \{([^}]*)\}\}", hp)
+    for (sg, sc_), t_ in zip(rows, TOES[-2:]):
+        e = np.abs(np.array([float(x) for x in sc_.split(",")]) - t_["jointPos"]).max()
+        if e > 0.001: print(f"warning: bone_pose.hpp kClavs is {e*1000:.1f} mm off; update it to the values above", file=sys.stderr)
+    return J, W.astype(np.float32)
+
+# ---- python mirror of bone_pose.hpp's toeBend() and clavRot() (keep in step) for the clips
+def _axis_angle(a, t):
+    a = np.asarray(a, float); a = a / np.linalg.norm(a); c, s_ = np.cos(t), np.sin(t)
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + s_ * K + (1 - c) * K @ K
+
+def toe_bend(mtp, tip, R, o, floor=0.0, mx=1.0472):
+    m = o + R @ mtp; d = R @ (tip - mtp)
+    target = min(floor, m[2])
+    if m[2] + d[2] >= target - 1e-4: return 0.0
+    a = R @ np.array([0, 1.0, 0])
+    sgn = 1.0 if (a[0] * d[1] - a[1] * d[0]) >= 0 else -1.0
+    tz = lambda th: m[2] + (_axis_angle(a, sgn * th) @ d)[2]
+    if tz(mx) <= target: return sgn * mx
+    lo, hi = 0.0, mx
+    for _ in range(30):
+        mid = 0.5 * (lo + hi)
+        if tz(mid) < target: lo = mid
+        else: hi = mid
+    return sgn * hi
+
+CLAV = {"elev_per_arm": 0.33, "elev_start": 0.5, "elev_max": 0.55, "prot_per_fwd": 0.25, "prot_max": 0.30}
+
+def clav_rot(side, Rth, Rua):
+    u = Rth.T @ (Rua @ np.array([0, 0, -1.0]))
+    e = np.arccos(np.clip(-u[2], -1, 1))
+    phi = min(CLAV["elev_max"], CLAV["elev_per_arm"] * max(0.0, e - CLAV["elev_start"]))
+    psi = np.clip(CLAV["prot_per_fwd"] * u[0], -CLAV["prot_max"], CLAV["prot_max"])
+    return _axis_angle([0, 0, 1], -side * psi) @ _axis_angle([1, 0, 0], side * phi)
+
+def extra_local(t_, segs, Rw, Ow):
+    """Local rotation (rel. to the parent segment) of a toe/collarbone for world segment frames."""
+    if "tipLocal" in t_:
+        th = toe_bend(t_["jointPos"], t_["tipLocal"], Rw[t_["p"]], Ow[t_["p"]])
+        return _axis_angle([0, 1, 0], th)
+    names = [s_["name"] for s_ in segs]; ua = names.index("upperarm_" + t_["name"][-1])
+    side = 1 if t_["name"].endswith("_l") else -1
+    Lb = clav_rot(side, segs[t_["p"]]["R"], segs[ua]["R"])
+    return clav_rot(side, Rw[t_["p"]], Rw[ua]) @ Lb.T
+
 def write_glb(path, parts, segs, anims, extras, meta):
     """parts: list of dict(name, V, N, F, J, W, C or None, material=dict). Part 0 must be the body."""
     helpers = helper_bind(segs, meta)
@@ -837,9 +911,10 @@ def write_glb(path, parts, segs, anims, extras, meta):
                       "rotation": [float(x) for x in mat_to_quat(segs[h["p"]]["R"].T @ h["R"])],
                       "extras": {"helper": "half of the swing of " + segs[h["c"]]["name"]}})
     for t_ in TOES:
-        nodes.append({"name": t_["name"], "translation": [float(x) for x in t_["jointPos"]],
-                      "extras": {"toe": "visual only: bone_pose.hpp bends it to keep the toes on the floor",
-                                 "tip_in_foot_frame": [float(x) for x in t_["tipLocal"]]}})
+        ex_ = ({"toe": "visual only: bone_pose.hpp bends it to keep the toes on the floor",
+                "tip_in_foot_frame": [float(x) for x in t_["tipLocal"]]} if "tipLocal" in t_ else
+               {"collarbone": "visual only: bone_pose.hpp raises it with the arm"})
+        nodes.append({"name": t_["name"], "translation": [float(x) for x in t_["jointPos"]], "extras": ex_})
     nodes.append({"name": "gymnast", "mesh": 0, "skin": 0})
     gl = {"asset": {"version": "2.0", "generator": "tumbling/figure/tools/make_figure.py"},
           "scene": 0, "scenes": [{"nodes": [0, len(nodes) - 1]}], "nodes": nodes,
@@ -878,6 +953,13 @@ def write_glb(path, parts, segs, anims, extras, meta):
                     if np.dot(q[j], q[j - 1]) < 0: q[j] = -q[j]
                 sm.append({"input": tin, "output": g.add(q.astype(np.float32), 5126, "VEC4"), "interpolation": "LINEAR"})
                 ch.append({"sampler": len(sm) - 1, "target": {"node": 17 + k, "path": "rotation"}})
+            for k, t_ in enumerate(TOES):   # toes and collarbones, as bone_pose.hpp drives them
+                q = np.array([mat_to_quat(extra_local(t_, segs, [qmat_np(Q[f_, i] / np.linalg.norm(Q[f_, i])) for i in range(16)], O[f_]))
+                              for f_ in range(len(fr))])
+                for j in range(1, len(q)):
+                    if np.dot(q[j], q[j - 1]) < 0: q[j] = -q[j]
+                sm.append({"input": tin, "output": g.add(q.astype(np.float32), 5126, "VEC4"), "interpolation": "LINEAR"})
+                ch.append({"sampler": len(sm) - 1, "target": {"node": 17 + len(helpers) + k, "path": "rotation"}})
             gl["animations"].append({"name": name, "channels": ch, "samplers": sm,
                                      "extras": {"skills": A["skills"], "crashed": A["crashed"], "fps": A["fps"]}})
     gl["bufferViews"] = g.views; gl["accessors"] = g.acc
@@ -962,16 +1044,17 @@ def main():
         for _ in range(RB["subdiv"]):   # low-poly game mesh: smooth the silhouette for close-ups
             V, Fc, FUVs, Wsub = uvmesh.loop_subdivide(V, Fc, FUVs, X=Wsub)
             partf = np.repeat(partf, 4)
-        toe_share = np.clip(Wsub[:, 16:], 0, 1); Wsub = Wsub[:, :16]
+        toe_share = np.clip(Wsub[:, 16:18], 0, 1); clav_share = np.clip(Wsub[:, 18:20], 0, 1); Wsub = Wsub[:, :16]
         Wsub = np.clip(Wsub, 0, None); Wsub /= Wsub.sum(1, keepdims=True)
         hp_s = np.zeros(len(V))
         m = trimesh.Trimesh(V, Fc, process=False)
         ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
         N = uvmesh.vertex_normals(V, Fc)
-        Wsub = settle_shoulders(V, Wsub, segs)
+        Wsub, settled = settle_shoulders(V, Wsub, segs)
         J, W, own, w_arm0, (J_kit, W_kit) = game_weights(V, Fc, segs, W0=Wsub)
         world_eyes = None
         J, W = add_toes(V, J, W, segs, toe_share, fr.LAST_TOE["mtp"])
+        J, W = add_clavicles(V, Fc, J, W, segs, np.clip(clav_share + settled, 0, 1), fr.LAST_TOE["sc"])
     else:
         # 1) calibrate girth scales so volume * density = de Leva mass (coarse grid, symmetric pairs averaged)
         for it in range(5):

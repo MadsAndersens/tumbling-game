@@ -48,8 +48,13 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   down, the toes stay flat on the floor (up to 60 deg). `skinMatrices(k, bind, floorZ,
   toeOverride)` takes the floor height and optional explicit angles. make_figure.py checks
   that the header's `kToes` table matches the glb.
-* **Shoulders**: skin between the neck and the shoulder joint goes to the thorax
-  (`settle_shoulders`), so the top of the shoulder doesn't rise into a lump with the arms up.
+* **Collarbones** (bones 26 clav_l, 27 clav_r, visual only): children of the thorax at the
+  sternoclavicular joint, weighted from the avatar's Clavicle bones plus the skin between the
+  neck and the shoulder joint (`settle_shoulders`, `add_clavicles`). `bone_pose.hpp`
+  `clavRot()` raises them with the arm (0.33 rad per rad of arm elevation past 0.5 rad, at most
+  0.55) and brings them forward when the arm reaches forward, so the shoulder shrugs with the
+  arms overhead instead of leaving a lump beside the head. The clips in the glb carry the same
+  toe and collarbone rotations (python mirror in make_figure.py; check_figure compares all 28).
 
 The v4 notes below describe the MakeHuman build.
 

@@ -177,12 +177,15 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
         off += len(p["P"])
     W = Wsrc[first]; W /= W.sum(1, keepdims=True)
     # toe share of each vertex (Biped Toe0 bones), for the visual-only toe bones
-    Tsrc = np.zeros((len(Wsrc), 2)); off = 0
+    # and collarbone share (Biped Clavicle bones), for the visual-only collarbones
+    Tsrc = np.zeros((len(Wsrc), 4)); off = 0
     for p in prims:
         for k in range(4):
             for c, S in enumerate("LR"):
                 is_toe = np.array([names[j].startswith(f"Bip01 {S} Toe") for j in p["J"][:, k]])
+                is_cl = np.array([names[j] == f"Bip01 {S} Clavicle" for j in p["J"][:, k]])
                 Tsrc[off + np.arange(len(p["P"])), c] += p["W"][:, k] * is_toe
+                Tsrc[off + np.arange(len(p["P"])), 2 + c] += p["W"][:, k] * is_cl
         off += len(p["P"])
     TOE = Tsrc[first]
     # Biped joints in MakeHuman's names, so fit_makehuman's frames apply
@@ -208,7 +211,11 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
         out += W[:, i:i + 1] * ((V - om) @ M.T + op)
     out = aim_eyes(out, F, FUV, glb)
     global LAST_TOE
-    LAST_TOE = {"share": TOE, "mtp": {}}
+    LAST_TOE = {"share": TOE, "mtp": {}, "sc": {}}
+    M, om, op = maps["thorax"]
+    for s, S in (("l", "L"), ("r", "R")):
+        c = joints[f"Bip01 {S} Clavicle"].copy(); c[1] *= 0.5   # Biped's clavicle starts off the midline; the SC joint is ~3.5 cm out
+        LAST_TOE["sc"][s] = M @ (c - om) + op
     for c, (s, S) in enumerate((("l", "L"), ("r", "R"))):
         M, om, op = maps["foot_" + s]
         LAST_TOE["mtp"][s] = M @ (joints[f"Bip01 {S} Toe0"] - om) + op

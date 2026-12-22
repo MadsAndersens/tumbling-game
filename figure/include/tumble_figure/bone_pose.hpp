@@ -7,7 +7,8 @@
 //   skinMatrix[i] = World_i(t) * inverse(Bind_i)
 //
 // Bones 24-25 (toe_l, toe_r) are visual-only toe bones at the ball of each foot
-// (the physics has one foot segment); see toeBend() below.
+// (the physics has one foot segment); see toeBend() below. Bones 26-27 (clav_l,
+// clav_r) are visual-only collarbones that shrug with the arm; see clavRot().
 // Bones 0-15 are the physics segments. Bones 16-23 are helper bones that the
 // physics does not know about: at the shoulders, elbows, hips and knees a bone
 // sits at the joint centre and swings half as far as the limb away from the
@@ -68,7 +69,8 @@ inline BindFrames bindFrames(const tumble::Body& body) {
 struct Helper { int parent, child; };
 constexpr int kNumHelpers = 8;
 constexpr int kNumToes = 2;
-constexpr int kNumBones = tumble::kNumSeg + kNumHelpers + kNumToes;   // order matches the glb skin
+constexpr int kNumClavs = 2;
+constexpr int kNumBones = tumble::kNumSeg + kNumHelpers + kNumToes + kNumClavs;   // order matches the glb skin
 
 // ---- toe bones (visual only) ---------------------------------------------
 // Each toe bone hangs off its foot at the ball of the foot (MTP joint) and starts
@@ -80,6 +82,21 @@ constexpr Toe kToes[kNumToes] = {
     {tumble::FootL, {0.1377, 0.0139, -0.0386}, {0.1892, 0.0257, -0.0376}},
     {tumble::FootR, {0.1377, -0.0139, -0.0386}, {0.1892, -0.0257, -0.0376}}};
 constexpr double kToeMaxBend = 1.0472;   // 60 deg of dorsiflexion at most
+
+// ---- collarbones (visual only) --------------------------------------------
+// The physics shoulder joint sits fixed on the thorax. On a real person the
+// collarbone (and shoulder blade) rise and come forward as the arm goes up
+// (scapulohumeral rhythm, ~1 deg of shoulder girdle per 2-3 deg of arm), which
+// carries the top of the shoulder and the trapezius up beside the neck instead
+// of leaving the deltoid as a lump next to the head. These bones turn the skin
+// between the neck and the shoulder about the sternoclavicular joint (in the
+// thorax frame below); the arm itself stays where the physics puts it.
+struct Clav { int arm; int side; double sc[3]; };   // side +1 left, -1 right
+constexpr Clav kClavs[kNumClavs] = {
+    {tumble::UpperArmL, +1, {-0.0246, 0.0379, 0.1641}},
+    {tumble::UpperArmR, -1, {-0.0246, -0.0379, 0.1641}}};
+constexpr double kClavElevPerArm = 0.33, kClavElevStart = 0.5, kClavElevMax = 0.55;   // rad
+constexpr double kClavProtPerFwd = 0.25, kClavProtMax = 0.30;                         // rad
 constexpr Helper kHelpers[kNumHelpers] = {
     {tumble::Thorax, tumble::UpperArmL}, {tumble::Thorax, tumble::UpperArmR},
     {tumble::UpperArmL, tumble::ForearmL}, {tumble::UpperArmR, tumble::ForearmR},
@@ -162,7 +179,18 @@ inline double toeBend(const Toe& t, const tumble::Mat3& R, const tumble::Vec3& o
     return sgn * hi;
 }
 
-// All 26 skinning matrices (16 physics bones, the 8 helpers, then the 2 toes).
+// Collarbone rotation in the thorax frame for an upper arm frame (both world):
+// elevation about the thorax x axis grows with how far the arm is raised from
+// hanging, protraction about the thorax z axis with how far it reaches forward.
+inline tumble::Mat3 clavRot(const Clav& c, const tumble::Mat3& Rth, const tumble::Mat3& Rua) {
+    const tumble::Vec3 u = Rth.transpose() * (Rua * tumble::Vec3{0, 0, -1});   // arm direction, thorax frame
+    const double e = std::acos(std::max(-1.0, std::min(1.0, -u.z)));            // 0 hanging .. pi overhead
+    const double phi = std::min(kClavElevMax, kClavElevPerArm * std::max(0.0, e - kClavElevStart));
+    const double psi = std::max(-kClavProtMax, std::min(kClavProtMax, kClavProtPerFwd * u.x));
+    return axisAngle({0, 0, 1}, -c.side * psi) * axisAngle({1, 0, 0}, c.side * phi);
+}
+
+// All 28 skinning matrices (16 physics bones, the 8 helpers, the 2 toes, the 2 collarbones).
 // floorZ: height of the surface under the feet (track/mat top), physics frame.
 // toeOverride: optional 2 angles (rad, about the foot's y axis, the axisAngle sign
 // convention) for toe_l, toe_r; NaN (or a null pointer) = the automatic floor rule.
@@ -191,6 +219,16 @@ inline std::array<Mat4, kNumBones> skinMatrices(const tumble::Kinematics& k, con
         const tumble::Mat3 Rt = axisAngle(Rf * tumble::Vec3{0, 1, 0}, th) * Rf;   // toe bone world frame
         const tumble::Mat3 R = Rt * bind.R[t.foot].transpose();
         detail::store(out[tumble::kNumSeg + kNumHelpers + j], R, m - R * mb);
+    }
+    for (int j = 0; j < kNumClavs; ++j) {
+        const Clav& c = kClavs[j];
+        const tumble::Vec3 scL{c.sc[0], c.sc[1], c.sc[2]};
+        const tumble::Mat3 Lb = clavRot(c, bind.R[tumble::Thorax], bind.R[c.arm]);   // zero rotation in the bind pose
+        const tumble::Mat3 Rc = k.R[tumble::Thorax] * clavRot(c, k.R[tumble::Thorax], k.R[c.arm]) * Lb.transpose();
+        const tumble::Mat3 R = Rc * bind.R[tumble::Thorax].transpose();
+        const tumble::Vec3 p = k.origin[tumble::Thorax] + k.R[tumble::Thorax] * scL;
+        const tumble::Vec3 pb = bind.o[tumble::Thorax] + bind.R[tumble::Thorax] * scL;
+        detail::store(out[tumble::kNumSeg + kNumHelpers + kNumToes + j], R, p - R * pb);
     }
     return out;
 }
