@@ -138,7 +138,7 @@ for name, title, pf, el, tail in CLIPS:
         if i:
             full.append([phases[i - 1][1], p[0], 'air'])
         full.append(p)
-    rec = dict(name=name, title=title, source=f"{'+'.join(d['skills'])} at 5.0 m/s, element {el + 1}",
+    rec = dict(name=name, title=title, version='Game, 22 Dec', source=f"{'+'.join(d['skills'])} at 5.0 m/s, element {el + 1}",
                t=[round(f['t'] - t0, 5) for f in sel],
                p=[[round(f['p'][0] - x0, 5), f['p'][1], f['p'][2]] for f in sel],
                q=[f['q'] for f in sel], a=[f['a'] for f in sel], phases=full, limbs=limb)

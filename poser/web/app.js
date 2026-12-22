@@ -37,9 +37,9 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.7));
 const sun = new THREE.DirectionalLight(0xffffff, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02;
 Object.assign(sun.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5, near: .5, far: 12 }); scene.add(sun, sun.target);
 const plane = (w, h, c, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ color: c, roughness: .95 })); m.position.set(2, 0, z); m.receiveShadow = true; scene.add(m); return m; };
-const hall = plane(80, 80, 0xb4b6c2, -.012); plane(40, 2, 0x4db5d8, -.006);
-for (const y of [-.94, .94]) plane(40, .05, 0xffffff, -.003).position.y = y;
-for (let x = -8; x <= 14; x++) { const m = plane(.015, 1.8, 0x83cde5, -.003); m.position.x = x; }
+const hall = plane(160, 80, 0xb4b6c2, -.012); plane(110, 2, 0x4db5d8, -.006);
+for (const y of [-.94, .94]) plane(110, .05, 0xffffff, -.003).position.y = y;
+for (let x = -20; x <= 45; x++) { const m = plane(.015, 1.8, 0x83cde5, -.003); m.position.x = x; }
 const mesh = new FigureMesh(D.fig, D.textures), man = mesh.instance(), ghost = mesh.instance(0x1f2d7a), mate = mesh.instance(0xe06a00); scene.add(man, ghost, mate);
 const line = (color, w) => { const l = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: w })); l.frustumCulled = false; scene.add(l); return l; };
 const arc = line(0xcf2030, .9), arc0 = line(0x1f2d7a, .45);
@@ -48,26 +48,28 @@ const BONES = [['hd', 'sh'], ['sh', 'hip'], ['hip', 'kn'], ['kn', 'an'], ['an', 
 for (const _ of BONES) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, 1, 8), stickMat); m.renderOrder = 5; stick.add(m); }
 
 // ---- state
-const st = { clip: 0, i: 0, playing: false, speed: .5, part: 'hips', handle: 'hips', edits: {}, notes: {}, kept: {}, undo: [], redo: [], cam: 'side', yaw: -Math.PI / 2, pitch: .06, dist: 5.4 };
+const st = { clip: 0, i: 0, playing: false, speed: .5, part: 'hips', handle: 'hips', edits: {}, notes: {}, pick: {}, undo: [], redo: [], cam: 'side', yaw: -Math.PI / 2, pitch: .06, dist: 5.4 };
 let chain = null;    // the whole pass while it plays: [{clip, frames, x, t0, t1}]
 let live = null;     // {i, D}: the pose being dragged, before it is stored
 let frames, time = 0;
-const clip = () => clips[st.clip], edit = () => st.edits[clip().name] ??= emptyEdit(clip());
+// every skill can have several starting motions; edits belong to one of them (its id)
+const skills = [...new Set(clips.map(c => c.name))], versions = n => clips.filter(c => c.name === n), byId = id => clips.find(c => c.id === id);
+const by = n => byId(st.pick[n]) ?? versions(n)[0];
+const clip = () => by(skills[st.clip]), edit = () => st.edits[clip().id] ??= emptyEdit(clip()), editOf = n => st.edits[by(n).id] ?? emptyEdit(by(n));
 const edited = e => !!e && Object.keys(e.keys).length + Object.keys(e.durations).length > 0;
 const twisty = () => TWISTY.includes(clip().name);
 
-function persist() { const s = { edits: st.edits, notes: st.notes, clip: st.clip, kept: st.kept }; try { localStorage.setItem(STORE, JSON.stringify(s)); } catch { } return s; }
-function restore(s) {
+const state = () => ({ v: 2, edits: st.edits, notes: st.notes, clip: st.clip, pick: st.pick });
+function persist() { try { localStorage.setItem(STORE, JSON.stringify(state())); } catch { } }
+function restore(s) {   // edits of motions that are no longer here stay in st.edits, untouched
   if (!s?.edits) return;
-  Object.assign(st.kept, s.kept);
-  // an edit made on an older starting motion is set aside, never thrown away
-  for (const [n, e] of Object.entries(s.edits)) if (edited(e) && by(n)?.id !== e.base) st.kept[`${n}@${e.base}`] = e;
-  for (const c of clips) { const e = s.edits?.[c.name]; if (e && e.base === c.id) st.edits[c.name] = { ...emptyEdit(c), keys: e.keys ?? {}, durations: e.durations ?? {} }; }
-  Object.assign(st.notes, s.notes); if (clips[s.clip]) st.clip = s.clip;
+  for (const e of [...Object.values(s.edits), ...Object.values(s.kept ?? {})]) if (e?.base) st.edits[e.base] = { clip: e.clip, base: e.base, keys: e.keys ?? {}, durations: e.durations ?? {} };
+  Object.assign(st.notes, s.notes); Object.assign(st.pick, s.pick); if (skills[s.clip]) st.clip = s.clip;
+  if (!s.v) for (const n of skills) { const e = versions(n).find(c => edited(st.edits[c.id])); if (e) st.pick[n] = e.id; }   // open where the work was
 }
-const snap = () => ({ name: clip().name, edit: structuredClone(edit()) });
+const snap = () => ({ id: clip().id, edit: structuredClone(edit()) });
 function change(fn) { const before = snap(); fn(edit()); if (JSON.stringify(before.edit) === JSON.stringify(edit())) return; st.undo.push(before); if (st.undo.length > 200) st.undo.shift(); st.redo = []; $('saved').textContent = ''; refresh(); persist(); }
-function back(from, to) { const s = from.pop(); if (!s) return; const n = clips.findIndex(c => c.name === s.name); if (n !== st.clip) pick(n); to.push(snap()); st.edits[s.name] = s.edit; refresh(); persist(); }
+function back(from, to) { const s = from.pop(); if (!s) return; if (s.id !== clip().id) { const c = byId(s.id); st.pick[c.name] = c.id; pick(skills.indexOf(c.name)); } to.push(snap()); st.edits[s.id] = s.edit; refresh(); persist(); }
 
 // ---- pose now
 function poseAt(list, x) {
@@ -128,7 +130,6 @@ new ResizeObserver(() => { const w = view.clientWidth, h = view.clientHeight; if
 
 // ---- neighbours: every skill is its own clip, so its first and last pose have to fit the skills around it
 const AFTER = { round_off: ['whip', 'back_handspring'], whip: ['whip', 'double_back_tuck'], back_handspring: ['back_layout', 'back_tuck', 'full_twist', 'double_full'] };
-const by = n => clips.find(c => c.name === n), editOf = n => st.edits[n] ?? emptyEdit(by(n));
 const before = n => Object.keys(AFTER).filter(k => AFTER[k].includes(n)).sort((a, b) => (b === n) - (a === n));
 const joinPick = {};   // skill -> {prev, next}
 const joins = () => { const n = clip().name, j = joinPick[n] ??= { prev: before(n)[0], next: AFTER[n]?.[0] }; return j; };
@@ -205,7 +206,7 @@ const PARTS = {
   hips: ['Hips', [['Hip bend', two('thigh', 0), 'arched', 'piked'], ['Legs apart', two('thigh', 1), 'together', 'wide'], ['Leg turn', two('thigh', 2), 'in', 'out']]],
   legs: ['Legs', [['Knee bend', two('shank', 0), 'straight', 'bent'], ['Point toes', two('foot', 0), 'flexed', 'pointed']]],
   back: ['Back', [['Lower back', [ix('abdomen', 0)], 'arched', 'rounded'], ['Upper back', [ix('thorax', 0)], 'arched', 'rounded'], ['Side bend', [ix('abdomen', 1), ix('thorax', 1)], 'right', 'left'], ['Shoulders turned', [ix('abdomen', 2), ix('thorax', 2)], 'right', 'left']]],
-  arms: ['Arms', [['Raise', two('upperarm', 0), 'down', 'overhead'], ['Out to the side', two('upperarm', 1), 'in', 'out'], ['Arm turn', two('upperarm', 2), 'in', 'out'], ['Elbow bend', two('forearm', 0), 'straight', 'bent'], ['Wrist', two('hand', 0), 'back', 'forward']]],
+  arms: ['Arms', [['Raise', two('upperarm', 0), 'down', 'overhead'], ['Out to the side', two('upperarm', 1), 'in', 'out'], ['Arm turn', two('upperarm', 2), 'in', 'out'], ['Elbow bend', two('forearm', 0), 'straight', 'bent'], ['Forearm turn', two('forearm', 2), 'palm down', 'palm up'], ['Wrist', two('hand', 0), 'back', 'forward']]],
   head: ['Head', [['Nod', [ix('head', 0)], 'back', 'chin in'], ['Tilt', [ix('head', 1)], 'right', 'left'], ['Turn', [ix('head', 2)], 'right', 'left']]] };
 let rows = [];
 function panel() {
@@ -280,14 +281,14 @@ function refresh() {
   const c = clip(), e = edit(); frames = c.evaluate(e); setLine(arc, frames); setLine(arc0, c.cache.base);
   time = c.timeOf(st.i, e); bar(); cursor(); values(); hint(); checks(); joinPanel();
   $('undo').disabled = !st.undo.length; $('redo').disabled = !st.redo.length; $('resetall').disabled = !edited(e); $('reset1').disabled = !e.keys[Math.round(st.i)];
-  [...$('skills').children].forEach((b, n) => { b.ariaSelected = n === st.clip; b.classList.toggle('edited', edited(st.edits[clips[n].name])); }); draw();
+  [...$('skills').children].forEach((b, n) => { b.ariaSelected = n === st.clip; b.classList.toggle('edited', versions(skills[n]).some(c => edited(st.edits[c.id]))); }); draw();
 }
 function checks() {
   const c = clip(), e = edit(), li = (t, k) => el('li', { textContent: t, className: k ?? '' });
-  if (!edited(e)) { $('checks').replaceChildren(li('Unchanged, this is the current game motion.')); return; }
+  if (!edited(e)) { $('checks').replaceChildren(li('Unchanged. This is the starting motion.')); return; }
   const k = c.checks(e, frames), out = [];
   for (const a of k.air) {
-    const p = Math.round(Math.abs(a.spin) * 100), which = k.air.length > 1 ? (a.phase < 2 ? 'First flight: ' : 'Second flight: ') : '';
+    const p = Math.round(Math.abs(a.spin) * 100), which = k.air.length > 1 ? `Flight ${k.air.indexOf(a) + 1}: ` : '';
     if (p >= 8) out.push(li(`${which}needs ${p}% ${a.spin > 0 ? 'more' : 'less'} rotation from the takeoff than now.`, p > 25 ? 'bad' : 'warn'));
     if (a.uneven > .08) out.push(li(`${which}the rotation speeds up or slows down in a way a body in the air can't. The game will even it out, so it will look a bit different.`, a.uneven > .25 ? 'bad' : 'warn'));
   }
@@ -297,9 +298,12 @@ function checks() {
 }
 function pick(n) {
   stop(); st.clip = n; live = null; st.i = clip().moments[Math.min(2, clip().moments.length - 1)].i; $('mirror').checked = !twisty(); $('note').value = st.notes[clip().name] ?? '';
+  $('version').replaceChildren(...versions(clip().name).map(c => el('option', { value: c.id, textContent: c.version + (edited(st.edits[c.id]) ? ', edited' : ''), selected: c.id === clip().id })));
   $('real').disabled = !clip().real; $('real').title = clip().real ? 'Traced from the 2026 Worlds video' : 'No traced athlete for this skill yet'; $('saved').textContent = ''; panel(); refresh(); persist();
 }
-$('skills').append(...clips.map((c, n) => { const b = el('button', { textContent: c.title, onclick: () => pick(n) }); b.role = 'tab'; return b; }));
+$('skills').append(...skills.map((k, n) => { const b = el('button', { textContent: by(k).title, onclick: () => pick(n) }); b.role = 'tab'; return b; }));
+
+$('version').onchange = () => { st.pick[clip().name] = $('version').value; pick(st.clip); };
 
 // ---- buttons and keys
 function stop() { if (st.playing) { st.playing = false; $('play').textContent = 'Play'; $('pass').textContent = 'Play pass'; if (chain) { chain = null; time = clip().timeOf(st.i, edit()); } st.i = Math.round(st.i); hint(); values(); cursor(); } }
@@ -320,9 +324,12 @@ addEventListener('keydown', e => {
 // ---- saving: the edit goes to the page's database, where Claude picks it up
 let db = null; const uses = globalThis.claude?.use ? claude.use('db').catch(() => null) : Promise.resolve(null);
 uses.then(async d => { db = d;
-  if (d) for (const c of clips) if (!st.edits[c.name] || !edited(st.edits[c.name])) try {   // edits saved from another device
-    const s = await d.doc(`skills/${c.name}`).get(), v = s.exists && s.data();
-    if (v && v.base === c.id && !edited(st.edits[c.name])) { restore({ edits: { [c.name]: structuredClone(v.edit) }, notes: st.notes[c.name] ? {} : { [c.name]: v.note ?? '' } }); if (c === clip()) $('note').value = st.notes[c.name] ?? ''; refresh(); }
+  if (d) for (const n of skills) if (!versions(n).some(c => edited(st.edits[c.id]))) try {   // edits saved from another device
+    const s = await d.doc(`skills/${n}`).get(), v = s.exists && s.data(), c = v && byId(v.base);
+    if (c && !versions(n).some(c => edited(st.edits[c.id]))) {
+      st.edits[c.id] = structuredClone(v.edit); st.notes[n] ??= v.note ?? '';
+      if (n === skills[st.clip]) { st.pick[n] = c.id; pick(st.clip); } else { st.pick[n] = c.id; refresh(); }
+    }
   } catch { }
   if (!d) { $('copy').hidden = false; $('save').disabled = true; $('saved').textContent = 'Saving is not available in this view. Copy the edit and paste it in the chat.'; } });
 $('note').oninput = () => { st.notes[clip().name] = $('note').value; persist(); };
@@ -346,8 +353,8 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 let saved = null; try { saved = JSON.parse(localStorage.getItem(STORE)); } catch { }
-const hot = globalThis.claude?.hot; hot?.snapshot?.(() => ({ edits: st.edits, notes: st.notes, clip: st.clip, kept: st.kept }));
+const hot = globalThis.claude?.hot; hot?.snapshot?.(state);
 restore(saved); if (hot?.data) restore(hot.data);
-if (!saved?.edits && !hot?.data?.edits) st.clip = clips.findIndex(c => c.name === 'whip');
+if (!saved?.edits && !hot?.data?.edits) st.clip = skills.indexOf('whip');
 cams(); speeds(); pick(st.clip); $('load').remove(); requestAnimationFrame(loop);
 globalThis.studio = { st, clips, go, render, screen, spot, get frames() { return frames; } };

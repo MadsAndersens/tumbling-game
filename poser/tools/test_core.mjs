@@ -11,7 +11,7 @@ const zero = () => new Array(ND).fill(0);
 for (const c of clips) {
   const base = c.cache.base;
   base.forEach((f, i) => assert(f.D.every(v => v === 0) || i > 0 && len(sub(f.p, c.p[i])) < 1e-6, `${c.name} unedited motion must be exact`));
-  if (dir && existsSync(`${dir}/truth_${c.name}.json`)) {
+  if (dir && c.version.startsWith('Game') && existsSync(`${dir}/truth_${c.name}.json`)) {
     const T = json(`${dir}/truth_${c.name}.json`); let e = 0, ec = 0;
     c.baseFk.forEach((f, i) => { f.o.forEach((o, s) => { const t = T.o[i].slice(3 * s, 3 * s + 3); t[0] -= T.x0; e = Math.max(e, len(sub(o, t))); });
       const t = T.com[i].slice(); t[0] -= T.x0; ec = Math.max(ec, len(sub(c.baseCom[i], t))); });
@@ -35,7 +35,7 @@ for (const c of clips) {
   }
 }
 // sliders with the feet down: the feet stay, the value is exactly what was asked
-const w = clips.find(c => c.name === 'whip');
+const w = clips.find(c => c.name === 'whip' && c.version.startsWith('Game'));
 for (const [seg, name] of [['thigh', 'hip'], ['shank', 'knee'], ['foot', 'ankle'], ['abdomen', 'back']]) {
   const i = w.moments[1].i, ids = seg === 'abdomen' ? [ix(seg, 0)] : [ix(seg + '_l', 0), ix(seg + '_r', 0)], ch = Object.fromEntries(ids.map(k => [k, .2]));
   const D = w.set(i, zero(), ch), f = body.fk(compose(w.baseFrames[i], D)), s = len(sub(f.o[S.foot_l], w.baseFk[i].o[S.foot_l]));

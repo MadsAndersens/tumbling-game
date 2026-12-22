@@ -29,7 +29,7 @@ export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * 
 export const len = a => Math.hypot(a[0], a[1], a[2]);
 const rotX = t => { const c = Math.cos(t), s = Math.sin(t); return [1, 0, 0, 0, c, -s, 0, s, c]; };
 const rotY = t => { const c = Math.cos(t), s = Math.sin(t); return [c, 0, s, 0, 1, 0, -s, 0, c]; };
-const rotZ = t => { const c = Math.cos(t), s = Math.sin(t); return [c, -s, 0, s, c, 0, 0, 0, 1]; };
+export const rotZ = t => { const c = Math.cos(t), s = Math.sin(t); return [c, -s, 0, s, c, 0, 0, 0, 1]; };
 export const qmul = (a, b) => [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
   a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
 const qn = q => { const n = Math.hypot(...q); return q.map(v => v / n); };
@@ -55,8 +55,8 @@ export function slerp(a, b, u) {
 }
 
 // ---- body
-const SIGN = [[0, 0, 0], [1, -1, 1], [1, -1, 1], [1, -1, 1], [-1, 1, 1], [-1, 0, 0], [-1, 0, 0], [-1, -1, -1], [-1, 0, 0], [-1, 0, 0],
-  [-1, 1, 1], [1, 0, 0], [1, 0, 0], [-1, -1, -1], [1, 0, 0], [1, 0, 0]];   // body.cpp kSign
+const SIGN = [[0, 0, 0], [1, -1, 1], [1, -1, 1], [1, -1, 1], [-1, 1, 1], [-1, 0, 1], [-1, 0, 0], [-1, -1, -1], [-1, 0, -1], [-1, 0, 0],
+  [-1, 1, 1], [1, 0, 0], [1, 0, 0], [-1, -1, -1], [1, 0, 0], [1, 0, 0]];   // body.cpp kSign, with the forearm turn (elbow rot): 0 palm up, -80 deg thumb up, -170 deg palm down
 
 export class Body {
   constructor(skeleton) {
@@ -70,7 +70,7 @@ export class Body {
     for (let i = 1; i < 16; i++) {
       const g = this.seg[i], P = g.parent, s = SIGN[i], k = 3 * i, a = pose.a;
       let r = rotY(s[0] * a[k]);
-      if (s[1]) r = mul(mul(r, rotX(s[1] * a[k + 1])), rotZ(s[2] * a[k + 2]));
+      if (s[2]) r = mul(mul(r, rotX(s[1] * a[k + 1])), rotZ(s[2] * a[k + 2]));
       R[i] = mul(R[P], r);
       o[i] = add(o[P], mv(R[P], g.jointPos));
     }
@@ -98,7 +98,7 @@ export function compose(b, D) {
 
 // Allowed joint range in degrees [flex lo, hi, abd lo, hi, rot lo, hi]; widened where the original goes further.
 const spine = [-30, 45, -25, 25, -30, 30], RANGE = {
-  abdomen: spine, thorax: spine, head: [-60, 60, -35, 35, -70, 70], upperarm: [-60, 210, -30, 180, -100, 100], forearm: [0, 150], hand: [-80, 80],
+  abdomen: spine, thorax: spine, head: [-60, 60, -35, 35, -70, 70], upperarm: [-60, 210, -30, 180, -100, 100], forearm: [0, 150, 0, 0, -180, 90], hand: [-80, 80],
   thigh: [-30, 150, -20, 80, -45, 45], shank: [0, 155], foot: [-35, 65] };
 
 /** Damped least-squares pose solver.
@@ -187,9 +187,13 @@ const other = seg => seg.endsWith('_l') ? seg.slice(0, -1) + 'r' : seg.endsWith(
 export const emptyEdit = clip => ({ clip: clip.name, base: clip.id, keys: {}, durations: {} });
 
 /** One skill: the original motion plus everything needed to apply an edit to it. */
+const THUMB_UP = -80 * RAD;   // kForearmNeutral
 export class Clip {
   constructor(body, data) {
     Object.assign(this, data);
+    // motions from before the forearm turn have 0 there: the engine reads that as thumb up, and so do we
+    const E = [ix('forearm_l', 2), ix('forearm_r', 2)].map(k => k - 6);
+    if (this.a.every(a => E.every(k => a[k] === 0))) this.a = this.a.map(a => a.map((v, k) => E.includes(k) ? THUMB_UP : v));
     this.body = body; this.n = this.t.length;
     this.baseFrames = this.t.map((_, i) => ({ p: this.p[i], q: this.q[i], a: this.a[i] }));
     this.baseFk = this.baseFrames.map(f => body.fk(f));
@@ -203,11 +207,12 @@ export class Clip {
     this.cache = { base: this.evaluate(emptyEdit(this)) };
   }
   #moments() {
+    if (this.moments) return this.moments;
     const m = [], P = this.phases, put = (i, label) => { if (!m.some(k => k.i === i)) m.push({ i: Math.round(i), label }); };
     P.forEach(([a, b, k], n) => {
       const last = n === P.length - 1;
       if (k !== 'air') {
-        put(a, k === 'hands' ? 'Hands down' : n ? 'Landing' : 'Feet down');
+        put(a, k === 'hands' ? 'Hands down' : last ? 'Landing' : 'Feet down');
         if (last && b - a > 30) { put(a + 14, 'Absorb'); put(b, 'Stand'); }
         else if (last) return;
         else { put((a + b) / 2, k === 'hands' ? 'Support' : 'On the floor'); put(b, k === 'hands' ? 'Hands off' : 'Takeoff'); }
@@ -405,6 +410,25 @@ export class Clip {
       }).filter(Boolean), edit };
   }
 
+  /** The edited motion in the shared clip format (clips/<skill>.json): whole body, every 1/120 s. */
+  exportClip(edit) {
+    const fr = this.evaluate(edit), dt = 1 / 120, n = Math.round(this.duration(edit) / dt), t0 = this.t0 ?? 0, r = v => +v.toFixed(6), events = {};
+    const label = this.events ?? {}, last = this.t.at(-1);
+    for (const [k, t] of Object.entries(label)) {
+      const x = t - t0; if (x < -1e-6 || x > last + 1e-6) continue;
+      let i = 0; while (i < this.n - 2 && this.t[i + 1] < x) i++;
+      events[k] = r(t0 + this.timeOf(i + (x - this.t[i]) / (this.t[i + 1] - this.t[i]), edit));
+    }
+    // time 0 stays on the event it was on
+    const zero = Object.entries(label).find(([, t]) => t === 0)?.[0], shift = zero ? events[zero] ?? 0 : 0;
+    for (const k in events) events[k] = r(events[k] - shift);
+    return { name: this.name, format: 'tumble-skill-clip/1', dt, base: this.id, events, frames: Array.from({ length: n + 1 }, (_, k) => {
+      const x = this.frameAt(Math.min(k * dt, this.duration(edit)), edit), j = Math.min(this.n - 2, Math.floor(x)), u = x - j, a = fr[j], b = fr[j + 1], mix = (p, q) => p.map((v, c) => v + (q[c] - v) * u);
+      const ang = mix(a.a, b.a);
+      return { t: r(t0 + k * dt - shift), p: mix(a.p, b.p).map(r), q: slerp(a.q, b.q, u).map(r), a: SEG.map((_, s) => ang.slice(3 * s, 3 * s + 3).map(r)) };
+    }) };
+  }
+
   /** The change that puts frame i in the given pose (from another skill): same joints, tilt and height, planted at the same place. */
   match(i, pose) {
     const b = this.baseFrames[i], D = new Array(ND).fill(0);
@@ -427,7 +451,7 @@ export function difference(a, b) {
   let best = { part: '', deg: 0 };
   for (const [part, segs] of Object.entries(parts)) {
     const turn = (p, q) => { const d = Math.abs(p.reduce((s, v, k) => s + v * q[k], 0)); return 2 * Math.acos(Math.min(1, d)) / RAD; };
-    const deg = segs.length ? Math.max(...segs.map(s => Math.hypot(...[0, 1, 2].map(c => a.a[3 * S[s] + c] - b.a[3 * S[s] + c])) / RAD)) : turn(a.q, b.q);
+    const deg = segs.length ? Math.max(...segs.map(s => Math.hypot(...(part === 'elbows' ? [0] : [0, 1, 2]).map(c => a.a[3 * S[s] + c] - b.a[3 * S[s] + c])) / RAD)) : turn(a.q, b.q);
     if (deg > best.deg) best = { part, deg };
   }
   return best;

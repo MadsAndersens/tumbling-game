@@ -1,12 +1,13 @@
 // Draws the gymnast from segment frames: a port of figure/include/tumble_figure/bone_pose.hpp
 // (28 bones) with dual-quaternion skinning like the game.
 import * as THREE from './three.module.min.js';
-import { mul, mv, tr, add, sub, qmat, matq, qmul, S } from './core.js';
+import { mul, mv, tr, add, sub, qmat, matq, qmul, S, rotZ } from './core.js';
 
 const HELP = [['thorax', 'upperarm_l'], ['thorax', 'upperarm_r'], ['upperarm_l', 'forearm_l'], ['upperarm_r', 'forearm_r'],
   ['pelvis', 'thigh_l'], ['pelvis', 'thigh_r'], ['thigh_l', 'shank_l'], ['thigh_r', 'shank_r']].map(p => p.map(n => S[n]));
 const TOES = [[S.foot_l, [.1377, .0139, -.0386], [.1892, .0257, -.0376]], [S.foot_r, [.1377, -.0139, -.0386], [.1892, -.0257, -.0376]]];
 const CLAV = [[S.upperarm_l, 1, [-.0246, .0379, .1641]], [S.upperarm_r, -1, [-.0246, -.0379, .1641]]];
+const FORE = [S.forearm_l, S.forearm_r];
 const axis = (a, t) => qmat([Math.cos(t / 2), ...a.map(v => v * Math.sin(t / 2))]);
 
 function halfSwing(D) {
@@ -29,6 +30,18 @@ function clavRot([, side], Rt, Ra) {
   const u = mv(tr(Rt), mv(Ra, [0, 0, -1])), e = Math.acos(Math.max(-1, Math.min(1, -u[2])));
   const phi = Math.min(.55, .33 * Math.max(0, e - .5)), psi = Math.max(-.3, Math.min(.3, .25 * u[0]));
   return mul(axis([0, 0, 1], -side * psi), axis([1, 0, 0], side * phi));
+}
+/** Takes the forearm turn (palm up / palm down) off the forearm bones; the shader gives it back, growing from elbow to wrist. */
+function splitTurn(f) {
+  const R = f.R.slice(), turn = [['l', -1], ['r', 1]].map(([s, inward]) => {   // inward: sign of palm down
+    const fa = S['forearm_' + s], q = matq(mul(tr(f.R[S['upperarm_' + s]]), f.R[fa]));
+    let a = 2 * Math.atan2(q[3], q[0]);
+    while (a * inward < -1.2) a += inward * 2 * Math.PI;                       // palm down is up to about 200 deg from palm up
+    while (a * inward > 2 * Math.PI - 1.2) a -= inward * 2 * Math.PI;
+    R[fa] = mul(f.R[fa], rotZ(-a));
+    return a;
+  });
+  return { f: { R, o: f.o }, turn };
 }
 /** Skinning transforms [{R, t}] of the 28 bones. */
 function skin(f, b) {
@@ -54,11 +67,23 @@ const ORDER = [0, 1, 2, 3, 16, 17, 4, 7, 18, 19, 5, 8, 6, 9, 20, 21, 10, 13, 22,
 
 const DQ_HEAD = `
 attribute vec4 bone; attribute vec4 boneW; uniform vec4 dqr[28]; uniform vec4 dqd[28];
+uniform vec3 turn; uniform vec3 elbow[2]; uniform vec3 foreAxis[2];   // turn: left, right (rad), 1 / forearm length
+vec4 qm(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
 vec3 qrot(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+void turnForearm(vec3 e, vec3 ax, float a, inout vec4 r, inout vec4 d) {
+  float h = .5 * a * clamp(dot(e - position, ax) * turn.z, 0., 1.);
+  vec4 q = vec4(ax * sin(h), cos(h)); vec3 t = e - qrot(q, e);
+  d = qm(r, .5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz))) + qm(d, q); r = qm(r, q);
+}
 void blend(out vec4 r, out vec4 d) {
   ivec4 b = ivec4(bone + .5);
-  r = dqr[b.x] * boneW.x + dqr[b.y] * boneW.y + dqr[b.z] * boneW.z + dqr[b.w] * boneW.w;
-  d = dqd[b.x] * boneW.x + dqd[b.y] * boneW.y + dqd[b.z] * boneW.z + dqd[b.w] * boneW.w;
+  r = vec4(0.); d = vec4(0.);
+  for (int k = 0; k < 4; k++) {
+    vec4 rk = dqr[b[k]], dk = dqd[b[k]];
+    if (b[k] == 5) turnForearm(elbow[0], foreAxis[0], turn.x, rk, dk);
+    else if (b[k] == 8) turnForearm(elbow[1], foreAxis[1], turn.y, rk, dk);
+    r += rk * boneW[k]; d += dk * boneW[k];
+  }
   float n = length(r); r /= n; d /= n;
 }`;
 const DQ_NORMAL = 'vec4 dr, dd; blend(dr, dd); vec3 objectNormal = qrot(dr, normal);';
@@ -85,7 +110,9 @@ export class FigureMesh {
   }
   /** A drawable copy; ghost = a flat, see-through silhouette. */
   instance(ghost) {
-    const u = { dqr: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, dqd: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) } };
+    const u = { dqr: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) }, dqd: { value: Array.from({ length: 28 }, () => new THREE.Vector4()) },
+      turn: { value: new THREE.Vector3() }, elbow: { value: FORE.map(s => new THREE.Vector3(...this.bind.o[s])) }, foreAxis: { value: FORE.map(s => new THREE.Vector3(...mv(this.bind.R[s], [0, 0, 1]))) } };
+    const perLength = 1 / Math.hypot(...sub(this.bind.o[S.hand_l], this.bind.o[S.forearm_l]));
     const hook = m => { m.onBeforeCompile = s => { Object.assign(s.uniforms, u);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + DQ_HEAD).replace('#include <beginnormal_vertex>', DQ_NORMAL)
         .replace('#include <begin_vertex>', (s.vertexShader.includes('#include <beginnormal_vertex>') && !ghost && !m.isMeshDepthMaterial ? '' : 'vec4 dr, dd; blend(dr, dd);') + DQ_POS); };
@@ -100,8 +127,11 @@ export class FigureMesh {
     }
     if (ghost) group.renderOrder = -1;
     group.pose = f => {
-      const T = skin(f, this.bind), q = T.map(b => matq(b.R));
-      for (const i of ORDER) if (PARENT[i] >= 0) { const p = q[PARENT[i]]; if (q[i].reduce((s, v, k) => s + v * p[k], 0) < 0) q[i] = q[i].map(v => -v); }
+      const { f: g, turn } = splitTurn(f), T = skin(g, this.bind), q = T.map(b => matq(b.R));
+      u.turn.value.set(...turn, perLength);
+      for (const i of ORDER) if (PARENT[i] >= 0) { let p = q[PARENT[i]]; const side = [S.hand_l, S.hand_r].indexOf(i);
+        if (side >= 0) { const h = turn[side] / 2; p = qmul(p, [Math.cos(h), ...mv(this.bind.R[FORE[side]], [0, 0, Math.sin(h)])]); }   // the fully turned end of its forearm
+        if (q[i].reduce((s, v, k) => s + v * p[k], 0) < 0) q[i] = q[i].map(v => -v); }
       T.forEach(({ t }, i) => { const [w, x, y, z] = q[i];
         u.dqr.value[i].set(x, y, z, w);
         u.dqd.value[i].set(.5 * (t[0] * w + t[1] * z - t[2] * y), .5 * (-t[0] * z + t[1] * w + t[2] * x), .5 * (t[0] * y - t[1] * x + t[2] * w), -.5 * (t[0] * x + t[1] * y + t[2] * z)); });

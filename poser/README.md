@@ -1,7 +1,8 @@
 # Pose studio
 
 A small browser tool to pose the tumbler by hand, skill by skill: drag the hips, chest, arms or legs at the key
-moments, or use the sliders, and play the result. One clip per skill (the 8 skills), each edited and saved on its own.
+moments, or use the sliders, and play the result. One clip per skill, each edited and saved on its own.
+A skill can have several starting motions ("Start from": the game's own, or one traced from video); each keeps its own edits.
 
     cd web && python3 -m http.server     # then open http://localhost:8000 (saving needs the published page)
 
@@ -29,10 +30,17 @@ The page saves to its database (`skills/<clip>`, every save also in `history`). 
 
     node tools/export_edit.mjs saved.json out.json
 
-writes `tumble-pose-edit/1`: per phase (feet or hands on the floor, air) 33 samples evenly over the phase of the
+finds the motion the edit was made on by its id, and writes `tumble-pose-edit/1`: per phase (feet or hands on the floor, air) 33 samples evenly over the phase of the
 absolute joint angles and of the offsets against the original (`tumble::Pose`, radians, `3*seg + {flex, abd, rot}`),
 the phase durations, and the pelvis for display. The engine owns the root and angular momentum, so apply the offsets
-to the joints.
+to the joints. A third argument also writes the edited motion in the shared clip format (`dt, events, frames[{t, p, q, a}]`).
+
+## Add a clip traced from video
+
+    python3 tools/import_clip.py clips/whip.json web/motions.json "From video, 22 Dec"
+
+It becomes the newest starting motion of that skill. Older ones stay, because saved edits belong to one exact motion.
+The forearm turn is 0 palm up, -80 deg thumb up, about -170 deg palm down; motions with 0 throughout are read as -80, as in the engine.
 
 ## Rebuild the data (new engine motion or figure)
 
@@ -43,4 +51,5 @@ to the joints.
     cd .. && python3 tools/build_data.py passes <sam3dbody_whips_dbt_2026.json> web
     node tools/test_core.mjs passes
 
+`build_data.py` writes only the game's motions, so run `import_clip.py` again for each video clip afterwards.
 Each clip has an id from its content. An edit only applies to the motion it was made on, so export saved edits first.
