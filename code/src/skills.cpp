@@ -38,7 +38,7 @@ Pose makePose(double spine, double shoulder, double hip, double knee, double ank
     p[Thoracic] = {spine * 0.4, 0, 0};
     p[Neck] = {0, 0, 0};
     setBoth(p, ShoulderL, ShoulderR, {shoulder, shoulderAbd, 0});
-    setBoth(p, ElbowL, ElbowR, {elbow, 0, 0});
+    setBoth(p, ElbowL, ElbowR, {elbow, 0, kForearmNeutral});
     setBoth(p, HipL, HipR, {hip, 0, 0});
     setBoth(p, KneeL, KneeR, {knee, 0, 0});
     setBoth(p, AnkleL, AnkleR, {ankle, 0, 0});
@@ -1442,6 +1442,9 @@ void PassController::onTakeoff() {
             reach[Thoracic][0] += pd("reachArch", 0.0);
             reach[Neck][0] = std::min(reach[Neck][0], -0.4 + pd("reachArch", 0.0));
             setBoth(reach, WristL, WristR, {wristSupport(), 0, 0});  // hands flat on the floor
+            // forearm turn as the hand support was tuned with (0; the
+            // forearm-turn joint came later, 2026-12-22)
+            reach[ElbowL].z = pd("supportForearm", 0.0); reach[ElbowR].z = pd("supportForearm", 0.0);
             m.moveTo(reach, t, 0.08);
             phase_ = Phase::Flight1;
             return;

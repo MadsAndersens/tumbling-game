@@ -62,6 +62,10 @@ std::shared_ptr<Clip> Clip::parse(std::istream& in, const std::string& path) {
         if (!in) { std::fprintf(stderr, "clip: %s truncated\n", path.c_str()); return nullptr; }
         c->phases.push_back(std::move(ph));
     }
+    // clips made before the elbow had a forearm turn leave it at zero (palm up)
+    bool turned = false;
+    for (const auto& ph : c->phases) for (const auto& p : ph.samples) turned |= p.q[ElbowL].z != 0 || p.q[ElbowR].z != 0;
+    if (!turned) for (auto& ph : c->phases) for (auto& p : ph.samples) p.q[ElbowL].z = p.q[ElbowR].z = kForearmNeutral;
     return c;
 }
 

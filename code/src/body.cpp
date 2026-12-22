@@ -18,10 +18,10 @@ const double kSign[kNumSeg][3] = {
     {1, -1, 1},    // thoracic
     {1, -1, 1},    // neck
     {-1, 1, 1},    // shoulder L
-    {-1, 0, 0},    // elbow L
+    {-1, 0, 1},    // elbow L: flexion, and rot = forearm turn (as the shoulder's rot: palm down is negative)
     {-1, 0, 0},    // wrist L
     {-1, -1, -1},  // shoulder R
-    {-1, 0, 0},    // elbow R
+    {-1, 0, -1},   // elbow R
     {-1, 0, 0},    // wrist R
     {-1, 1, 1},    // hip L
     {1, 0, 0},     // knee L
@@ -199,12 +199,17 @@ Body::Aggregate Body::aggregate(const Frame& f) const {
     return a;
 }
 
-Pose standingPose() { return Pose{}; }
+Pose standingPose() {
+    Pose p;
+    p[ElbowL] = p[ElbowR] = {0, 0, kForearmNeutral};
+    return p;
+}
 
 Pose armsUpPose() {
     Pose p;
     p[ShoulderL] = {kPi, 0, 0};
     p[ShoulderR] = {kPi, 0, 0};
+    for (int e : {ElbowL, ElbowR}) p[e] = {0, 0, kForearmNeutral};
     return p;
 }
 
@@ -218,7 +223,7 @@ Pose tuckPose() {
     p[Thoracic] = {rad(25), 0, 0};
     p[Neck] = {rad(18), 0, 0};   // chin in (head motion, QA: stiff head)
     for (int s : {ShoulderL, ShoulderR}) p[s] = {rad(0), rad(0), 0};
-    for (int e : {ElbowL, ElbowR}) p[e] = {rad(116), 0, 0};
+    for (int e : {ElbowL, ElbowR}) p[e] = {rad(116), 0, kForearmNeutral};
     for (int h : {HipL, HipR}) p[h] = {rad(130), 0, 0};
     for (int k : {KneeL, KneeR}) p[k] = {rad(140), 0, 0};
     for (int a : {AnkleL, AnkleR}) p[a] = {rad(40), 0, 0};
@@ -230,6 +235,7 @@ Pose pikePose() {
     p[Lumbar] = {rad(15), 0, 0};
     p[Thoracic] = {rad(10), 0, 0};
     for (int s : {ShoulderL, ShoulderR}) p[s] = {rad(60), rad(5), 0};
+    for (int e : {ElbowL, ElbowR}) p[e] = {0, 0, kForearmNeutral};
     for (int h : {HipL, HipR}) p[h] = {rad(130), 0, 0};
     for (int a : {AnkleL, AnkleR}) p[a] = {rad(45), 0, 0};
     return p;

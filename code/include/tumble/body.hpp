@@ -32,7 +32,9 @@ const char* segName(int s);
 // Sign conventions (see body.cpp, jointRotation):
 //  spine/neck: + flexion = bend forward, - = arch back; + abd = lean left; + rot = twist left
 //  shoulder:   + flexion = arm forward/up (pi = overhead); + abd = arm out sideways
-//  elbow:      + flexion = bend; knee: + flexion = bend; hip: + flexion = thigh forward
+//  elbow:      + flexion = bend; rot = forearm turn: 0 = palm up / forward when
+//              the arm hangs, kForearmNeutral = thumb up, about -170 deg = palm down
+//  knee:       + flexion = bend; hip: + flexion = thigh forward
 //  ankle:      + flexion = plantarflex (point toes)
 struct Pose {
     std::array<Vec3, kNumSeg> q{};  // q[joint] = {flex, abd, rot}; q[Pelvis] unused
@@ -100,6 +102,8 @@ private:
     std::vector<ContactPoint> contacts_;
     double totalMass_ = 0;
 };
+
+constexpr double kForearmNeutral = -80 * 3.14159265358979323846 / 180;   // elbow rot, thumb up
 
 // Some reference poses
 Pose standingPose();             // arms down by sides
