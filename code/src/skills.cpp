@@ -1087,16 +1087,21 @@ void PassController::kinFinish() {
     // others keep whatever twist momentum they bring (none for the doubles)
     const bool big = real(cur_) != pass_[cur_];
     double wantTw = 0;
-    if (big && air && air->hasRoot() && skillTwists(real(cur_)) > 0)
+    if (air && air->hasRoot() && skillTwists(real(cur_)) > 0)
         for (size_t i = 1; i < air->rootQ.size(); ++i) {
             const Quat& q0 = air->rootQ[i - 1]; const Quat& q1 = air->rootQ[i];
             const Quat d = Quat{q0.w, -q0.x, -q0.y, -q0.z} * q1;
             wantTw += 2 * std::atan2(d.z, d.w);
         }
+    // single twisting saltos (clips recorded from the simulation): the
+    // element's own twist count, in the clip's direction (Coach: a double
+    // full lands on 2)
+    const bool twistSolve = big || (skillTwists(real(cur_)) > 0 && pd("clipTwistSolve", 0.0) > 0);
+    if (!big && twistSolve) wantTw = (wantTw < 0 ? -1.0 : 1.0) * skillTwists(real(cur_)) * 2 * kPi;
     const Vec3 com = sim_->state().com;
     const Quat qr = sim_->xstate().q;
     Vec3 w = sim_->xstate().w0;
-    if (big) { w.x = 0; w.z = 0; }
+    if (big || skillTwists(real(cur_)) == 0) { w.x = 0; w.z = 0; }   // no twist carried into a non-twisting salto
     const Vec3 ax = qr.toMat().col(2);   // pelvis long axis
     double wt = 0, rollTw = 0;           // twist rate about it, twist reached
     // The contact was played as one linear motor segment per step, so joint
@@ -1138,8 +1143,10 @@ void PassController::kinFinish() {
             const int n = std::max(1, (int)std::ceil(T / 5e-3));
             for (int i = 0; i < n; ++i) {
                 s2.stepFlight(T / n);
-                const double th2 = pitchOf(s2.kinematics());
+                const auto kk = s2.kinematics();
+                const double th2 = pitchOf(kk);
                 tot += wrapPi(th2 - th); th = th2;
+                rollTw += dot(kk.omegaRoot, kk.R[0].col(2)) * (T / n);
             }
             rollTouch = T;
             if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
@@ -1178,6 +1185,7 @@ void PassController::kinFinish() {
                 const auto k = s2.kinematics();
                 const double th2 = pitchOf(k), z1 = s2.state().com.z;
                 tot += wrapPi(th2 - th); th = th2;
+                if (!down) rollTw += dot(k.omegaRoot, k.R[0].col(2)) * h;
                 low = lowest(k);
                 if (low > 0) left = true;
                 if (!left || s2.state().vcom.z >= 0) continue;
@@ -1249,7 +1257,7 @@ void PassController::kinFinish() {
     }
     // twisting big skills: the twist rate that reaches the clip's twist,
     // alternating with the spin
-    if (big && air && air->hasRoot()) {
+    if (twistSolve && air && air->hasRoot()) {
         for (int round = 0; round < 3; ++round) {
             double t0 = wt, g0 = (rollout(w1), rollTw - wantTw);
             if (std::fabs(g0) < 0.05) break;
@@ -2296,6 +2304,9 @@ void PassController::flightUpdate() {
         case SkillId::FullTwist:
         case SkillId::DoubleFull: {
             const double twists = p("twists");
+            // clip mode: the clip wraps and unwraps, the takeoff carries the
+            // twist (kinFinish); the player's Shift still acts on top
+            if (pd("clipTwistSolve", 0.0) > 0 && clipAirPlaying_ && !twistHeld_ && !twistReleased_ && !twisting_) { if (!opened_ && rot > p("pikeAngle")) input(Input::Open); break; }
             if (twists > 0 && !twisting_ && t - tPhase_ > p("twistStart")) input(Input::Twist);
             if (twists > 0 && twisting_ && !unwrapped_ && !twistHeld_ && !twistReleased_ && (psi_ - psiTakeoff_) > twists * 2 * kPi - p("unwrapLead") * 2 * kPi * 0.5) {
                 // unwrap before twist completes
@@ -2380,14 +2391,26 @@ void PassController::twistSnapUpdate() {
         twistTarget_ = std::max(0.5, std::ceil((done + lead) * 2.0 - 1e-6) / 2.0);   // where a release now would end
         if (tl < 0.2) {   // landing close: release for the player
             twistHeld_ = false; twistReleased_ = true;
-            twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
+            // held to the end: never less than a release would have given
+            // so far, and the element's own twist count when it is in reach
+            // (Coach settles the rest: double full held to the end = 2)
+            const double nominal = skillTwists(real(cur_));
+            twistTarget_ = std::max(twistTarget_, std::max(0.5, std::round(reach * 2.0) / 2.0));
+            if (nominal > 0 && reach > nominal - pd("twistNominalReach", 0.6)) twistTarget_ = std::max(twistTarget_, nominal);
             installTwistSettle();
             unwrapArms(t);
         }
         return;
     }
-    if (!twistReleased_) twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
-    if (done >= twistTarget_ - lead || tl < 0.2) unwrapArms(t);
+    if (!twistReleased_) {
+        twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
+        const double nominal = skillTwists(real(cur_));   // autopilot: the element's own count when in reach
+        if (nominal > 0 && std::fabs(reach - nominal) < pd("twistNominalReach", 0.6)) twistTarget_ = nominal;
+    }
+    if (done >= twistTarget_ - lead || tl < 0.2) {
+        unwrapArms(t);
+        if (!twistSettle_) installTwistSettle();
+    }
 }
 
 Frame PassController::captureFrame() const {
