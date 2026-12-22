@@ -8,7 +8,8 @@
 
 struct FigurePart {
     std::string name;          // body, singlet, shorts, hair, eyes
-    GLuint vao = 0, vbo[7] = {}, ebo = 0;   // pos, nrm, col, joints, weights, uv, tangent
+    GLuint vao = 0, vbo[11] = {}, ebo = 0;   // pos, nrm, col, joints, weights, uv, tangent,
+                                           // hand morphs: dFlat(+side), dFist, nFlat, nFist
     GLsizei count = 0;
     gfx::V3 base{1, 1, 1};     // linear base colour
     float roughness = 0.6f;
@@ -21,6 +22,7 @@ struct FigurePart {
     float normalScale = 1.f, aoStrength = 1.f;
     float alphaCutoff = -1.f;  // >= 0: alphaMode MASK
     bool hasTangents = false;
+    bool hasHandMorphs = false;   // hand_flat_l/r, hand_fist_l/r targets (figure v6+)
 };
 
 struct FigureMesh {

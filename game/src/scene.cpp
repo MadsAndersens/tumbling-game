@@ -281,6 +281,11 @@ layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
 layout(location = 5) in vec2 aUV;
 layout(location = 6) in vec4 aTan;
+layout(location = 7) in vec4 aFlat;   // hand morph deltas (bind pose), w = side (+1 left)
+layout(location = 8) in vec3 aFist;
+layout(location = 9) in vec3 aFlatN;
+layout(location = 10) in vec3 aFistN;
+uniform vec4 uHand;          // flat L, flat R, fist L, fist R weights
 uniform mat4 uVP;
 uniform mat4 uLightVP;
 uniform float uInflate;     // push clothes out along the normal (m)
@@ -312,8 +317,12 @@ void main() {
     dqBlend(aJoints, aWeights, r, d);
     mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
-    vec3 n = normalize(mix(mat3(S) * aNrm, qrot(r, aNrm), uDQMix));
-    vec3 p = mix((S * vec4(aPos, 1.0)).xyz, qrot(r, aPos) + dqTrans(r, d), uDQMix) + n * uInflate;
+    bool left = aFlat.w > 0.0;
+    float wf = left ? uHand.x : uHand.y, wk = left ? uHand.z : uHand.w;
+    vec3 P0 = aPos + wf * aFlat.xyz + wk * aFist;
+    vec3 N0 = normalize(aNrm + wf * aFlatN + wk * aFistN + 1e-6);
+    vec3 n = normalize(mix(mat3(S) * N0, qrot(r, N0), uDQMix));
+    vec3 p = mix((S * vec4(P0, 1.0)).xyz, qrot(r, P0) + dqTrans(r, d), uDQMix) + n * uInflate;
     vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
     vTan = vec4(normalize(mix(mat3(S) * aTan.xyz, qrot(r, aTan.xyz), uDQMix) + 1e-6), aTan.w);
     vLight = uLightVP * vec4(p, 1.0);
@@ -389,6 +398,9 @@ const char* kShadowSkinVS = R"GLSL(
 layout(location = 0) in vec3 aPos;
 layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
+layout(location = 7) in vec4 aFlat;
+layout(location = 8) in vec3 aFist;
+uniform vec4 uHand;
 uniform mat4 uLightVP;
 
 uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
@@ -416,7 +428,9 @@ void main() {
     dqBlend(aJoints, aWeights, r, d);
     mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
-    gl_Position = uLightVP * vec4(mix((S * vec4(aPos, 1.0)).xyz, qrot(r, aPos) + dqTrans(r, d), uDQMix), 1.0);
+    bool left = aFlat.w > 0.0;
+    vec3 P0 = aPos + (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
+    gl_Position = uLightVP * vec4(mix((S * vec4(P0, 1.0)).xyz, qrot(r, P0) + dqTrans(r, d), uDQMix), 1.0);
 }
 )GLSL";
 const char* kShadowFS = R"GLSL(
@@ -751,6 +765,18 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     const V3 centre = toV3(s.com);
     const M4 lview = lookAt(centre + keyDir * 8.f, centre, {1, 0, 0});
     const M4 lightVP = ortho(-2.6f, 2.6f, -2.6f, 2.6f, 1.f, 16.f) * lview;
+    // hand shapes (figure morph targets): flat and spread as a hand comes
+    // down onto the floor and through support, a loose fist in the sprint,
+    // relaxed otherwise. Both follow continuous signals, so no easing state.
+    float hand[4] = {0, 0, 0, 0};
+    {
+        auto sm = [](double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return float(t * t * (3 - 2 * t)); };
+        const float fl = 1 - sm(0.12, 0.40, s.o[tumble::HandL].z), fr = 1 - sm(0.12, 0.40, s.o[tumble::HandR].z);
+        const float run = 0.8f * sm(-3.15, -2.9, s.t) * (1 - sm(-0.85, -0.65, s.t));
+        hand[0] = fl; hand[1] = fr;
+        hand[2] = run * (1 - fl); hand[3] = run * (1 - fr);
+        if (std::getenv("TUMBLE_NO_HANDS")) hand[0] = hand[1] = hand[2] = hand[3] = 0;
+    }
 
     // ---- shadow pass
     glBindFramebuffer(GL_FRAMEBUFFER, shadow_.fbo);
@@ -759,6 +785,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glUseProgram(shadowSkinProg_);
+    glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uHand"), 1, hand);
     glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
     setF(shadowSkinProg_, "uDQMix", 0.f);
@@ -812,6 +839,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     // figure
     setFrameUniforms(skinProg_, s, c, vp, lightVP);
     glUniform4fv(glGetUniformLocation(skinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
+    glUniform4fv(glGetUniformLocation(skinProg_, "uHand"), 1, hand);
     glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
     for (const auto& part : figure_.parts) {
         int kind = 0;

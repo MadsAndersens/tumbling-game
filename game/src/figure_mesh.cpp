@@ -149,12 +149,46 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
             std::vector<unsigned> idx(prim.indices->count);
             for (cgltf_size i = 0; i < prim.indices->count; ++i) idx[i] = (unsigned)cgltf_accessor_read_index(prim.indices, i);
 
+            // hand morph targets (by name in mesh.extras.targetNames, else the
+            // documented order flat_l, flat_r, fist_l, fist_r). Left and right
+            // never overlap, so each kind is packed into one attribute; w holds
+            // the side (+1 left = physics +y, -1 right) to pick the weight.
+            std::vector<float> DF(pos->count * 4, 0.f), DK(pos->count * 3, 0.f), NF(pos->count * 3, 0.f), NK(pos->count * 3, 0.f);
+            if (prim.targets_count >= 4) {
+                int slot[4] = {0, 1, 2, 3};   // flat_l, flat_r, fist_l, fist_r -> target index
+                if (mesh.target_names_count == prim.targets_count) {
+                    const char* want[4] = {"hand_flat_l", "hand_flat_r", "hand_fist_l", "hand_fist_r"};
+                    for (int w = 0; w < 4; ++w)
+                        for (cgltf_size ti = 0; ti < mesh.target_names_count; ++ti)
+                            if (mesh.target_names[ti] && std::string(mesh.target_names[ti]) == want[w]) slot[w] = int(ti);
+                }
+                for (int w = 0; w < 4; ++w) {
+                    const cgltf_morph_target& tg = prim.targets[slot[w]];
+                    for (cgltf_size k = 0; k < tg.attributes_count; ++k) {
+                        const auto& at = tg.attributes[k];
+                        if (at.type != cgltf_attribute_type_position && at.type != cgltf_attribute_type_normal) continue;
+                        auto D = readAccessor<float>(at.data, 3);
+                        const bool isPos = at.type == cgltf_attribute_type_position, fist = w >= 2;
+                        for (cgltf_size i = 0; i < pos->count && i * 3 + 2 < D.size(); ++i) {
+                            const float x = D[i * 3], y = -D[i * 3 + 2], z = D[i * 3 + 1];   // Y-up -> Z-up
+                            if (isPos && !fist) { DF[i * 4] += x; DF[i * 4 + 1] += y; DF[i * 4 + 2] += z; }
+                            else if (isPos) { DK[i * 3] += x; DK[i * 3 + 1] += y; DK[i * 3 + 2] += z; }
+                            else if (!fist) { NF[i * 3] += x; NF[i * 3 + 1] += y; NF[i * 3 + 2] += z; }
+                            else { NK[i * 3] += x; NK[i * 3 + 1] += y; NK[i * 3 + 2] += z; }
+                        }
+                    }
+                }
+                for (cgltf_size i = 0; i < pos->count; ++i) DF[i * 4 + 3] = P[i * 3 + 1] >= 0 ? 1.f : -1.f;
+                part.hasHandMorphs = true;
+            }
+
             glGenVertexArrays(1, &part.vao);
             glBindVertexArray(part.vao);
-            glGenBuffers(7, part.vbo);
-            const std::vector<float>* src[7] = {&P, &N, &C, &J, &W, &UV, &T};
-            const int comps[7] = {3, 3, 3, 4, 4, 2, 4};
-            for (int b = 0; b < 7; ++b) {
+            const int nb = part.hasHandMorphs ? 11 : 7;   // without targets, attributes 7-10 read the default (zero delta)
+            glGenBuffers(nb, part.vbo);
+            const std::vector<float>* src[11] = {&P, &N, &C, &J, &W, &UV, &T, &DF, &DK, &NF, &NK};
+            const int comps[11] = {3, 3, 3, 4, 4, 2, 4, 4, 3, 3, 3};
+            for (int b = 0; b < nb; ++b) {
                 glBindBuffer(GL_ARRAY_BUFFER, part.vbo[b]);
                 glBufferData(GL_ARRAY_BUFFER, src[b]->size() * sizeof(float), src[b]->data(), GL_STATIC_DRAW);
                 glEnableVertexAttribArray(b);
