@@ -46,9 +46,11 @@ Always build Release: the physics is ~10x slower in Debug.
 
 ## Controls (Mads chose "shape at Space" 2026-12-20)
 
-Space starts a pass: animated run-up, round-off, back handspring, then the
-salto picked by the keys held with Space (all simulated live from the
-round-off hand contact on).
+Space starts the run-up. **Space again during the run asks for the
+round-off**, which comes at the next left step that leads into it; without a
+second Space the athlete takes two more steps and then does it anyway. From the
+round-off's landing on everything is simulated live. Keys held with a Space
+pick the salto:
 
 | Held with Space | Salto |
 |---|---|
@@ -102,8 +104,13 @@ down instead of jumping.
 ./build/tumbling_game --live --elite --takeoff left --script "1.26:left:1,1.55:left:0" --shots out/
 # free play (once the engine has chooseNext): "t:space+left:1" = Space with Left held
 ./build/tumbling_game --live --free --takeoff up --script "0.6:space+left:1" --shots out/
+# a Space before 0 asks for the round-off ("-1.5:space:1"); at -0.86 or later it
+# comes after two extra steps. Without one the script gets the shortest run.
 # options: --cam 0-4 (4 = judges end-on), --slow 0.35, --from/--to t, --no-hud, --elite,
 #          --no-plan (live pass without the planned technique), --fps 0 = simulate only
+#          --clip FILE (show a tumble-clip/1 JSON, no simulation)
+#          --cam-file FILE (camera per time, lines "t ex ey ez ax ay az fovy")
+#          --track-file FILE (write "t x y z" of the centre of mass, to build a --cam-file from)
 ```
 
 ## What is drawn
@@ -111,7 +118,7 @@ down instead of jumping.
 * **Arena**: lit stands with a crowd, LED boards, overhead lighting aimed
   at the track (key light with soft shadow map, fill, strong rim, hemisphere ambient),
   distance haze, broadcast depth of field, ACES tone mapping, 4x MSAA.
-* **Rod floor track**: FIG 25 m x 2 m plus 10 m run-up, top at z = 0, 0.3 m
+* **Rod floor track**: 26 m x 2 m plus 11.5 m run-up, top at z = 0, 0.3 m
   platform, lane lines 1.5 m apart, 1.2 m panels. The surface dips under the
   feet by the sim's contact depth, spread over ~0.65 m (rods spread the load).
 * **Landing mat**: FIG 6 x 3 x 0.3 m with the 4 x 2 m landing zone marked. The
@@ -119,7 +126,7 @@ down instead of jumping.
   surface depression (`xstate().sMat`, up to ~5 cm on a double back), with a
   local dent under each sole point, and shallow creases radiate from the
   feet in the bowl. Its edge is placed right behind the heel at the final
-  takeoff contact. In free play it is fixed at the end of a 25 m track.
+  takeoff contact. In free play it starts 22 m after the round-off's hands.
 * **Gymnast**: `gymnast.glb` (MakeHuman-based mesh, singlet, shorts, hair),
   24 bones from `tumble_figure::skinMatrices`. glTF textures are used when
   present (baseColor sRGB, normal map +Y, ORM with R=AO G=roughness, alphaMode
@@ -128,11 +135,14 @@ down instead of jumping.
   strength follows the body texture's alpha (thinness), plus light through
   ears and fingers from behind; kit has a fabric sheen.
   `TUMBLE_FIGURE_GLB=path` loads another figure (e.g. `figure/out_next`).
-* **Run-up and hurdle** (`leadin.cpp`, visual only): a planned sprint gait.
-  Footfalls are planned back from the hurdle and the round-off lunge and the
-  legs are solved by two-link IK, so stance feet stay planted and never sink.
-  Explosive start, forward lean, knee drive, arm drive from the shoulder;
-  long low hurdle with the arms swinging from behind to overhead.
+* **Run-up** (`runup.cpp`): one recorded whole-body movement, like the
+  round-off (see "The round-off" in `../code/README.md`): shake-out, lean, six
+  accelerating steps (0.5 to 1.5 m, up to 6.4 m/s), then the traced last steps,
+  hurdle and round-off. Standing feet don't slide and every flight is
+  ballistic. `run_up_motion.inc` runs from the start to the last left push-off,
+  `run_stride_motion.inc` is the pair of steps added when the round-off is
+  asked for late (0.48 s and 3.05 m more). The start stays in place; the hands,
+  the pass and the mat move along the track.
 * **Standing**: before and after a pass the athlete breathes (deeper after
   the pass), the head drifts, and after the salute the arms come down to the
   sides. Upper body only; feet stay put. `TUMBLE_NO_LIFE=1` turns it off.
@@ -168,9 +178,8 @@ down instead of jumping.
   with adaptive off, which is deterministic and real time. Before a pass is
   planned, layout, tuck and full twist still land; the doubles may not.
   Drop this when the engine's non-adaptive transitions land.
-* **Run-up** (`src/leadin.cpp`): stand, sprint, hurdle, lunge, then a 0.25 s
-  blend into the engine's round-off start pose at its start velocity
-  (5 m/s). Animation, not physics.
+* **The run-up is one speed**: it always arrives at 6.5 m/s
+  (`kRoundOffRunSpeed`), and at most one extra pair of steps fits the track.
 * **Elite** works on the passes with tight timing windows, e.g. tuck from
   takeoff (~1.25 s) to ~1.55 s, layout Down at 1.5-1.7 s, full twist release
   Shift by ~1.35 s; later openings sit down or bounce.
@@ -182,22 +191,22 @@ down instead of jumping.
   full fail in the engine's own CLI too, so the demos are passes now.
   Handspring/whip links (BHS-BHS, whip) crash; physics is retuning them.
 
-## Motion capture credit
+## Where the run-up comes from
 
-The run-up (src/leadin.cpp) takes its cadence, contact time, forefoot strike,
-swing-foot path and arm swing from one stride of the CMU Graphics Lab Motion
-Capture Database, subject 143 trial 01 (sprint, about 6.5 m/s),
-http://mocap.cs.cmu.edu. The database was created with funding from NSF
-EIA-0196217. CMU allows the data to be used in products (not resold as raw
-data). The stride is baked into src/sprint_cycle.inc (64 samples per channel),
-scaled to our leg length and blended down at low speed.
+The last three steps, the hurdle and the round-off are traced from the same
+broadcast footage as the engine's round-off, with the same open question about
+rights (see `../code/README.md`). The start and the steps before were solved to
+join them: step lengths and rhythm follow end-on footage of World Championships
+run-ups, and the leg and arm movement follows the traced steps. The older run
+built from the CMU motion capture database is gone.
 
 ## Files
 
 ```
 src/main.cpp         window, input, states (idle/live/result/demo/replay), cameras, HUD, capture
 src/game.*           LiveRun (player-driven pass, free play), PassPlanner, DemoRun, timeline, element names
-src/leadin.*         animated run-up into the round-off
+src/runup.*          recorded run-up into the round-off (tables: run_up_motion.inc, run_stride_motion.inc,
+                     made with ../code/tools/clip2inc.py)
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
 src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the physics Z-up frame
 src/hud.*            2D overlay (stb_easy_font)
