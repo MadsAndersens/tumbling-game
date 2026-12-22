@@ -593,13 +593,13 @@ void Renderer::buildEnvironment() {
         int k = 0;
         for (float x = x1 - 2.0f; x < xm + 2.0f - 0.01f; x += 1.0f, ++k)
             for (float side : {-1.f, 1.f}) {
-                const V3 c = (k % 2) ? srgb(0.92f, 0.90f, 0.88f) : srgb(0.75f, 0.12f, 0.12f);
+                const V3 c = (k % 2) ? srgb(0.70f, 0.11f, 0.11f) : srgb(0.75f, 0.12f, 0.12f);   // solid red blocks (QA v6)
                 const float h = x < x1 ? 0.12f : 0.22f;
                 const float ya = side < 0 ? -w - 1.0f : w, yb = side < 0 ? -w : w + 1.0f;
                 b.box({x + 0.01f, ya + 0.01f, floorZ}, {x + 0.99f, yb - 0.01f, floorZ + h}, c);
             }
         for (float y = -w - 1.0f; y < w + 1.0f - 0.01f; y += 1.0f, ++k) {
-            const V3 c = (k % 2) ? srgb(0.92f, 0.90f, 0.88f) : srgb(0.75f, 0.12f, 0.12f);
+            const V3 c = (k % 2) ? srgb(0.70f, 0.11f, 0.11f) : srgb(0.75f, 0.12f, 0.12f);   // solid red blocks (QA v6)
             b.box({xm + 0.01f, y + 0.01f, floorZ}, {xm + 1.2f, y + 0.99f, floorZ + 0.22f}, c);
         }
         env_.push_back({b.build(), MatSafety, 0.7f});

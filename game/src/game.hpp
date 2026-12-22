@@ -47,7 +47,7 @@ struct ElementResult {
     double tTakeoff = 0;       // sim time the element left the floor
     bool landedOnFeet = true;
     // Free play: how Space was timed for this element (seconds before the
-    // touchdown that started it; < 0 = not chosen by the player) and its grade.
+    // touchdown of the element before it; < 0 = not the player) and its grade.
     double lead = -1;
     std::string timing;        // "Perfect", "Good", "Early", or empty
 };
@@ -59,13 +59,13 @@ struct PassOutcome {
     std::string note;          // free play: short pass, landed off the mat
     int timingScore = 0;       // free play: 2 per Perfect, 1 per Good
 };
-// Space timing in free play: the element is "punched" best when it is chosen
-// in the last part of the flight before its touchdown (rhythm, like calling
-// the next skill as the feet come down). Grades: Perfect 0.12-0.28 s before
-// touchdown, Good up to 0.50 s, Early before that, Late under 0.12 s (the
-// engine 41f6bcb then falls: reported to physics). The grade is passed to the
-// engine as override "punch" (1, 0.5, 0); see README for how it should act.
-const char* timingGrade(double lead);
+// Space timing in free play ("punch on each contact"): the engine needs the
+// next element before the current one leaves the floor, so Space for
+// element i+1 is a beat on element i's contact. Grades: Perfect from 0.10 s
+// before element i's touchdown until its takeoff, Good up to 0.35 s before
+// the touchdown, Early before that, Late after the takeoff (refused or
+// risky). The predicted grade goes to the engine as override "punch".
+const char* timingGrade(double press, double touchdown, double takeoff);
 
 // A full autopilot pass simulated ahead of time: what a demo plays back, and
 // the technique the live run replays up to the player's element.
@@ -181,7 +181,7 @@ bool freePlayAvailable();
 tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, bool ctrl);
 // Free play: the landing mat is fixed at the end of a FIG 25 m track; the
 // round-off hands go down about 1.5 m onto it.
-constexpr double kFreeTrackFromHands = 23.5;
+constexpr double kFreeTrackFromHands = 17.0;   // an 8-element RO + 6 whips + double back (engine 4637c49) lands ~2.5 m into the mat
 double freePlayTrackEnd();
 
 // Background computation of a full autopilot pass (demo and validation).

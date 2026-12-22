@@ -104,9 +104,9 @@ struct CameraRig {
             default: {  // end-on judging view from behind the landing mat: a fixed
                         // tripod (no pan, tilt or zoom), framing the last part of the
                         // track and the mat (QA v5)
-                c.eye = {matEnd + 5.0f, 0.0f, 1.6f};
-                c.at = {matEnd - 7.0f, 0, 1.3f};
-                c.fovy = 0.40f;
+                c.eye = {matEnd + 6.0f, 0.0f, 3.5f};    // ~3.5 m up, like the Worlds end-on shot
+                c.at = {matEnd - 11.0f, 0, 0.9f};
+                c.fovy = 0.42f;
                 break;
             }
         }
@@ -478,6 +478,7 @@ int capture(App& app) {
         }
     }
     std::printf("%s: %s\n", label.c_str(), out.crashed ? ("FALL: " + out.reason).c_str() : (out.stuck ? "stuck" : "landed"));
+    if (!tl.s.empty()) std::printf("  final COM x %.2f, mat starts %.2f\n", tl.s.back().com.x, fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl));
     for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f takeoff %.3f flight %.2f vz %.2f %s\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.tTakeoff, e.flight, e.vz, e.timing.c_str());
     if (app.opt.fps <= 0) return out.crashed ? 2 : 0;   // simulate only
     app.lastTimeline = tl; app.lastOutcome = out; app.lastLabel = label;

@@ -413,6 +413,7 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
     // element after the last one chosen.
     auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false);
     r->free_ = true;
+    r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
     r->trackEnd_ = freePlayTrackEnd();
     return r;
@@ -431,16 +432,16 @@ double freePlayTrackEnd() {
     return (hx < 1e8 ? hx : sim.state().com.x) + kFreeTrackFromHands;
 }
 
-const char* timingGrade(double lead) {
-    if (lead < 0) return "";
-    if (lead < 0.12) return "Late";
-    if (lead <= 0.28) return "Perfect";
-    if (lead <= 0.50) return "Good";
+// Punch timing: Space for element i+1 is pressed around element i's
+// contact. press time p, touchdown td and takeoff to of element i.
+const char* timingGrade(double p, double td, double to) {
+    if (p < 0 || td < 0) return "";
+    if (to > 0 && p > to) return "Late";
+    if (p >= td - 0.10) return "Perfect";
+    if (p >= td - 0.35) return "Good";
     return "Early";
 }
 
-// Seconds to the next touchdown if airborne now (ballistic COM fall to the
-// touchdown height); in contact: a long time (the press counts as Early).
 double LiveRun::predictedLead() const {
     if (sim_.inContact()) return 1.0;
     const auto& st = sim_.state();
@@ -458,18 +459,30 @@ bool LiveRun::chooseNext(SkillId next) {
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces the element that starts at the next touchdown and cuts the
     // pass after it; any time before that touchdown, flight included.
+    // the same element pressed again: keep the first press (and its punch)
+    if (int(pass_.size()) > cur + 1 && pass_[cur + 1] == next) return true;
     // Punch: the timing grade predicted at the press (Perfect gives that
     // element's takeoff up to +3 %, Early -3 %; engine scales within physics).
     Params ov = isSaltoId(next) ? lentFlightParams(next, {}) : Params{};
-    if (cur >= 1) {
-        const std::string g = timingGrade(predictedLead());
-        ov["punch"] = g == "Perfect" ? 1.0 : g == "Good" ? 0.5 : g == "Late" ? 0.5 : 0.0;
+    static const bool noPunch = std::getenv("TUMBLE_NO_PUNCH") != nullptr;   // test switch
+    if (cur >= 1 && !noPunch) {
+        // predicted grade at the press: in contact (before takeoff) = on the
+        // beat; airborne: by the ballistic time to the touchdown
+        const double lead = predictedLead();
+        const std::string g = sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
+        // Coach: timing can only help (Early stays neutral); Elite: full range
+        // Coach: only saltos get the bonus (links stay neutral: a +3 % whip
+        // series compounds and bounced the double back off the mat)
+        double pu = g == "Perfect" ? 1.0 : (g == "Early" && !assist_) ? 0.0 : 0.5;
+        if (assist_) pu = 0.5;   // Coach: neutral for now (+3 % on the double back after whips bounced off; reported to physics)
+        ov["punch"] = pu;
     }
     if (!pc_.chooseNext(next, ov)) return false;
+    const bool same = int(pass_.size()) > cur + 1 && pass_[cur + 1] == next && int(pressT_.size()) > cur + 1 && pressT_[cur + 1] >= 0;
     pass_.resize(cur + 1);
     pass_.push_back(next);
     pressT_.resize(pass_.size(), -1.0);
-    pressT_.back() = std::max(0.0, sim_.time());
+    if (!same) pressT_.back() = std::max(0.0, sim_.time());   // re-pressing the same element keeps its first timing
     return true;
 #else
     (void)next;
@@ -635,9 +648,10 @@ PassOutcome LiveRun::outcome() const {
         e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), player && pk);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
-        if (free_ && i < pressT_.size() && i < touchT_.size() && pressT_[i] >= 0 && touchT_[i] >= 0 && i >= 2) {
-            e.lead = touchT_[i] - pressT_[i];
-            e.timing = timingGrade(e.lead);
+        if (free_ && i >= 2 && i < pressT_.size() && pressT_[i] >= 0 && i - 1 < touchT_.size() && touchT_[i - 1] >= 0) {
+            const double td = touchT_[i - 1], to = reps[i - 1].tTakeoff;
+            e.lead = td - pressT_[i];
+            e.timing = timingGrade(pressT_[i], td, to);
             o.timingScore += e.timing == std::string("Perfect") ? 2 : e.timing == std::string("Good") ? 1 : 0;
         }
         o.elements.push_back(e);
