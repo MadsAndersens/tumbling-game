@@ -126,7 +126,11 @@ def bake_part(name, V, N, F, tex_size, region, extra):
     Vs, Ns = V[vmap], N[vmap]
     T4 = uvmesh.tangents(Vs, Ns, Fs, UV)
     bk = Bake(Vs, Ns, T4, Fs, UV, tex_size)
-    ed = np.maximum(-region(bk.P), 0.0)       # region functions are ~metric near the cut: distance to the edge
+    # distance to the fabric's edge: the shells are open, so their boundary loops are the cuts
+    e = np.sort(np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1)
+    u, c = np.unique(e, axis=0, return_counts=True)
+    bmask = np.zeros(len(V), bool); bmask[u[c == 1].ravel()] = True
+    ed = np.maximum(-region(bk.P), 0.0)   # region functions are ~metric near the cut
     alpha = None
     if name == "singlet":
         C, H, rough = singlet_maps(bk, ed, extra["zt"])

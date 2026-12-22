@@ -144,6 +144,7 @@ def height_to_normal(Hgrid, mpt_grid, strength=1.0):
 
 
 def pack_normal(n):
+    if np.asarray(n).dtype == np.uint8: return n
     """OpenGL convention (+Y up in image space): green = 0.5 + 0.5 * dot(n, B_up)."""
     return np.clip(np.round((n * 0.5 + 0.5) * 255), 0, 255).astype(np.uint8)
 

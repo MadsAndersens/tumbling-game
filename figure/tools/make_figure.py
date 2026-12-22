@@ -159,6 +159,26 @@ def segment_mass_props(G, segs):
         res.append(dict(V=len(P) * h ** 3, mass=len(P) * h ** 3 * rho, com_world=com, com_local=(com - s["o"]) @ s["R"], I=Iloc, P=P, rho=rho))
     return res
 
+def fan_fill(m, max_loop=40):
+    """Close small boundary loops (holes the simplifier tears) with a fan round their centroid."""
+    F = m.faces
+    de = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    key = set(map(tuple, de.tolist()))
+    nxt = {}
+    for a_, b_ in de.tolist():
+        if (b_, a_) not in key: nxt[a_] = b_
+    V = list(m.vertices); newF = []; seen = set()
+    for st in list(nxt):
+        if st in seen: continue
+        loop = [st]; seen.add(st); c = nxt.get(st)
+        while c is not None and c != st and c not in seen and len(loop) <= max_loop:
+            loop.append(c); seen.add(c); c = nxt.get(c)
+        if c != st or len(loop) > max_loop or len(loop) < 3: continue
+        ci = len(V); V.append(np.mean([m.vertices[i] for i in loop], 0))
+        newF += [[loop[(k + 1) % len(loop)], loop[k], ci] for k in range(len(loop))]
+    if not newF: return m
+    return trimesh.Trimesh(np.array(V), np.vstack([F, newF]), process=False)
+
 def polygonise(field, lo, h, tris, smooth=10, keep_largest=True):
     verts, faces, _, _ = marching_cubes(field, 0.0, spacing=(h, h, h))
     m = trimesh.Trimesh(verts + lo, faces, process=True)
@@ -173,6 +193,8 @@ def polygonise(field, lo, h, tris, smooth=10, keep_largest=True):
         parts = m.split(only_watertight=False)
         if len(parts) > 1:   # decimation can leave a stray sliver
             m = max(parts, key=lambda c: len(c.faces)); trimesh.repair.fill_holes(m)
+    else:
+        m = fan_fill(m)   # decimation can open small holes (a dark pit in the shorts)
     e = m.edges_unique; L = np.linalg.norm(m.vertices[e[:, 0]] - m.vertices[e[:, 1]], axis=1)
     if L.max() > 0.10: print(f"warning: polygonised mesh has a {L.max():.3f} m edge", file=sys.stderr)
     return m, len(comps)
@@ -243,12 +265,69 @@ def mesh_mass_props(G, segs):
         res.append(dict(V=w.sum() * h ** 3, mass=w.sum() * h ** 3 * rho, com_world=com, com_local=(com - s["o"]) @ s["R"], I=Iloc, P=P, w=w, rho=rho))
     return res
 
-def game_weights(V, faces, segs):
-    """Skin weights on the physics bones (bind pose), then split onto the helper bones; top 4."""
+# Rocketbox avatar (assets/rocketbox, MIT): which model, extra girth per segment, Loop steps
+RB = {"model": "sports_male_01", "subdiv": 2, "normal_flip_g": False,
+      # a little more muscle on a fit but slim source man (QA: world-class tumbler, not a bodybuilder)
+      "girth": {"upperarm": 1.14, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
+
+def rocketbox_maps(bk, ao, thick, size):
+    """Body+head atlas (4096 x 2048, body left, head right) from the avatar's own photo
+    textures; AO and the subsurface/thinness mask are baked here (square bake, resized)."""
+    from PIL import Image
+    d = os.path.join(os.path.dirname(__file__), "..", "assets", "rocketbox", RB["model"])
+    tag = {"sports_male_01": "m021"}[RB["model"]]
+    def pair(kind):
+        L = np.asarray(Image.open(os.path.join(d, f"{tag}_body_{kind}.png")).convert("RGB").resize((2048, 2048)))
+        R = np.asarray(Image.open(os.path.join(d, f"{tag}_head_{kind}.png")).convert("RGB").resize((2048, 2048)))
+        return np.concatenate([L, R], 1)
+    col, nrm, spec = pair("color"), pair("normal"), pair("specular")
+    if RB["normal_flip_g"]:
+        nrm = nrm.copy(); nrm[..., 1] = 255 - nrm[..., 1]
+    from bake import smoothstep
+    sss = smoothstep(0.07, 0.012, bk.interp(thick)[:, 0])
+    a_img = np.asarray(Image.fromarray((bk.image(sss)[..., 0] * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
+    ao_img = np.asarray(Image.fromarray((np.clip(bk.image(bk.interp(ao)[:, 0])[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
+    sl = spec.astype(float).mean(2) / 255
+    rough = np.clip(0.78 - 1.1 * sl, 0.32, 0.85)
+    base = np.dstack([col, a_img])
+    orm = np.dstack([ao_img, (rough * 255).astype(np.uint8), np.zeros_like(ao_img)])
+    return base, nrm, orm
+
+SHOULDER_SPREAD = {"radius": 0.20, "iters": 60}
+
+def chain_only(W, parent):
+    """Per vertex, keep only the dominant bone and its direct parent/children: weight on any
+    other bone moves to the dominant's neighbour on the tree path towards it (DQS rule: blend
+    chain neighbours only; e.g. abdomen + upper arm becomes thorax + upper arm)."""
+    n = W.shape[1]
+    anc = []
+    for b in range(n):
+        a, c = [b], b
+        while parent[c] >= 0: c = parent[c]; a.append(c)
+        anc.append(a)
+    def step(d, b):   # neighbour of d on the path d -> b
+        if b in anc[d]: return parent[d]          # b is above d
+        a = anc[b]                                # b below d (or in another branch)
+        if d in a: return a[a.index(d) - 1]
+        return parent[d]                           # another branch: go up first
+    dom = W.argmax(1)
+    out = np.zeros_like(W)
+    for d in range(n):
+        m = dom == d
+        if not m.any(): continue
+        nb = {d} | {c for c in range(n) if parent[c] == d} | ({parent[d]} if parent[d] >= 0 else set())
+        for b in range(n):
+            tgt = b if b in nb else step(d, b)
+            out[m, tgt] += W[m, b]
+    return out
+
+def game_weights(V, faces, segs, W0=None):
+    """Skin weights on the physics bones (bind pose), then split onto the helper bones; top 4.
+    W0: given segment weights (artist weights of a rigged source mesh) instead of the attach."""
     import fit_makehuman as fm
     Bp = fm.phys_bones(segs)
     names = [s["name"] for s in segs]
-    W = fm.attach(V, [list(f) for f in faces], Bp, names, [s["parent"] for s in segs], sigma=0.012, iters=6)
+    W = fm.attach(V, [list(f) for f in faces], Bp, names, [s["parent"] for s in segs], sigma=0.012, iters=6) if W0 is None else W0.copy()
     # Shoulders: the attach transition is ~2 cm wide, which creased the armpit with the
     # arms overhead (QA F4). Re-blend thorax <-> upper arm over ~12 cm along the arm
     # axis, as deltoid, pec and lat skin do. [shape numbers: guesses by eye]
@@ -263,14 +342,43 @@ def game_weights(V, faces, segs):
         u = np.clip((sa + 0.05) / 0.12, 0, 1); t = u * u * (3 - 2 * u)
         tot = W[near, th] + W[near, ua]
         W[near, ua] = tot * t[near]; W[near, th] = tot * (1 - t[near])
-    Wh = []
+    # Spread the shoulder transition over the lat/pec/deltoid skin round the armpit: from the
+    # A-pose bind the arm turns up to 120 deg (overhead) and 60 deg (down), and a narrow
+    # thorax->arm transition stretched armpit triangles 10-300x under DQS (QA v4 armpit fold).
+    import scipy.sparse as sp
+    nV = len(V)
+    e = np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    A = sp.coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(nV, nV)).tocsr()
+    A.data[:] = 1
+    deg = np.asarray(A.sum(1)).ravel()
+    W_kit = finish_weights(chain_only(W.copy(), [s["parent"] for s in segs]))   # the singlet doesn't follow the spread
+    for nm in ("upperarm_l", "upperarm_r"):
+        ua = names.index(nm); seg = segs[ua]
+        d = np.linalg.norm(V - seg["o"], axis=1)
+        reg = (d < SHOULDER_SPREAD["radius"]) & (W[:, th] + W[:, ua] + W[:, names.index("abdomen")] > 0.5)
+        k = np.clip(1 - d / SHOULDER_SPREAD["radius"], 0, 1)[:, None] * reg[:, None]
+        for _ in range(SHOULDER_SPREAD["iters"]):
+            W = W * (1 - k) + k * (A @ W) / deg[:, None]
+    W = chain_only(W, [s["parent"] for s in segs])
+    # skin that follows an upper arm takes no abdomen weight (it would sit two bones away from
+    # the shoulder helper and drag the armpit skin down: 20x stretched triangles overhead)
+    ab = names.index("abdomen")
+    for nm in ("upperarm_l", "upperarm_r"):
+        m = W[:, names.index(nm)] > 0.01
+        W[m, th] += W[m, ab]; W[m, ab] = 0
+    J, w = finish_weights(W)
+    return J, w, W.argmax(1), w_arm0, W_kit
+
+def finish_weights(W):
+    """16 physics-bone weights -> helper split (half swing bones) -> top 4 (J uint8, w float32)."""
+    W = W.copy(); Wh = []
     for h in HELPERS_META:
         p, c = h["parent"], h["child"]
         m = np.minimum(W[:, p], W[:, c]); W[:, p] -= m; W[:, c] -= m; Wh.append(2 * m)
     W = np.c_[W, np.stack(Wh, 1)]
     J = np.argsort(-W, 1)[:, :4]
     w = np.take_along_axis(W, J, 1); w[w < 0.02] = 0; w /= w.sum(1, keepdims=True)
-    return J.astype(np.uint8), w.astype(np.float32), W[:, :16].argmax(1), w_arm0
+    return J.astype(np.uint8), w.astype(np.float32)
 
 # ---------------------------------------------------------------- clothing, hair, eyes
 def _ell(P, c, r):
@@ -336,9 +444,11 @@ def kit_regions(segs):
         L = (P - head["o"]) @ head["R"]
         return hair_line(L) - L[:, 2]
 
-    def hair_t(P):   # volume on top, short fade at the sides and back
+    def hair_t(P):   # volume on top, short fade at the sides and back, thinning to ~1 mm at the hairline
         L = (P - head["o"]) @ head["R"]
-        return 0.0035 + 0.0105 * np.clip((L[:, 2] - 0.19) / 0.06, 0, 1) ** 1.5
+        from shape import hairline_z
+        edge = np.clip((L[:, 2] - hairline_z(L)) / 0.015, 0, 1)
+        return (0.0012 + 0.0023 * edge) + 0.0105 * np.clip((L[:, 2] - 0.19) / 0.06, 0, 1) ** 1.5 * edge
 
     def singlet_t(P):   # stretch fabric: close to the skin, a little more off it at the armhole edge
         return np.full(len(P), S["thickness"])
@@ -371,6 +481,8 @@ def transfer_weights(body, J, W, P, remap=None):
     wp = np.take_along_axis(Dp, Jp, 1); wp[wp < 0.02] = 0; wp /= wp.sum(1, keepdims=True)
     return Jp.astype(np.uint8), wp.astype(np.float32)
 
+LYCRA_BRIDGE = {"singlet": 0.010, "shorts": 0.012}   # m, blur of the body SDF the fabric follows
+
 def garment(G, name, fns, tris):
     """Fabric shell: everything within thickness(p) of the body, inside the region."""
     region, thick, (blo, bhi) = fns
@@ -380,7 +492,10 @@ def garment(G, name, fns, tris):
     # The region terms (arm-weight armholes, cut planes) are not distance fields and
     # are noisy at voxel scale, which gave saw-tooth hems: low-pass them first.
     R = ndimage.gaussian_filter(region(P).reshape(G.tot[sl].shape), sigma=2.0)
-    f = np.maximum(G.tot[sl] - thick(P).reshape(G.tot[sl].shape), R)
+    body = G.tot[sl]
+    if name in LYCRA_BRIDGE:   # stretch fabric bridges hollows (under the pecs, between the abs, the crotch)
+        body = np.minimum(body, ndimage.gaussian_filter(body, sigma=LYCRA_BRIDGE[name] / h))
+    f = np.maximum(body - thick(P).reshape(body.shape), R)
     pad = np.pad(f, 1, constant_values=1.0)   # close the shell at the box faces
     lo = np.array([G.axes[d][sl[d].start] for d in range(3)]) - h
     m, _ = polygonise(pad, lo, h, tris, smooth=6, keep_largest=False)
@@ -481,6 +596,24 @@ def skin_weights(V, faces, segs, scales, sigma=0.012, smooth_iter=4):
     W /= W.sum(1, keepdims=True)
     W = neighbours_avg(W, faces, smooth_iter)   # soften creases at joints
     idx = {s["name"]: i for i, s in enumerate(segs)}
+    # Spread the shoulder transition over the lat/pec/deltoid skin round the armpit: from the
+    # A-pose bind the arm turns up to 120 deg (overhead) and 60 deg (down), and a narrow
+    # thorax->arm transition stretched armpit triangles 10-300x under DQS (QA v4 armpit fold).
+    import scipy.sparse as sp
+    nV = len(V)
+    e = np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    A = sp.coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(nV, nV)).tocsr()
+    A.data[:] = 1
+    deg = np.asarray(A.sum(1)).ravel()
+    W_kit = finish_weights(chain_only(W.copy(), [s["parent"] for s in segs]))   # the singlet doesn't follow the spread
+    for nm in ("upperarm_l", "upperarm_r"):
+        ua = names.index(nm); seg = segs[ua]
+        d = np.linalg.norm(V - seg["o"], axis=1)
+        reg = (d < SHOULDER_SPREAD["radius"]) & (W[:, th] + W[:, ua] + W[:, names.index("abdomen")] > 0.5)
+        k = np.clip(1 - d / SHOULDER_SPREAD["radius"], 0, 1)[:, None] * reg[:, None]
+        for _ in range(SHOULDER_SPREAD["iters"]):
+            W = W * (1 - k) + k * (A @ W) / deg[:, None]
+    W = chain_only(W, [s["parent"] for s in segs])
     Wh = []
     for h in HELPERS_META:   # move the shared part of parent/child weight onto the half-rotation helper
         p, c = h["parent"], h["child"]
@@ -661,7 +794,7 @@ def main():
     ap.add_argument("--report"); ap.add_argument("--voxel", type=float, default=0.003)
     ap.add_argument("--tris", type=int, default=60000)
     ap.add_argument("--tex", type=int, default=2048, help="body texture size (cloth and hair use half)")
-    ap.add_argument("--body", choices=["makehuman", "procedural"], default="makehuman")
+    ap.add_argument("--body", choices=["makehuman", "rocketbox", "procedural"], default="rocketbox")
     a = ap.parse_args()
     meta, segs = load_skeleton(a.skeleton)
     global HELPERS_META; HELPERS_META = meta["helpers"]
@@ -706,8 +839,32 @@ def main():
         m = trimesh.Trimesh(V, Fc, process=False)
         ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
         N = uvmesh.vertex_normals(V, Fc)
-        J, W, own, w_arm0 = game_weights(V, Fc, segs)
+        J, W, own, w_arm0, (J_kit, W_kit) = game_weights(V, Fc, segs)
         world_eyes = [eyes_w["l"], eyes_w["r"]]
+    elif a.body == "rocketbox":
+        import fit_rocketbox as fr, uvmesh
+        glb_src = os.path.join(os.path.dirname(__file__), "..", "assets", "rocketbox", RB["model"] + ".glb")
+        # Rocketbox is a finished character: keep its own build (no mass calibration of the
+        # girths, which made the MakeHuman body look like de Leva's average male); only the
+        # segment lengths and joint centres come from the physics. RB["girth"] adds a little.
+        scales = np.array([RB["girth"].get(s_["name"].rsplit("_", 1)[0] if s_["name"][-2:] in ("_l", "_r") else s_["name"], 1.0) for s_ in segs])
+        Vf, Tf, eyes_w, Wa, FUV, partf = fr.fit(segs, scales, glb_src)
+        base = trimesh.Trimesh(Vf, Tf, process=False)
+        G = VoxGrid(base, Wa, a.voxel)
+        h = G.h
+        mp = mesh_mass_props(G, segs)
+        V, Fc, FUVs = Vf, Tf, FUV
+        Wsub = Wa
+        for _ in range(RB["subdiv"]):   # low-poly game mesh: smooth the silhouette for close-ups
+            V, Fc, FUVs, Wsub = uvmesh.loop_subdivide(V, Fc, FUVs, X=Wsub)
+            partf = np.repeat(partf, 4)
+        Wsub = np.clip(Wsub, 0, None); Wsub /= Wsub.sum(1, keepdims=True)
+        hp_s = np.zeros(len(V))
+        m = trimesh.Trimesh(V, Fc, process=False)
+        ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
+        N = uvmesh.vertex_normals(V, Fc)
+        J, W, own, w_arm0, (J_kit, W_kit) = game_weights(V, Fc, segs, W0=Wsub)
+        world_eyes = None
     else:
         # 1) calibrate girth scales so volume * density = de Leva mass (coarse grid, symmetric pairs averaged)
         for it in range(5):
@@ -751,7 +908,10 @@ def main():
             np.add.at(W16, (np.arange(len(V)), hmap[J[:, k_].astype(int)]), W[:, k_])
         ao, thick = vertex_ao_thickness(G, V, N)
         bk = bake.Bake(V[vid], Ns, T4, Fs, UV, a.tex)
-        base_rgba, nrm, orm = skin.body_maps(bk, V[vid], Ns, W16[vid], segs, eyes_w, hp_s[vid], ao[vid], thick[vid], a.tex)
+        if a.body == "rocketbox":
+            base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex)
+        else:
+            base_rgba, nrm, orm = skin.body_maps(bk, V[vid], Ns, W16[vid], segs, eyes_w, hp_s[vid], ao[vid], thick[vid], a.tex)
         print(f"body textures: {a.tex}^2, {len(bk.tri)} texels covered", file=sys.stderr)
         parts = [dict(name="body", V=V[vid], N=Ns, F=Fs, J=J[vid], W=W[vid], C=None, UV=UV, T=T4, welded=vid,
                       tex={"baseColor": bake.png_bytes(base_rgba), "normal": bake.png_bytes(bake.pack_normal(nrm)),
@@ -763,32 +923,70 @@ def main():
     global ARM_WEIGHT, HEAD_WEIGHT
     arm_bones = [i for i, s_ in enumerate(segs) if s_["name"].startswith(("upperarm", "forearm", "hand"))] + \
                 [16 + k for k, h_ in enumerate(HELPERS_META) if segs[h_["child"]]["name"].startswith("upperarm")]
-    w_arm = w_arm0 if a.body == "makehuman" else (W * np.isin(J, arm_bones)).sum(1)
+    w_arm = w_arm0 if a.body != "procedural" else (W * np.isin(J, arm_bones)).sum(1)
     vtree = cKDTree(V)
     ARM_WEIGHT = lambda P: w_arm[vtree.query(P, k=8)[1]].mean(1)
     hd = next(i for i, s_ in enumerate(segs) if s_["name"] == "head")
     w_head = (W * (J == hd)).sum(1)
     HEAD_WEIGHT = lambda P: w_head[vtree.query(P, k=8)[1]].mean(1)
     for name, fns in kit_regions(segs).items():
+        if name == "hair" and a.body == "rocketbox": continue   # Rocketbox heads have their hair in the head texture
         gm = garment(G, name, fns, {"singlet": 20000, "shorts": 14000, "hair": 6000}[name])
         # keep only the fabric's outer face: the cut surfaces run through the body and, once the
         # joints move, poke out of the skin as flaps (QA v4 armpit, arms overhead)
         keep = (sdf_at(G, gm.vertices) > -0.0025)[gm.faces].all(1)
         gm = trimesh.Trimesh(gm.vertices, gm.faces[keep], process=False)
         gm.remove_unreferenced_vertices()
-        gm = max(gm.split(only_watertight=False), key=lambda c: len(c.faces)) if name != "shorts" else gm
-        Jg, Wg = transfer_weights(body_mesh, J, W, gm.vertices,
+        if name != "shorts":
+            gm = max(gm.split(only_watertight=False), key=lambda c: len(c.faces))
+        else:   # two legs' worth of fabric may come apart at the crotch: keep the big pieces only
+            pcs = gm.split(only_watertight=False)
+            gm = trimesh.util.concatenate([c for c in pcs if len(c.faces) > 0.05 * len(gm.faces)])
+        if name == "singlet":   # the part tucked into the shorts would show through their fabric
+            inside = kit_regions(segs)["shorts"][0](gm.vertices) < -0.002
+            gm = trimesh.Trimesh(gm.vertices, gm.faces[~inside[gm.faces].all(1)], process=False)
+            gm.remove_unreferenced_vertices()
+        Jw, Ww = J, W
+        if name == "singlet" and a.body != "procedural":
+            # Away from its edges the singlet holds to the torso: it takes only a quarter of the
+            # skin's arm weight (rest to the thorax), ramping to the skin's full weight over the
+            # last ~4 cm before the armhole so edge and skin stay together. Full arm weight made
+            # the side panel stretch into a sheet with the arms overhead (QA v4, DQS).
+            th_ = [s_["name"] for s_ in segs].index("thorax")
+            Rb = fns[0](V)
+            keep = 0.25 + 0.75 * np.clip((Rb + 0.05) / 0.04, 0, 1)
+            arm = np.isin(J, arm_bones)
+            Wf = W.astype(float).copy()
+            moved = (Wf * arm).sum(1) * (1 - keep)
+            Wf = np.where(arm, Wf * keep[:, None], Wf)
+            has = (J == th_).any(1)
+            slot = np.where(has, np.argmax(J == th_, 1), np.argmin(np.where(arm, 9.0, Wf), 1))
+            ok = has | (~arm).any(1)                     # keep all-arm vertices as they are
+            idx_ = np.nonzero(ok)[0]
+            Jw = J.copy(); Wf2 = W.astype(float).copy()
+            Wf2[idx_] = Wf[idx_]
+            Wf2[idx_, slot[idx_]] = np.where(has[idx_], Wf[idx_, slot[idx_]], 0) + moved[idx_]
+            Jw[idx_, slot[idx_]] = th_
+            Ww = (Wf2 / Wf2.sum(1, keepdims=True)).astype(np.float32)
+        Jg, Wg = transfer_weights(body_mesh, Jw, Ww, gm.vertices,
                                   remap={i: 16 + k for k, h in enumerate(HELPERS_META) for i in [h["child"]]
-                                         if segs[h["child"]]["name"].startswith("upperarm")} if name == "singlet" and a.body != "makehuman" else None)
+                                         if segs[h["child"]]["name"].startswith("upperarm")} if name == "singlet" and a.body == "procedural" else None)
         k = KIT[name]
-        if a.body == "makehuman":
+        if a.body != "procedural":
             import cloth
             Vg, Ng = gm.vertices, uvmesh.vertex_normals(gm.vertices, gm.faces)
-            aog, _ = vertex_ao_thickness(G, Vg, Ng)
+            # AO looks outward from the body: where the shell's normal runs against the body's
+            # distance gradient (thin pockets of the polygonised shell) use the gradient side
+            sgn = np.sign(sdf_at(G, Vg + 0.004 * Ng) - sdf_at(G, Vg - 0.004 * Ng))
+            aog, _ = vertex_ao_thickness(G, Vg, Ng * np.where(sgn < 0, -1.0, 1.0)[:, None])
+            aog = np.maximum(aog, 0.45)
             extra = {"zt": segs[[s_["name"] for s_ in segs].index("head")]["o"][2], "waist_z": KIT["shorts"]["waist_z"],
                      "band": KIT["shorts"]["band"], "head": next(s_ for s_ in segs if s_["name"] == "head"), "ao": aog}
             cb = cloth.bake_part(name, Vg, Ng, gm.faces, a.tex // 2, fns[0], extra)
             vm = cb["vmap"]
+            if len(cb["F"]) != len(gm.faces) or len(np.unique(vm)) != len(gm.vertices):
+                print(f"warning: {name} atlas kept {len(cb['F'])} of {len(gm.faces)} faces, {len(np.unique(vm))} of {len(gm.vertices)} vertices", file=sys.stderr)
+            print(f"{name} welded boundary edges: {int((np.unique(np.sort(np.vstack([gm.faces[:, [0, 1]], gm.faces[:, [1, 2]], gm.faces[:, [2, 0]]]), 1), axis=0, return_counts=True)[1] == 1).sum())}", file=sys.stderr)
             mat = {"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1},
                    "doubleSided": True}
             if name == "hair":
@@ -806,8 +1004,8 @@ def main():
     regs = kit_regions(segs)
     covered = np.zeros(len(V), bool)
     for nm in ("singlet", "shorts"):
-        covered |= regs[nm][0](V) < -0.004
-    hide = covered[Fc].all(1)
+        covered |= regs[nm][0](V) < (-0.02 if (nm == "shorts" and a.body == "rocketbox") else -0.004)
+    hide = covered[Fc].sum(1) >= (1 if a.body == "rocketbox" else 2)   # also the edge rows: they only stretch into strips under the strap edges
     Fb = parts[0]["F"]          # same face order as Fc (split at UV seams for the textured body)
     parts[0]["F"], parts[0]["F_hidden"] = Fb[~hide], Fb[hide]
     print(f"body: {hide.sum()} of {len(Fc)} triangles hidden under the kit", file=sys.stderr)
@@ -848,6 +1046,8 @@ def main():
     else:
         parts.append(dict(name="eyes", V=eyes.vertices, N=eyes.vertex_normals, F=eyes.faces, J=Je, W=We, C=ec,
                           material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.15}}))
+    if a.body == "rocketbox":   # eyes are part of the Rocketbox head mesh
+        parts = [p_ for p_ in parts if p_["name"] != "eyes"]
     anims = {}
     for spec in a.anim:
         name, p = spec.split("=", 1); anims[name] = json.load(open(p))

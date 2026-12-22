@@ -40,23 +40,23 @@ def to_physics(V):
 ATHLETE = {
     "male-young-averagemuscle-minweight-ideal": 0.6,   # ideal proportions
     "bodyshapes-elvs-man-invert-triangle": 0.8,        # V: broad shoulders and back over narrow hips
-    "torso-muscle-dorsi-incr": 0.8, "torso-muscle-pectoral-incr": 0.35, "torso-vshape-incr": 0.8,
+    "torso-muscle-dorsi-incr": 0.8, "torso-muscle-pectoral-incr": 0.15, "torso-vshape-incr": 0.8,
     "torso-scale-horiz-incr": 0.3, "torso-scale-depth-decr": 0.2, "hip-scale-horiz-decr": 0.3,
     "breast-point-decr": 1.0, "nipple-point-decr": 0.8, "breast-volume-vert-up": 0.5,   # flat, hard chest
-    "stomach-pregnant-decr": 0.8, "stomach-tone-incr": 0.8, "buttocks-volume-incr": 0.3, "pelvis-tone-incr": 0.6,
-    "neck-scale-horiz-incr": 0.7, "neck-scale-depth-incr": 0.5, "neck-scale-vert-decr": 0.6,
+    "stomach-pregnant-decr": 0.8, "stomach-tone-incr": 0.8, "buttocks-volume-incr": 0.0, "pelvis-tone-incr": 0.6,
+    "neck-scale-horiz-incr": 0.7, "neck-scale-depth-incr": 0.5, "neck-scale-vert-decr": 1.0, "neck-trans-backward": 0.6,
     "head-square": 0.3, "head-fat-decr": 0.35, "chin-width-incr": 0.4, "chin-bones-incr": 0.4,
     **{f"{s}-{t}": w for s in "lr" for t, w in (("upperarm-muscle-incr", 0.9), ("upperarm-fat-decr", 0.7),
         ("upperarm-shoulder-muscle-incr", 0.5), ("lowerarm-muscle-incr", 0.7), ("lowerarm-fat-decr", 0.6),
-        ("upperleg-muscle-incr", 0.9), ("upperleg-fat-decr", 0.7), ("lowerleg-muscle-incr", 0.9), ("lowerleg-fat-decr", 0.5))},
+        ("upperleg-muscle-incr", 0.9), ("upperleg-fat-decr", 0.7), ("lowerleg-muscle-incr", 1.0), ("lowerleg-fat-decr", 0.5))},
 }
 MUSCLE = 0.85
 # Visual girth on top of the mass calibration (mesh mass = de Leva mass x girth^2). The
 # physics uses average-male de Leva fractions; an elite power tumbler carries more of his
 # mass in the shoulders, arms and legs than that. QA v4: "a slim teenager". Mads allows
 # shying away from strict realism where it looks wrong; the physics masses are unchanged.
-VIS_GIRTH = {"upperarm": 1.20, "forearm": 1.16, "hand": 1.0, "thorax": 1.08, "abdomen": 0.95, "pelvis": 0.97,
-             "head": 1.06, "thigh": 1.08, "shank": 1.12, "foot": 0.92}
+VIS_GIRTH = {"upperarm": 1.26, "forearm": 1.16, "hand": 1.0, "thorax": 1.10, "abdomen": 0.95, "pelvis": 0.96,
+             "head": 1.12, "thigh": 1.10, "shank": 1.20, "foot": 0.92}
 import json as _json
 if os.environ.get("FIG_SHAPE"):      # experiments: {"ATHLETE": {...}, "MUSCLE": x, "VIS_GIRTH": {...}}
     _o = _json.loads(os.environ["FIG_SHAPE"])

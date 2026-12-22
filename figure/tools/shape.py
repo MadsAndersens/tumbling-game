@@ -143,8 +143,8 @@ EYES = [{"centre": (0.068, 0.031, 0.170), "radius": 0.0115}]   # mirrored for th
 # these are the parameters.
 KIT = {
     "singlet": {"thickness": 0.0018, "colour": (0.93, 0.93, 0.92), "roughness": 0.45, "z_low": 0.93},
-    "shorts": {"thickness_waist": 0.004, "thickness_hem": 0.008, "colour": (0.62, 0.05, 0.06), "roughness": 0.55,
-               "waist_z": 1.000, "hem_below_hip": 0.135, "band": 0.032},
+    "shorts": {"thickness_waist": 0.003, "thickness_hem": 0.0045, "colour": (0.62, 0.05, 0.06), "roughness": 0.55,
+               "waist_z": 1.000, "hem_below_hip": 0.125, "band": 0.032},
     "hair": {"thickness": 0.007, "colour": (0.16, 0.11, 0.08), "roughness": 0.65},
 }
 SKIN = (0.86, 0.66, 0.54)

@@ -26,7 +26,26 @@ To make it look better, import `out/gymnast.glb` into Blender, sculpt or
 replace the mesh while keeping the 24 bones and their names, and export glTF
 again. Blender is optional, not required.
 
-## What is in the figure (v4, 2026-12-22)
+## What is in the figure (v5, 2026-12-22)
+
+v5 replaces the self-sculpted body with a ready-made scanned-texture human: Microsoft
+Rocketbox `Sports_Male_01` (MIT, see `assets/rocketbox/README.md`). `--body rocketbox` is
+the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
+
+* **Body** (`tools/fit_rocketbox.py`): the avatar's mesh is placed per physics segment
+  (lengths and joint centres from the physics; `RB["girth"]` adds a little arm and leg
+  girth), Loop-subdivided twice, and keeps the artist's skin weights summed per physics
+  segment (Biped Neck/Head/face bones -> head, Spine2/clavicles -> thorax, Spine/Spine1 ->
+  abdomen), then the same shoulder spread, chain-only (DQS) and helper split as v4.
+* **Textures**: the avatar's own photo textures, packed into one 4096x2048 atlas (body left,
+  head right): baseColor (alpha = baked thinness/SSS mask), its normal map, and ORM (baked
+  AO, roughness from its specular map). Hair, eyes and mouth are in the head mesh and
+  texture, so v5 has no `hair` or `eyes` primitives.
+* **Kit**: the v4 singlet and shorts shells over it; skin under them is hidden.
+
+The v4 notes below describe the MakeHuman build.
+
+## v4 (MakeHuman body)
 
 * **Body** (`tools/makehuman.py`, `tools/fit_makehuman.py`): the MakeHuman
   hm08 base mesh (CC0, see `assets/makehuman/README.md`) shaped as an elite

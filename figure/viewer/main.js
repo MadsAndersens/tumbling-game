@@ -3,6 +3,52 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
+
+// Dual-quaternion skinning, like the game (figure/README: DQS needs chain-neighbour weights).
+// Hemisphere: each bone's quaternion is aligned to the vertex's first bone. ?lbs = three.js LBS.
+if (!location.search.includes('lbs')) {
+  THREE.ShaderChunk.skinning_pars_vertex += /* glsl */`
+#ifdef USE_SKINNING
+vec4 m2q(mat3 m) {
+  float t = m[0][0] + m[1][1] + m[2][2]; vec4 q;
+  if (t > 0.0) { float s = sqrt(t + 1.0) * 2.0; q = vec4((m[1][2] - m[2][1]) / s, (m[2][0] - m[0][2]) / s, (m[0][1] - m[1][0]) / s, 0.25 * s); }
+  else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) { float s = sqrt(1.0 + m[0][0] - m[1][1] - m[2][2]) * 2.0; q = vec4(0.25 * s, (m[1][0] + m[0][1]) / s, (m[2][0] + m[0][2]) / s, (m[1][2] - m[2][1]) / s); }
+  else if (m[1][1] > m[2][2]) { float s = sqrt(1.0 + m[1][1] - m[0][0] - m[2][2]) * 2.0; q = vec4((m[1][0] + m[0][1]) / s, 0.25 * s, (m[2][1] + m[1][2]) / s, (m[2][0] - m[0][2]) / s); }
+  else { float s = sqrt(1.0 + m[2][2] - m[0][0] - m[1][1]) * 2.0; q = vec4((m[2][0] + m[0][2]) / s, (m[2][1] + m[1][2]) / s, 0.25 * s, (m[0][1] - m[1][0]) / s); }
+  return q;
+}
+vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+void dqOf(mat4 M, out vec4 r, out vec4 d) { r = m2q(mat3(M)); d = 0.5 * qmul(vec4(M[3].xyz, 0.0), r); }
+void dqBlend(mat4 A, mat4 B, mat4 C, mat4 D, vec4 w, out vec4 r, out vec4 d) {
+  vec4 r0, d0, r1, d1, r2, d2, r3, d3;
+  dqOf(A, r0, d0); dqOf(B, r1, d1); dqOf(C, r2, d2); dqOf(D, r3, d3);
+  float s1 = dot(r0, r1) < 0.0 ? -1.0 : 1.0, s2 = dot(r0, r2) < 0.0 ? -1.0 : 1.0, s3 = dot(r0, r3) < 0.0 ? -1.0 : 1.0;
+  r = w.x * r0 + s1 * w.y * r1 + s2 * w.z * r2 + s3 * w.w * r3;
+  d = w.x * d0 + s1 * w.y * d1 + s2 * w.z * d2 + s3 * w.w * d3;
+  float n = length(r); r /= n; d /= n;
+}
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+#endif
+`;
+  THREE.ShaderChunk.skinning_vertex = /* glsl */`
+#ifdef USE_SKINNING
+  { vec4 r, d; dqBlend(boneMatX, boneMatY, boneMatZ, boneMatW, skinWeight, r, d);
+    vec3 p = (bindMatrix * vec4(transformed, 1.0)).xyz;
+    vec3 t = 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz));
+    transformed = (bindMatrixInverse * vec4(qrot(r, p) + t, 1.0)).xyz; }
+#endif
+`;
+  THREE.ShaderChunk.skinnormal_vertex = /* glsl */`
+#ifdef USE_SKINNING
+  { vec4 r, d; dqBlend(boneMatX, boneMatY, boneMatZ, boneMatW, skinWeight, r, d);
+    objectNormal = qrot(r, objectNormal);
+    #ifdef USE_TANGENT
+    objectTangent = qrot(r, objectTangent);
+    #endif
+  }
+#endif
+`;
+}
 const $ = id => document.getElementById(id);
 const bytes = Uint8Array.from(atob(document.getElementById('glb').textContent.trim()), c => c.charCodeAt(0));
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, preserveDrawingBuffer: true });

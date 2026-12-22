@@ -110,4 +110,5 @@ def main():
         for nm, dv in vols:
             print(f"  pose {nm:11s}: skinned volume change {dv*100:+.1f}%")
 
-main()
+if __name__ == "__main__":
+    main()

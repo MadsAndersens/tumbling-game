@@ -21,10 +21,10 @@ def srgb2lin(c):
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
-SKIN_BASE = srgb2lin([0.87, 0.69, 0.59])      # light, slightly tanned
+SKIN_BASE = srgb2lin([0.83, 0.63, 0.51])      # light, slightly tanned
 SKIN_RED = srgb2lin([0.84, 0.54, 0.48])       # flushed (knees, elbows, knuckles, cheeks)
 SKIN_PALE = srgb2lin([0.90, 0.76, 0.68])      # palms and soles
-LIP = srgb2lin([0.66, 0.36, 0.33])
+LIP = srgb2lin([0.72, 0.47, 0.43])
 BROW = srgb2lin([0.16, 0.10, 0.07])
 STUBBLE = srgb2lin([0.52, 0.42, 0.38])
 NAIL = srgb2lin([0.88, 0.72, 0.66])

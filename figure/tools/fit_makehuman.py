@@ -103,8 +103,8 @@ SCULPT = [("head", (-0.025, 0.070, -0.005), 0.050, 0.011),     # trapezius, uppe
           ("head", (-0.045, 0.040, -0.040), 0.060, 0.006),     # trapezius, back of the neck base
           ("head", (0.005, 0.042, 0.045), 0.030, 0.004),       # sternocleidomastoid
           ("upperarm", (0.000, 0.030, 0.040), 0.045, 0.004),   # deltoid cap
-          ("upperarm", (0.025, 0.040, -0.010), 0.045, 0.003),  # anterior deltoid
-          ("upperarm", (-0.025, 0.040, -0.010), 0.045, 0.003)] # posterior deltoid
+          ("upperarm", (0.025, 0.040, -0.010), 0.045, 0.005),  # anterior deltoid
+          ("upperarm", (-0.025, 0.040, -0.010), 0.045, 0.005)] # posterior deltoid
 
 def sculpt(V, faces, segs):
     import uvmesh
@@ -120,6 +120,42 @@ def sculpt(V, faces, segs):
             d2 = ((V - p) ** 2).sum(1) / r ** 2
             D += hgt * np.exp(-2.0 * d2)
     return V + N * D[:, None]
+
+# MakeHuman's hands are spread flat (QA v5: "splayed claw-like fingers"). The physics hand is one
+# rigid segment, so the bind mesh gets a relaxed hand: fingers closed up and curled ~55 deg.
+HAND_RELAX = {"curl_deg": 55.0, "close": 0.45}
+
+def relax_hands(V, W, segs):
+    names = [s["name"] for s in segs]
+    for sd in "lr":
+        i = names.index("hand_" + sd); s = segs[i]
+        w = W[:, i]; sel = w > 0.02
+        if not sel.any(): continue
+        L = (V[sel] - s["o"]) @ s["R"]
+        core = W[sel, i] > 0.9
+        c = L[core].mean(0); _, _, Vt = np.linalg.svd(L[core] - c, full_matrices=False)
+        ax = Vt[0] if (L[core] @ Vt[0]).max() > -(L[core] @ Vt[0]).min() else -Vt[0]
+        d = L @ ax; Lh = d[core].max()
+        tips = core & (d > 0.8 * Lh)
+        pn = Vt[2] if ((L[tips] - c) @ Vt[2]).mean() > 0 else -Vt[2]        # palm side: where the tips curl
+        lat = np.cross(pn, ax)
+        dk = 0.45 * Lh
+        p = (L - c) @ pn; u = (L - c) @ lat
+        kn = core & (np.abs(d - dk) < 0.01)
+        uc = u[kn].mean() if kn.any() else 0.0
+        t = np.clip((d - dk) / (Lh - dk), 0, 1)
+        u2 = uc + (u - uc) * (1 - HAND_RELAX["close"] * t)
+        kap = np.radians(HAND_RELAX["curl_deg"]) / (Lh - dk)
+        r = np.maximum(d - dk, 0); phi = kap * r
+        R0 = 1 / kap
+        d2 = np.where(d > dk, dk + (R0 - p) * np.sin(phi), d)
+        p2 = np.where(d > dk, R0 - (R0 - p) * np.cos(phi), p)
+        rest = (L - c) - np.outer((L - c) @ ax, ax) - np.outer(p, pn) - np.outer(u, lat)
+        L2 = c + np.outer(d2 - c @ ax, ax) + np.outer(p2, pn) + np.outer(u2, lat) + rest
+        new = L2 @ s["R"].T + s["o"]
+        ww = np.clip(w[sel], 0, 1)[:, None]
+        V[np.nonzero(sel)[0]] = (1 - ww) * V[sel] + ww * new
+    return V
 
 def fit(segs, girth, muscle=0.7, weight=0.0, extras=None, uv=False):
     """Returns fitted vertices (physics bind pose), triangle faces, eye centres, and the attach weights.
@@ -144,6 +180,7 @@ def fit(segs, girth, muscle=0.7, weight=0.0, extras=None, uv=False):
         maps[n] = (M, om, op)
         out += W[:, i:i + 1] * ((V - om) @ M.T + op)
     out = sculpt(out, faces, segs)
+    out = relax_hands(out, W, segs)
     tris = np.array([t for f in faces for t in ([f[0], f[1], f[2]], [f[0], f[2], f[3]])])
     ttex = np.array([t for f in ftex for t in ([f[0], f[1], f[2]], [f[0], f[2], f[3]])])
     FUV = VT[ttex] * np.array([1, -1]) + np.array([0, 1])
