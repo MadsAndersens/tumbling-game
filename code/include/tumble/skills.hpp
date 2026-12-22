@@ -16,7 +16,15 @@
 
 namespace tumble {
 
-enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullTwist, DoubleFull, DoubleBackTuck, Landing };
+enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullTwist, DoubleFull, DoubleBackTuck, Landing,
+                     // big saltos played from clips; the engine runs them on
+                     // the double back's technique (baseSkill) with their own
+                     // clip, somersault count and twist
+                     DoubleLayout, FullFullLayout, FullFullTuck, TripleBackTuck, Miller };
+SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
+double skillSomersaults(SkillId id);  // 1, 2 or 3 (0 for links)
+double skillTwists(SkillId id);
+std::vector<SkillId> bigSkills();     // the clip-played big saltos
 const char* skillName(SkillId id);
 SkillId skillFromName(const std::string& n);
 std::vector<SkillId> allSkills();  // the 8 skills (not Landing)
@@ -109,8 +117,8 @@ public:
     // last chosen one). The adaptive autopilot plans each contact for the
     // element after it, so with adaptive=true choose two ahead.
     bool setElement(int idx, SkillId next, const Params& overrides = {});
-    SkillId nextSkill() const { return cur_ + 1 < (int)pass_.size() ? pass_[cur_ + 1] : SkillId::Landing; }
-    const std::vector<SkillId>& pass() const { return pass_; }
+    SkillId nextSkill() const { return cur_ + 1 < (int)variant_.size() ? variant_[cur_ + 1] : SkillId::Landing; }
+    const std::vector<SkillId>& pass() const { return variant_; }
     bool autopilot = true;          // issue inputs automatically
     // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
     // variations of the contact technique in short look-ahead simulations and
@@ -143,6 +151,8 @@ public:
     static bool useDefaultClips;
     static void setClip(SkillId s, std::shared_ptr<Clip> c);
     static void setClip(SkillId prev, SkillId s, std::shared_ptr<Clip> c);   // for this transition only
+    // any clip key: "skill", "prev__skill", "skill__to__next", "prev__skill__to__next"
+    static void setClip(const std::string& key, std::shared_ptr<Clip> clip);
     // Tuning: override tuned techniques ("<prev>__<skill>" -> keys) for
     // passes run on this thread; guide references are re-recorded with them.
     static void setTechniqueOverrides(const std::map<std::string, Params>& o);
@@ -213,7 +223,9 @@ private:
     Simulator* sim_;
     JointLoadMonitor loads_;
     StrengthLimits strength_;
-    std::vector<SkillId> pass_;
+    std::vector<SkillId> pass_;      // technique of each element (baseSkill)
+    std::vector<SkillId> variant_;   // the element itself (clip, name, somersaults, twists)
+    SkillId real(int i) const { return i >= 0 && i < (int)variant_.size() ? variant_[i] : SkillId::Landing; }
     std::vector<Params> params_;
     std::vector<SkillReport> reports_;
     int cur_ = 0;
@@ -244,13 +256,17 @@ private:
     Quat kinD_;
     // foot IK in kinematic contact: the ball of each foot stays where it was
     // put down (x, y), its height and the foot's direction are the clip's;
-    // legs solved for it each step
+    // legs solved for it each step. In a handspring's hand contact the same
+    // goes for the palms and the arms.
     struct KinFoot {
-        Vec3 ball;                 // ball of the foot at touchdown (world)
+        Vec3 ball;                 // ball of the foot (palm) at touchdown (world)
         double dz = 0;             // its height there against the clip's
-        Vec3 turn;                 // the foot's direction there against the clip's (axis * angle)
-        double corr[5] = {};       // last correction: hip (3), knee, ankle
+        Vec3 turn;                 // the foot's (hand's) direction there against the clip's (axis * angle)
+        double corr[7] = {};       // last correction: hip (3), knee, ankle; shoulder (3), elbow, forearm, wrist (2)
     };
+    bool kinHands_ = false;        // the kinematic contact is the hand contact of a handspring
+    double kinAirEnd_ = -1;        // when the scheduled air phase ends (s)
+    bool flyingFree() const;       // in the air, every joint on the program, nothing pulling at him
     std::array<KinFoot, 2> kinFoot_;
     // where a leg hung from a pelvis at (p, R) puts its foot: ankle, foot rotation
     void legFk(int side, const Vec3& p, const Mat3& R, const Pose& pose, Vec3& ankle, Mat3& foot) const;
@@ -258,6 +274,11 @@ private:
     Pose kinPrevPose_;
     bool kinPrevOk_ = false;
     void kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    // where an arm of a body with the pelvis at (p, R) puts its hand: wrist, hand rotation
+    void armFk(int side, const Vec3& p, const Mat3& R, const Pose& pose, Vec3& wrist, Mat3& hand) const;
+    Vec3 palmLocal(int side) const;
+    void kinHandIK(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    bool clipDrivesHands() const;   // the current element (a handspring) plays its hand contact from its clip
     Pose kinPose0_, kinRate0_;   // joints at touchdown against the clip's start: angles and rates
     void kinStart();
     void kinStep(double dt);

@@ -3,6 +3,7 @@
 // flight starts. Each case must give the same pass as declaring it up front.
 #include <array>
 #include <cstdio>
+#include <chrono>
 #include <cmath>
 #include "tumble/skills.hpp"
 using namespace tumble;
@@ -101,6 +102,24 @@ int main() {
         const double j = worstJump({SkillId::RoundOff, SkillId::Whip, SkillId::Whip, SkillId::Whip, SkillId::DoubleBackTuck, SkillId::Landing}, at);
         std::printf("largest jump in limb speed %.1f m/s at t = %.3f s\n", j, at);
         check(j < 7.0, "round-off, three whips, double back: no limb jumps");
+        const double h = worstJump({SkillId::RoundOff, SkillId::BackHandspring, SkillId::BackHandspring, SkillId::Whip, SkillId::BackHandspring, SkillId::DoubleBackTuck, SkillId::Landing}, at);
+        std::printf("with handsprings: %.1f m/s at t = %.3f s\n", h, at);
+        check(h < 7.0, "handsprings between them: no limb jumps");
+    }
+    // the game takes the engine's steps between two pictures: none may take long
+    {
+        Body body; Simulator sim(body);
+        PassController pc(sim, {SkillId::RoundOff, SkillId::Whip, SkillId::BackHandspring, SkillId::Whip, SkillId::DoubleBackTuck});
+        pc.reset(6.5);
+        double worst = 0, at = 0;
+        while (!pc.finished() && sim.state().t < 12) {
+            const auto a = std::chrono::steady_clock::now();
+            pc.step(4e-4);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+            if (ms > worst) { worst = ms; at = sim.state().t; }
+        }
+        std::printf("longest single step %.0f ms at t = %.3f s\n", worst, at);
+        check(worst < 150, "no step makes the game stand still");
     }
     std::printf("%d failures\n", fails);
     return fails ? 1 : 0;

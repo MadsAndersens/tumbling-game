@@ -48,6 +48,8 @@ See [VALIDATION.md](VALIDATION.md). In short:
 - **Source:** traced from side-view broadcast footage of a World Championships final (25 frames a second, single camera). The camera was solved from the background and the mat edges, the body was fitted to every frame with this engine's segment lengths, with the feet and hands held still on the floor and the free flights ballistic. Arm width, the turn and the square landing were checked against end-on replays. Rights to the footage haven't been cleared; look into that before selling the game.
 - **Speed:** traced at a 6.5 m/s run. `PassController::reset(approachSpeed)` plays it at approachSpeed / 6.5, between 0.85 and 1.1.
 - **Handover:** the simulator is driven with `stepKinematic` until `feetDown`, then keeps the pose, speeds and angular momentum it has.
+- **Forearm turn:** the elbow's third angle turns the forearm and hand about the forearm's length. 0 is palm forward when the arm hangs; the resting value `kForearmNeutral` (-80°) is thumb forward, about -170° is palm back. Clips that have 0 throughout are read as neutral.
+- **Other movements:** `motionFromTable()` turns any table made by `clip2inc.py` into the same `RefMotion`; the game's run-up uses it.
 - **Change it:** edit the clip (JSON, the format is in `motion.hpp`), then run `python3 tools/clip2inc.py round_off.json src/round_off_motion.inc RoundOff`.
 
 ## Known limitations

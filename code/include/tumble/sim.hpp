@@ -114,6 +114,12 @@ public:
     void placeOnGround(double comX, const Quat& q, const Vec3& vcom, const Vec3& omegaRoot);
 
     void step(double dt);
+    // Free flight with every joint prescribed (no contact, no external force):
+    // the COM follows its parabola and the root turns so that the angular
+    // momentum about the COM stays the same. The motion step() gives, for a
+    // hundredth of its cost (one step may take several ms, or go back in
+    // time). contacts: also note what touches the floor (without force).
+    void stepFlight(double dt, bool contacts = false);
     // Kinematic step: the root (pelvis origin position/velocity, orientation,
     // angular velocity) is set from outside, joints from the motor program;
     // contacts are updated (forces reported) but do not move the body.
@@ -157,6 +163,7 @@ private:
     Deriv deriv(const XState& x, std::vector<Vec3>* forcesOut = nullptr, std::vector<double>* tauOut = nullptr) const;
     void contactForces(const Kinematics& k, double sMat, std::vector<Vec3>& F) const;
     void footSolve(const Kinematics& k, double sMat, std::vector<double>& f, double& sDep, double& vFloor) const;
+    Vec3 rootSpin(const XState& x, const Vec3& L) const;   // root angular velocity that gives the momentum L
     void refresh();                 // recompute s_ from x_
     void contactBookkeeping();      // contact anchors/forces at x_, then refresh
     Pose currentPose(const XState& x, Pose* rates, bool withPrescribedRates) const;
