@@ -737,6 +737,11 @@ class GLB:
         self.views.append({"buffer": 0, "byteOffset": len(self.bin), "byteLength": len(data)})
         self.bin += data; return len(self.views) - 1
 
+# Hand morph targets (glTF, on the body primitive; weights set by the game): straight spread
+# fingers for hands on the floor, and a loose sprinter's fist. Weight 0 = the relaxed fit.
+HAND_TARGETS = {"flat": {"curl": (0, 0, 0), "thumb_curl": (0, 0, 0), "close": 0.15},
+                "fist": {"curl": (50, 75, 50), "thumb_curl": (10, 35, 30), "close": 0.85}}
+
 # Visual-only toe bones (bones 24, 25: toe_l, toe_r), children of the feet at the ball of the
 # foot (MTP). The physics has one foot segment; bone_pose.hpp bends these so the toes stay on
 # the floor when the heel lifts. Filled by add_toes(); empty for bodies without toe weights.
@@ -778,6 +783,8 @@ def add_toes(V, J, W, segs, share, mtp):
                 np.abs(np.array([float(x) for x in tp.split(",")]) - t_["tipLocal"]).max())
         if e > 0.001: print(f"warning: bone_pose.hpp kToes {sd} is {e*1000:.1f} mm off; update it to the values above", file=sys.stderr)
     return J, W.astype(np.float32)
+
+SEAT_HOLD = float(os.environ.get("FIG_SEAT_HOLD", 0.6))
 
 def add_clavicles(V, F, J, W, segs, share, sc):
     """Visual-only collarbones (bones 26, 27: clav_l, clav_r), children of the thorax at the
@@ -857,6 +864,7 @@ def write_glb(path, parts, segs, anims, extras, meta):
     helpers = helper_bind(segs, meta)
     g = GLB()
     prims, mats, images, textures = [], [], [], []
+    target_names = []
     for p in parts:
         Nn = np.nan_to_num(np.asarray(p["N"], float)); ln = np.linalg.norm(Nn, axis=1)
         Nn[ln < 1e-8] = [0, 0, 1.0]; p["N"] = Nn / np.linalg.norm(Nn, axis=1, keepdims=True)
@@ -888,8 +896,14 @@ def write_glb(path, parts, segs, anims, extras, meta):
         ex = {"part": p["name"]}
         if p.get("F_hidden") is not None and len(p["F_hidden"]):
             ex["hidden_faces_accessor"] = g.add(p["F_hidden"].astype(np.uint32).reshape(-1), 5125, "SCALAR")
-        prims.append({"attributes": attrs, "indices": g.add(p["F"].astype(np.uint32).reshape(-1), 5125, "SCALAR", 34963),
-                      "material": len(mats) - 1, "extras": ex})
+        prim = {"attributes": attrs, "indices": g.add(p["F"].astype(np.uint32).reshape(-1), 5125, "SCALAR", 34963),
+                "material": len(mats) - 1, "extras": ex}
+        if p.get("targets"):
+            prim["targets"] = [{"POSITION": g.add((dp @ C_YUP.T).astype(np.float32), 5126, "VEC3", 34962, minmax=True),
+                                "NORMAL": g.add((dn @ C_YUP.T).astype(np.float32), 5126, "VEC3", 34962)}
+                               for _, dp, dn in p["targets"]]
+            target_names = [n_ for n_, _, _ in p["targets"]]
+        prims.append(prim)
     ibm = []
     for s in list(segs) + helpers + TOES:
         M = np.eye(4); M[:3, :3] = C_YUP @ s["R"]; M[:3, 3] = C_YUP @ s["o"]
@@ -922,7 +936,8 @@ def write_glb(path, parts, segs, anims, extras, meta):
           "materials": mats,
           **({"images": images, "textures": textures,
               "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}]} if images else {}),
-          "meshes": [{"name": "gymnast", "primitives": prims}],
+          "meshes": [dict({"name": "gymnast", "primitives": prims},
+                          **({"weights": [0.0] * len(target_names), "extras": {"targetNames": target_names}} if target_names else {}))],
           "extras": extras}
     if anims:
         gl["animations"] = []
@@ -1034,17 +1049,31 @@ def main():
         # girths, which made the MakeHuman body look like de Leva's average male); only the
         # segment lengths and joint centres come from the physics. RB["girth"] adds a little.
         scales = np.array([RB["girth"].get(s_["name"].rsplit("_", 1)[0] if s_["name"][-2:] in ("_l", "_r") else s_["name"], 1.0) for s_ in segs])
+        # hand poses for the morph targets (the default fit is the relaxed hand)
+        hp0 = dict(fr.HAND_POSE)
+        fr.HAND_POSE.update(HAND_TARGETS["flat"]); Vflat = fr.fit(segs, scales, glb_src)[0]
+        fr.HAND_POSE.update(HAND_TARGETS["fist"]); Vfist = fr.fit(segs, scales, glb_src)[0]
+        fr.HAND_POSE.clear(); fr.HAND_POSE.update(hp0)
         Vf, Tf, eyes_w, Wa, FUV, partf = fr.fit(segs, scales, glb_src)
         base = trimesh.Trimesh(Vf, Tf, process=False)
         G = VoxGrid(base, Wa, a.voxel)
         h = G.h
         mp = mesh_mass_props(G, segs)
         V, Fc, FUVs = Vf, Tf, FUV
-        Wsub = np.c_[Wa, fr.LAST_TOE["share"]]
+        Wsub = np.c_[Wa, fr.LAST_TOE["share"], Vflat - Vf, Vfist - Vf]
         for _ in range(RB["subdiv"]):   # low-poly game mesh: smooth the silhouette for close-ups
             V, Fc, FUVs, Wsub = uvmesh.loop_subdivide(V, Fc, FUVs, X=Wsub)
             partf = np.repeat(partf, 4)
+        dflat, dfist = Wsub[:, 20:23], Wsub[:, 23:26]
         toe_share = np.clip(Wsub[:, 16:18], 0, 1); clav_share = np.clip(Wsub[:, 18:20], 0, 1); Wsub = Wsub[:, :16]
+        N0 = uvmesh.vertex_normals(V, Fc)
+        MORPHS = []
+        for nm_, d_ in (("flat", dflat), ("fist", dfist)):
+            dN = uvmesh.vertex_normals(V + d_, Fc) - N0
+            for sd, sg in (("l", 1), ("r", -1)):
+                on = ((V[:, 1] * sg) > 0)[:, None]
+                MORPHS.append(("hand_%s_%s" % (nm_, sd), d_ * on, dN * on))
+        print("hand morphs: " + ", ".join(f"{n_} max {np.linalg.norm(p_, axis=1).max()*100:.1f} cm" for n_, p_, _ in MORPHS), file=sys.stderr)
         Wsub = np.clip(Wsub, 0, None); Wsub /= Wsub.sum(1, keepdims=True)
         hp_s = np.zeros(len(V))
         m = trimesh.Trimesh(V, Fc, process=False)
@@ -1104,6 +1133,7 @@ def main():
             base_rgba, nrm, orm = skin.body_maps(bk, V[vid], Ns, W16[vid], segs, eyes_w, hp_s[vid], ao[vid], thick[vid], a.tex)
         print(f"body textures: {a.tex}^2, {len(bk.tri)} texels covered", file=sys.stderr)
         parts = [dict(name="body", V=V[vid], N=Ns, F=Fs, J=J[vid], W=W[vid], C=None, UV=UV, T=T4, welded=vid,
+                      targets=[(n_, p_[vid], q_[vid]) for n_, p_, q_ in MORPHS] if a.body == "rocketbox" else None,
                       tex={"baseColor": bake.png_bytes(base_rgba), "normal": bake.png_bytes(bake.pack_normal(nrm)),
                            "orm": bake.png_bytes(orm)},
                       material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1}})]
@@ -1165,6 +1195,47 @@ def main():
         Jg, Wg = transfer_weights(body_mesh, Jw, Ww, gm.vertices,
                                   remap={i: 16 + k for k, h in enumerate(HELPERS_META) for i in [h["child"]]
                                          if segs[h["child"]]["name"].startswith("upperarm")} if name == "singlet" and a.body == "procedural" else None)
+        if name == "singlet" and a.body == "rocketbox" and any(t_["name"].startswith("clav") for t_ in TOES):
+            # QA v9: with the arms overhead the straps were pulled up by the arm into points
+            # beside the neck. Straps on top of the shoulder ride on the collarbone instead.
+            names_ = [s_["name"] for s_ in segs]; Wg = Wg.astype(float).copy()
+            for sd in "lr":
+                ua = names_.index("upperarm_" + sd); sh = segs[ua]["o"]
+                hp_ = 16 + next(k_ for k_, h in enumerate(HELPERS_META) if h["child"] == ua)
+                cl = 16 + len(HELPERS_META) + next(k_ for k_, t_ in enumerate(TOES) if t_["name"] == "clav_" + sd)
+                P_ = gm.vertices
+                f = np.clip((P_[:, 2] - (sh[2] - 0.05)) / 0.04, 0, 1) * np.clip((abs(sh[1]) + 0.01 - np.abs(P_[:, 1])) / 0.03, 0, 1) \
+                    * ((P_[:, 1] * sh[1]) > 0)
+                arm = np.isin(Jg, [ua, hp_])
+                mv = (Wg * arm).sum(1) * f
+                Wg[arm] *= np.repeat(1 - f[:, None], 4, 1)[arm]
+                has = Jg == cl
+                add_here = np.where(has.any(1), has.argmax(1), -1)
+                for v in np.nonzero(mv > 1e-4)[0]:
+                    if add_here[v] >= 0: Wg[v, add_here[v]] += mv[v]
+                    else:
+                        k_ = int(np.argmin(Wg[v])); lost = Wg[v, k_]; Jg[v, k_] = cl; Wg[v, k_] = mv[v] + lost
+            Wg = (Wg / Wg.sum(1, keepdims=True)).astype(np.float32)
+        if name == "shorts" and a.body == "rocketbox" and SEAT_HOLD > 0:
+            # QA v7/v9: the seat ballooned in the crouch and tuck: the fabric over the buttocks
+            # followed the thighs round. Stretch fabric there stays more with the pelvis.
+            names_ = [s_["name"] for s_ in segs]; pv = names_.index("pelvis"); Wg = Wg.astype(float).copy()
+            P_ = gm.vertices
+            for sd in "lr":
+                th_ = names_.index("thigh_" + sd); hip = segs[th_]["o"]
+                hp_ = 16 + next(k_ for k_, h in enumerate(HELPERS_META) if h["child"] == th_)
+                f = SEAT_HOLD * np.clip((hip[0] - 0.02 - P_[:, 0]) / 0.05, 0, 1) * np.clip((P_[:, 2] - (hip[2] - 0.12)) / 0.06, 0, 1) \
+                    * ((P_[:, 1] * hip[1]) > 0) \
+                    * np.clip((KIT["shorts"]["waist_z"] - 0.05 - P_[:, 2]) / 0.03, 0, 1)   # the waistband stays with the skin
+                leg = np.isin(Jg, [th_, hp_])
+                mv = (Wg * leg).sum(1) * f
+                Wg[leg] *= np.repeat(1 - f[:, None], 4, 1)[leg]
+                has = Jg == pv
+                for v in np.nonzero(mv > 1e-4)[0]:
+                    if has[v].any(): Wg[v, has[v].argmax()] += mv[v]
+                    else:
+                        k_ = int(np.argmin(Wg[v])); lost = Wg[v, k_]; Jg[v, k_] = pv; Wg[v, k_] = mv[v] + lost
+            Wg = (Wg / Wg.sum(1, keepdims=True)).astype(np.float32)
         k = KIT[name]
         if a.body != "procedural":
             import cloth

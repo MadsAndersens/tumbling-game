@@ -105,7 +105,7 @@ def pose_fingers(prims, names, joints):
 def weld(prims, atlas_u):
     """One welded vertex set across primitives (position match), faces with per-corner atlas UVs."""
     P = np.vstack([p["P"] for p in prims])
-    key = np.round(P / 1e-5).astype(np.int64)
+    key = np.round(np.vstack([p.get("P0", p["P"]) for p in prims]) / 1e-5).astype(np.int64)
     _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     inv = inv.ravel()
     off = np.cumsum([0] + [len(p["P"]) for p in prims])
@@ -164,6 +164,7 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     per-corner atlas UVs FUV, face part index (0 body, 1 head)."""
     names, joints, prims = load(glb)
     prims = sorted(prims, key=lambda p: [o in p["name"] for o in order].index(True) if any(o in p["name"] for o in order) else 9)
+    for p in prims: p["P0"] = p["P"].copy()   # weld on the unposed positions: same vertex order for any hand pose
     prims = pose_fingers(prims, names, joints)
     V, F, FUV, part, first = weld(prims, atlas_u)
     seg_names = [s["name"] for s in segs]
