@@ -1086,7 +1086,7 @@ void PassController::installGuide(bool hands) {
         double LyEnd = params_[cur_].count("guideLy") ? p("guideLy") : r2->L.back().y;
         if (saltoNow) {
             const double gz = pd("gradeVz", 0.35), gs = pd("gradeSpeedVz", 2.0);
-            const double fz = std::max(pd("gradeMinVz", 0.80), (1.0 - gz + gz * q) * std::clamp(1.0 + gs * ds / std::max(1.0, vx0ref), 0.8, 1.12));   // floor: still landable (Coach)
+            const double fz = std::max(pd("gradeMinVz", 0.80), (1.0 - gz + gz * q) * std::clamp(1.0 + gs * ds / std::max(1.0, vx0ref), 0.8, pd("gradeVzMax", 1.12)));   // floor: still landable (Coach)
             vzEnd *= fz;
             // a lower salto has less time: it leaves with a little more
             // somersault momentum, so it is short on rotation (harder to
@@ -1097,7 +1097,7 @@ void PassController::installGuide(bool hands) {
             // 60% of the extra speed is carried, so a series settles at about
             // +0.2 m/s (all perfect) .. -0.4 m/s (all early/late) of nominal
             vzEnd *= 1.0 + 0.04 * (q - 0.75);
-            vxEnd = std::clamp(vxEnd + pd("whipCarry", 0.6) * ds + pd("whipBonus", 0.6) * (q - 0.75), pd("whipVxMin", 3.6), pd("whipVxMax", 5.3));
+            vxEnd = std::clamp(vxEnd + pd("whipCarry", 0.6) * ds + pd("whipBonus", 0.6) * (q - pd("whipBonusQ0", 0.75)), pd("whipVxMin", 3.6), pd("whipVxMax", 5.3));
         }
         const double dvx = vxEnd - r2->v.back().x;
         const double dvz = vzEnd - r2->v.back().z;
