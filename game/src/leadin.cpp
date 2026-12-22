@@ -233,7 +233,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
     // hurdle: skip off the right foot, land on it again (back leg takes the
     // weight), step the left foot forward and roll over onto it, push off it
     // while the right leg sweeps up (Mads, 2026-12-22)
-    const double tHurdle = -0.62, tBackTd = -0.47, tLunge = -0.38, tBackOff = -0.30, tReach = -0.25, tRelease = -0.06;
+    const double tHurdle = -0.68, tBackTd = -0.48, tLunge = -0.41, tBackOff = -0.30, tReach = -0.25, tRelease = -0.06;
     const double tSet = -D;                  // pre-run routine: shake-out, arms up, rock forward
     const double tRun = -D + 1.25;           // first step
     const double vmax = std::max(3.0, st.v0.x);   // speed into the round-off (engine)
@@ -581,6 +581,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 const FootTarget ft = targetOf(foot, tt[i]);
                 if (!ft.on || ft.ball.z > 0.02) continue;
                 if (tt[i] > tReach) continue;   // in the reach the front foot lets go instead of pulling the hips down
+                if (foot == FootR && tt[i] > tLunge) continue;   // the back foot rises onto its toes / lets go rather than sinking the hips
                 const Mat3 R = rps[i].q.toMat();
                 const Vec3 hipP = rps[i].p + R * Vec3{0, foot == FootL ? kHipW : -kHipW, 0};
                 const Vec3 ank = ft.ball + Vec3{-0.124 * std::cos(ft.theta) + 0.068 * std::sin(ft.theta), 0, 0.068 * std::cos(ft.theta) + 0.124 * std::sin(ft.theta)};
