@@ -289,7 +289,9 @@ def mesh_mass_props(G, segs):
     return res
 
 # Rocketbox avatar (assets/rocketbox, MIT): which model, extra girth per segment, Loop steps
-RB = {"model": "sports_male_01", "subdiv": 2, "normal_flip_g": False,
+RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "normal_flip_g": False,
+      # our singlet + shorts over the body; off for avatars that come dressed (sports_male_04)
+      "kit": os.environ.get("FIG_RB_KIT", "1") == "1",
       # a little more muscle on a fit but slim source man (QA: world-class tumbler, not a bodybuilder)
       "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
 
@@ -298,7 +300,8 @@ def rocketbox_maps(bk, ao, thick, size):
     textures; AO and the subsurface/thinness mask are baked here (square bake, resized)."""
     from PIL import Image
     d = os.path.join(os.path.dirname(__file__), "..", "assets", "rocketbox", RB["model"])
-    tag = {"sports_male_01": "m021"}[RB["model"]]
+    import fit_rocketbox
+    tag = fit_rocketbox.TAGS[RB["model"]]
     def pair(kind):
         L = np.asarray(Image.open(os.path.join(d, f"{tag}_body_{kind}.png")).convert("RGB").resize((2048, 2048)))
         R = np.asarray(Image.open(os.path.join(d, f"{tag}_head_{kind}.png")).convert("RGB").resize((2048, 2048)))
@@ -964,7 +967,8 @@ def main():
     w_head = (W * (J == hd)).sum(1)
     HEAD_WEIGHT = lambda P: w_head[vtree.query(P, k=8)[1]].mean(1)
     for name, fns in kit_regions(segs).items():
-        if name == "hair" and a.body == "rocketbox": continue   # Rocketbox heads have their hair in the head texture
+        if name == "hair" and a.body == "rocketbox": continue
+        if a.body == "rocketbox" and not RB["kit"]: continue   # Rocketbox heads have their hair in the head texture
         gm = garment(G, name, fns, {"singlet": 20000, "shorts": 14000, "hair": 6000}[name])
         # keep only the fabric's outer face: the cut surfaces run through the body and, once the
         # joints move, poke out of the skin as flaps (QA v4 armpit, arms overhead)
@@ -1040,7 +1044,7 @@ def main():
     # it is kept in the file, unused by the mesh, for the volume check
     regs = kit_regions(segs)
     covered = np.zeros(len(V), bool)
-    for nm in ("singlet", "shorts"):
+    for nm in (("singlet", "shorts") if (a.body != "rocketbox" or RB["kit"]) else ()):
         covered |= regs[nm][0](V) < (-0.02 if (nm == "shorts" and a.body == "rocketbox") else -0.004)
     hide = covered[Fc].sum(1) >= (1 if a.body == "rocketbox" else 2)   # also the edge rows: they only stretch into strips under the strap edges
     Fb = parts[0]["F"]          # same face order as Fc (split at UV seams for the textured body)

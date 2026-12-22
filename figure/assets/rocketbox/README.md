@@ -13,3 +13,8 @@ How it is used: tools/fit_rocketbox.py places the avatar on the physics segments
 lengths and joint centres come from the physics skeleton), keeps its artist skin weights
 (summed per physics segment) and its photo textures (packed into one 4096x2048 atlas: body
 left, head right). The singlet and shorts are made over it by tools/make_figure.py.
+
+`sports_male_04.glb` + `sports_male_04/` (texture tag m026) are the same repository's
+Sports_Male_04 (tank top, shorts, trainers), same licence, kept as an alternative:
+`FIG_RB_MODEL=sports_male_04 FIG_RB_KIT=0 python3 tools/make_figure.py ...` builds it in its own
+clothes. `FIG_RB_KIT=0` alone builds Sports_Male_01 in his own trunks.

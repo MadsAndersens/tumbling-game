@@ -124,6 +124,7 @@ def _rot(a, b):
     K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
     return np.eye(3) + K + K @ K / (1 + c)
 
+TAGS = {"sports_male_01": "m021", "sports_male_02": "m301", "sports_male_03": "m300", "sports_male_04": "m026"}
 EYE_LOOK = np.array([1.0, 0.0, -0.09])   # straight ahead, a touch down (physics bind: facing +x, z up)
 
 def aim_eyes(V, F, FUV, glb):
@@ -132,7 +133,7 @@ def aim_eyes(V, F, FUV, glb):
     import os, trimesh
     from PIL import Image
     tex = np.asarray(Image.open(os.path.join(os.path.dirname(glb), os.path.basename(glb)[:-4],
-                                             "m021_head_color.png")).convert("L"), float) / 255
+                                             TAGS[os.path.basename(glb)[:-4]] + "_head_color.png")).convert("L"), float) / 255
     m = trimesh.Trimesh(V, F, process=False)
     lab = trimesh.graph.connected_component_labels(m.face_adjacency, node_count=len(F))
     V = V.copy(); look = EYE_LOOK / np.linalg.norm(EYE_LOOK)
