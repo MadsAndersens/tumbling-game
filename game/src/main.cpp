@@ -412,9 +412,11 @@ struct App {
                 // what happened, in the player's terms (thresholds: double back reference ~1.9 m high)
                 std::string why;
                 if (!e.timing.empty()) why = (e.timing == "Perfect" ? "on-beat snap" : e.timing == "Good" ? "slightly early snap" : e.timing == "Late" ? "late snap" : "early snap");
-                why += std::string(why.empty() ? "" : ", ") + (e.vx >= 4.5 ? "fast in" : "slow in");
-                why += std::string(" -> ") + (e.peakCom >= 1.9 ? "high" : "low") + (e.distance >= 3.0 ? " and long" : "");
-                std::snprintf(b, sizeof b, "%s: height %.2f m, length %.2f m, speed in %.1f m/s  %s", e.name.c_str(), e.peakCom, e.distance, e.vx, why.c_str());
+                // speed in = what the element before carried into the last contact
+                const double vin = i > 0 ? lastOutcome.elements[i - 1].vx : e.vx;
+                why += std::string(why.empty() ? "" : ", ") + (vin >= 4.4 ? "fast in" : "slow in");
+                why += std::string(" -> ") + (e.peakCom >= 2.0 ? "high" : "lower") + (e.distance >= 3.2 ? " and long" : "");
+                std::snprintf(b, sizeof b, "%s: height %.2f m, length %.2f m, speed in %.1f m/s  %s", e.name.c_str(), e.peakCom, e.distance, vin, why.c_str());
                 lines.push_back(b);
                 break;
             }

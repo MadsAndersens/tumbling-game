@@ -124,6 +124,9 @@ public:
     // Compute the nominal contacts of every transition up front (they are
     // otherwise computed on first use, ~0.5-1 s each). Thread-safe.
     static void warmGuides();
+    // Tuning: override tuned techniques ("<prev>__<skill>" -> keys) for
+    // passes run on this thread; guide references are re-recorded with them.
+    static void setTechniqueOverrides(const std::map<std::string, Params>& o);
     struct GuideRec;                   // recorded nominal contact (skills.cpp)
 
     const std::vector<SkillReport>& reports() const { return reports_; }

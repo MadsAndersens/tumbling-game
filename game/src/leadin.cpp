@@ -17,7 +17,7 @@ Pose lerpPose(const Pose& a, const Pose& b, double t) {
     for (int i = 0; i < kNumSeg; ++i) r[i] = a[i] + (b[i] - a[i]) * t;
     return r;
 }
-static const double kArmRot = std::getenv("TUMBLE_ARMROT") ? std::atof(std::getenv("TUMBLE_ARMROT")) : 0.7;
+static const double kArmRot = std::getenv("TUMBLE_ARMROT") ? std::atof(std::getenv("TUMBLE_ARMROT")) : -0.25;   // hands swing close to the midline (QA v11)
 static const double kForeRot = std::getenv("TUMBLE_FOREROT") ? std::atof(std::getenv("TUMBLE_FOREROT")) : 0.0;
 
 // Cyclic lookup in a mocap table (u in strides, wraps).
@@ -172,7 +172,9 @@ bool solveLegTo(const Body& body, RootPose& rp, int foot, const Vec3& heelT, con
         const Vec3 h = rp.p + R * (f.o[foot] + f.R[foot] * cps[jh].local);
         const Vec3 b = rp.p + R * (f.o[foot] + f.R[foot] * cps[jb].local);
         const double dhx = h.x - heelT.x, dhz = h.z - heelT.z, dbx = b.x - ballT.x, dbz = b.z - ballT.z;
-        double e = dhx * dhx + dhz * dhz + 2 * (dbx * dbx + dbz * dbz);
+        const double dhy = h.y - heelT.y, dby = b.y - ballT.y;   // lateral: the pelvis yaws in the run
+        double e = dhx * dhx + dhz * dhz + 2 * (dbx * dbx + dbz * dbz) + dhy * dhy + 2 * dby * dby;
+        { const double d = rp.pose[hip].y - ref[hip].y; e += 1e-4 * d * d; }
         for (int j : {hip, knee, ankle}) { const double d = rp.pose[j].x - ref[j].x; e += 1e-5 * d * d; }
         if (rp.pose[knee].x < 0) e += 10 * rp.pose[knee].x * rp.pose[knee].x;
         return e;
@@ -211,6 +213,17 @@ bool solveLegTo(const Body& body, RootPose& rp, int foot, const Vec3& heelT, con
             double a = c > 1e-9 ? a0 - g / c : (ep < em ? a0 + h : a0 - h);
             rp.pose[j].x = std::clamp(a, a0 - 0.25, a0 + 0.25);
             if (err() > e0) rp.pose[j].x = a0;
+        }
+        // hip abduction and rotation keep the planted foot on its line and
+        // pointing down the track while the pelvis yaws
+        for (int c : {1, 2}) {
+            const double e0 = err(), a0 = rp.pose[hip][c];
+            rp.pose[hip][c] = a0 + h; const double ep = err();
+            rp.pose[hip][c] = a0 - h; const double em = err();
+            const double g = (ep - em) / (2 * h), cc = (ep + em - 2 * e0) / (h * h);
+            double a = cc > 1e-9 ? a0 - g / cc : (ep < em ? a0 + h : a0 - h);
+            rp.pose[hip][c] = std::clamp(a, a0 - 0.15, a0 + 0.15);
+            if (err() > e0) rp.pose[hip][c] = a0;
         }
     }
     return reach;
@@ -403,7 +416,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         const double t = ts[i];
         const double v = vAt(t);
         RootPose rp;
-        double pitch = 0, z = zStand;
+        double pitch = 0, z = zStand, yaw = 0;
         if (t < tReach) {
             if (t < tHurdle) {
                 // running upper body: arms opposite the legs, elbows bend with speed
@@ -427,16 +440,22 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                     const double swL = 1.45 * a * (cyc(kSprint_shL, u) - mL), swR = 1.45 * a * (cyc(kSprint_shR, u) - mR);
                     r[ShoulderL] = {0.34 * a + swL, 0.10, kArmRot};   // swing centred a bit forward: hand to the cheek, back to just behind the hip
                     r[ShoulderR] = {0.34 * a + swR, 0.10, kArmRot};
-                    r[ElbowL] = {std::clamp(1.45 + 0.25 * swL, 1.1, 1.85) * (0.6 + 0.4 * a), 0, kForeRot};
-                    r[ElbowR] = {std::clamp(1.45 + 0.25 * swR, 1.1, 1.85) * (0.6 + 0.4 * a), 0, kForeRot};
+                    r[ElbowL] = {std::clamp(1.45 + 0.55 * swL, 0.9, 1.85) * (0.6 + 0.4 * a), 0, kForeRot};   // opens to ~125 deg behind
+                    r[ElbowR] = {std::clamp(1.45 + 0.55 * swR, 0.9, 1.85) * (0.6 + 0.4 * a), 0, kForeRot};
                     (void)sl; (void)sr; (void)e0;
                 }
                 r[WristL] = {0.25, 0, 0};   // loose fist: wrist a little flexed
                 r[WristR] = {0.25, 0, 0};
-                r[Lumbar] = {0.04, 0, 0.08 * std::cos(psi) * std::min(1.0, v / 3)};
+                // pelvis turns with the swing leg (~10 deg), shoulders counter-rotate
+                // (~12 deg in the world), head stays on the line of running
+                yaw = -0.17 * std::cos(psi) * std::min(1.0, v / 4) * w;
+                r[Lumbar] = {0.04, 0, 0.38 * std::cos(psi) * std::min(1.0, v / 4)};
+                // legs keep pointing down the track: the hips rotate against the
+                // pelvis yaw, so planted feet don't swivel
+                r[HipL][2] = -yaw; r[HipR][2] = -yaw;   // start value; the leg IK refines it
                 // drive phase lean: strong while accelerating, ~10 deg at speed
                 pitch = (0.24 + 0.36 * std::clamp(1 - v / vpk, 0.0, 1.0) * smooth(tRun, tRun + 0.3, t)) * w;   // drive phase
-                r[Neck] = {-0.5 * pitch, 0, -0.05 * std::cos(psi) * std::min(1.0, v / 3)};
+                r[Neck] = {-0.5 * pitch, 0, -0.21 * std::cos(psi) * std::min(1.0, v / 4)};
                 // Before the first step: shake the hands loose with a little
                 // bounce, snap the arms up overhead, then drop them down and
                 // back as the body rocks forward into the first step.
@@ -492,7 +511,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 pitch = 0.05 + 0.50 * smooth(0, 1, u);
                 z = zStand - 0.05 - 0.19 * smooth(0, 0.8, u);
             }
-            rp.q = Quat::fromAxisAngle({0, 1, 0}, pitch);
+            rp.q = Quat::fromAxisAngle({0, 0, 1}, yaw) * Quat::fromAxisAngle({0, 1, 0}, pitch);
             rp.p = {xAt(t), 0, z};
             lungeEnd = rp;
         } else {

@@ -16,7 +16,7 @@
 #include "tumble/skills.hpp"
 using namespace tumble;
 
-struct Var { std::string key; double lo, hi; int skill = -1; std::vector<int> also; };   // key "2.hipExt" = element 2; "1+2+3.key" = same value on 1, 2, 3
+struct Var { std::string key; double lo, hi; int skill = -1; std::vector<int> also; std::string tech; };   // "@whip__whip/3.prev.snapHip": key of a technique entry (3 = element it shows on, for the default)   // key "2.hipExt" = element 2; "1+2+3.key" = same value on 1, 2, 3
 struct Target { std::string field; double val, tol; int skill = -1; };   // "0.tdlean" = element 0
 
 static std::vector<std::string> split(const std::string& s, char c) {
@@ -61,6 +61,11 @@ int main(int argc, char** argv) {
         else if (a == "--robust") robust = atof(argv[++i]);   // also run at speed*(1 -+ robust); cost = worst
         else if (a == "--vars") for (auto& v : split(next(), ',')) {
             auto p = split(v, ':'); Var var{p[0], std::stod(p[1]), std::stod(p[2])};
+            if (!var.key.empty() && var.key[0] == '@') {
+                auto sl = var.key.find('/');
+                var.tech = var.key.substr(1, sl - 1);
+                var.key = var.key.substr(sl + 1);
+            }
             auto dot = var.key.find('.');
             if (dot != std::string::npos && std::isdigit((unsigned char)var.key[0])) {
                 auto idx = split(var.key.substr(0, dot), '+');
@@ -86,10 +91,13 @@ int main(int argc, char** argv) {
     Body body;
     auto eval1 = [&](const std::vector<double>& x, double speed, SkillReport* out = nullptr, std::string* why = nullptr, std::vector<SkillReport>* all = nullptr) {
         auto prm = base;
+        std::map<std::string, Params> techOv;
         for (size_t k = 0; k < vars.size(); ++k) {
+            if (!vars[k].tech.empty()) { techOv[vars[k].tech][vars[k].key] = x[k]; continue; }
             prm[vars[k].skill][vars[k].key] = x[k];
             for (int a : vars[k].also) prm[a][vars[k].key] = x[k];
         }
+        PassController::setTechniqueOverrides(techOv);
         Simulator sim(body);
         PassController pc(sim, pass, prm);
         pc.adaptive = false;  // tune the nominal technique itself
@@ -139,7 +147,8 @@ int main(int argc, char** argv) {
         Simulator s0(body); PassController p0(s0, pass, base);
         for (size_t k = 0; k < D; ++k) {
             auto& pp = p0.params()[vars[k].skill];
-            auto it = pp.find(vars[k].key);
+            const std::string kk = vars[k].tech.empty() || vars[k].key.rfind("prev.", 0) != 0 ? vars[k].key : vars[k].key.substr(5);
+            auto it = pp.find(kk);
             samples[0][k] = std::clamp(it != pp.end() ? it->second : 0.5 * (vars[k].lo + vars[k].hi), vars[k].lo, vars[k].hi);
         }
     }
@@ -168,7 +177,9 @@ int main(int argc, char** argv) {
     std::vector<SkillReport> allR;
     fx = eval(x, &r, &why, &allR);
     printf("final cost %.4f (%s)\n", fx, why.c_str());
-    for (size_t k = 0; k < D; ++k) printf("  %d {\"%s\", %.4f},\n", vars[k].skill, vars[k].key.c_str(), x[k]);
+    for (size_t k = 0; k < D; ++k)
+        if (vars[k].tech.empty()) printf("  %d {\"%s\", %.4f},\n", vars[k].skill, vars[k].key.c_str(), x[k]);
+        else printf("  @%s {\"%s\", %.4f},\n", vars[k].tech.c_str(), vars[k].key.c_str(), x[k]);
     for (auto& t : targets) {
         const auto& rr = t.skill < 0 || t.skill >= (int)allR.size() ? r : allR[t.skill];
         printf("  %s%s = %.3f (target %.3f +- %.3f)\n", t.skill < 0 ? "" : (std::to_string(t.skill) + ".").c_str(), t.field.c_str(), field(rr, t.field), t.val, t.tol);

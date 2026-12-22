@@ -455,32 +455,36 @@ double LiveRun::predictedLead() const {
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     const int cur = pc_.currentSkill();
-    if (int(pass_.size()) >= kMaxElements && cur + 1 >= int(pass_.size())) return false;   // pass full
+    // On the floor (before the current element's takeoff) Space picks the
+    // element after it; in its flight the engine refuses that (44f0b99), so
+    // Space picks the one after the next contact - the punch of that contact
+    // is what the press is timed against (Early far ahead, Perfect near it).
+    const int idx = tookOff() ? cur + 2 : cur + 1;
+    if (idx >= kMaxElements) return false;   // pass full
+    if (idx == cur + 2 && (int(pass_.size()) <= cur + 1 || pass_[cur + 1] == SkillId::Landing)) return false;
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
-    // Replaces the element that starts at the next touchdown and cuts the
-    // pass after it; any time before that touchdown, flight included.
+    // Replaces that element and cuts the pass after it.
     // the same element pressed again: keep the first press (and its punch)
-    if (int(pass_.size()) > cur + 1 && pass_[cur + 1] == next) return true;
+    if (int(pass_.size()) > idx && pass_[idx] == next) return true;
     // Punch: the timing grade predicted at the press (Perfect gives that
     // element's takeoff up to +3 %, Early -3 %; engine scales within physics).
     Params ov = isSaltoId(next) ? lentFlightParams(next, {}) : Params{};
     static const bool noPunch = std::getenv("TUMBLE_NO_PUNCH") != nullptr;   // test switch
-    if (cur >= 1 && !noPunch) {
+    if (idx >= 2 && !noPunch) {
         // predicted grade at the press: in contact (before takeoff) = on the
         // beat; airborne: by the ballistic time to the touchdown
         const double lead = predictedLead();
         const std::string g = sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
         lastGrade_ = g; lastGradeAt_ = sim_.time();
-        // Coach: timing can only help (Early stays neutral); Elite: full range
-        // Coach: only saltos get the bonus (links stay neutral: a +3 % whip
-        // series compounds and bounced the double back off the mat)
-        double pu = g == "Perfect" ? 1.0 : (g == "Early" && !assist_) ? 0.0 : 0.5;
-        if (assist_) pu = 0.5;   // Coach: neutral for now (+3 % on the double back after whips bounced off; reported to physics)
+        // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
+        // 0.2 - the real grade in both assist levels. A low q keeps the speed
+        // but loses height: a long, low final skill.
+        const double pu = g == "Perfect" ? 1.0 : g == "Good" ? 0.6 : 0.2;
         ov["punch"] = pu;
     }
-    if (!pc_.chooseNext(next, ov)) return false;
-    const bool same = int(pass_.size()) > cur + 1 && pass_[cur + 1] == next && int(pressT_.size()) > cur + 1 && pressT_[cur + 1] >= 0;
-    pass_.resize(cur + 1);
+    if (!pc_.setElement(idx, next, ov)) return false;
+    const bool same = int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
+    pass_.resize(idx);
     pass_.push_back(next);
     pressT_.resize(pass_.size(), -1.0);
     if (!same) pressT_.back() = std::max(0.0, sim_.time());   // re-pressing the same element keeps its first timing
