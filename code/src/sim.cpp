@@ -349,6 +349,40 @@ void Simulator::step(double dt) {
     contactBookkeeping();
 }
 
+Vec3 Simulator::rootSpin(const XState& x, const Vec3& L) const {
+    // L = I w + L of the joint motion alone (root at rest)
+    XState y = x;
+    y.v0 = {}; y.w0 = {};
+    Kinematics k;
+    kinAt(y, true, k);
+    const auto& segs = body_.segments();
+    Vec3 v, Lj;
+    for (int i = 0; i < kNumSeg; ++i) v += k.segVel[i] * segs[i].mass;
+    v = v / body_.totalMass();
+    for (int i = 0; i < kNumSeg; ++i)
+        Lj += k.R[i] * (segs[i].inertia * (k.R[i].transpose() * k.segOmega[i])) + cross(k.segCom[i] - k.com, (k.segVel[i] - v) * segs[i].mass);
+    const Vec3 r = L - Lj;
+    // k.inertia is symmetric: solve by Cramer's rule
+    const Vec3 a = k.inertia.col(0), b = k.inertia.col(1), c = k.inertia.col(2);
+    const double d = dot(a, cross(b, c));
+    return {dot(r, cross(b, c)) / d, dot(a, cross(r, c)) / d, dot(a, cross(b, r)) / d};
+}
+
+void Simulator::stepFlight(double dt, bool contacts) {
+    const Vec3 L = s_.L, com = s_.com, vcom = s_.vcom;
+    auto at = [&](const Quat& dq, double hh) { XState y = x_; y.t += hh; y.q = (x_.q + dq * hh).normalized(); return y; };
+    auto rate = [&](const XState& y) { return y.q.derivWorld(rootSpin(y, L)); };
+    const Quat k1 = rate(x_), k2 = rate(at(k1, dt / 2)), k3 = rate(at(k2, dt / 2)), k4 = rate(at(k3, dt));
+    x_.q = (x_.q + (k1 + k2 * 2 + k3 * 2 + k4) * (dt / 6)).normalized();
+    x_.t += dt;
+    x_.w0 = rootSpin(x_, L);
+    x_.p0 = {}; x_.v0 = {};
+    refresh();
+    x_.p0 = com + vcom * dt + gravity * (0.5 * dt * dt) - s_.com;
+    x_.v0 = vcom + gravity * dt - s_.vcom;
+    if (contacts) contactBookkeeping(); else refresh();
+}
+
 void Simulator::stepKinematic(double dt, const Vec3& p0, const Vec3& v0, const Quat& q, const Vec3& w0) {
     x_.t += dt;
     x_.p0 = p0; x_.v0 = v0; x_.q = q.normalized(); x_.w0 = w0;

@@ -48,6 +48,27 @@ static void testAnthropometrics() {
     }
 }
 
+// The quick flight used for planning (stepFlight) is the motion of the dynamics.
+static void testQuickFlight() {
+    Body b;
+    Simulator sim(b, {}, false);
+    sim.motor() = MotorProgram(armsUpPose(), 0);
+    sim.place({0, 0, 3}, Quat::fromAxisAngle({1, 0.3, 0.2}, 0.7), {2, 0.5, 5}, {0.5, 6, 1.5});
+    sim.motor().moveTo(tuckPose(), 0.1, 0.2);
+    sim.motor().moveDof(ShoulderL, 1, 2.5, 0.2, 0.15);
+    sim.motor().moveTo(armsUpPose(), 0.5, 0.2);
+    Simulator quick = sim;
+    const Vec3 L0 = sim.state().L;
+    for (int i = 0; i < 8000; ++i) sim.step(1e-4);
+    for (int i = 0; i < 160; ++i) quick.stepFlight(5e-3);
+    const Mat3 d = quick.state().q.toMat() * sim.state().q.toMat().transpose();
+    near("quick flight, 0.8 s: orientation against the dynamics (deg)", std::acos(std::min(1.0, (d(0, 0) + d(1, 1) + d(2, 2) - 1) / 2)) * 180 / M_PI, 0, 0.2);
+    near("quick flight: COM against the dynamics (m)", norm(quick.state().com - sim.state().com), 0, 1e-3);
+    near("quick flight: angular momentum kept (kg m^2/s)", norm(quick.state().L - L0), 0, 1e-6);
+    quick.stepFlight(-0.8);
+    near("quick flight: back to the start (m)", norm(quick.state().com - Vec3{0, 0, 3}), 0, 1e-9);
+}
+
 // Flight with arbitrary joint motion: L and linear momentum must be conserved.
 static void testFlightConservation() {
     Body b;
@@ -290,6 +311,7 @@ static void testFreeToPrescribed() {
 int main() {
     testAnthropometrics();
     testFlightConservation();
+    testQuickFlight();
     testFreeToPrescribed();
     testRigidTorqueFree();
     testTuckSpinUp();
