@@ -787,6 +787,10 @@ void PassController::kinFinish() {
     Vec3 w = sim_->xstate().w0;
     // takeoff now (reports, flight phase), then the clip's air phase on the motor
     sim_->place(com, qr, kinVt_, w);
+    // the spin is solved for the clip's own flight; inputs the player gave
+    // before takeoff (early tuck, twist) act on top of it afterwards
+    auto held = std::move(pendingInputs_);
+    pendingInputs_.clear();
     if (phase_ == Phase::FeetContact) onTakeoff();
     kinAir_ = true;
     schedule(sim_->motor(), t);
@@ -823,6 +827,7 @@ void PassController::kinFinish() {
     }
     sim_->place(com, qr, kinVt_, {w.x, w1, w.z});
     if (!reports_.empty()) reports_.back().LTakeoff = sim_->state().L;
+    for (Input in : held) input(in);
     if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_) {
         const auto k = sim_->kinematics();
         const auto& cps = sim_->body().contacts();
