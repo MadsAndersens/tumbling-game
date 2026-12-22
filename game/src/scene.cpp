@@ -584,7 +584,7 @@ bool Renderer::init(std::string* err) {
         return false;
     }
     {
-        const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure (e.g. figure/out_next)
+        const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure
         const std::string path = glb ? glb : FIGURE_GLB;
         if (!figure_.load(path, err)) return false;
         // which figure this is (stale copies of the glb have shown an old model)

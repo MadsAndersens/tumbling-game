@@ -12,6 +12,7 @@ node_modules/
 # Generated figure/replay outputs (regenerate with figure/tools/make_all.sh, code/tools/*)
 figure/out/*
 !figure/out/gymnast.glb
+!figure/out/shoulder_correction.bin
 !figure/out/skeleton.json
 !figure/out/props/
 replays/
