@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "figure_mesh.hpp"
+#include "shoulder_fix.hpp"
 #include "game.hpp"
 #include "gfx.hpp"
 #include "tumble_figure/bone_pose.hpp"
@@ -43,6 +44,7 @@ private:
     tumble::Body body_;
     tumble_figure::BindFrames bind_;
     FigureMesh figure_;
+    ShoulderFix shoulderFix_;
     struct Piece { gfx::Mesh mesh; int material; float roughness; };
     std::vector<Piece> env_;
     GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, postProg_ = 0, skyProg_ = 0;

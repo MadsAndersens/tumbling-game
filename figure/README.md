@@ -41,7 +41,13 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   head right): baseColor (alpha = baked thinness/SSS mask), its normal map, and ORM (baked
   AO, roughness from its specular map). Hair, eyes and mouth are in the head mesh and
   texture, so v5 has no `hair` or `eyes` primitives.
-* **Kit**: the v4 singlet and shorts shells over it; skin under them is hidden.
+* **Kit**: singlet and shorts cut straight out of the body surface (`tools/blender/cut_kit.py`),
+  offset 3.5 and 6 mm, with the skin's own weights; skin under them is hidden.
+* **Shoulder correction**: `out/shoulder_correction.bin` belongs to `out/gymnast.glb`. Always copy,
+  replace and commit the two together: the file lists vertices of that one glb. `tools/blender/build.sh`
+  makes both from a glb written by `make_figure.py`; see `tools/blender/README.md`.
+  `make_all.sh` does not do this step yet: running it overwrites the glb with the old kit, and the
+  game then says "no shoulder correction" and runs without it.
 * **Toes** (2026-12-22): two visual-only bones (24 toe_l, 25 toe_r) at the ball of each foot,
   weighted from the avatar's Toe0 bones. The physics has one foot segment, so
   `bone_pose.hpp` bends them itself (`toeBend`): when the heel lifts with the ball of the foot

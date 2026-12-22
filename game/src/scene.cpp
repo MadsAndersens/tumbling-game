@@ -584,7 +584,7 @@ bool Renderer::init(std::string* err) {
         return false;
     }
     {
-        const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure (e.g. figure/out_next)
+        const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure
         const std::string path = glb ? glb : FIGURE_GLB;
         if (!figure_.load(path, err)) return false;
         // which figure this is (stale copies of the glb have shown an old model)
@@ -593,6 +593,9 @@ bool Renderer::init(std::string* err) {
         long bytes = 0;
         if (FILE* f = std::fopen(path.c_str(), "rb")) { std::fseek(f, 0, SEEK_END); bytes = std::ftell(f); std::fclose(f); }
         std::fprintf(stderr, "figure: %s (%.1f MB, %zu parts: %s)\n", path.c_str(), bytes / 1048576.0, figure_.parts.size(), names.c_str());
+        std::string why;
+        const std::string fix = path.substr(0, path.find_last_of("/\\") + 1) + "shoulder_correction.bin";
+        if (!shoulderFix_.load(fix, figure_, &why)) std::fprintf(stderr, "no shoulder correction: %s\n", why.c_str());
     }
     bind_ = tumble_figure::bindFrames(body_);
     shadow_ = makeShadowTarget(2048);
@@ -1062,6 +1065,19 @@ void Renderer::draw(const Sample& s, const Camera& c) {
                 full[3] = a[3] * q[3] - a[0] * q[0] - a[1] * q[1] - a[2] * q[2];
                 a = full;
             }
+            if (i == 16 || i == 17) {
+                // The shoulder turns through more than 180 deg (arm from behind the back to past
+                // the ears). Compared with the chest, the blend would jump to the other way round
+                // as the arm passes vertical; compared with an arm held forward (flexion 1.5,
+                // abduction 0.3, turn -0.6 rad, chest to shoulder helper, xyzw) it never does.
+                const float m = i == 16 ? 1.f : -1.f;
+                const float q[4] = {-0.05143691f * m, -0.36460352f, -0.14696713f * m, 0.91805183f};
+                full[0] = a[3] * q[0] + q[3] * a[0] + a[1] * q[2] - a[2] * q[1];
+                full[1] = a[3] * q[1] + q[3] * a[1] + a[2] * q[0] - a[0] * q[2];
+                full[2] = a[3] * q[2] + q[3] * a[2] + a[0] * q[1] - a[1] * q[0];
+                full[3] = a[3] * q[3] - a[0] * q[0] - a[1] * q[1] - a[2] * q[2];
+                a = full;
+            }
             if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.f)
                 for (int k = 0; k < 8; ++k) b[k] = -b[k];
         }
@@ -1087,6 +1103,8 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         hand[2] = run * (1 - fl); hand[3] = run * (1 - fr);
         if (std::getenv("TUMBLE_NO_HANDS")) hand[0] = hand[1] = hand[2] = hand[3] = 0;
     }
+
+    shoulderFix_.apply(s.R[tumble::Thorax], s.R[tumble::UpperArmL], s.R[tumble::UpperArmR]);
 
     // ---- shadow pass
     glBindFramebuffer(GL_FRAMEBUFFER, shadow_.fbo);
