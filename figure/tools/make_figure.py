@@ -205,6 +205,32 @@ class VoxGrid:
     def points(self, sl):
         return np.stack(np.meshgrid(*(self.axes[d][sl[d]] for d in range(3)), indexing="ij"), -1).reshape(-1, 3)
 
+def sdf_at(G, P):
+    """Trilinear sample of the VoxGrid signed distance (m) at points P; outside the grid = +big."""
+    from scipy.ndimage import map_coordinates
+    return map_coordinates(G.tot, ((P - G.lo) / G.h).T, order=1, mode="constant", cval=0.1)
+
+def vertex_ao_thickness(G, V, N):
+    """Ambient occlusion [0..1] (SDF cone samples) and wall thickness (m, along -N) per vertex."""
+    up = np.where(np.abs(N[:, 2:3]) < 0.9, [[0, 0, 1.0]], [[1.0, 0, 0]])
+    N = np.nan_to_num(N); t1 = np.cross(N, up); t1 /= np.maximum(np.linalg.norm(t1, axis=1, keepdims=True), 1e-9); t2 = np.cross(N, t1)
+    occ = np.zeros(len(V)); nw = 0
+    for k in range(9):
+        if k == 0: d = N
+        else:
+            a = 2 * np.pi * k / 8; c, s_ = np.cos(np.radians(50)), np.sin(np.radians(50))
+            d = c * N + s_ * (np.cos(a) * t1 + np.sin(a) * t2)
+        for dl, wt in ((0.01, 1.0), (0.025, 0.7), (0.05, 0.5), (0.09, 0.3)):
+            occ += wt * np.clip((dl - sdf_at(G, V + d * dl)) / dl, 0, 1); nw += wt
+    ao = np.clip(1 - 1.6 * occ / nw, 0.15, 1)
+    thick = np.full(len(V), 0.1); done = np.zeros(len(V), bool); was_in = np.zeros(len(V), bool)
+    for t in np.arange(0.002, 0.1, 0.002):
+        sd = sdf_at(G, V - N * t)
+        was_in |= sd < 0
+        ex = was_in & (sd > 0) & ~done
+        thick[ex] = t; done |= ex
+    return ao, thick
+
 def mesh_mass_props(G, segs):
     h = G.h; res = []
     for i, s in enumerate(segs):
@@ -251,6 +277,7 @@ def _ell(P, c, r):
     return np.sqrt((((P - np.array(c)) / np.array(r)) ** 2).sum(1)) - 1
 
 ARM_WEIGHT = None   # set in main(): upper-arm skin weight of the nearest body vertex
+HEAD_WEIGHT = None  # set in main(): head skin weight of the nearest body vertex
 
 def kit_regions(segs):
     """Region functions (negative inside) in the bind-pose world frame, and per-point fabric offset."""
@@ -259,15 +286,27 @@ def kit_regions(segs):
     head = seg["head"]
 
     def singlet(P):
-        y = np.abs(P[:, 1]); Q = np.c_[P[:, 0], y, P[:, 2]]
-        neck = -_ell(P, S["neck_centre"], S["neck_radii"]) * 0.08
-        arm = S["armhole_radius"] - np.linalg.norm(Q - np.array(S["armhole_centre"]), axis=1)
-        low = S["z_low"] - P[:, 2]
-        out_arm = y - 0.25
-        top = P[:, 2] - 1.47
-        terms = [neck, arm, low, out_arm, top]
-        if ARM_WEIGHT is not None:   # the armhole sits where the skin stops following the upper arm
-            terms.append((ARM_WEIGHT(P) - 0.35) * 0.2)
+        # Men's competition singlet (Worlds 2025/2026 footage): U neckline in front, high round
+        # neck at the back, straps ~4 cm wide on top of the shoulder leaving the deltoid bare,
+        # armholes down to ~6 cm below the armpit. Tucked into the shorts.
+        x, y, z = P[:, 0], np.abs(P[:, 1]), P[:, 2]
+        zt = head["o"][2]                         # base of the neck
+        fr = np.clip(0.5 + x / 0.08, 0, 1)        # 1 front, 0 back
+        nz = zt + 0.06 - fr * 0.035
+        nrz = 0.05 + fr * 0.055                   # front opening deeper
+        nry = 0.068 + 0.012 * fr
+        neck = -(np.sqrt((y / nry) ** 2 + ((z - nz) / nrz) ** 2) - 1) * 0.06
+        # armhole: outer edge of the strap, widening down to the side of the chest
+        u = np.clip((zt + 0.03 - z) / 0.21, 0, 1)
+        y_edge = 0.112 - 0.012 * (1 - fr) + 0.075 * u ** 0.8
+        arm = np.where(z > zt - 0.19, y - y_edge, -1.0)
+        low = (S["z_low"] - 0.02) - z
+        top = z - (zt + 0.08)
+        terms = [neck, arm, low, top]
+        if ARM_WEIGHT is not None:   # never on skin that follows the upper arm or the head
+            terms.append((ARM_WEIGHT(P) - 0.30) * 0.2)
+        if HEAD_WEIGHT is not None:
+            terms.append((HEAD_WEIGHT(P) - 0.15) * 0.2)
         return np.max(np.stack(terms), 0)
 
     def leg_s(P):   # distance down the thigh axis on the point's own side
@@ -287,21 +326,26 @@ def kit_regions(segs):
         band = np.clip((P[:, 2] - (SH["waist_z"] - SH["band"])) / SH["band"], 0, 1)
         return t + 0.003 * band
 
+    def hair_line(L):
+        """Hairline height (head frame) by angle round the head: forehead, temples, sideburns,
+        above the ears, nape. Short athletic cut (Worlds 2026 close-ups)."""
+        from shape import hairline_z
+        return hairline_z(L)
+
     def hair(P):
         L = (P - head["o"]) @ head["R"]
-        x, y, z = L.T
-        line = 0.205 - 0.55 * np.clip(0.03 - x, 0, 0.16)      # hairline: high at the forehead, low at the nape
-        ears = np.where((np.abs(y) > 0.062) & (x > -0.045), 0.198, -1)   # keep the ears and sideburn area clear
-        return np.maximum(line - z, ears - z)
+        return hair_line(L) - L[:, 2]
 
-    def singlet_t(P):   # fabric stands off a little more round the armholes, where the shoulder moves most under it
-        Q = np.c_[P[:, 0], np.abs(P[:, 1]), P[:, 2]]
-        edge = np.linalg.norm(Q - np.array(S["armhole_centre"]), axis=1) - S["armhole_radius"]
-        return S["thickness"] + 0.005 * np.clip(1 - edge / 0.05, 0, 1)
+    def hair_t(P):   # volume on top, short fade at the sides and back
+        L = (P - head["o"]) @ head["R"]
+        return 0.0035 + 0.0105 * np.clip((L[:, 2] - 0.19) / 0.06, 0, 1) ** 1.5
+
+    def singlet_t(P):   # stretch fabric: close to the skin, a little more off it at the armhole edge
+        return np.full(len(P), S["thickness"])
 
     return {"singlet": (singlet, singlet_t, (np.array([-0.2, -0.33, 0.85]), np.array([0.2, 0.33, 1.52]))),
             "shorts": (shorts, shorts_t, (np.array([-0.22, -0.3, 0.55]), np.array([0.22, 0.3, 1.06]))),
-            "hair": (hair, lambda P: np.full(len(P), KIT["hair"]["thickness"]),
+            "hair": (hair, hair_t,
                      (head["o"] + np.array([-0.15, -0.12, 0.08]), head["o"] + np.array([0.13, 0.12, 0.30])))}
 
 def transfer_weights(body, J, W, P, remap=None):
@@ -497,20 +541,44 @@ class GLB:
         if minmax:
             a["min"] = arr.reshape(arr.shape[0], -1).min(0).tolist(); a["max"] = arr.reshape(arr.shape[0], -1).max(0).tolist()
         self.acc.append(a); return len(self.acc) - 1
+    def add_bytes(self, data):
+        while len(self.bin) % 4: self.bin += b"\0"
+        self.views.append({"buffer": 0, "byteOffset": len(self.bin), "byteLength": len(data)})
+        self.bin += data; return len(self.views) - 1
 
 def write_glb(path, parts, segs, anims, extras, meta):
     """parts: list of dict(name, V, N, F, J, W, C or None, material=dict). Part 0 must be the body."""
     helpers = helper_bind(segs, meta)
     g = GLB()
-    prims, mats = [], []
+    prims, mats, images, textures = [], [], [], []
     for p in parts:
+        Nn = np.nan_to_num(np.asarray(p["N"], float)); ln = np.linalg.norm(Nn, axis=1)
+        Nn[ln < 1e-8] = [0, 0, 1.0]; p["N"] = Nn / np.linalg.norm(Nn, axis=1, keepdims=True)
+        p["J"] = np.where(np.asarray(p["W"]) > 0, p["J"], 0)
+        if p.get("T") is not None: p["T"] = np.nan_to_num(p["T"])
         attrs = {"POSITION": g.add((p["V"] @ C_YUP.T).astype(np.float32), 5126, "VEC3", 34962, minmax=True),
                  "NORMAL": g.add((p["N"] @ C_YUP.T).astype(np.float32), 5126, "VEC3", 34962),
                  "JOINTS_0": g.add(p["J"].astype(np.uint8), 5121, "VEC4", 34962),
                  "WEIGHTS_0": g.add(p["W"].astype(np.float32), 5126, "VEC4", 34962)}
         if p.get("C") is not None:
             attrs["COLOR_0"] = g.add(np.c_[p["C"], np.ones(len(p["C"]))].astype(np.float32), 5126, "VEC4", 34962)
-        mats.append(dict(p["material"], name=p["name"]))
+        if p.get("UV") is not None:
+            attrs["TEXCOORD_0"] = g.add(p["UV"].astype(np.float32), 5126, "VEC2", 34962)
+            attrs["TANGENT"] = g.add(np.c_[p["T"][:, :3] @ C_YUP.T, p["T"][:, 3]].astype(np.float32), 5126, "VEC4", 34962)
+        mat = dict(p["material"], name=p["name"])
+        if p.get("tex"):
+            def tex(png):
+                images.append({"bufferView": g.add_bytes(png), "mimeType": "image/png"})
+                textures.append({"sampler": 0, "source": len(images) - 1})
+                return {"index": len(textures) - 1}
+            pbr = dict(mat.get("pbrMetallicRoughness", {}))
+            pbr["baseColorTexture"] = tex(p["tex"]["baseColor"])
+            mat["normalTexture"] = tex(p["tex"]["normal"])
+            orm = tex(p["tex"]["orm"])
+            pbr["metallicRoughnessTexture"] = orm; mat["occlusionTexture"] = dict(orm)
+            pbr["metallicFactor"] = 0.0; pbr.setdefault("roughnessFactor", 1.0)
+            mat["pbrMetallicRoughness"] = pbr
+        mats.append(mat)
         ex = {"part": p["name"]}
         if p.get("F_hidden") is not None and len(p["F_hidden"]):
             ex["hidden_faces_accessor"] = g.add(p["F_hidden"].astype(np.uint32).reshape(-1), 5125, "SCALAR")
@@ -540,6 +608,8 @@ def write_glb(path, parts, segs, anims, extras, meta):
           "scene": 0, "scenes": [{"nodes": [0, len(nodes) - 1]}], "nodes": nodes,
           "skins": [{"name": "physics_skeleton", "joints": list(range(1, 17 + len(helpers))), "inverseBindMatrices": ibma, "skeleton": 1}],
           "materials": mats,
+          **({"images": images, "textures": textures,
+              "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}]} if images else {}),
           "meshes": [{"name": "gymnast", "primitives": prims}],
           "extras": extras}
     if anims:
@@ -590,6 +660,7 @@ def main():
     ap.add_argument("--anim", action="append", default=[])
     ap.add_argument("--report"); ap.add_argument("--voxel", type=float, default=0.003)
     ap.add_argument("--tris", type=int, default=60000)
+    ap.add_argument("--tex", type=int, default=2048, help="body texture size (cloth and hair use half)")
     ap.add_argument("--body", choices=["makehuman", "procedural"], default="makehuman")
     a = ap.parse_args()
     meta, segs = load_skeleton(a.skeleton)
@@ -597,10 +668,11 @@ def main():
     n = len(segs)
     scales = np.ones(n)
     if a.body == "makehuman":
-        import fit_makehuman as fm
+        import fit_makehuman as fm, makehuman as mh, uvmesh
+        X = mh.ATHLETE
         # 1) calibrate girths of the fitted MakeHuman mesh so volume * density = de Leva mass
         for it in range(5):
-            Vf, Tf, eyes_w, Wa = fm.fit(segs, scales)
+            Vf, Tf, eyes_w, Wa = fm.fit(segs, scales, muscle=mh.MUSCLE, extras=X)
             G = VoxGrid(trimesh.Trimesh(Vf, Tf, process=False), Wa, 0.006)
             mp = mesh_mass_props(G, segs)
             ratio = np.array([segs[i]["mass"] / max(mp[i]["mass"], 1e-6) for i in range(n)])
@@ -615,16 +687,25 @@ def main():
                     ratio[i] = ratio[j] = 0.5 * (ratio[i] + ratio[j])
             print(f"calibration pass {it}: mass ratio target/mesh " + " ".join(f"{segs[i]['name']}={ratio[i]:.3f}" for i in range(n)), file=sys.stderr)
             scales *= ratio ** 0.5
-        Vf, Tf, eyes_w, Wa = fm.fit(segs, scales)
+        vis = np.array([mh.VIS_GIRTH.get(s_["name"].rsplit("_", 1)[0] if s_["name"][-2:] in ("_l", "_r") else s_["name"], 1.0) for s_ in segs])
+        scales *= vis
+        Vf, Tf, eyes_w, Wa, FUV, _ = fm.fit(segs, scales, muscle=mh.MUSCLE, extras=X, uv=True)
         base = trimesh.Trimesh(Vf, Tf, process=False)
         G = VoxGrid(base, Wa, a.voxel)
         h = G.h
         mp = mesh_mass_props(G, segs)
-        vs, fs = trimesh.remesh.subdivide_loop(base.vertices, base.faces, iterations=1)   # smooth (MakeHuman is made for subdivision)
-        m = trimesh.Trimesh(vs, fs, process=True)
+        # muscle definition for the normal map: the high-pass of the difference to a more
+        # defined MakeHuman shape (more muscle, stronger athletic targets), same fit
+        Vh = fm.fit(segs, scales, muscle=min(1.0, mh.MUSCLE + 0.3), extras={k_: 1.6 * v_ for k_, v_ in X.items()})[0]
+        Nb = uvmesh.vertex_normals(Vf, Tf)
+        d = ((Vh - Vf) * Nb).sum(1)
+        hp = d - neighbours_avg(d[:, None], Tf, 40)[:, 0]
+        # one Loop step (MakeHuman is made for subdivision), UVs carried per corner
+        V, Fc, FUVs, Xs = uvmesh.loop_subdivide(Vf, Tf, FUV, X=hp[:, None])
+        hp_s = Xs[:, 0]
+        m = trimesh.Trimesh(V, Fc, process=False)
         ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
-        V, Fc = m.vertices, m.faces
-        N = m.vertex_normals
+        N = uvmesh.vertex_normals(V, Fc)
         J, W, own, w_arm0 = game_weights(V, Fc, segs)
         world_eyes = [eyes_w["l"], eyes_w["r"]]
     else:
@@ -655,28 +736,70 @@ def main():
                       material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.6}})]
 
         world_eyes = None
-    Cl = neighbours_avg(colours(V, own, segs), Fc, 1) if a.body == "procedural" else np.tile(SKIN, (len(V), 1))
-    parts = [dict(name="body", V=V, N=N, F=Fc, J=J, W=W, C=Cl,
-                  material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.6}})]
+    if a.body == "procedural":
+        Cl = neighbours_avg(colours(V, own, segs), Fc, 1)
+        parts = [dict(name="body", V=V, N=N, F=Fc, J=J, W=W, C=Cl,
+                      material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.6}})]
+    else:
+        import bake, skin
+        vid, Fs, UV = uvmesh.split_by_uv(Fc, FUVs)
+        Ns = N[vid]
+        T4 = uvmesh.tangents(V[vid], Ns, Fs, UV)
+        W16 = np.zeros((len(V), 16))
+        hmap = np.array(list(range(16)) + [h_["child"] for h_ in HELPERS_META])
+        for k_ in range(4):
+            np.add.at(W16, (np.arange(len(V)), hmap[J[:, k_].astype(int)]), W[:, k_])
+        ao, thick = vertex_ao_thickness(G, V, N)
+        bk = bake.Bake(V[vid], Ns, T4, Fs, UV, a.tex)
+        base_rgba, nrm, orm = skin.body_maps(bk, V[vid], Ns, W16[vid], segs, eyes_w, hp_s[vid], ao[vid], thick[vid], a.tex)
+        print(f"body textures: {a.tex}^2, {len(bk.tri)} texels covered", file=sys.stderr)
+        parts = [dict(name="body", V=V[vid], N=Ns, F=Fs, J=J[vid], W=W[vid], C=None, UV=UV, T=T4, welded=vid,
+                      tex={"baseColor": bake.png_bytes(base_rgba), "normal": bake.png_bytes(bake.pack_normal(nrm)),
+                           "orm": bake.png_bytes(orm)},
+                      material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1}})]
     # 3) clothing and hair: offset shells of the body inside each region; they copy the skin
     #    weights of the nearest body vertex so they move exactly with the skin under them
     body_mesh = trimesh.Trimesh(V, Fc, process=False)
-    global ARM_WEIGHT
+    global ARM_WEIGHT, HEAD_WEIGHT
     arm_bones = [i for i, s_ in enumerate(segs) if s_["name"].startswith(("upperarm", "forearm", "hand"))] + \
                 [16 + k for k, h_ in enumerate(HELPERS_META) if segs[h_["child"]]["name"].startswith("upperarm")]
     w_arm = w_arm0 if a.body == "makehuman" else (W * np.isin(J, arm_bones)).sum(1)
     vtree = cKDTree(V)
     ARM_WEIGHT = lambda P: w_arm[vtree.query(P, k=8)[1]].mean(1)
+    hd = next(i for i, s_ in enumerate(segs) if s_["name"] == "head")
+    w_head = (W * (J == hd)).sum(1)
+    HEAD_WEIGHT = lambda P: w_head[vtree.query(P, k=8)[1]].mean(1)
     for name, fns in kit_regions(segs).items():
         gm = garment(G, name, fns, {"singlet": 20000, "shorts": 14000, "hair": 6000}[name])
+        # keep only the fabric's outer face: the cut surfaces run through the body and, once the
+        # joints move, poke out of the skin as flaps (QA v4 armpit, arms overhead)
+        keep = (sdf_at(G, gm.vertices) > -0.0025)[gm.faces].all(1)
+        gm = trimesh.Trimesh(gm.vertices, gm.faces[keep], process=False)
+        gm.remove_unreferenced_vertices()
+        gm = max(gm.split(only_watertight=False), key=lambda c: len(c.faces)) if name != "shorts" else gm
         Jg, Wg = transfer_weights(body_mesh, J, W, gm.vertices,
                                   remap={i: 16 + k for k, h in enumerate(HELPERS_META) for i in [h["child"]]
                                          if segs[h["child"]]["name"].startswith("upperarm")} if name == "singlet" and a.body != "makehuman" else None)
         k = KIT[name]
-        parts.append(dict(name=name, V=gm.vertices, N=gm.vertex_normals, F=gm.faces, J=Jg, W=Wg, C=None,
-                          material={"pbrMetallicRoughness": {"baseColorFactor": list(srgb_to_linear(k["colour"])) + [1],
-                                                             "metallicFactor": 0, "roughnessFactor": k["roughness"]},
-                                    "doubleSided": True}))
+        if a.body == "makehuman":
+            import cloth
+            Vg, Ng = gm.vertices, uvmesh.vertex_normals(gm.vertices, gm.faces)
+            aog, _ = vertex_ao_thickness(G, Vg, Ng)
+            extra = {"zt": segs[[s_["name"] for s_ in segs].index("head")]["o"][2], "waist_z": KIT["shorts"]["waist_z"],
+                     "band": KIT["shorts"]["band"], "head": next(s_ for s_ in segs if s_["name"] == "head"), "ao": aog}
+            cb = cloth.bake_part(name, Vg, Ng, gm.faces, a.tex // 2, fns[0], extra)
+            vm = cb["vmap"]
+            mat = {"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1},
+                   "doubleSided": True}
+            if name == "hair":
+                mat.update(alphaMode="MASK", alphaCutoff=0.5)
+            parts.append(dict(name=name, V=Vg[vm], N=Ng[vm], F=cb["F"], J=Jg[vm], W=Wg[vm], C=None, UV=cb["UV"], T=cb["T"],
+                              tex=cb["tex"], material=mat))
+        else:
+            parts.append(dict(name=name, V=gm.vertices, N=gm.vertex_normals, F=gm.faces, J=Jg, W=Wg, C=None,
+                              material={"pbrMetallicRoughness": {"baseColorFactor": list(srgb_to_linear(k["colour"])) + [1],
+                                                                 "metallicFactor": 0, "roughnessFactor": k["roughness"]},
+                                        "doubleSided": True}))
         print(f"{name}: {len(gm.faces)} triangles", file=sys.stderr)
     # skin fully under the singlet or shorts is removed (it could only poke through the fabric);
     # it is kept in the file, unused by the mesh, for the volume check
@@ -685,14 +808,46 @@ def main():
     for nm in ("singlet", "shorts"):
         covered |= regs[nm][0](V) < -0.004
     hide = covered[Fc].all(1)
-    parts[0]["F"], parts[0]["F_hidden"] = Fc[~hide], Fc[hide]
+    Fb = parts[0]["F"]          # same face order as Fc (split at UV seams for the textured body)
+    parts[0]["F"], parts[0]["F_hidden"] = Fb[~hide], Fb[hide]
     print(f"body: {hide.sum()} of {len(Fc)} triangles hidden under the kit", file=sys.stderr)
     eyes, ec = eye_meshes(segs, world_eyes)
     head = next(i for i, s in enumerate(segs) if s["name"] == "head")
+    head_seg = segs[head]
     Je = np.zeros((len(eyes.vertices), 4), np.uint8); Je[:, 0] = head
     We = np.zeros((len(eyes.vertices), 4), np.float32); We[:, 0] = 1
-    parts.append(dict(name="eyes", V=eyes.vertices, N=eyes.vertex_normals, F=eyes.faces, J=Je, W=We, C=ec,
-                      material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.15}}))
+    if a.body == "makehuman":
+        import bake
+        from PIL import Image
+        # iris: MakeHuman's brown eye texture (CC0, assets/makehuman/brown_eye.png), one eye cropped.
+        # Map: angle from the gaze axis -> radius in the image (iris edge at 0.52 rad, ~12 mm iris)
+        src = Image.open(os.path.join(os.path.dirname(__file__), "..", "assets", "makehuman", "brown_eye.png")).convert("RGB")
+        cx, cy, R = 720, 305, 285
+        img = src.crop((cx - R, cy - R, cx + R, cy + R)).resize((512, 512), Image.LANCZOS)
+        a_ = np.asarray(img).astype(float) / 255
+        lum = a_.mean(2, keepdims=True)
+        iris = np.clip((a_[..., 0:1] - a_[..., 2:3]) * 3, 0, 1)        # the red-brown iris -> darker hazel brown
+        a_ = a_ * (1 - iris) + iris * lum * np.array([1.25, 0.95, 0.62]) * 0.9
+        img = Image.fromarray(np.clip(a_ * 255, 0, 255).astype(np.uint8))
+        Vl = (eyes.vertices - head_seg["o"]) @ head_seg["R"]
+        uvs, tans = np.zeros((len(Vl), 2)), np.zeros((len(Vl), 4))
+        nE = len(Vl) // 2
+        for k_, (c_, r_) in enumerate([((cw - head_seg["o"]) @ head_seg["R"], rr) for cw, rr in world_eyes]):
+            sl = slice(k_ * nE, (k_ + 1) * nE)
+            d_ = (Vl[sl] - c_) / r_
+            al = np.arccos(np.clip(d_[:, 0], -1, 1)); ph = np.arctan2(d_[:, 2], d_[:, 1])
+            rr_ = np.minimum(al / 0.52 * (117 / R), 1.0) * 0.5
+            uvs[sl] = np.c_[0.5 + rr_ * np.cos(ph), 0.5 - rr_ * np.sin(ph)]
+        tans = uvmesh.tangents(eyes.vertices, eyes.vertex_normals, eyes.faces, uvs)
+        flat = np.full((4, 4, 3), [128, 128, 255], np.uint8)
+        ormi = np.zeros((4, 4, 3)); ormi[..., 0] = 1; ormi[..., 1] = 0.08
+        parts.append(dict(name="eyes", V=eyes.vertices, N=eyes.vertex_normals, F=eyes.faces, J=Je, W=We, C=None, UV=uvs, T=tans,
+                          tex={"baseColor": bake.png_bytes(np.dstack([np.asarray(img), np.full((512, 512), 255, np.uint8)])),
+                               "normal": bake.png_bytes(flat), "orm": bake.png_bytes(ormi)},
+                          material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1}}))
+    else:
+        parts.append(dict(name="eyes", V=eyes.vertices, N=eyes.vertex_normals, F=eyes.faces, J=Je, W=We, C=ec,
+                          material={"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 0.15}}))
     anims = {}
     for spec in a.anim:
         name, p = spec.split("=", 1); anims[name] = json.load(open(p))

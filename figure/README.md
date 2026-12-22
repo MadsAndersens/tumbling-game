@@ -26,35 +26,53 @@ To make it look better, import `out/gymnast.glb` into Blender, sculpt or
 replace the mesh while keeping the 24 bones and their names, and export glTF
 again. Blender is optional, not required.
 
-## What is in the figure
+## What is in the figure (v4, 2026-12-22)
 
 * **Body** (`tools/makehuman.py`, `tools/fit_makehuman.py`): the MakeHuman
-  hm08 base mesh (CC0, see `assets/makehuman/README.md`), blended to a young,
-  muscular, lean male (muscle 0.7, weight 0). Each vertex is attached to the
-  nearest bone (capsule distance, smoothed over the mesh) and moved with that
-  bone's affine map from MakeHuman's joints onto the physics bind frames, so
-  limb lengths and joint centres are exactly the physics ones. Loop-subdivided
-  once: 107k triangles. Face, ears, fingers and eyes come with it. The old
-  procedural body is still available (`make_figure.py --body procedural`).
-* **Sized by the physics**: girths (not lengths) are scaled until voxel volume
-  x Dempster density equals the de Leva mass. Trunk and each arm chain are
-  calibrated as groups (de Leva splits them at skin landmarks, not at our
-  joints). Scales: trunk 1.15, thigh 1.17, shank 1.00, foot 1.32, arm 1.05,
-  head 1.03. Densities are from Winter (2009), quoted from memory (**verify**).
-* **Clothes** (separate meshes, so they can be swapped): singlet, shorts and
-  hair are offset shells of the body (2.5 mm singlet, 6-22 mm shorts flaring
-  to the hem, 7 mm hair), each skinned with the weights of the nearest body
-  point. Skin fully under the kit is not drawn, so it can't poke through in a
-  tuck. Armholes follow the arm's skin weights, so the shoulder moves out of
-  the armhole instead of tearing it. Colours, cut and hairline are
-  **guesses**; change them in `KIT` in `tools/shape.py`.
+  hm08 base mesh (CC0, see `assets/makehuman/README.md`) shaped as an elite
+  power tumbler: macro muscle 0.85, weight 0, plus MakeHuman 2 detail targets
+  (`ATHLETE`: inverted-triangle torso, lats, delts, arms, quads, calves, flat
+  chest and stomach, thick neck; CC0, in `assets/makehuman/mh2_targets/`) and a
+  few hand-sculpted bumps (`SCULPT`: high trapezius, capped deltoids). Fitted
+  per bone onto the physics bind frames, so limb lengths and joint centres are
+  exactly the physics ones. Loop-subdivided once (107k triangles) with UVs
+  carried per corner (`tools/uvmesh.py`).
+* **Sized by the physics, then made to look right**: girths are calibrated so
+  voxel volume x density = de Leva mass, then `VIS_GIRTH` makes the arms, legs,
+  chest and head look like an elite tumbler's (upper arm x1.20, forearm x1.16,
+  shank x1.12 ...; waist and hips slightly slimmer). So the visible mesh is a
+  little heavier than the physics body. That is on purpose: QA v4 found the
+  de Leva shape read as "a slim teenager", and Mads allowed trading strict
+  realism for a natural look. The physics masses and inertias don't change.
+* **Textures** (all procedural, baked per texel; `tools/bake.py`):
+  `tools/skin.py` makes the body maps in MakeHuman's UV set (2048).
+  * baseColor: skin tone with variation, redder knees, elbows, knuckles and
+    cheeks, lips, brows, nails, stubble, scalp shadow and fine limb hair.
+    Alpha is a subsurface/thinness mask (ears, nose, fingers).
+  * normal: muscle definition, the high-pass of a more defined MakeHuman
+    shape, plus skin micro-relief and knuckle creases.
+  * ORM: SDF ambient occlusion and roughness.
+* **Kit and hair** (`tools/cloth.py`):
+  * The singlet, shorts and hair are offset shells of the body. Only the
+    outer face is kept, so cut surfaces can't poke out in extreme poses.
+  * Each is UV-mapped with xatlas and gets baked 1024 maps.
+  * The kit design is generic and uses no brand or flag: a white singlet with
+    navy side panels, red piping and navy binding, and short red shorts with
+    a waistband, seams and hem stitching.
+  * The hair is a short cut with volume on top and faded sides. Its hairline
+    (`HAIRLINE_*` in `tools/shape.py`) is feathered by alpha MASK.
+  * The cut is set in `KIT` and `kit_regions` in `make_figure.py`.
+* **Eyes**: spheres with MakeHuman's CC0 iris (shifted to hazel brown).
 * **Bind pose**: A-pose (arms 60 deg out, legs 7 deg apart), defined in C++
   as `tumble_figure::bindPose()`.
 * **Helper bones** (8, not in the physics): shoulders, elbows, hips and knees
-  take half the limb's swing and the full twist. Computed from the physics
-  frames by the same header.
-* Primitives in the glb: body (with eyes), singlet, shorts, hair; 24 bones,
-  4 weights per vertex.
+  take half the limb's swing and the full twist.
+* **glb contract** (agreed with the game): primitives body, singlet, shorts,
+  hair, eyes; each has TEXCOORD_0, TANGENT (B = w cross(N,T), points up the
+  image, OpenGL green-up normal maps), baseColor (sRGB), normal, and one ORM
+  texture used as occlusion and metallicRoughness. 24 bones, 4 weights per
+  vertex. Every vertex blends only chain neighbours parent-helper-child, so
+  DQS works.
 
 ## Clips in the glb (preview only; the game drives the bones from the sim)
 
@@ -159,10 +177,10 @@ not exported.
    game's vertex shader (about 30 lines of GLSL) or corrective blend shapes.
 2. Twist-axis inertia of the mesh is 21% under de Leva (see above). If it
    matters visually, widen the trunk and narrow its depth in the fit.
-3. Kit edges are slightly ragged at the neck and armholes, and the hair is a
-   short cap. A texture-based kit (UV-mapped singlet) would give clean edges;
-   needs UVs, which the MakeHuman mesh has but the pipeline drops.
-4. Faces are MakeHuman's default with a skin colour guess; no textures.
+3. Arms overhead: the armpit skin folds (QA v4). Kit edges are still a bit
+   uneven at voxel scale (3 mm).
+4. The face is MakeHuman's default with procedural texture: fine at the game
+   cameras, clearly CG in close-up.
 5. Twisting clips are our own motor program, not the physics' skills. When the
    physics' FullTwist/DoubleFull change to a chest wrap, drop `twist_clips`.
 6. No self-collision. Female body not done.

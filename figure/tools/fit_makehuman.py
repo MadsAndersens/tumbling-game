@@ -95,9 +95,36 @@ def attach(V, faces, Bm, names, parent, sigma=0.015, iters=6):
     for _ in range(iters): W = (A @ W) / deg[:, None]
     return W
 
-def fit(segs, girth, muscle=0.7, weight=0.0):
-    """Returns fitted vertices (physics bind pose), triangle faces, eye centres, and the attach weights."""
-    V, faces, J, eyes = mh.build(muscle, weight)
+# Hand sculpting on the fitted bind-pose mesh: smooth bumps along the surface normal, placed
+# relative to the physics joints (bind frame: x forward, y left, z up). Where MakeHuman's
+# targets don't reach an elite tumbler's build (QA v4): high trapezius (shorter-looking
+# neck), capped deltoids, thicker neck sides. (centre offset, from joint, radius m, height m)
+SCULPT = [("head", (-0.025, 0.070, -0.005), 0.050, 0.011),     # trapezius, upper fibres
+          ("head", (-0.045, 0.040, -0.040), 0.060, 0.006),     # trapezius, back of the neck base
+          ("head", (0.005, 0.042, 0.045), 0.030, 0.004),       # sternocleidomastoid
+          ("upperarm", (0.000, 0.030, 0.040), 0.045, 0.004),   # deltoid cap
+          ("upperarm", (0.025, 0.040, -0.010), 0.045, 0.003),  # anterior deltoid
+          ("upperarm", (-0.025, 0.040, -0.010), 0.045, 0.003)] # posterior deltoid
+
+def sculpt(V, faces, segs):
+    import uvmesh
+    tris = np.array([t for f in faces for t in ([f[0], f[1], f[2]], [f[0], f[2], f[3]])])
+    N = uvmesh.vertex_normals(V, tris)
+    names = [s["name"] for s in segs]
+    D = np.zeros(len(V))
+    for bone, c, r, hgt in SCULPT:
+        for sd in ((1, "_l"), (-1, "_r")) if bone != "head" else ((1, ""), (-1, "")):
+            s = segs[names.index(bone + (sd[1] if bone != "head" else ""))]
+            o = s["o"] if bone == "head" else s["o"]
+            p = np.array(o) + np.array([c[0], sd[0] * c[1], c[2]])
+            d2 = ((V - p) ** 2).sum(1) / r ** 2
+            D += hgt * np.exp(-2.0 * d2)
+    return V + N * D[:, None]
+
+def fit(segs, girth, muscle=0.7, weight=0.0, extras=None, uv=False):
+    """Returns fitted vertices (physics bind pose), triangle faces, eye centres, and the attach weights.
+    uv=True also returns per-triangle-corner UVs (glTF convention, v down) and the used MakeHuman vertex ids."""
+    V, faces, J, eyes, VT, ftex = mh.build(muscle, weight, extras, uv=True)
     used = np.array(sorted({i for f in faces for i in f}))
     remap = -np.ones(len(V), int); remap[used] = np.arange(len(used))
     faces = [[remap[i] for i in f] for f in faces]
@@ -116,10 +143,15 @@ def fit(segs, girth, muscle=0.7, weight=0.0):
         M = Fp @ S @ Fm.T
         maps[n] = (M, om, op)
         out += W[:, i:i + 1] * ((V - om) @ M.T + op)
-    tris = np.array([t for f in faces for t in ([f[0], f[1], f[2]], [f[0], f[2], f[3]])] if True else [])
+    out = sculpt(out, faces, segs)
+    tris = np.array([t for f in faces for t in ([f[0], f[1], f[2]], [f[0], f[2], f[3]])])
+    ttex = np.array([t for f in ftex for t in ([f[0], f[1], f[2]], [f[0], f[2], f[3]])])
+    FUV = VT[ttex] * np.array([1, -1]) + np.array([0, 1])
     eye_c = {}
     for s in "lr":
         c = eyes[s].mean(0); r = 0.5 * (eyes[s].max(0) - eyes[s].min(0)).mean()
         M, om, op = maps["head"]
         eye_c[s] = (M @ (c - om) + op, r * np.cbrt(abs(np.linalg.det(M))))
+    if uv:
+        return out, tris, eye_c, W, FUV, used
     return out, tris, eye_c, W

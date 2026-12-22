@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 const $ = id => document.getElementById(id);
 const bytes = Uint8Array.from(atob(document.getElementById('glb').textContent.trim()), c => c.charCodeAt(0));
@@ -11,11 +12,14 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xeeece6);
+// soft image-based light so the textured skin and fabric read as they will in the game's arena
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
 const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 100);
 camera.position.set(1.5, 1.4, 5.5);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 1, 0);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 0.9));
 const sun = new THREE.DirectionalLight(0xfff4e6, 2.4);
 const rim = new THREE.DirectionalLight(0xdde8ff, 0.8); rim.position.set(-4, 3, -5); scene.add(rim);
 sun.position.set(3, 8, 4); sun.castShadow = true;
@@ -88,7 +92,7 @@ new GLTFLoader().parse(bytes.buffer, '', gltf => {
   model = gltf.scene; scene.add(model);
   const parts = [];
   model.traverse(o => { if (o.isSkinnedMesh) { parts.push(o); o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; o.material.vertexColors = !!o.geometry.attributes.color; } });
-  body = parts;
+  body = parts; window.__parts = parts;
   // vertices that can touch the floor: dominant bone is a foot or hand
   const contactBones = new Set(['foot_l', 'foot_r', 'hand_l', 'hand_r']);
   for (const m of parts) {
@@ -142,7 +146,8 @@ window.setTime = (name, t, off) => {
   // off = [dx, y, dz, targetY]; with a 5th element the y values are relative to the pelvis
   const rel = off.length > 4 ? hips.y : 0;
   controls.target.set(hips.x, off.length > 3 ? rel + off[3] : Math.max(0.9, hips.y), hips.z);
-  camera.position.set(hips.x + off[0], rel + off[1], hips.z + off[2]); controls.update();
+  camera.position.set(hips.x + off[0], rel + off[1], hips.z + off[2]);
+  camera.fov = off.length > 5 ? off[5] : 35; camera.updateProjectionMatrix(); controls.update();
   dent();
   renderer.render(scene, camera);
 };

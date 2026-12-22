@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rebuild everything in out/: exporter, skeleton + clips from the physics, the
 # glb, the checks and the preview page. Needs cmake, a C++17 compiler, Python 3
-# (numpy scipy scikit-image trimesh fast-simplification rtree) and Node (for the preview).
+# (numpy scipy scikit-image trimesh fast-simplification rtree xatlas pillow networkx) and Node (for the preview).
 set -e
 cd "$(dirname "$0")/.."
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build build -j > /dev/null

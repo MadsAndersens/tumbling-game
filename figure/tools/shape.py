@@ -142,11 +142,19 @@ EYES = [{"centre": (0.068, 0.031, 0.170), "radius": 0.0115}]   # mirrored for th
 # frame (soles at z = 0, physics axes) and given as functions in make_figure.py;
 # these are the parameters.
 KIT = {
-    "singlet": {"thickness": 0.0025, "colour": (0.10, 0.17, 0.48), "roughness": 0.35,
-                "z_low": 0.90, "neck_centre": (0.035, 0.0, 1.475), "neck_radii": (0.115, 0.078, 0.135),
-                "armhole_centre": (-0.005, 0.220, 1.340), "armhole_radius": 0.105},
-    "shorts": {"thickness_waist": 0.006, "thickness_hem": 0.022, "colour": (0.06, 0.07, 0.09), "roughness": 0.85,
-               "waist_z": 1.000, "hem_below_hip": 0.20, "band": 0.035},
+    "singlet": {"thickness": 0.0018, "colour": (0.93, 0.93, 0.92), "roughness": 0.45, "z_low": 0.93},
+    "shorts": {"thickness_waist": 0.004, "thickness_hem": 0.008, "colour": (0.62, 0.05, 0.06), "roughness": 0.55,
+               "waist_z": 1.000, "hem_below_hip": 0.135, "band": 0.032},
     "hair": {"thickness": 0.007, "colour": (0.16, 0.11, 0.08), "roughness": 0.65},
 }
 SKIN = (0.86, 0.66, 0.54)
+
+# Hairline (head frame, m above the head origin) by angle round the head from the front,
+# measured about x = 0.045: forehead, temples, sideburns in front of the ear, above the
+# ear, nape. Used by the hair cap (make_figure.kit_regions) and the scalp shadow (skin.py).
+HAIRLINE_DEG = [0, 30, 50, 66, 76, 94, 100, 116, 126, 145, 180]
+HAIRLINE_Z = [0.225, 0.229, 0.226, 0.203, 0.160, 0.160, 0.188, 0.188, 0.150, 0.112, 0.100]
+def hairline_z(L):
+    import numpy as np
+    th = np.degrees(np.abs(np.arctan2(L[:, 1], L[:, 0] - 0.045)))
+    return np.interp(th, HAIRLINE_DEG, HAIRLINE_Z)
