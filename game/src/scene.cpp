@@ -241,9 +241,9 @@ void main() {
         float fz = fract((vPos.z + 0.3) / 0.45);
         float body = step(0.3, h) * smoothstep(0.36, 0.28, fx) * step(0.1, fz) * step(fz, 0.75);
         float head = step(0.3, h) * smoothstep(0.14, 0.10, length(vec2(fx, (fz - 0.86) * 0.9)));
-        vec3 skin = 0.5 * vec3(0.35, 0.22, 0.16) * (0.6 + 0.6 * hash(cell + 3.0));
+        vec3 skin = 1.1 * vec3(0.35, 0.22, 0.16) * (0.6 + 0.6 * hash(cell + 3.0));
         float vertical = 1.0 - step(0.5, N.z);
-        albedo = mix(albedo, shirt * 0.22, body * vertical);
+        albedo = mix(albedo, mix(vec3(0.45), shirt, 0.6) * 0.5, body * vertical);
         albedo = mix(albedo, skin, head * vertical);
         rough = 0.9;
     } else if (uMaterial == 7) {                  // track side skirt (fabric)
@@ -251,7 +251,7 @@ void main() {
         rough = 1.0; sheen = 0.3;
     }
     float sh = shadowAt(vLight, N);
-    sh *= mix(0.12, 1.0, 1.0 - smoothstep(3.5, 9.0, abs(vPos.y)));   // lights aimed at the track
+    sh *= mix(0.45, 1.0, 1.0 - smoothstep(3.5, 9.0, abs(vPos.y)));   // lights aimed at the track
     float ao = sphereAO(vPos, N);
     vec3 col = shade(vPos, N, albedo, rough, f0, 0.0, vec3(0.0), sh, ao, sheen) + emit;
     // distance haze
@@ -584,7 +584,7 @@ void Renderer::buildEnvironment() {
     // Stands with a dim crowd behind the boards, and walls/ceiling in darkness.
     {
         MeshBuilder b;
-        const V3 st = srgb(0.10f, 0.10f, 0.12f);
+        const V3 st = srgb(0.22f, 0.23f, 0.27f);
         for (int r = 0; r < 14; ++r) {
             const float yA = -9.0f - 0.85f * r, z = floorZ + 1.0f + 0.45f * r;
             b.box({hallX0 + 4, yA - 0.85f, floorZ}, {hallX1 - 4, yA, z}, st);
@@ -592,13 +592,13 @@ void Renderer::buildEnvironment() {
         for (auto& v : b.v) { v.uv[0] = v.p[0]; v.uv[1] = v.p[2]; }
         env_.push_back({b.build(), MatCrowd, 0.9f});
         MeshBuilder w;
-        const V3 wc = srgb(0.07f, 0.075f, 0.09f);
+        const V3 wc = srgb(0.20f, 0.21f, 0.25f);
         const float zt = floorZ + hallH, zb = floorZ;
         w.quad({hallX0, -hallY, zb}, {hallX1, -hallY, zb}, {hallX1, -hallY, zt}, {hallX0, -hallY, zt}, wc);
         w.quad({hallX1, hallY, zb}, {hallX0, hallY, zb}, {hallX0, hallY, zt}, {hallX1, hallY, zt}, wc);
         w.quad({hallX0, hallY, zb}, {hallX0, -hallY, zb}, {hallX0, -hallY, zt}, {hallX0, hallY, zt}, wc);
         w.quad({hallX1, -hallY, zb}, {hallX1, hallY, zb}, {hallX1, hallY, zt}, {hallX1, -hallY, zt}, wc);
-        w.quad({hallX0, -hallY, zt}, {hallX0, hallY, zt}, {hallX1, hallY, zt}, {hallX1, -hallY, zt}, srgb(0.05f, 0.05f, 0.06f));
+        w.quad({hallX0, -hallY, zt}, {hallX0, hallY, zt}, {hallX1, hallY, zt}, {hallX1, -hallY, zt}, srgb(0.12f, 0.12f, 0.14f));
         env_.push_back({w.build(), MatWall, 0.9f});
     }
     // Lighting rig: rows of fixtures high above the floor (emissive).
@@ -620,12 +620,12 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setV3(p, "uKeyDir", kKeyDir);
     setV3(p, "uKeyCol", V3{3.4f, 3.25f, 3.0f});
     setV3(p, "uFillDir", normalize(V3{-0.3f, 1.0f, 0.3f}));
-    setV3(p, "uFillCol", V3{0.35f, 0.38f, 0.45f});
+    setV3(p, "uFillCol", V3{0.55f, 0.57f, 0.62f});
     setV3(p, "uRimDir", normalize(V3{0.2f, -1.0f, 0.6f}));
-    setV3(p, "uRimCol", V3{0.9f, 0.95f, 1.1f});
-    setV3(p, "uSkyCol", V3{0.16f, 0.17f, 0.20f});
-    setV3(p, "uGroundCol", V3{0.05f, 0.06f, 0.10f});
-    setV3(p, "uFogCol", V3{0.025f, 0.03f, 0.045f});
+    setV3(p, "uRimCol", V3{1.7f, 1.75f, 1.9f});
+    setV3(p, "uSkyCol", V3{0.34f, 0.35f, 0.38f});
+    setV3(p, "uGroundCol", V3{0.10f, 0.11f, 0.15f});
+    setV3(p, "uFogCol", V3{0.09f, 0.095f, 0.11f});
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, shadow_.depth);
     setI(p, "uShadow", 0);
