@@ -38,7 +38,7 @@ Pose makePose(double spine, double shoulder, double hip, double knee, double ank
     p[Thoracic] = {spine * 0.4, 0, 0};
     p[Neck] = {0, 0, 0};
     setBoth(p, ShoulderL, ShoulderR, {shoulder, shoulderAbd, 0});
-    setBoth(p, ElbowL, ElbowR, {elbow, 0, 0});
+    setBoth(p, ElbowL, ElbowR, {elbow, 0, kForearmNeutral});
     setBoth(p, HipL, HipR, {hip, 0, 0});
     setBoth(p, KneeL, KneeR, {knee, 0, 0});
     setBoth(p, AnkleL, AnkleR, {ankle, 0, 0});
