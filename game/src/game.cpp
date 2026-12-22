@@ -139,6 +139,10 @@ namespace {
 // shape timings per skill: lend the takeoff skill the flight parameters it
 // lacks from the back tuck / full twist techniques (INTERIM until the engine
 // separates takeoff technique from flight shape).
+bool isSaltoId(SkillId id) {
+    return id == SkillId::BackTuck || id == SkillId::BackLayout || id == SkillId::FullTwist ||
+           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck;
+}
 Params lentFlightParams(SkillId takeoff, const Params& have) {
     Params p = defaultParams(takeoff);
     for (auto& kv : have) p[kv.first] = kv.second;
@@ -152,7 +156,8 @@ std::vector<Params> liveParams(const std::vector<SkillId>& pass, const PassResul
     std::vector<Params> prm = plan ? plan->params : std::vector<Params>{};
     prm.resize(pass.size() + 1);
     const size_t last = pass.size() - 1;
-    for (auto& kv : lentFlightParams(pass[last], prm[last])) prm[last].insert(kv);
+    if (isSaltoId(pass[last]))
+        for (auto& kv : lentFlightParams(pass[last], prm[last])) prm[last].insert(kv);
     return prm;
 }
 double entrySpeed(const std::vector<SkillId>& pass) {
@@ -325,8 +330,9 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
     // The engine pass starts as round-off + the first choice; chooseNext
     // replaces what follows at runtime. Landing physics (mat) comes with the
     // element after the last one chosen.
-    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff, second}, assist, nullptr, false);
+    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false);
     r->free_ = true;
+    r->chooseNext(second);
     r->trackEnd_ = freePlayTrackEnd();
     return r;
 }
@@ -349,7 +355,9 @@ bool LiveRun::chooseNext(SkillId next) {
     const int cur = pc_.currentSkill();
     if (int(pass_.size()) >= kMaxElements && cur + 1 >= int(pass_.size())) return false;   // pass full
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
-    pc_.chooseNext(next);
+    // Replaces the element that starts at the next touchdown and cuts the
+    // pass after it; any time before that touchdown, flight included.
+    if (!pc_.chooseNext(next, isSaltoId(next) ? lentFlightParams(next, {}) : Params{})) return false;
     pass_.resize(cur + 1);
     pass_.push_back(next);
     return true;
