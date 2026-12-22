@@ -1081,7 +1081,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     {
         auto sm = [](double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return float(t * t * (3 - 2 * t)); };
         const float fl = 1 - sm(0.12, 0.40, s.o[tumble::HandL].z), fr = 1 - sm(0.12, 0.40, s.o[tumble::HandR].z);
-        const float run = 0.8f * sm(-3.15, -2.9, s.t) * (1 - sm(-0.85, -0.65, s.t));
+        const float run = 0.8f * s.fist;
         hand[0] = fl; hand[1] = fr;
         hand[2] = run * (1 - fl); hand[3] = run * (1 - fr);
         if (std::getenv("TUMBLE_NO_HANDS")) hand[0] = hand[1] = hand[2] = hand[3] = 0;

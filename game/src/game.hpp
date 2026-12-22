@@ -27,6 +27,7 @@ struct Sample {
     bool onMat = false;
     float sMat = 0;                    // landing-mat surface depression from the engine (m)
     int skill = 0;
+    float fist = 0;                    // hands closed as in running (0 relaxed or flat, 1 running)
 };
 
 struct Timeline {
@@ -125,16 +126,24 @@ public:
     // that touchdown is the landing. At most kMaxElements. Needs the engine's
     // PassController::chooseNext (see freePlayAvailable()).
     static constexpr int kMaxElements = 8;
+    // The run-up goes on until Space is pressed again: the round-off starts at
+    // the next left toe-off after it (keys held then can still change the
+    // element after the round-off). Without a press it starts by itself after
+    // two extra steps.
     static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist);
+    // Round-off without waiting for Space (scripted captures).
+    void goAtOnce() { go_ = true; }
+    bool roundOffAsked() const { return go_; }
     bool isFreePlay() const { return free_; }
     // Elements so far (done, current, and the one chosen for the next touchdown).
     const std::vector<tumble::SkillId>& elements() const { return pass_; }
     int currentElement() const { return pc_.currentSkill(); }
     bool assisted() const { return assist_; }
     // Advance to simulation time tEnd, applying events at their times. Times
-    // before 0 are the (kinematic) run-up.
+    // before 0 are the (recorded) run-up. If the run gets two extra steps, times
+    // before 0 move back by what they take: go by time() afterwards.
     void advance(double tEnd, std::vector<KeyEvent>& events, double maxCpuSeconds);
-    double time() const { return std::max(clock_, sim_.time()); }
+    double time() const { return clock_ < 0 ? clock_ : sim_.time(); }
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
     bool done() const { return pc_.finished(); }
@@ -152,11 +161,13 @@ public:
     double lastGradeAt() const { return lastGradeAt_; }
     tumble::SkillId takeoff() const { return pass_.back(); }
     const std::vector<tumble::SkillId>& pass() const { return pass_; }
-    double trackEnd() const { return trackEnd_; }
+    double trackEnd() const { return trackEnd_ + handX_; }   // the mat moves along when the run takes extra steps
+    double extraRun() const { return handX_; }               // how much further down the hall those steps take him (m)
     bool planned() const { return planned_; }
 
 private:
     void apply(const KeyEvent& e);
+    double addRunSteps();        // two more steps before the round-off; returns the time they take
     void record();
     bool chooseNext(tumble::SkillId next);   // free play; false if not accepted
     double predictedLead() const;            // seconds to the next touchdown (ballistic)
@@ -171,6 +182,9 @@ private:
     Timeline tl_;
     double nextRecord_ = 0;
     double clock_ = 0;           // display clock during the run-up (< 0)
+    bool go_ = true;             // the round-off has been asked for (free play: by Space in the run)
+    bool extraSteps_ = false;
+    double handX_ = 0;           // where the engine's x = 0 (the first hand) is in the hall
     bool tuckHeld_ = false, pikeHeld_ = false, twistHeld_ = false, opened_ = false, everTucked_ = false, everTwisted_ = false;
     double leftDownAt_ = -1, downDownAt_ = -1;
     bool wasTookOff_ = false;
@@ -191,9 +205,10 @@ bool freePlayAvailable();
 // The element picked by the keys held at Space in free play: Up = back
 // handspring, Down = whip, otherwise the salto from chooseTakeoff.
 tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, bool ctrl);
-// Free play: the landing mat is fixed at the end of a FIG 25 m track; the
-// round-off hands go down about 1.5 m onto it.
-constexpr double kFreeTrackFromHands = 17.0;   // an 8-element RO + 6 whips + double back (engine 4637c49) lands ~2.5 m into the mat
+// Free play: distance from the round-off's first hand to the landing mat. An
+// 8-element round-off, 6 whips, double back leaves the track 20.5-21.5 m from
+// the hands and lands 2-4 m into the mat (engine c1978d8).
+constexpr double kFreeTrackFromHands = 22.0;
 double freePlayTrackEnd();
 
 // Background computation of a full autopilot pass (demo and validation).

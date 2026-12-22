@@ -60,6 +60,23 @@ private:
     Events events_;
 };
 
+// A motion from the tables tools/clip2inc.py writes (k<Name>Frames, k<Name>Dofs, k<Name>Events).
+template <class Frames, class Dofs, class EventTable>
+RefMotion motionFromTable(std::string name, double t0, double dt, const Frames& frames, const Dofs& dofs, const EventTable& events) {
+    std::vector<MotionFrame> fr;
+    for (const auto& r : frames) {
+        MotionFrame c;
+        c.p = {r[0], r[1], r[2]};
+        c.q = {r[3], r[4], r[5], r[6]};
+        int k = 7;
+        for (const auto& d : dofs) c.a[d[0]][d[1]] = r[k++];
+        fr.push_back(c);
+    }
+    RefMotion::Events ev;
+    for (const auto& e : events) ev.push_back({e.name, e.t});
+    return RefMotion(std::move(name), t0, dt, std::move(fr), std::move(ev));
+}
+
 // The round-off, from the last running step (right foot) through the hurdle,
 // back foot, front foot and hands to the feet landing together. Left leg and
 // left hand lead. t = 0 when the first hand touches, first palm at x = 0,

@@ -195,19 +195,8 @@ namespace {
 }
 
 const RefMotion& roundOffMotion() {
-    static const RefMotion motion = [] {
-        std::vector<MotionFrame> fr;
-        for (const auto& r : kRoundOffFrames) {
-            MotionFrame c;
-            c.p = {r[0], r[1], r[2]};
-            c.q = {r[3], r[4], r[5], r[6]};
-            for (size_t k = 0; k < std::size(kRoundOffDofs); ++k) c.a[kRoundOffDofs[k][0]][kRoundOffDofs[k][1]] = r[7 + k];
-            fr.push_back(c);
-        }
-        RefMotion::Events ev;
-        for (const auto& e : kRoundOffEvents) ev.push_back({e.name, e.t});
-        return RefMotion("round_off", kRoundOffT0, kRoundOffDt, std::move(fr), std::move(ev));
-    }();
+    static const RefMotion motion =
+        motionFromTable("round_off", kRoundOffT0, kRoundOffDt, kRoundOffFrames, kRoundOffDofs, kRoundOffEvents);
     return motion;
 }
 

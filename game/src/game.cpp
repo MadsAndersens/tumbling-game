@@ -1,5 +1,5 @@
 #include "game.hpp"
-#include "leadin.hpp"
+#include "runup.hpp"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -49,6 +49,7 @@ Sample Timeline::at(double t) const {
     r.com = a.com + (b.com - a.com) * u;
     r.vcom = a.vcom + (b.vcom - a.vcom) * u;
     r.sMat = float(a.sMat + (b.sMat - a.sMat) * u);
+    r.fist = float(a.fist + (b.fist - a.fist) * u);
     if (a.cp.size() == b.cp.size())
         for (size_t j = 0; j < r.cp.size(); ++j) {
             r.cp[j] = a.cp[j] + (b.cp[j] - a.cp[j]) * u;
@@ -265,7 +266,7 @@ std::vector<Params> liveParams(const std::vector<SkillId>& pass, const PassResul
     return prm;
 }
 double entrySpeed(const std::vector<SkillId>& pass) {
-    return pass[0] == SkillId::RoundOff ? 5.0 : defaultParams(pass[0]).at("startSpeed");
+    return pass[0] == SkillId::RoundOff ? kRoundOffRunSpeed : defaultParams(pass[0]).at("startSpeed");
 }
 bool isTuckSkill(SkillId id) { return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck; }
 }  // namespace
@@ -279,10 +280,10 @@ std::string passLabel(const std::vector<SkillId>& pass) {
 
 Sample passStartSample(const std::vector<SkillId>& pass) {
     Body body;
+    if (pass[0] == SkillId::RoundOff) return makeRunUp(body, false).samples.front();
     Simulator sim(body);
     PassController pc(sim, pass);
     pc.reset(entrySpeed(pass));
-    if (pass[0] == SkillId::RoundOff) return makeRunUp(runUpStartFrom(sim)).front();
     return sampleFrom(sim, 0);
 }
 
@@ -318,8 +319,8 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
     pc.adaptive = adaptive;
     pc.reset(entrySpeed(pass));
     Timeline& tl = res.timeline;
-    // A pass starts at the round-off hand contact: animate the run-up first.
-    if (pass[0] == SkillId::RoundOff) tl.s = makeRunUp(runUpStartFrom(sim));
+    // The engine starts at the round-off's first hand: the run-up comes before.
+    if (pass[0] == SkillId::RoundOff) tl.s = makeRunUp(body, false).samples;
     double next = 0;
     while (!pc.finished() && sim.time() < 12.0) {
         if (stop && *stop) return res;
@@ -376,7 +377,7 @@ LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const P
     pc_.twistSnap = assist_;   // Coach: a twist the player starts ends on the nearest half turn
 #endif
     pc_.reset(entrySpeed(pass_));
-    if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(runUpStartFrom(sim_));
+    if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(body_, false).samples;
     clock_ = tl_.s.empty() ? 0.0 : tl_.s.front().t;
     record();
     if (plan) {
@@ -439,6 +440,7 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
     // element after the last one chosen.
     auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false);
     r->free_ = true;
+    r->go_ = false;
     r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
     r->trackEnd_ = freePlayTrackEnd();
@@ -543,7 +545,12 @@ void LiveRun::apply(const KeyEvent& e) {
     const double t = sim_.time();
     switch (e.key) {
         case Key::Space:
-            if (e.down && e.arg >= 0) chooseNext(SkillId(e.arg));
+            if (!e.down || e.arg < 0) break;
+            if (clock_ < 0) {
+                go_ = true;
+                if (SkillId(e.arg) == chooseElement(false, false, false, false, false)) break;   // no keys held: keep the element picked at the start
+            }
+            chooseNext(SkillId(e.arg));
             break;
         case Key::Left:
             if (e.down) {
@@ -600,18 +607,42 @@ void LiveRun::apply(const KeyEvent& e) {
     }
 }
 
+double LiveRun::addRunSteps() {
+    RunUp r = makeRunUp(body_, true);
+    const double longer = tl_.t0() - r.samples.front().t;
+    handX_ = r.handX;
+    extraSteps_ = true;
+    tl_.s = std::move(r.samples);
+    record();   // the engine's first moment, now further down the hall
+    return longer;
+}
+
 void LiveRun::record() {
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
+    shiftSample(tl_.s.back(), 0, handX_);
     nextRecord_ = sim_.time() + kRecordDt;
 }
 
 void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu) {
     const auto c0 = std::chrono::steady_clock::now();
     size_t ei = 0;
-    // run-up: kinematic, already in the timeline
+    // run-up: recorded movement, already in the timeline
     if (clock_ < 0) {
-        clock_ = std::min(tEnd, 0.0);
-        while (ei < events.size() && events[ei].t <= clock_) apply(events[ei++]);
+        auto play = [&](double until) {
+            while (ei < events.size() && events[ei].t <= until) apply(events[ei++]);
+            clock_ = until;
+        };
+        const double leave = runUpLeaveTime();
+        if (!go_ && !extraSteps_ && clock_ < leave && tEnd >= leave) {
+            play(leave);
+            if (!go_) {   // nobody has asked for the round-off yet: two more steps
+                const double longer = addRunSteps();
+                clock_ -= longer;
+                tEnd -= longer;
+                for (size_t i = ei; i < events.size(); ++i) if (events[i].t < 0) events[i].t -= longer;
+            }
+        }
+        play(std::min(tEnd, 0.0));
     }
     while (clock_ >= 0 && sim_.time() < tEnd && !pc_.finished()) {
         while (ei < events.size() && events[ei].t <= sim_.time()) apply(events[ei++]);
@@ -693,7 +724,7 @@ PassOutcome LiveRun::outcome() const {
     if (free_ && o.finished) {
         const int n = int(o.elements.size());
         if (n < kMaxElements) o.note = "Short pass: " + std::to_string(n) + " of " + std::to_string(kMaxElements) + " elements";
-        if (!tl_.s.empty() && tl_.s.back().com.x < trackEnd_) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
+        if (!tl_.s.empty() && tl_.s.back().com.x < trackEnd()) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
     }
     return o;
 }

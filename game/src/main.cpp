@@ -82,6 +82,7 @@ struct CameraRig {
     gfx::V3 focus{0, 0, 1.1f};
     bool init = false;
     float matEnd = 6.4f;              // far end of the landing mat (x)
+    float matEndSeen = 6.4f;          // the same, eased: the mat moves when the run takes extra steps
     static constexpr int kModes = 5;
     const char* name() const {
         static const char* n[] = {"Broadcast", "Three-quarter", "Low", "Down the track", "Judges (behind the mat)"};
@@ -91,7 +92,7 @@ struct CameraRig {
         const gfx::V3 com{float(s.com.x), float(s.com.y), float(s.com.z)};
         // Follow the athlete smoothly; vertical framing follows the COM only partly.
         const gfx::V3 target{com.x + 0.3f, 0.f, 0.75f + 0.45f * std::max(com.z, 0.6f)};
-        if (!init) { focus = target; init = true; }
+        if (!init) { focus = target; matEndSeen = matEnd; init = true; }
         // horizontal follow is quick; vertical is slow so the camera doesn't
         // nod down at every landing (QA v4 #9)
         const float a = 1.f - std::exp(-float(dt) * 4.0f);
@@ -99,6 +100,7 @@ struct CameraRig {
         focus.x += (target.x - focus.x) * a;
         focus.y += (target.y - focus.y) * a;
         focus.z += (target.z - focus.z) * az;
+        matEndSeen += (matEnd - matEndSeen) * a;
         Camera c;
         switch (mode) {
             case 0: c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = 0.46f; break;
@@ -108,8 +110,8 @@ struct CameraRig {
             default: {  // end-on judging view from behind the landing mat: a fixed
                         // tripod (no pan, tilt or zoom), framing the last part of the
                         // track and the mat (QA v5)
-                c.eye = {matEnd + 6.0f, 0.0f, 2.9f};    // ~3 m up, like the Worlds end-on shot; room below for long finals
-                c.at = {matEnd - 11.0f, 0, 0.6f};
+                c.eye = {matEndSeen + 6.0f, 0.0f, 2.9f};    // ~3 m up, like the Worlds end-on shot; room below for long finals
+                c.at = {matEndSeen - 11.0f, 0, 0.6f};
                 c.fovy = 0.46f;
                 break;
             }
@@ -178,13 +180,14 @@ struct App {
         else if (!plan && (pass.back() == SkillId::DoubleFull || pass.back() == SkillId::DoubleBackTuck))
             say("Still planning this pass: the double may not land yet", 3.5);
     }
-    void setTrackEnd(double x) {
+    // extraRun: track added in front of the mat without moving the start (extra running steps)
+    void setTrackEnd(double x, double extraRun = 0) {
         Layout l = renderer.layout;
         cam.matEnd = float(x) + l.matLen;
         if (std::fabs(l.trackEnd - x) < 1e-3) return;
         l.trackEnd = float(x);
+        l.trackLen = Layout{}.trackLen + float(extraRun);
         renderer.setLayout(l);
-        cam.matEnd = l.trackEnd + l.matLen;
     }
     void startDemo(int i) {
         const auto pass = parsePass(kDemoKeys[i]);
@@ -280,6 +283,7 @@ struct App {
                 const double target = t + dt * timeScale;
                 std::sort(pending.begin(), pending.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
                 live->advance(target, pending, 0.05);
+                setTrackEnd(live->trackEnd(), live->extraRun());
                 t = std::min(target, live->time());      // if the engine falls behind, time slows rather than jumps
                 if (live->done()) {
                     if (resultAt < 0) resultAt = t;
@@ -366,6 +370,12 @@ struct App {
                 y += 10 * s;
             }
         }
+        if (state == State::Live && live && live->isFreePlay() && t < 0) {
+            // run-up: Space asks for the round-off
+            const bool asked = live->roundOffAsked();
+            const std::string cue = asked ? "ROUND-OFF" : "SPACE: ROUND-OFF";
+            hud.text((W - hud.textWidth(cue, s)) / 2, H - 34 * s - 14 * s / 2, cue, s, asked ? 0.4f : 0.9f, asked ? 1.0f : 0.9f, asked ? 0.5f : 0.9f);
+        }
         if (state == State::Live && live && live->isFreePlay() && t >= 0) {
             // speed meter (bottom left): horizontal speed now; whips should build it
             const float bw = 220 * s / 2, bh = 10 * s / 2, bx = 18 * s / 2 + 6, by = H - 40 * s;
@@ -445,7 +455,7 @@ struct App {
         }
         if (showHelp) {
             const char* help[] = {
-                freePlayAvailable() ? "Space starts the pass; press Space again in each element to pick the next (no Space = land). Up = handspring, Down = whip"
+                freePlayAvailable() ? "Space starts the run, Space again = round-off, then Space in each element picks the next (no Space = land). Up = handspring, Down = whip"
                                     : "Space starts the pass: run-up, round-off, back handspring, salto.",
                 "Hold with Space: nothing = layout, Left = tuck, Shift = full twist, Ctrl+Left = double back, Ctrl+Shift = double full",
                 "In flight: hold Left = tuck, Left+Down = pike, hold Shift = twist (release unwraps), Down = open.  A: assist Coach/Elite",
@@ -521,7 +531,7 @@ Camera cameraAt(const std::vector<CameraKey>& v, double t) {
 
 // Headless capture: simulate (demo or scripted live run), then render frames.
 int capture(App& app) {
-    double fixedTrackEnd = -1e9;
+    double fixedTrackEnd = -1e9, extraRun = 0;
     Timeline tl;
     PassOutcome out;
     std::string label;
@@ -546,11 +556,14 @@ int capture(App& app) {
             auto run = LiveRun::freePlay(chooseElement(k == "up", k == "down", kl, ks, ctrl), !app.opt.elite);
             auto ev = parseScript(app.opt.script);
             std::sort(ev.begin(), ev.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
+            // Space at a time before 0 asks for the round-off, as in the game; without one it starts at once
+            if (std::none_of(ev.begin(), ev.end(), [](const KeyEvent& e) { return e.key == Key::Space && e.t < 0; })) run->goAtOnce();
             while (!run->done() && run->time() < 15.0) run->advance(run->time() + 0.1, ev, 1e9);
             tl = run->timeline(); out = run->outcome();
             judgeFinalPosture(tl, out);
             label = "Free play";
             fixedTrackEnd = run->trackEnd();   // fixed mat, not behind the last takeoff
+            extraRun = run->extraRun();
         }
         const auto pass = livePass(kl, ks, ctrl);
         if (!app.opt.free) {
@@ -572,7 +585,7 @@ int capture(App& app) {
     app.lastTimeline = tl; app.lastOutcome = out; app.lastLabel = label;
     app.state = State::DemoPlay;
     app.showHelp = false;
-    app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl));
+    app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl), extraRun);
     const double t0 = std::max(tl.t0(), app.opt.from);
     const double t1 = app.opt.to < 1e8 ? app.opt.to : tl.t1() + (app.opt.clip.empty() ? 0.8 : 0.0);
     int n = 0;
