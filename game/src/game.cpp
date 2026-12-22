@@ -541,6 +541,21 @@ bool LiveRun::chooseNext(SkillId next) {
     // Space picks the one after the next contact - the punch of that contact
     // is what the press is timed against (Early far ahead, Perfect near it).
     const int idx = tookOff() ? cur + 2 : cur + 1;
+    // Just after a takeoff (< 0.15 s) a press is late for the contact that
+    // just ended, not early for the next one: that element (the game's weak
+    // whip) is marked Late. A whip press is used up; any other element is
+    // still taken for the contact after, also graded Late.
+    bool late = false;
+    if (tookOff() && cur < int(pc_.reports().size()) && sim_.time() - pc_.reports()[cur].tTakeoff < 0.15) {
+        const int prev = cur;   // the element whose contact the press missed is cur (it chose cur+1 at its contact)
+        if (prev + 1 < int(autoFill_.size()) && autoFill_[prev + 1]) {
+            pressGrade_.resize(std::max<size_t>(pressGrade_.size(), prev + 2));
+            pressGrade_[prev + 1] = "Late";
+            lastGrade_ = "Late"; lastGradeAt_ = sim_.time();
+            if (next == SkillId::Whip) return true;
+            late = true;
+        }
+    }
     if (idx >= kMaxElements) return false;   // pass full
     if (idx == cur + 2 && (int(pass_.size()) <= cur + 1 || pass_[cur + 1] == SkillId::Landing)) return false;
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
@@ -557,7 +572,7 @@ bool LiveRun::chooseNext(SkillId next) {
         // predicted grade at the press: in contact (before takeoff) = on the
         // beat; airborne: by the ballistic time to the touchdown
         const double lead = predictedLead();
-        const std::string g = sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
+        const std::string g = late ? "Late" : sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
         lastGrade_ = g; lastGradeAt_ = sim_.time(); grade = g;
         // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
         // 0.2 - the real grade in both assist levels. A low q keeps the speed
@@ -842,7 +857,7 @@ PassOutcome LiveRun::outcome() const {
         e.vx = r.vTakeoff.x;
         if (r.tTakeoff > 0 && r.flightTime > 0 && tl_.s.size() > 1 && tl_.t1() >= r.tTakeoff + r.flightTime)
             e.distance = tl_.at(r.tTakeoff + r.flightTime).com.x - tl_.at(r.tTakeoff).com.x;
-        if (free_ && i < autoFill_.size() && autoFill_[i]) e.timing = "Missed";
+        if (free_ && i < autoFill_.size() && autoFill_[i]) e.timing = i < pressGrade_.size() && pressGrade_[i] == "Late" ? "Late" : "Missed";
         else if (free_ && i >= 2 && i < pressT_.size() && pressT_[i] >= 0 && i - 1 < touchT_.size() && touchT_[i - 1] >= 0) {
             const double td = touchT_[i - 1], to = reps[i - 1].tTakeoff;
             e.lead = td - pressT_[i];
