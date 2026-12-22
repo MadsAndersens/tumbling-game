@@ -346,6 +346,9 @@ LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const P
     // INTERIM: the look-ahead costs seconds of CPU; a plan carries its result.
     pc_.adaptive = false;
     pc_.autopilot = true;   // the elements before the player's run on the autopilot
+#ifdef TUMBLE_HAS_TWIST_SNAP
+    pc_.twistSnap = assist_;   // Coach: a twist the player starts ends on the nearest half turn
+#endif
     pc_.reset(entrySpeed(pass_));
     if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(runUpStartFrom(sim_));
     clock_ = tl_.s.empty() ? 0.0 : tl_.s.front().t;
@@ -436,6 +439,18 @@ const char* timingGrade(double lead) {
     return "Early";
 }
 
+// Seconds to the next touchdown if airborne now (ballistic COM fall to the
+// touchdown height); in contact: a long time (the press counts as Early).
+double LiveRun::predictedLead() const {
+    if (sim_.inContact()) return 1.0;
+    const auto& st = sim_.state();
+    const double zTd = 0.85, g = 9.81;
+    const double z = st.com.z - zTd, vz = st.vcom.z;
+    const double disc = vz * vz + 2 * g * z;
+    if (disc < 0) return 0.0;
+    return std::max(0.0, (vz + std::sqrt(disc)) / g);
+}
+
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     const int cur = pc_.currentSkill();
@@ -443,7 +458,14 @@ bool LiveRun::chooseNext(SkillId next) {
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces the element that starts at the next touchdown and cuts the
     // pass after it; any time before that touchdown, flight included.
-    if (!pc_.chooseNext(next, isSaltoId(next) ? lentFlightParams(next, {}) : Params{})) return false;
+    // Punch: the timing grade predicted at the press (Perfect gives that
+    // element's takeoff up to +3 %, Early -3 %; engine scales within physics).
+    Params ov = isSaltoId(next) ? lentFlightParams(next, {}) : Params{};
+    if (cur >= 1) {
+        const std::string g = timingGrade(predictedLead());
+        ov["punch"] = g == "Perfect" ? 1.0 : g == "Good" ? 0.5 : g == "Late" ? 0.5 : 0.0;
+    }
+    if (!pc_.chooseNext(next, ov)) return false;
     pass_.resize(cur + 1);
     pass_.push_back(next);
     pressT_.resize(pass_.size(), -1.0);

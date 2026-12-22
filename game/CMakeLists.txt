@@ -40,7 +40,12 @@ set(CMAKE_REQUIRED_FLAGS "-std=c++17")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 check_cxx_source_compiles("#include \"tumble/skills.hpp\"
 void f(tumble::PassController& pc) { pc.chooseNext(tumble::SkillId::BackTuck); }" TUMBLE_HAS_CHOOSE_NEXT)
+check_cxx_source_compiles("#include \"tumble/skills.hpp\"
+void f(tumble::PassController& pc) { pc.twistSnap = true; (void)pc.twistTarget(); }" TUMBLE_HAS_TWIST_SNAP)
 unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+if(TUMBLE_HAS_TWIST_SNAP)
+  target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_TWIST_SNAP=1)
+endif()
 if(TUMBLE_HAS_CHOOSE_NEXT)
   target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_CHOOSE_NEXT=1)
 endif()

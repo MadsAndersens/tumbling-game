@@ -149,6 +149,7 @@ private:
     void apply(const KeyEvent& e);
     void record();
     bool chooseNext(tumble::SkillId next);   // free play; false if not accepted
+    double predictedLead() const;            // seconds to the next touchdown (ballistic)
     bool playerElement(int i) const;         // flight keys act on element i
     bool inFlight() const;       // in the flight of a player's element
     bool tookOff() const;        // the current element has left the floor
