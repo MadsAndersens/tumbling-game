@@ -189,7 +189,8 @@ struct App {
         if (freePlayAvailable()) {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
-            live = LiveRun::freePlay(chooseElement(up, down, left, shift, saltos), !opt.elite);
+            // nothing held: the round-off goes into a whip (the usual pass)
+            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : chooseElement(up, down, left, shift, saltos), !opt.elite);
             state = State::Live;
             t = live->startTime();
             pending.clear();
@@ -631,7 +632,7 @@ int capture(App& app) {
         const bool kl = k.find("left") != std::string::npos, ks = k.find("shift") != std::string::npos;
         if (app.opt.free) {
             if (!freePlayAvailable()) { std::fprintf(stderr, "--free: this engine has no chooseNext yet\n"); return 1; }
-            auto run = LiveRun::freePlay(chooseElement(k == "up", k == "down", kl, ks, saltos), !app.opt.elite);
+            auto run = LiveRun::freePlay(k == "none" ? SkillId::Whip : chooseElement(k == "up", k == "down", kl, ks, saltos), !app.opt.elite);
             if (!app.opt.seq.empty()) {
                 // names: whip, bhs, layout, tuck, full, dfull, db (and the engine's big skills when present)
                 static const std::map<std::string, SkillId> names = {
