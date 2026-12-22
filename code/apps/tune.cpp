@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cctype>
 #include <cstring>
 #include <mutex>
 #include <random>
@@ -15,8 +16,8 @@
 #include "tumble/skills.hpp"
 using namespace tumble;
 
-struct Var { std::string key; double lo, hi; };
-struct Target { std::string field; double val, tol; };
+struct Var { std::string key; double lo, hi; int skill = -1; };   // key "2.hipExt" = element 2
+struct Target { std::string field; double val, tol; int skill = -1; };   // "0.tdlean" = element 0
 
 static std::vector<std::string> split(const std::string& s, char c) {
     std::vector<std::string> r; std::stringstream ss(s); std::string x;
@@ -28,6 +29,8 @@ static double field(const SkillReport& r, const std::string& f) {
     if (f == "tc") return r.contactTime; if (f == "grf") return r.peakGrf; if (f == "flight") return r.flightTime;
     if (f == "peak") return r.peakCom; if (f == "somer") return r.somersault; if (f == "twist") return r.twist;
     if (f == "gap") return r.preHandFlight;
+    if (f == "offlean") return r.leanFeetOff; if (f == "offvz") return r.vFeetOff.z; if (f == "offvx") return r.vFeetOff.x;
+    if (f == "handlean") return r.leanHands; if (f == "handcom") return r.comHands;
     if (f == "facingBack") return 180.0 - std::fabs(r.facingLand);   // 0 when facing -x
     if (f == "facingFwd") return std::fabs(r.facingLand);            // 0 when facing +x
     if (f == "vland") return r.vLandVert; if (f == "trunk") return r.trunkAngleLand;
@@ -42,7 +45,7 @@ static double field(const SkillReport& r, const std::string& f) {
 
 int main(int argc, char** argv) {
     std::vector<SkillId> pass; int skill = 0; std::vector<Var> vars; std::vector<Target> targets;
-    std::vector<Params> base; int vskill = -1; int N = 400; unsigned seed = 1; int require = -1; double speed = 6.5;
+    std::vector<Params> base; int vskill = -1; int N = 400; unsigned seed = 1; int require = -1; double speed = 6.5; double robust = 0;
     std::vector<std::pair<int, std::pair<std::string, double>>> sets;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -54,18 +57,30 @@ int main(int argc, char** argv) {
         else if (a == "--require") require = atoi(argv[++i]);
         else if (a == "--seed") seed = atoi(argv[++i]);
         else if (a == "--speed") speed = atof(argv[++i]);
-        else if (a == "--vars") for (auto& v : split(next(), ',')) { auto p = split(v, ':'); vars.push_back({p[0], std::stod(p[1]), std::stod(p[2])}); }
-        else if (a == "--targets") for (auto& v : split(next(), ',')) { auto p = split(v, '='); auto q = split(p[1], ':'); targets.push_back({p[0], std::stod(q[0]), std::stod(q[1])}); }
+        else if (a == "--robust") robust = atof(argv[++i]);   // also run at speed*(1 -+ robust); cost = worst
+        else if (a == "--vars") for (auto& v : split(next(), ',')) {
+            auto p = split(v, ':'); Var var{p[0], std::stod(p[1]), std::stod(p[2])};
+            auto dot = var.key.find('.');
+            if (dot != std::string::npos && std::isdigit((unsigned char)var.key[0])) { var.skill = std::stoi(var.key.substr(0, dot)); var.key = var.key.substr(dot + 1); }
+            vars.push_back(var);
+        }
+        else if (a == "--targets") for (auto& v : split(next(), ',')) {
+            auto p = split(v, '='); auto q = split(p[1], ':'); Target tg{p[0], std::stod(q[0]), std::stod(q[1])};
+            auto dot = tg.field.find('.');
+            if (dot != std::string::npos && std::isdigit((unsigned char)tg.field[0])) { tg.skill = std::stoi(tg.field.substr(0, dot)); tg.field = tg.field.substr(dot + 1); }
+            targets.push_back(tg);
+        }
         else if (a == "--set") { auto s = next(); auto dot = s.find('.'); auto eq = s.find('=');
             sets.push_back({std::stoi(s.substr(0, dot)), {s.substr(dot + 1, eq - dot - 1), std::stod(s.substr(eq + 1))}}); }
     }
     if (vskill < 0) vskill = skill;
+    for (auto& v : vars) if (v.skill < 0) v.skill = vskill;
     base.resize(pass.size() + 1);
     for (auto& s : sets) base[s.first][s.second.first] = s.second.second;
     Body body;
-    auto eval = [&](const std::vector<double>& x, SkillReport* out = nullptr, std::string* why = nullptr) {
+    auto eval1 = [&](const std::vector<double>& x, double speed, SkillReport* out = nullptr, std::string* why = nullptr, std::vector<SkillReport>* all = nullptr) {
         auto prm = base;
-        for (size_t k = 0; k < vars.size(); ++k) prm[vskill][vars[k].key] = x[k];
+        for (size_t k = 0; k < vars.size(); ++k) prm[vars[k].skill][vars[k].key] = x[k];
         Simulator sim(body);
         PassController pc(sim, pass, prm);
         pc.adaptive = false;  // tune the nominal technique itself
@@ -83,7 +98,7 @@ int main(int argc, char** argv) {
             return 1e4 + prog;
         }
         double c = 0;
-        for (auto& t : targets) { double d = (field(R[skill], t.field) - t.val) / t.tol; c += d * d; }
+        for (auto& t : targets) { double d = (field(R[t.skill < 0 ? skill : t.skill], t.field) - t.val) / t.tol; c += d * d; }
         if (skill + 1 >= (int)pass.size() || pass[skill + 1] == SkillId::Landing) {
             if (pc.crashed()) c += 50 + 20 * std::max(0.0, 1.5 - (sim.time() - R.back().tStart));  // landing failed (less if it held longer)
             else if (!R.back().stuck) c += 10 + 20 * std::fabs(R.back().comOverFeet);
@@ -93,7 +108,15 @@ int main(int argc, char** argv) {
         // allow up to 1.3 (eccentric moments exceed isometric strength by ~40%)
         if (sr > 1.3) c += 100 * (sr - 1.3) * (sr - 1.3) + 5 * (sr - 1.3);
         if (out) *out = R[skill];
+        if (all) *all = R;
         if (why) *why = pc.crashed() ? pc.crashReason() : "ok";
+        return c;
+    };
+    // robust: the technique must also work when the run-up is a little faster
+    // or slower (the live game has no look-ahead to absorb such differences)
+    auto eval = [&](const std::vector<double>& x, SkillReport* out = nullptr, std::string* why = nullptr, std::vector<SkillReport>* all = nullptr) {
+        double c = eval1(x, speed, out, why, all);
+        if (robust > 0) for (double f : {-1.0, 1.0}) c = std::max(c, eval1(x, speed * (1 + f * robust)));
         return c;
     };
     const size_t D = vars.size();
@@ -101,7 +124,15 @@ int main(int argc, char** argv) {
     std::vector<std::vector<double>> samples(N, std::vector<double>(D));
     for (auto& s : samples) for (size_t k = 0; k < D; ++k) s[k] = std::uniform_real_distribution<double>(vars[k].lo, vars[k].hi)(rng);
     // include the current defaults as sample 0
-    { auto d = defaultParams(pass[vskill]); for (size_t k = 0; k < D; ++k) samples[0][k] = std::clamp(base[vskill].count(vars[k].key) ? base[vskill][vars[k].key] : d[vars[k].key], vars[k].lo, vars[k].hi); }
+    {
+        // the technique the pass uses now (defaults + "<prev>__<skill>" entries)
+        Simulator s0(body); PassController p0(s0, pass, base);
+        for (size_t k = 0; k < D; ++k) {
+            auto& pp = p0.params()[vars[k].skill];
+            auto it = pp.find(vars[k].key);
+            samples[0][k] = std::clamp(it != pp.end() ? it->second : 0.5 * (vars[k].lo + vars[k].hi), vars[k].lo, vars[k].hi);
+        }
+    }
     std::vector<double> cost(N);
     std::atomic<int> idx{0};
     std::vector<std::thread> th;
@@ -124,10 +155,15 @@ int main(int argc, char** argv) {
         if (bi >= 0) x = nb[bi]; else for (auto& s : step) s *= 0.5;
     }
     SkillReport r; std::string why;
-    fx = eval(x, &r, &why);
+    std::vector<SkillReport> allR;
+    fx = eval(x, &r, &why, &allR);
     printf("final cost %.4f (%s)\n", fx, why.c_str());
-    for (size_t k = 0; k < D; ++k) printf("  {\"%s\", %.4f},\n", vars[k].key.c_str(), x[k]);
-    for (auto& t : targets) printf("  %s = %.3f (target %.3f +- %.3f)\n", t.field.c_str(), field(r, t.field), t.val, t.tol);
+    for (size_t k = 0; k < D; ++k) printf("  %d {\"%s\", %.4f},\n", vars[k].skill, vars[k].key.c_str(), x[k]);
+    for (auto& t : targets) {
+        const auto& rr = t.skill < 0 || t.skill >= (int)allR.size() ? r : allR[t.skill];
+        printf("  %s%s = %.3f (target %.3f +- %.3f)\n", t.skill < 0 ? "" : (std::to_string(t.skill) + ".").c_str(), t.field.c_str(), field(rr, t.field), t.val, t.tol);
+    }
+    printf("  feet-off lean %.2f v (%.2f %.2f) | hands lean %.2f com %.2f\n", r.leanFeetOff, r.vFeetOff.x, r.vFeetOff.z, r.leanHands, r.comHands);
     printf("  strength %.2f (%s)\n", r.strengthRatio, segName(r.worstJoint));
     printf("  gap %.3f vx %.2f vz %.2f Ly %.1f tc %.3f grf %.0f flight %.3f somer %.2f twist %.2f trunk %.1f\n", r.preHandFlight, r.vTakeoff.x, r.vTakeoff.z,
            r.LTakeoff.y, r.contactTime, r.peakGrf, r.flightTime, r.somersault, r.twist, r.trunkAngleLand);
