@@ -114,6 +114,10 @@ public:
     void placeOnGround(double comX, const Quat& q, const Vec3& vcom, const Vec3& omegaRoot);
 
     void step(double dt);
+    // Kinematic step: the root (pelvis origin position/velocity, orientation,
+    // angular velocity) is set from outside, joints from the motor program;
+    // contacts are updated (forces reported) but do not move the body.
+    void stepKinematic(double dt, const Vec3& p0, const Vec3& v0, const Quat& q, const Vec3& w0);
     Kinematics kinematics() const;
 
     // Extra external torque (world) on the pelvis, e.g. hand-support yaw torque
@@ -154,6 +158,7 @@ private:
     void contactForces(const Kinematics& k, double sMat, std::vector<Vec3>& F) const;
     void footSolve(const Kinematics& k, double sMat, std::vector<double>& f, double& sDep, double& vFloor) const;
     void refresh();                 // recompute s_ from x_
+    void contactBookkeeping();      // contact anchors/forces at x_, then refresh
     Pose currentPose(const XState& x, Pose* rates, bool withPrescribedRates) const;
 
     const Body& body_;

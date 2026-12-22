@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "tumble/clip.hpp"
 #include "tumble/loads.hpp"
 #include "tumble/sim.hpp"
 
@@ -34,6 +35,9 @@ struct SkillReport {
     double contactTime = 0;      // final takeoff contact duration
     double preHandFlight = 0;    // handsprings: flight from feet takeoff to hand contact
     double tFeetOff = 0;
+    double legFeetOff = 0;       // hip->ankle line from vertical when the feet leave (deg, + = feet ahead in +x)
+    double hipFeetOff = 0;       // hip flexion when the feet leave (deg, 0 = straight, - = arched)
+    double hipLand = 0;          // hip flexion at landing (deg)
     double leanFeetOff = 0;      // pelvis lean when the feet leave (rad, as leanLand)
     Vec3 vFeetOff;               // COM velocity when the feet leave
     double leanHands = 0;        // handsprings: pelvis lean at hand contact
@@ -124,6 +128,10 @@ public:
     // Compute the nominal contacts of every transition up front (they are
     // otherwise computed on first use, ~0.5-1 s each). Thread-safe.
     static void warmGuides();
+    // Reference clip for a skill (nullptr clears): its joint-angle curves are
+    // followed in every element of that skill (feet contact, air, hands, air),
+    // contact in real time, air stretched to the predicted flight time.
+    static void setClip(SkillId s, std::shared_ptr<Clip> c);
     // Tuning: override tuned techniques ("<prev>__<skill>" -> keys) for
     // passes run on this thread; guide references are re-recorded with them.
     static void setTechniqueOverrides(const std::map<std::string, Params>& o);
@@ -200,6 +208,34 @@ private:
     std::string crashReason_;
     double peakGrf_ = 0;
     double tContactStart_ = 0;
+    int clipPhase_ = -1;
+    bool legsPrescribed_ = false;            // phase of the skill's clip being followed (-1: none)
+    double tClipPhase_ = 0, clipDur_ = 1, tNextClip_ = 0;
+    void clipEnter(const char* kind, double duration);
+    // Kinematic contact (clip with root, clipKin > 0): the clip drives the
+    // whole body through the feet contact; at its end the takeoff state is set
+    // from the speed/timing rule and the somersault speed from flight rollouts.
+    bool kin_ = false, kinAir_ = false, kinDry_ = false;
+    bool guideEndOk_ = false;
+    Vec3 guideEndV_, guideEndL_;   // takeoff state the guided contact aims at
+    double kinT0_ = 0, kinTc_ = 0;
+    Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
+    Quat kinD_;
+    // foot IK in kinematic contact: loaded foot points stay where they were
+    // put down (x, y); legs solved for it each step
+    std::vector<Vec3> kinAnchor_;
+    std::vector<char> kinOn_;
+    Pose kinPrevPose_;
+    bool kinPrevOk_ = false;
+    std::vector<Vec3> footPoints(const Vec3& p0, const Quat& q, const Pose& pose) const;
+    void kinFootIK(const Vec3& p0, const Quat& q, Pose& pose);
+    Pose kinPose0_;
+    void kinStart();
+    void kinStep(double dt);
+    void kinFinish();
+    bool kinRoot(double t, Vec3& p, Quat& q, bool corr = true) const;
+    Vec3 kinClipCom(double tau, const Vec3& p, const Quat& q, Vec3* feet = nullptr) const;
+    void clipFollow(double t);
     double tLanding_ = -1;
     double tNextBalance_ = 0, tNextFlat_ = 0, tNextSpot_ = 0;
     double spotPrev_ = 0;

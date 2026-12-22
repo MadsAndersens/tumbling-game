@@ -346,7 +346,22 @@ void Simulator::step(double dt) {
         n.qce[i] += (k1.dqce[i] + 2 * k2.dqce[i] + 2 * k3.dqce[i] + k4.dqce[i]) * (dt / 6);
     }
     x_ = n;
+    contactBookkeeping();
+}
 
+void Simulator::stepKinematic(double dt, const Vec3& p0, const Vec3& v0, const Quat& q, const Vec3& w0) {
+    x_.t += dt;
+    x_.p0 = p0; x_.v0 = v0; x_.q = q.normalized(); x_.w0 = w0;
+    for (size_t i = 0; i < free_.size(); ++i) {
+        x_.qf[i] = motor_.dof(free_[i], 0, x_.t);
+        x_.qfd[i] = motor_.dofRate(free_[i], 0, x_.t);
+        x_.qce[i] = x_.qf[i];
+    }
+    contactBookkeeping();
+    refresh();
+}
+
+void Simulator::contactBookkeeping() {
     // Contact bookkeeping (anchors, sliding) at the new state.
     Kinematics k;
     kinAt(x_, true, k);
