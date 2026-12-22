@@ -267,10 +267,13 @@ layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec3 aCol;
 layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
+layout(location = 5) in vec2 aUV;
+layout(location = 6) in vec4 aTan;
 uniform mat4 uVP;
 uniform mat4 uLightVP;
 uniform float uInflate;     // push clothes out along the normal (m)
 out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec4 vLight;
+out vec2 vUV; out vec4 vTan;
 
 uniform vec4 uDQ[48];       // per bone: real part (rotation quat xyzw), dual part (translation)
 // Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
@@ -299,7 +302,8 @@ void main() {
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
     vec3 n = normalize(mix(mat3(S) * aNrm, qrot(r, aNrm), uDQMix));
     vec3 p = mix((S * vec4(aPos, 1.0)).xyz, qrot(r, aPos) + dqTrans(r, d), uDQMix) + n * uInflate;
-    vPos = p; vNrm = n; vCol = aCol;
+    vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
+    vTan = vec4(normalize(mix(mat3(S) * aTan.xyz, qrot(r, aTan.xyz), uDQMix) + 1e-6), aTan.w);
     vLight = uLightVP * vec4(p, 1.0);
     gl_Position = uVP * vec4(p, 1.0);
 }
@@ -307,27 +311,62 @@ void main() {
 
 const char* kSkinFS = R"GLSL(
 in vec3 vPos; in vec3 vNrm; in vec3 vCol; in vec4 vLight;
+in vec2 vUV; in vec4 vTan;
 uniform vec3 uBase;
 uniform float uRough;
 uniform int uKind;          // 0 skin, 1 singlet (lycra), 2 shorts, 3 hair, 4 eyes
 uniform vec3 uFogCol;
+// glTF textures; a flag is 0 when the file has none and the factors are used
+uniform sampler2D uTexBase, uTexNormal, uTexORM;
+uniform int uHasBase, uHasNormal, uHasORM;
+uniform float uNormalScale, uAOStrength, uAlphaCutoff;
 out vec4 fragColor;
 void main() {
-    vec3 N = normalize(vNrm);
-    if (!gl_FrontFacing) N = -N;
-    vec3 albedo = uBase * vCol;
+    vec3 Ng = normalize(vNrm);
+    if (!gl_FrontFacing) Ng = -Ng;
+    vec4 tb = uHasBase != 0 ? texture(uTexBase, vUV) : vec4(1.0);
+    if (uAlphaCutoff >= 0.0 && tb.a < uAlphaCutoff) discard;      // hairline (alphaMode MASK)
+    vec3 N = Ng;
+    if (uHasNormal != 0) {
+        vec3 T = normalize(vTan.xyz - Ng * dot(Ng, vTan.xyz));
+        vec3 B = (gl_FrontFacing ? 1.0 : -1.0) * vTan.w * cross(Ng, T);
+        vec3 tn = texture(uTexNormal, vUV).xyz * 2.0 - 1.0;
+        tn.xy *= uNormalScale;
+        N = normalize(T * tn.x + B * tn.y + Ng * max(tn.z, 1e-3));
+    }
+    vec3 albedo = uBase * (uHasBase != 0 ? tb.rgb : vCol);
+    float rough = uRough, ao = 1.0;
+    if (uHasORM != 0) {
+        vec3 orm = texture(uTexORM, vUV).rgb;
+        rough = clamp(uRough * orm.g, 0.05, 1.0);
+        ao = mix(1.0, orm.r, uAOStrength);
+    }
     float wrap = 0.0, sheen = 0.0, f0 = 0.04;
     vec3 sss = vec3(0.0);
-    if (uKind == 0) { wrap = 0.45; sss = vec3(1.0, 0.45, 0.30); f0 = 0.028; }
+    float thin = 0.0;
+    if (uKind == 0) {
+        // skin: wrapped diffuse tinted red where light scatters under the skin;
+        // the body texture's alpha says how thin it is (ears, nose, fingers)
+        thin = uHasBase != 0 ? tb.a : 0.5;
+        wrap = 0.35 + 0.3 * thin; sss = vec3(1.0, 0.42, 0.28) * (0.6 + 0.4 * thin); f0 = 0.028;
+    }
     else if (uKind == 1) { wrap = 0.15; sheen = 0.6; f0 = 0.05; }
     else if (uKind == 2) { wrap = 0.2; sheen = 0.5; }
     else if (uKind == 3) {
-        wrap = 0.3; sheen = 0.2;
-        albedo *= 0.85 + 0.3 * fbm(vec2(vPos.z * 300.0, (vPos.x + vPos.y) * 40.0));
+        wrap = 0.3; sheen = 0.25;
+        if (uHasBase == 0) albedo *= 0.85 + 0.3 * fbm(vec2(vPos.z * 300.0, (vPos.x + vPos.y) * 40.0));
     }
-    float sh = shadowAt(vLight, N);
-    float ao = 0.85 + 0.15 * clamp(N.z * 0.5 + 0.5, 0.0, 1.0);   // a little sky occlusion under the body
-    vec3 col = shade(vPos, N, albedo, uRough, f0, wrap, sss, sh, ao, sheen);
+    else if (uKind == 4) { f0 = 0.06; rough = min(rough, 0.15); }   // wet cornea
+    float sh = shadowAt(vLight, Ng);
+    ao *= 0.85 + 0.15 * clamp(N.z * 0.5 + 0.5, 0.0, 1.0);   // a little sky occlusion under the body
+    vec3 col = shade(vPos, N, albedo, rough, f0, wrap, sss, sh, ao, sheen);
+    if (uKind == 0 && thin > 0.0) {
+        // light through thin parts (ears, fingers) when lit from behind
+        vec3 V = normalize(uEye - vPos);
+        float back = pow(max(dot(V, -uKeyDir), 0.0), 3.0) * max(dot(-Ng, uKeyDir), 0.0);
+        float rimBack = pow(max(dot(V, -uRimDir), 0.0), 3.0);
+        col += (uKeyCol * back * sh + uRimCol * rimBack * 0.5) * vec3(1.0, 0.3, 0.18) * albedo * thin * thin;
+    }
     float dist = length(uEye - vPos);
     col = mix(col, uFogCol, 1.0 - exp(-dist * 0.03));
     fragColor = vec4(col, 1.0);
@@ -455,7 +494,10 @@ bool Renderer::init(std::string* err) {
         if (err) *err = e.what();
         return false;
     }
-    if (!figure_.load(FIGURE_GLB, err)) return false;
+    {
+        const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure (e.g. figure/out_next)
+        if (!figure_.load(glb ? glb : FIGURE_GLB, err)) return false;
+    }
     bind_ = tumble_figure::bindFrames(body_);
     shadow_ = makeShadowTarget(2048);
     glGenVertexArrays(1, &fsVao_);
@@ -726,6 +768,21 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         setV3(skinProg_, "uBase", part.base);
         setF(skinProg_, "uRough", part.roughness);
         setF(skinProg_, "uInflate", 0.f);
+        {
+            const GLuint tex[3] = {part.texBase, part.texNormal, part.texORM};
+            const char* sam[3] = {"uTexBase", "uTexNormal", "uTexORM"};
+            const char* has[3] = {"uHasBase", "uHasNormal", "uHasORM"};
+            for (int u = 0; u < 3; ++u) {
+                glActiveTexture(GL_TEXTURE4 + u);
+                glBindTexture(GL_TEXTURE_2D, tex[u]);
+                setI(skinProg_, sam[u], 4 + u);
+                setI(skinProg_, has[u], tex[u] != 0);
+            }
+            glActiveTexture(GL_TEXTURE0);
+            setF(skinProg_, "uNormalScale", part.normalScale);
+            setF(skinProg_, "uAOStrength", part.aoStrength);
+            setF(skinProg_, "uAlphaCutoff", part.alphaCutoff);
+        }
         {
             static const char* env = std::getenv("TUMBLE_DQ");   // test override: "body,clothes" mix
             float mb = 1.f, mc = 1.f;   // dual quaternion skinning everywhere (TUMBLE_DQ=0,0 for linear blend)

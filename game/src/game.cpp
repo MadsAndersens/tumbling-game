@@ -86,6 +86,20 @@ void rotateSubtree(Sample& s, const Body& body, int seg, const Vec3& pivot, cons
         s.R[i] = Rd * s.R[i];
     }
 }
+// Rotation matrix -> axis, angle (angle in [0, pi]).
+void logRot(const Mat3& D, Vec3& axis, double& ang) {
+    const double tr = D.m[0][0] + D.m[1][1] + D.m[2][2];
+    ang = std::acos(std::clamp((tr - 1) * 0.5, -1.0, 1.0));
+    axis = {D.m[2][1] - D.m[1][2], D.m[0][2] - D.m[2][0], D.m[1][0] - D.m[0][1]};
+    if (ang > kPi - 1e-3) {   // near 180 deg: axis from the symmetric part
+        int k = 0;
+        for (int c = 1; c < 3; ++c) if (D.m[c][c] > D.m[k][k]) k = c;
+        double v[3];
+        for (int c = 0; c < 3; ++c) v[c] = 0.5 * (D.m[k][c] + D.m[c][k]);
+        v[k] = std::sqrt(std::max(0.0, 0.5 * (D.m[k][k] + 1)));
+        axis = {v[0], v[1], v[2]};
+    }
+}
 Mat3 axisAngle(Vec3 a, double ang) {
     const double n = norm(a);
     if (n < 1e-9 || std::fabs(ang) < 1e-9) return Mat3::identity();
@@ -95,7 +109,9 @@ Mat3 axisAngle(Vec3 a, double ang) {
 
 Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowerArms) {
     static Body body;
+    static const bool off = std::getenv("TUMBLE_NO_LIFE") != nullptr;   // test switch
     Sample s = in;
+    if (off) return s;
     // upright only: trunk axis close to vertical and hips high
     const Vec3 up = s.R[Thorax] * Vec3{0, 0, 1};
     if (up.z < 0.8 || s.o[Pelvis].z < 0.7) return s;
@@ -114,19 +130,24 @@ Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowe
     const double turn = 0.05 * std::sin(2 * kPi * 0.07 * tSince + 1.0);
     rotateSubtree(s, body, Head, s.o[Head], axisAngle(s.R[Thorax] * Vec3{0, 0, 1}, turn) * axisAngle(lat, nod));
     if (lowerArms) {
-        // after the salute the arms come down to the sides
+        // after the salute the arms come down to the sides: each arm segment's
+        // rotation relative to its parent is slerped to the standing pose's, so
+        // the arm ends untwisted (a world-space swing leaves it rolled 180 deg)
+        static const Sample stand = standingSample(0);
         const double u = std::clamp((tSince - 1.2) / 0.9, 0.0, 1.0);
         const double e = u * u * (3 - 2 * u);
-        const Vec3 down = s.R[Thorax] * Vec3{0, 0, -1};
-        for (int arm : {UpperArmL, UpperArmR}) {
-            const Vec3 a = s.R[arm] * Vec3{0, 0, -1};   // upper arm long axis (distal)
-            const Vec3 axis = cross(a, down);
-            const double ang = std::acos(std::clamp(dot(a, down), -1.0, 1.0));
-            if (ang < 0.05) continue;
-            rotateSubtree(s, body, arm, s.o[arm], axisAngle(axis, ang * e));
-            // elbows soften on the way down
-            rotateSubtree(s, body, arm + 1, s.o[arm + 1], axisAngle(s.R[arm + 1] * Vec3{0, 1, 0}, -0.25 * std::sin(kPi * e)));
-        }
+        const auto& segs = body.segments();
+        for (int arm : {UpperArmL, UpperArmR})
+            for (int i : {arm, arm + 1, arm + 2}) {
+                const int par = segs[i].parent;
+                const Mat3 cur = s.R[par].transpose() * s.R[i];
+                const Mat3 tgt = stand.R[par].transpose() * stand.R[i];
+                const Mat3 D = cur.transpose() * tgt;
+                Vec3 axis; double ang;
+                logRot(D, axis, ang);
+                const Mat3 Rw = s.R[par] * (cur * axisAngle(axis, ang * e));
+                rotateSubtree(s, body, i, s.o[i], Rw * s.R[i].transpose());
+            }
     }
     return s;
 }

@@ -1,6 +1,9 @@
 #include "figure_mesh.hpp"
 #include <cgltf.h>
+#include <stb_image.h>
+#include <algorithm>
 #include <cstdio>
+#include <map>
 
 namespace {
 template <typename T>
@@ -18,6 +21,42 @@ std::vector<T> readAccessor(const cgltf_accessor* a, int comps) {
     }
     return out;
 }
+// Decode an embedded (or external) glTF image into a mipmapped GL texture.
+GLuint loadTexture(const cgltf_texture_view& view, bool srgb, const std::string& glbPath,
+                   std::map<const cgltf_image*, GLuint>& cache, std::map<const cgltf_image*, GLuint>& cacheSrgb) {
+    if (!view.texture || !view.texture->image) return 0;
+    const cgltf_image* img = view.texture->image;
+    auto& c = srgb ? cacheSrgb : cache;
+    if (auto it = c.find(img); it != c.end()) return it->second;
+    int w = 0, h = 0, n = 0;
+    unsigned char* px = nullptr;
+    if (img->buffer_view) {
+        const auto* bv = img->buffer_view;
+        const auto* bytes = static_cast<const unsigned char*>(bv->buffer->data) + bv->offset;
+        px = stbi_load_from_memory(bytes, (int)bv->size, &w, &h, &n, 4);
+    } else if (img->uri) {
+        const std::string dir = glbPath.substr(0, glbPath.find_last_of('/') + 1);
+        px = stbi_load((dir + img->uri).c_str(), &w, &h, &n, 4);
+    }
+    if (!px) { std::fprintf(stderr, "figure: cannot decode texture %s\n", img->name ? img->name : "?"); return 0; }
+    GLuint t = 0;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    stbi_image_free(px);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    float aniso = 0;
+    glGetFloatv(0x84FF /*GL_MAX_TEXTURE_MAX_ANISOTROPY*/, &aniso);
+    if (aniso > 1) glTexParameterf(GL_TEXTURE_2D, 0x84FE /*GL_TEXTURE_MAX_ANISOTROPY*/, std::min(aniso, 8.f));
+    glGetError();   // anisotropy is optional
+    c[img] = t;
+    return t;
+}
 }  // namespace
 
 bool FigureMesh::load(const std::string& path, std::string* err) {
@@ -29,13 +68,15 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
         if (data) cgltf_free(data);
         return false;
     }
+    std::map<const cgltf_image*, GLuint> texCache, texCacheSrgb;
     lo = {1e9f, 1e9f, 1e9f};
     hi = {-1e9f, -1e9f, -1e9f};
     for (cgltf_size mi = 0; mi < data->meshes_count; ++mi) {
         const cgltf_mesh& mesh = data->meshes[mi];
         for (cgltf_size pi = 0; pi < mesh.primitives_count; ++pi) {
             const cgltf_primitive& prim = mesh.primitives[pi];
-            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *col = nullptr, *jnt = nullptr, *wgt = nullptr;
+            const cgltf_accessor *pos = nullptr, *nrm = nullptr, *col = nullptr, *jnt = nullptr, *wgt = nullptr,
+                                 *uv = nullptr, *tan = nullptr;
             for (cgltf_size k = 0; k < prim.attributes_count; ++k) {
                 const auto& at = prim.attributes[k];
                 if (at.type == cgltf_attribute_type_position) pos = at.data;
@@ -43,6 +84,8 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
                 else if (at.type == cgltf_attribute_type_color) col = at.data;
                 else if (at.type == cgltf_attribute_type_joints) jnt = at.data;
                 else if (at.type == cgltf_attribute_type_weights) wgt = at.data;
+                else if (at.type == cgltf_attribute_type_texcoord && at.index == 0) uv = at.data;
+                else if (at.type == cgltf_attribute_type_tangent) tan = at.data;
             }
             if (!pos || !nrm || !jnt || !wgt || !prim.indices) continue;
             FigurePart part;
@@ -52,6 +95,17 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
                 part.base = {pbr.base_color_factor[0], pbr.base_color_factor[1], pbr.base_color_factor[2]};
                 part.roughness = pbr.roughness_factor;
                 part.doubleSided = prim.material->double_sided;
+                const auto* m = prim.material;
+                if (uv) {
+                    part.texBase = loadTexture(pbr.base_color_texture, true, path, texCache, texCacheSrgb);
+                    part.texNormal = loadTexture(m->normal_texture, false, path, texCache, texCacheSrgb);
+                    part.texORM = loadTexture(pbr.metallic_roughness_texture.texture ? pbr.metallic_roughness_texture
+                                                                                      : m->occlusion_texture,
+                                              false, path, texCache, texCacheSrgb);
+                    if (m->normal_texture.texture) part.normalScale = m->normal_texture.scale;
+                    if (m->occlusion_texture.texture) part.aoStrength = m->occlusion_texture.scale;
+                }
+                if (m->alpha_mode == cgltf_alpha_mode_mask) part.alphaCutoff = m->alpha_cutoff;
             }
             auto P = readAccessor<float>(pos, 3);
             auto N = readAccessor<float>(nrm, 3);
@@ -64,6 +118,19 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
                     const float y = (*A)[i + 1], z = (*A)[i + 2];
                     (*A)[i + 1] = -z; (*A)[i + 2] = y;
                 }
+            std::vector<float> UV = uv ? readAccessor<float>(uv, 2) : std::vector<float>(pos->count * 2, 0.f);
+            std::vector<float> T;
+            if (tan) {
+                T = readAccessor<float>(tan, 4);   // w = handedness; the axis swap is a rotation, so w stays
+                for (size_t i = 0; i + 3 < T.size(); i += 4) {
+                    const float y = T[i + 1], z = T[i + 2];
+                    T[i + 1] = -z; T[i + 2] = y;
+                }
+                part.hasTangents = true;
+            } else {
+                T.assign(pos->count * 4, 0.f);
+                part.texNormal = 0;   // a normal map needs tangents
+            }
             std::vector<float> C;
             if (col) {
                 const int nc = cgltf_num_components(col->type);
@@ -84,10 +151,10 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
 
             glGenVertexArrays(1, &part.vao);
             glBindVertexArray(part.vao);
-            glGenBuffers(5, part.vbo);
-            const std::vector<float>* src[5] = {&P, &N, &C, &J, &W};
-            const int comps[5] = {3, 3, 3, 4, 4};
-            for (int b = 0; b < 5; ++b) {
+            glGenBuffers(7, part.vbo);
+            const std::vector<float>* src[7] = {&P, &N, &C, &J, &W, &UV, &T};
+            const int comps[7] = {3, 3, 3, 4, 4, 2, 4};
+            for (int b = 0; b < 7; ++b) {
                 glBindBuffer(GL_ARRAY_BUFFER, part.vbo[b]);
                 glBufferData(GL_ARRAY_BUFFER, src[b]->size() * sizeof(float), src[b]->data(), GL_STATIC_DRAW);
                 glEnableVertexAttribArray(b);
