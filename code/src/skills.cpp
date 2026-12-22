@@ -346,7 +346,6 @@ static thread_local double tlRefRoMotion = 1.0;
 std::string PassController::guideKey(int idx) const {
     const SkillId c = pass_[idx];
     std::string k = idx > 0 ? std::string(skillName(pass_[idx - 1])) : std::string("start");
-    if (!params_.empty() && params_[0].count("roMotion") && params_[0].at("roMotion") <= 0) k = "ro0:" + k;
     k += "__" + std::string(skillName(c));
     if (idx + 1 < (int)pass_.size() && hasPrevKeys(c, pass_[idx + 1])) k += "|" + std::string(skillName(pass_[idx + 1]));
     return k;
@@ -366,7 +365,9 @@ struct GuideBuilder {
         Body body;
         Simulator sim(body);
         struct RoSave { double v; ~RoSave() { tlRefRoMotion = v; } } roSave{tlRefRoMotion};
-        tlRefRoMotion = (!pc.params_.empty() && pc.params_[0].count("roMotion")) ? pc.params_[0].at("roMotion") : 1.0;
+        // (the references stay the ones the techniques were tuned with: old
+        // simulated round-off; the traced one enters through clip mode)
+        tlRefRoMotion = 0.0;
         PassController r(sim, ref);
         r.adaptive = false;
         r.autopilot = true;
@@ -1441,6 +1442,9 @@ void PassController::onTakeoff() {
             reach[Thoracic][0] += pd("reachArch", 0.0);
             reach[Neck][0] = std::min(reach[Neck][0], -0.4 + pd("reachArch", 0.0));
             setBoth(reach, WristL, WristR, {wristSupport(), 0, 0});  // hands flat on the floor
+            // forearm turn as the hand support was tuned with (0; the
+            // forearm-turn joint came later, 2026-12-22)
+            reach[ElbowL].z = pd("supportForearm", 0.0); reach[ElbowR].z = pd("supportForearm", 0.0);
             m.moveTo(reach, t, 0.08);
             phase_ = Phase::Flight1;
             return;
@@ -1544,6 +1548,7 @@ Vec3 PassController::steerTorque(const Kinematics& k, const std::vector<Vec3>& F
 }
 
 void PassController::onHandTouchdown() {
+    kinAir_ = false;
     clipEnter("hands", 0);
     traceEvent(*sim_, "hands-down", skillName(id()), inRollout_);
     if (adaptive && autopilot && !inRollout_ && !(guided && pass_[0] == SkillId::RoundOff)) adaptContact(true);
@@ -2147,7 +2152,7 @@ void PassController::step(double dt) {
             break;
         case Phase::Flight1:
             if (hands) onHandTouchdown();
-            else if (feet) {
+            else if (feet && !(kinAir_ && t - reports_.back().tFeetOff < 0.03)) {
                 crashed_ = true; crashReason_ = "landed on feet without hand support"; finished_ = true;
             }
             break;
