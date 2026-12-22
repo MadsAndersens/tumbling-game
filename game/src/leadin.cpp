@@ -361,7 +361,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 Pose p = standingPose();
                 // piston arm drive from the shoulder: hand to chin height in
                 // front, past the hip behind; elbow ~90 deg, a bit more in front
-                const double asw = std::min(0.95, 0.2 + 0.14 * v), mean = 0.02 + 0.02 * v;
+                const double asw = std::min(0.95, 0.2 + 0.14 * v), mean = -0.06 - 0.01 * v;
                 const double e0 = std::clamp(0.5 + 0.2 * v, 0.5, 1.3);
                 const double sl = mean - asw * std::cos(psi), sr = mean + asw * std::cos(psi);
                 Pose r = p;

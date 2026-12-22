@@ -1,5 +1,6 @@
 // Renderer: gym hall, rod floor track, landing mat, skinned gymnast, lighting.
 #pragma once
+#include <cstdlib>
 #include <string>
 #include <vector>
 #include "figure_mesh.hpp"
@@ -43,6 +44,7 @@ private:
     struct Piece { gfx::Mesh mesh; int material; float roughness; };
     std::vector<Piece> env_;
     GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, postProg_ = 0, skyProg_ = 0;
+    float ambFig_ = std::getenv("TUMBLE_AMB") ? float(std::atof(std::getenv("TUMBLE_AMB"))) : 0.8f;   // figure ambient scale
     gfx::Target hdr_, resolve_, shadow_;
     GLuint fsVao_ = 0;
     int w_ = 0, h_ = 0;

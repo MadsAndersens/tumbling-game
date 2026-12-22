@@ -20,6 +20,7 @@ uniform vec3 uFillCol;
 uniform vec3 uRimDir;
 uniform vec3 uRimCol;
 uniform vec3 uSkyCol;
+uniform float uAmbScale;   // figure: less flat ambient so form and muscle read
 uniform vec3 uGroundCol;
 uniform sampler2DShadow uShadow;
 uniform vec4 uOcc[16];  // occluder spheres (centre, radius) for contact AO on the environment
@@ -94,7 +95,7 @@ vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 
     // hemisphere ambient + glossy environment
     float up = N.z * 0.5 + 0.5;
     vec3 amb = mix(uGroundCol, uSkyCol, up);
-    col += albedo * amb * ao;
+    col += albedo * amb * ao * uAmbScale;
     vec3 R = reflect(-V, N);
     vec3 env = mix(uGroundCol, uSkyCol, clamp(R.z * 0.5 + 0.5, 0.0, 1.0));
     float Fr = f0 + (max(1.0 - rough, f0) - f0) * pow(1.0 - NoV, 5.0);
@@ -348,7 +349,7 @@ void main() {
         // skin: wrapped diffuse tinted red where light scatters under the skin;
         // the body texture's alpha says how thin it is (ears, nose, fingers)
         thin = uHasBase != 0 ? tb.a : 0.5;
-        wrap = 0.35 + 0.3 * thin; sss = vec3(1.0, 0.42, 0.28) * (0.6 + 0.4 * thin); f0 = 0.028;
+        wrap = 0.18 + 0.3 * thin; sss = vec3(1.0, 0.42, 0.28) * (0.5 + 0.5 * thin); f0 = 0.028;
     }
     else if (uKind == 1) { wrap = 0.15; sheen = 0.6; f0 = 0.05; }
     else if (uKind == 2) { wrap = 0.2; sheen = 0.5; }
@@ -429,8 +430,18 @@ uniform vec2 uNearFar;
 uniform float uMaxCoc;      // px
 out vec4 fragColor;
 float linDepth(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNearFar.x * uNearFar.y / (uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x)); }
+// The depth is one MSAA sample but the colour is resolved, so a silhouette
+// pixel carries body colour with background depth. Taking the nearest depth
+// of the pixel and its neighbours keeps those pixels sharp and out of the
+// background blur (otherwise they smear into a bright halo round the body).
 float coc(vec2 uv) {
-    float z = linDepth(texture(uDepth, uv).r);
+    vec2 px = 1.0 / vec2(textureSize(uDepth, 0));
+    float d = texture(uDepth, uv).r;
+    d = min(d, texture(uDepth, uv + vec2(px.x, 0)).r);
+    d = min(d, texture(uDepth, uv - vec2(px.x, 0)).r);
+    d = min(d, texture(uDepth, uv + vec2(0, px.y)).r);
+    d = min(d, texture(uDepth, uv - vec2(0, px.y)).r);
+    float z = linDepth(d);
     return clamp(abs(z - uFocus) / z * 2.2, 0.0, 1.0) * uMaxCoc;
 }
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -618,12 +629,17 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setM4(p, "uLightVP", lightVP);
     setV3(p, "uEye", c.eye);
     setV3(p, "uKeyDir", kKeyDir);
-    setV3(p, "uKeyCol", V3{3.4f, 3.25f, 3.0f});
+    {
+        static const char* kf = std::getenv("TUMBLE_KEYFIG");   // test: figure key light scale
+        const float k = p == skinProg_ ? (kf ? float(std::atof(kf)) : 0.7f) : 1.f;
+        setV3(p, "uKeyCol", V3{3.4f * k, 3.25f * k, 3.0f * k});
+    }
     setV3(p, "uFillDir", normalize(V3{-0.3f, 1.0f, 0.3f}));
     setV3(p, "uFillCol", V3{0.55f, 0.57f, 0.62f});
     setV3(p, "uRimDir", normalize(V3{0.2f, -1.0f, 0.6f}));
     setV3(p, "uRimCol", V3{1.7f, 1.75f, 1.9f});
     setV3(p, "uSkyCol", V3{0.34f, 0.35f, 0.38f});
+    setF(p, "uAmbScale", p == skinProg_ ? ambFig_ : 1.f);
     setV3(p, "uGroundCol", V3{0.10f, 0.11f, 0.15f});
     setV3(p, "uFogCol", V3{0.09f, 0.095f, 0.11f});
     glActiveTexture(GL_TEXTURE0);
@@ -779,7 +795,8 @@ void Renderer::draw(const Sample& s, const Camera& c) {
                 setI(skinProg_, has[u], tex[u] != 0);
             }
             glActiveTexture(GL_TEXTURE0);
-            setF(skinProg_, "uNormalScale", part.normalScale);
+            static const char* ns = std::getenv("TUMBLE_NMAP_SCALE");   // test: scale normal maps
+            setF(skinProg_, "uNormalScale", part.normalScale * (ns ? float(std::atof(ns)) : 1.f));
             setF(skinProg_, "uAOStrength", part.aoStrength);
             setF(skinProg_, "uAlphaCutoff", part.alphaCutoff);
         }
@@ -812,7 +829,8 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     setF(postProg_, "uFocus", length(toV3(s.com) - c.eye));
     glUniform2f(glGetUniformLocation(postProg_, "uNearFar"), 0.1f, 200.f);
     setF(postProg_, "uMaxCoc", std::getenv("NO_DOF") ? 0.f : h_ / 110.f);
-    setF(postProg_, "uExposure", 1.0f);
+    static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.9f;
+    setF(postProg_, "uExposure", expo);
     glBindVertexArray(fsVao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

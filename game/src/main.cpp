@@ -78,7 +78,6 @@ struct CameraRig {
     gfx::V3 focus{0, 0, 1.1f};
     bool init = false;
     float matEnd = 6.4f;              // far end of the landing mat (x)
-    float fovJ = -1;                  // judges view: smoothed zoom
     static constexpr int kModes = 5;
     const char* name() const {
         static const char* n[] = {"Broadcast", "Three-quarter", "Low", "Down the track", "Judges (behind the mat)"};
@@ -88,7 +87,7 @@ struct CameraRig {
         const gfx::V3 com{float(s.com.x), float(s.com.y), float(s.com.z)};
         // Follow the athlete smoothly; vertical framing follows the COM only partly.
         const gfx::V3 target{com.x + 0.3f, 0.f, 0.75f + 0.45f * std::max(com.z, 0.6f)};
-        if (!init) { focus = target; fovJ = -1; init = true; }
+        if (!init) { focus = target; init = true; }
         // horizontal follow is quick; vertical is slow so the camera doesn't
         // nod down at every landing (QA v4 #9)
         const float a = 1.f - std::exp(-float(dt) * 4.0f);
@@ -102,14 +101,12 @@ struct CameraRig {
             case 1: c.eye = {focus.x + 5.2f, 4.6f, 2.1f}; c.at = {focus.x - 0.3f, 0, focus.z}; c.fovy = 0.62f; break;
             case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = 0.75f; break;
             case 3: c.eye = {focus.x - 8.5f, 1.3f, 2.3f}; c.at = {focus.x + 0.5f, 0, focus.z}; c.fovy = 0.5f; break;
-            default: {  // end-on judging view from behind the landing mat: fixed tripod,
-                        // fixed height of aim, slow zoom in as the athlete comes closer
-                c.eye = {matEnd + 5.0f, 0.0f, 1.5f};
-                c.at = {focus.x, 0, 1.15f};
-                const float want = std::max(0.25f, std::min(0.6f, 2.0f * std::atan(2.1f / std::max(1.f, c.eye.x - focus.x))));
-                if (fovJ < 0) fovJ = want;
-                fovJ += (want - fovJ) * (1.f - std::exp(-float(dt) * 0.6f));
-                c.fovy = fovJ;
+            default: {  // end-on judging view from behind the landing mat: a fixed
+                        // tripod (no pan, tilt or zoom), framing the last part of the
+                        // track and the mat (QA v5)
+                c.eye = {matEnd + 5.0f, 0.0f, 1.6f};
+                c.at = {matEnd - 7.0f, 0, 1.3f};
+                c.fovy = 0.40f;
                 break;
             }
         }
