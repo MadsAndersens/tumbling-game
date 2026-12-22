@@ -13,17 +13,18 @@ MotorProgram::MotorProgram(const Pose& initial, double t0) : dofs_(kNumSeg * 3) 
 
 void MotorProgram::eval(const Seg& s, double t, double& q, double& v) {
     if (s.T < 0) { q = s.q0 + s.v0 * (t - s.t0); v = s.v0; return; }   // linear (setLinear)
-    if (s.T == 0 || t >= s.t0 + s.T) { q = s.q1; v = 0; return; }
+    if (s.T == 0) { q = s.q1; v = 0; return; }
+    if (t >= s.t0 + s.T) { q = s.q1 + s.v1 * (t - s.t0 - s.T); v = s.v1; return; }   // v1 = 0: hold
     double u = (t - s.t0) / s.T;
     // Before the start: extrapolate with the start rate, so central differences
     // across a restart (free -> prescribed) see a smooth trajectory.
     if (u <= 0) { q = s.q0 + s.v0 * (t - s.t0); v = s.v0; return; }
     // Cubic Hermite: p0=q0, m0=v0*T, p1=q1, m1=0
     double u2 = u * u, u3 = u2 * u;
-    double h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2;
-    double d00 = 6 * u2 - 6 * u, d10 = 3 * u2 - 4 * u + 1, d01 = -6 * u2 + 6 * u;
-    q = h00 * s.q0 + h10 * s.v0 * s.T + h01 * s.q1;
-    v = (d00 * s.q0 + d10 * s.v0 * s.T + d01 * s.q1) / s.T;
+    double h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+    double d00 = 6 * u2 - 6 * u, d10 = 3 * u2 - 4 * u + 1, d01 = -6 * u2 + 6 * u, d11 = 3 * u2 - 2 * u;
+    q = h00 * s.q0 + h10 * s.v0 * s.T + h01 * s.q1 + h11 * s.v1 * s.T;
+    v = (d00 * s.q0 + d10 * s.v0 * s.T + d01 * s.q1 + d11 * s.v1 * s.T) / s.T;
 }
 
 const MotorProgram::Seg* MotorProgram::active(int idx, double t) const {
@@ -81,6 +82,18 @@ void MotorProgram::moveTo(const Pose& target, double t, double duration, const s
     } else {
         for (int j = 1; j < kNumSeg; ++j) for (int c = 0; c < 3; ++c) moveDof(j, c, target[j][c], t, duration);
     }
+}
+
+void MotorProgram::moveThrough(const Pose& target, const Pose& rate, double t, double duration, const std::vector<int>* joints) {
+    auto one = [&](int j, int c) {
+        auto& list = dofs_[j * 3 + c];
+        double q, v;
+        eval(*active(j * 3 + c, t), t, q, v);
+        while (list.size() > 1 && list.back().t0 > t) list.pop_back();
+        list.push_back({t, std::max(duration, 1e-4), q, v, target[j][c], rate[j][c]});
+    };
+    if (joints) { for (int j : *joints) for (int c = 0; c < 3; ++c) one(j, c); }
+    else for (int j = 1; j < kNumSeg; ++j) for (int c = 0; c < 3; ++c) one(j, c);
 }
 
 Pose MotorProgram::pose(double t) const {
