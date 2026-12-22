@@ -1215,7 +1215,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     glBindTexture(GL_TEXTURE_2D, resolve_.depth);
     setI(postProg_, "uDepth", 1);
     setF(postProg_, "uFocus", length(toV3(s.com) - c.eye));
-    glUniform2f(glGetUniformLocation(postProg_, "uNearFar"), 0.1f, 200.f);
+    glUniform2f(glGetUniformLocation(postProg_, "uNearFar"), c.znear, 200.f);
     setF(postProg_, "uMaxCoc", std::getenv("NO_DOF") ? 0.f : h_ / 110.f);
     static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.9f;
     setF(postProg_, "uExposure", expo);
