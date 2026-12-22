@@ -234,6 +234,7 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     // not planned for it.
     if (finished_ || next == SkillId::RoundOff) return false;
     if (idx <= cur_ || idx > (int)pass_.size() || pass_[idx - 1] == SkillId::Landing) return false;
+    if (idx == cur_ + 1 && pass_[idx] != next && tooLateToChoose()) return false;
     pass_.resize(idx + 1);
     params_.resize(idx + 1);
     overrides_.resize(idx + 1);
@@ -407,13 +408,22 @@ void PassController::installGuide(bool hands) {
     // reference is shifted, growing linearly over the contact, so it ends at
     // the target instead of the nominal takeoff (helps saltos the tuned
     // technique can't launch high enough; capped like the rest).
-    if (!hands && (params_[cur_].count("guideVz") || params_[cur_].count("guideLy"))) {
+    // "punch" (game: timing grade of the player's press, 1 perfect .. 0
+    // early) scales the takeoff by +-3%: better timing, a little more height
+    // and rotation; early stays safe.
+    if (!hands && (params_[cur_].count("guideVz") || params_[cur_].count("guideLy") || params_[cur_].count("guideVx") ||
+                   params_[cur_].count("punch"))) {
         auto r2 = std::make_shared<GuideRec>(*rec);
         const double T = r2->t.back();
-        const double dvz = params_[cur_].count("guideVz") ? p("guideVz") - r2->v.back().z : 0.0;
-        const double dLy = params_[cur_].count("guideLy") ? p("guideLy") - r2->L.back().y : 0.0;
+        const double pu = params_[cur_].count("punch") ? 0.06 * (std::clamp(p("punch"), 0.0, 1.0) - 0.5) : 0.0;
+        const double vzEnd = params_[cur_].count("guideVz") ? p("guideVz") : r2->v.back().z;
+        const double LyEnd = params_[cur_].count("guideLy") ? p("guideLy") : r2->L.back().y;
+        const double dvx = params_[cur_].count("guideVx") ? p("guideVx") - r2->v.back().x : 0.0;
+        const double dvz = vzEnd * (1 + pu) - r2->v.back().z;
+        const double dLy = LyEnd * (1 + pu) - r2->L.back().y;
         for (size_t i = 0; i < r2->t.size(); ++i) {
             const double a = r2->t[i] / T;
+            r2->v[i].x += dvx * a;
             r2->v[i].z += dvz * a;
             r2->L[i].y += dLy * a;
         }
@@ -424,24 +434,33 @@ void PassController::installGuide(bool hands) {
     // force: COM velocity follows the nominal contact (capped, only while
     // loaded); torque: angular momentum follows it, within what a centre of
     // pressure shift of +-cop under the contact force could give
+    // With takeoff targets the guidance aims at the end state: the gain rises
+    // as the takeoff nears (deadbeat), and past the nominal contact length it
+    // keeps pulling toward the end state.
+    const bool endpoint = !hands && (params_[cur_].count("guideVz") || params_[cur_].count("guideVx") || params_[cur_].count("guideLy"));
+    const double Tref = rec->t.back();
     sim_->guideForce = [=](const State& st, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
         Vec3 vr, Lr, v;
-        if (!sampleRec(*rec, st.t - t0, vr, Lr)) return {};
+        const double tr = st.t - t0;
+        if (!sampleRec(*rec, endpoint ? std::min(tr, Tref) : tr, vr, Lr)) return {};
         double N = 0; for (auto& f : F) N += std::max(0.0, f.z);
         if (N <= 1.0) return {};
         bodyMomentum(*body, k, v);
-        Vec3 f = (vr - v) * (mass * kv);
+        const double gain = endpoint ? std::max(kv, 1.0 / std::max(Tref - tr, 0.03)) : kv;
+        Vec3 f = (vr - v) * (mass * gain);
         const double n = norm(f);
         if (n > capF) f = f * (capF / n);
         return f;
     };
     sim_->guideTorque = [=](const State& st, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
         Vec3 vr, Lr, v;
-        if (!sampleRec(*rec, st.t - t0, vr, Lr)) return {};
+        const double tr = st.t - t0;
+        if (!sampleRec(*rec, endpoint ? std::min(tr, Tref) : tr, vr, Lr)) return {};
         double N = 0; for (auto& f : F) N += std::max(0.0, f.z);
         if (N <= 1.0) return {};
         const Vec3 L = bodyMomentum(*body, k, v);
-        Vec3 tq = (Lr - L) * kw;
+        const double gain = endpoint ? std::max(kw, 1.0 / std::max(Tref - tr, 0.03)) : kw;
+        Vec3 tq = (Lr - L) * gain;
         const double n = norm(tq), cap = N * cop;
         if (n > cap) tq = tq * (cap / n);
         return tq;
@@ -613,6 +632,7 @@ void PassController::beginSkill(int idx) {
     r.tStart = sim_->state().t;
     reports_.push_back(r);
     tucked_ = opened_ = twisting_ = unwrapped_ = false;
+    twistTarget_ = 0;
     peakGrf_ = 0;
     tContactStart_ = sim_->state().t;
     phase_ = Phase::FeetContact;
@@ -707,6 +727,7 @@ void PassController::onFeetTouchdown() {
                 // forward over the thighs
                 for (int s2 : {ShoulderL, ShoulderR}) m.moveDof(s2, 0, p("armsFwd"), t, T);
                 for (int e : {ElbowL, ElbowR}) m.moveDof(e, 0, 0.3, t, T);
+                m.moveDof(Neck, 0, 0.3, t, T);
                 m.moveDof(Lumbar, 0, 0.6 * pd("absorbSpine", 0.3), t, T);
                 m.moveDof(Thoracic, 0, 0.4 * pd("absorbSpine", 0.3), t, T);
                 for (int j : {HipL, HipR, KneeL, KneeR}) {
@@ -781,6 +802,7 @@ void PassController::onTakeoff() {
             return;
         case SkillId::Whip: {
             Pose fl = makePose(-0.5, kPi, -0.3, 0.05, 0.6);
+            fl[Neck] = {-0.5, 0, 0};   // head thrown back, looking for the floor behind
             m.moveTo(fl, t, 0.1);
             break;
         }
@@ -895,7 +917,7 @@ void PassController::onHandTouchdown() {
     for (int a : {AnkleL, AnkleR}) snap[a] = {0.4, 0, 0};
     snap[Lumbar] = {0.15, 0, 0};
     snap[Thoracic] = {0.1, 0, 0};
-    snap[Neck] = {0.0, 0, 0};
+    snap[Neck] = {0.2, 0, 0};   // head comes back in as the legs snap down
     // Handspring with feedback (autopilot): the snap starts when the hips
     // pass over the hands (COM snapX m beyond the hand midpoint in the
     // direction of travel), so a fast or slow arrival on the hands is
@@ -1087,6 +1109,7 @@ void PassController::flightUpdate() {
                 Pose snap = pass_[cur_ + 1] == SkillId::Landing
                                 ? makePose(0.1, p("landShoulder"), 0.45, p("landKnee"), 0.3)
                                 : makePose(pd("snapNextSpine", 0.2), pd("snapNextArms", 2.6), pd("snapNextHip", 0.5), pd("snapNextKnee", 0.2), 0.3);
+                snap[Neck] = {0.25, 0, 0};   // head comes back in with the snap-down
                 sim_->motor().moveTo(snap, t, p("snapTime"));
             }
             break;
@@ -1101,22 +1124,59 @@ void PassController::flightUpdate() {
             if (twists > 0 && !twisting_ && t - tPhase_ > p("twistStart")) input(Input::Twist);
             if (twists > 0 && twisting_ && !unwrapped_ && (psi_ - psiTakeoff_) > twists * 2 * kPi - p("unwrapLead") * 2 * kPi * 0.5) {
                 // unwrap before twist completes
-                auto& m = sim_->motor();
-                // open the wrap: arms forward and up (as elite tumblers do;
-                // QA A7: arms flung out sideways looked wrong), elbows straight.
-                // Arms away from the long axis stop the twist either way.
-                for (int s : {ShoulderL, ShoulderR}) {
-                    m.moveDof(s, 0, p("unwrapFlex"), t, 0.12); m.moveDof(s, 1, p("unwrapAbd"), t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12);
-                }
-                for (int e : {ElbowL, ElbowR}) m.moveDof(e, 0, 0.0, t, 0.12);
-                m.moveDof(Lumbar, 1, 0.0, t, 0.12);
-                unwrapped_ = true;
+                unwrapArms(t);
             }
             if (!opened_ && rot > p("pikeAngle")) input(Input::Open);
             break;
         }
         default: break;
     }
+}
+
+bool PassController::tooLateToChoose() const {
+    // The element before shapes its snap-down for what follows; in its last
+    // flight, with less than ~0.12 s to the touchdown, a new choice would
+    // land in a posture meant for something else (game thread: late presses
+    // crashed). Refuse it; the pass then goes on as chosen before.
+    if (phase_ != Phase::Flight) return false;
+    const auto& st = sim_->state();
+    const double g = 9.81, dz = st.com.z - 0.95;
+    const double tl = (st.vcom.z + std::sqrt(std::max(0.0, st.vcom.z * st.vcom.z + 2 * g * dz))) / g;
+    return tl < 0.12;
+}
+
+void PassController::unwrapArms(double t) {
+    // open the wrap: arms forward and up (as elite tumblers do; QA A7: arms
+    // flung out sideways looked wrong), elbows straight. Arms away from the
+    // long axis stop the twist either way.
+    auto& m = sim_->motor();
+    for (int s : {ShoulderL, ShoulderR}) {
+        m.moveDof(s, 0, pd("unwrapFlex", 1.9), t, 0.12); m.moveDof(s, 1, pd("unwrapAbd", 0.35), t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12);
+    }
+    for (int e : {ElbowL, ElbowR}) m.moveDof(e, 0, 0.0, t, 0.12);
+    m.moveDof(Lumbar, 1, 0.0, t, 0.12);
+    unwrapped_ = true;
+}
+
+void PassController::twistSnapUpdate() {
+    // Twist assist (game "Coach" level): once the player has started a twist,
+    // pick the nearest half turn the twist can still reach before the landing
+    // and unwrap the arms at the right moment for it. Only the timing of the
+    // arm action is automatic; flight stays torque-free (physics).
+    if (!twistSnap || !twisting_ || unwrapped_ || phase_ != Phase::Flight) return;
+    const auto& st = sim_->state();
+    const auto k = sim_->kinematics();
+    const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
+    const double rate = dot(k.omegaRoot, ax);                 // twist rate (rad/s)
+    // time until the COM is back at touchdown height (~1.0 m)
+    const double g = 9.81, dz = st.com.z - 1.0;
+    const double tl = (st.vcom.z + std::sqrt(std::max(0.0, st.vcom.z * st.vcom.z + 2 * g * dz))) / g;
+    const double done = std::fabs(psi_ - psiTakeoff_) / (2 * kPi);
+    // the unwrap takes ~0.15 s and roughly halves the remaining twist
+    const double reach = done + std::fabs(rate) * std::max(0.0, tl - 0.15) / (2 * kPi) + std::fabs(rate) * 0.075 / (2 * kPi);
+    twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
+    const double lead = std::fabs(rate) * 0.075 / (2 * kPi);   // twist still made during the unwrap
+    if (done >= twistTarget_ - lead || tl < 0.2) unwrapArms(st.t);
 }
 
 Frame PassController::captureFrame() const {
@@ -1257,7 +1317,7 @@ void PassController::step(double dt) {
                         for (int a : {AnkleL, AnkleR}) snap[a] = {0.4, 0, 0};
                         snap[Lumbar] = {0.15, 0, 0};
                         snap[Thoracic] = {0.1, 0, 0};
-                        snap[Neck] = {0.0, 0, 0};
+                        snap[Neck] = {0.2, 0, 0};
                         sim_->motor().moveTo(snap, t, p("snapTime"), &kLegs);
                         sim_->motor().moveTo(snap, t, p("snapTime"), &kSpine);
                     }
@@ -1277,6 +1337,7 @@ void PassController::step(double dt) {
         case Phase::Flight: {
             if (sim_->extTorque && !hands) { yawTorqueOn_ = false; }
             flightUpdate();
+            twistSnapUpdate();
             auto& r = reports_.back();
             r.peakCom = std::max(r.peakCom, sim_->state().com.z);
             if (!opened_) {
@@ -1341,6 +1402,7 @@ void PassController::applyOpen(MotorProgram& m, double t, double arms) const {
     const double hip = final ? lp.at("tdHip") : p("landHip");
     const double knee = final ? lp.at("tdKnee") : p("landKnee");
     Pose land = makePose(0.15, arms >= 0 ? arms : p("landShoulder"), hip, knee, 0.3);
+    land[Neck] = {final ? 0.3 : 0.1, 0, 0};   // head comes forward, eyes find the landing
     const double dur = params_[cur_].count("openTime") ? p("openTime") : 0.14;
     m.moveTo(land, t, dur);
     if (twisting_) {
@@ -1664,6 +1726,7 @@ void PassController::landingBalance() {
         // Stand up and present (arms up), as athletes do after sticking.
         // [GUESS timing; competition video shows ~0.5-0.8 s from touchdown]
         standing_ = true;
+        reports_.back().standAt = t - tLanding_;
         Pose up = makePose(0.0, 2.9, 0.05, 0.05, 0.0, 0.0, 0.25);
         m.moveTo(up, t, p("standTime"));
         return;

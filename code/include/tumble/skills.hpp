@@ -64,6 +64,7 @@ struct SkillReport {
     // Landing (last element): balance at the end of the landing phase
     double comOverFeet = 0;      // horizontal COM offset from the middle of the feet along x (m)
     bool stuck = false;          // COM over the feet and almost stopped
+    double standAt = -1;         // landing: time from touchdown to the start of the stand-up
     std::array<double, kNumSeg> peakMoment{};
 };
 
@@ -114,6 +115,12 @@ public:
     // transition from the tuned technique), so each element hands the next one
     // the entry its technique was tuned for. Flight stays ballistic.
     bool guided = true;
+    // Twist assist ("Coach"): after the player starts a twist, the arms
+    // unwrap automatically so the twist ends on the nearest half turn it can
+    // still reach (only the timing is helped; flight obeys physics).
+    // twistTarget(): the half turns it is aiming for (0 until a twist starts).
+    bool twistSnap = false;
+    double twistTarget() const { return twistTarget_; }
     // Compute the nominal contacts of every transition up front (they are
     // otherwise computed on first use, ~0.5-1 s each). Thread-safe.
     static void warmGuides();
@@ -155,6 +162,10 @@ private:
     Params buildParams(int i, const Params& overrides) const;
     static double wristSupport();
     void applyPendingInputs();
+    void unwrapArms(double t);
+    void twistSnapUpdate();
+    bool tooLateToChoose() const;
+    double twistTarget_ = 0;
     std::vector<Input> pendingInputs_;
     std::vector<Params> overrides_;   // caller's param overrides per element
     double approachSpeed_ = 5.0;

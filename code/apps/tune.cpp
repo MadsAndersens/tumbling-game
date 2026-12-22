@@ -16,7 +16,7 @@
 #include "tumble/skills.hpp"
 using namespace tumble;
 
-struct Var { std::string key; double lo, hi; int skill = -1; };   // key "2.hipExt" = element 2
+struct Var { std::string key; double lo, hi; int skill = -1; std::vector<int> also; };   // key "2.hipExt" = element 2; "1+2+3.key" = same value on 1, 2, 3
 struct Target { std::string field; double val, tol; int skill = -1; };   // "0.tdlean" = element 0
 
 static std::vector<std::string> split(const std::string& s, char c) {
@@ -45,7 +45,7 @@ static double field(const SkillReport& r, const std::string& f) {
 
 int main(int argc, char** argv) {
     std::vector<SkillId> pass; int skill = 0; std::vector<Var> vars; std::vector<Target> targets;
-    std::vector<Params> base; int vskill = -1; int N = 400; unsigned seed = 1; int require = -1; double speed = 6.5; double robust = 0;
+    std::vector<Params> base; int vskill = -1; int N = 400; unsigned seed = 1; int require = -1; double speed = 6.5; double robust = 0; bool guided = false;
     std::vector<std::pair<int, std::pair<std::string, double>>> sets;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -57,11 +57,17 @@ int main(int argc, char** argv) {
         else if (a == "--require") require = atoi(argv[++i]);
         else if (a == "--seed") seed = atoi(argv[++i]);
         else if (a == "--speed") speed = atof(argv[++i]);
+        else if (a == "--guided") guided = true;   // tune with contact guidance on (e.g. guide* targets)
         else if (a == "--robust") robust = atof(argv[++i]);   // also run at speed*(1 -+ robust); cost = worst
         else if (a == "--vars") for (auto& v : split(next(), ',')) {
             auto p = split(v, ':'); Var var{p[0], std::stod(p[1]), std::stod(p[2])};
             auto dot = var.key.find('.');
-            if (dot != std::string::npos && std::isdigit((unsigned char)var.key[0])) { var.skill = std::stoi(var.key.substr(0, dot)); var.key = var.key.substr(dot + 1); }
+            if (dot != std::string::npos && std::isdigit((unsigned char)var.key[0])) {
+                auto idx = split(var.key.substr(0, dot), '+');
+                var.skill = std::stoi(idx[0]);
+                for (size_t q = 1; q < idx.size(); ++q) var.also.push_back(std::stoi(idx[q]));
+                var.key = var.key.substr(dot + 1);
+            }
             vars.push_back(var);
         }
         else if (a == "--targets") for (auto& v : split(next(), ',')) {
@@ -80,11 +86,14 @@ int main(int argc, char** argv) {
     Body body;
     auto eval1 = [&](const std::vector<double>& x, double speed, SkillReport* out = nullptr, std::string* why = nullptr, std::vector<SkillReport>* all = nullptr) {
         auto prm = base;
-        for (size_t k = 0; k < vars.size(); ++k) prm[vars[k].skill][vars[k].key] = x[k];
+        for (size_t k = 0; k < vars.size(); ++k) {
+            prm[vars[k].skill][vars[k].key] = x[k];
+            for (int a : vars[k].also) prm[a][vars[k].key] = x[k];
+        }
         Simulator sim(body);
         PassController pc(sim, pass, prm);
         pc.adaptive = false;  // tune the nominal technique itself
-        pc.guided = false;    // (guidance follows the stored nominal, not the trial)
+        pc.guided = guided;   // off by default: guidance follows the stored nominal, not the trial
         pc.reset(speed);
         pc.run(8.0, 4e-4);
         const auto& R = pc.reports();

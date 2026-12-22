@@ -25,7 +25,7 @@ static std::vector<std::string> split(const std::string& s, char c) {
 
 int main(int argc, char** argv) {
     std::vector<Var> vars; std::vector<Case> cases; Params fixed; int N = 300; unsigned seed = 1;
-    double speed = 4.46;
+    double speed = 4.46; double quick = 0;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--vars") for (auto& v : split(argv[++i], ',')) { auto p = split(v, ':'); vars.push_back({p[0], std::stod(p[1]), std::stod(p[2])}); }
@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
         else if (a == "--set") { auto s = std::string(argv[++i]); auto e = s.find('='); fixed[s.substr(0, e)] = std::stod(s.substr(e + 1)); }
         else if (a == "--n") N = atoi(argv[++i]);
         else if (a == "--seed") seed = atoi(argv[++i]);
+        else if (a == "--quick") quick = atof(argv[++i]);   // weight of the stand-up time
     }
     Body body;
     // cost of one pass: 0 when stuck; otherwise grows with how badly it failed
@@ -50,7 +51,9 @@ int main(int argc, char** argv) {
         if (R.empty() || R.back().id != SkillId::Landing) return 200.0;   // never reached the landing
         if (pc.crashed()) return 50.0 + 30.0 * std::max(0.0, 1.0 - (sim.time() - R.back().tStart));
         if (!R.back().stuck) return 10.0 + 20.0 * std::fabs(R.back().comOverFeet);
-        return 0.0;
+        // natural landings (QA v5): short absorb, up by ~0.3-0.4 s
+        const double sa = R.back().standAt < 0 ? 1.5 : R.back().standAt;
+        return quick * 10.0 * std::max(0.0, sa - 0.3);
     };
     auto eval = [&](const std::vector<double>& x, bool print = false) {
         Params lp = fixed;

@@ -216,7 +216,7 @@ Pose tuckPose() {
     Pose p;
     p[Lumbar] = {rad(20), 0, 0};
     p[Thoracic] = {rad(25), 0, 0};
-    p[Neck] = {rad(10), 0, 0};
+    p[Neck] = {rad(18), 0, 0};   // chin in (head motion, QA: stiff head)
     for (int s : {ShoulderL, ShoulderR}) p[s] = {rad(0), rad(0), 0};
     for (int e : {ElbowL, ElbowR}) p[e] = {rad(116), 0, 0};
     for (int h : {HipL, HipR}) p[h] = {rad(130), 0, 0};
