@@ -17,6 +17,9 @@ Pose lerpPose(const Pose& a, const Pose& b, double t) {
     for (int i = 0; i < kNumSeg; ++i) r[i] = a[i] + (b[i] - a[i]) * t;
     return r;
 }
+static const double kArmRot = std::getenv("TUMBLE_ARMROT") ? std::atof(std::getenv("TUMBLE_ARMROT")) : 0.7;
+static const double kForeRot = std::getenv("TUMBLE_FOREROT") ? std::atof(std::getenv("TUMBLE_FOREROT")) : 0.0;
+
 // Cyclic lookup in a mocap table (u in strides, wraps).
 double cyc(const double* tab, double u) {
     u -= std::floor(u);
@@ -357,6 +360,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             ft.ball.z = std::max(0.0, sz * (cyc(tz, uu) - (cyc(tz, u0) * (1 - sw) + cyc(tz, u1) * sw)))
                       + 0.03 * std::pow(std::sin(kPi * sw), 0.5)
                       + 0.30 * k * std::sin(kPi * smooth(0.0, 0.62, sw));   // heel folds up under the hips
+                      + 0.26 * k * std::sin(kPi * smooth(0.40, 0.95, sw));   // knee drive: foot rises in front before it paws down
             ft.theta = rollEnd * (1 - smooth(0, 0.25, sw)) - 0.30 * k * std::sin(kPi * smooth(0.2, 0.85, sw)) + nx->thetaTd * smooth(0.8, 1, sw);
             (void)H;
             return ft;
@@ -410,17 +414,21 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 {
                     const double u = psi / (2 * kPi), a = std::clamp(0.35 + 0.65 * v / 6.5, 0.35, 1.0);
                     const double mL = -0.58, mR = -0.69;
-                    r[ShoulderL] = {0.05 + a * (cyc(kSprint_shL, u) - mL) - 0.15 * a, 0.12, 0};
-                    r[ShoulderR] = {0.05 + a * (cyc(kSprint_shR, u) - mR) - 0.15 * a, 0.12, 0};
-                    r[ElbowL] = {std::min(1.9, 0.5 + a * (cyc(kSprint_elL, u) - 0.45)), 0, 0};
-                    r[ElbowR] = {std::min(1.9, 0.5 + a * (cyc(kSprint_elR, u) - 0.25)), 0, 0};
+                    // full swing: hand from cheek height in front to behind
+                    // the hip; elbow ~90 deg, a little more closed in front;
+                    // forearm turned thumb-up (no palm-up "tray")
+                    const double swL = 1.45 * a * (cyc(kSprint_shL, u) - mL), swR = 1.45 * a * (cyc(kSprint_shR, u) - mR);
+                    r[ShoulderL] = {-0.05 + swL, 0.10, kArmRot};
+                    r[ShoulderR] = {-0.05 + swR, 0.10, kArmRot};
+                    r[ElbowL] = {std::clamp(1.45 + 0.25 * swL, 1.1, 1.85) * (0.6 + 0.4 * a), 0, kForeRot};
+                    r[ElbowR] = {std::clamp(1.45 + 0.25 * swR, 1.1, 1.85) * (0.6 + 0.4 * a), 0, kForeRot};
                     (void)sl; (void)sr; (void)e0;
                 }
-                r[WristL] = {0.1, 0, 0};
-                r[WristR] = {0.1, 0, 0};
+                r[WristL] = {0.25, 0, 0};   // loose fist: wrist a little flexed
+                r[WristR] = {0.25, 0, 0};
                 r[Lumbar] = {0.04, 0, 0.08 * std::cos(psi) * std::min(1.0, v / 3)};
                 // drive phase lean: strong while accelerating, ~10 deg at speed
-                pitch = (0.18 + 0.42 * std::clamp(1 - v / vpk, 0.0, 1.0) * smooth(tRun, tRun + 0.3, t)) * w;   // drive phase
+                pitch = (0.24 + 0.36 * std::clamp(1 - v / vpk, 0.0, 1.0) * smooth(tRun, tRun + 0.3, t)) * w;   // drive phase
                 r[Neck] = {-0.5 * pitch, 0, -0.05 * std::cos(psi) * std::min(1.0, v / 3)};
                 // Before the first step: shake the hands loose with a little
                 // bounce, snap the arms up overhead, then drop them down and
@@ -456,13 +464,13 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 const double b = smooth(tHurdle - 0.16, tHurdle, t);
                 if (b > 0) rp.pose = lerpPose(rp.pose, hurdlePose(0), b);
                 // height: a little lower when running, lowest at mid-stance
-                const double A = 0.011 * v;   // give at mid-stance
+                const double A = 0.005 * v;   // give at mid-stance (sprinters run tall)
                 double bob = 0;
                 for (const auto& s : stances) if (s.t0 > -D + 1e-6) {
                     const double tm = 0.5 * (s.t0 + s.t1), T = 1.0 / fsAt(v);
                     if (std::fabs(t - tm) <= 0.5 * T) bob = -A * std::cos(2 * kPi * (t - tm) / T);
                 }
-                z = zStand - (0.03 + 0.012 * v) * smooth(tRun, tRun + 0.6, t) + bob + preZ * (1 - w);
+                z = zStand - (0.01 + 0.004 * v) * smooth(tRun, tRun + 0.6, t) + bob + preZ * (1 - w);
                 pitch += prePitch * (1 - w);
             } else if (t < tLunge) {
                 const double u = (t - tHurdle) / (tLunge - tHurdle);

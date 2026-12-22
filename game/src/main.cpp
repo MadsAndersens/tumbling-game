@@ -104,9 +104,9 @@ struct CameraRig {
             default: {  // end-on judging view from behind the landing mat: a fixed
                         // tripod (no pan, tilt or zoom), framing the last part of the
                         // track and the mat (QA v5)
-                c.eye = {matEnd + 6.0f, 0.0f, 3.5f};    // ~3.5 m up, like the Worlds end-on shot
-                c.at = {matEnd - 11.0f, 0, 0.9f};
-                c.fovy = 0.42f;
+                c.eye = {matEnd + 6.0f, 0.0f, 2.9f};    // ~3 m up, like the Worlds end-on shot; room below for long finals
+                c.at = {matEnd - 11.0f, 0, 0.6f};
+                c.fovy = 0.46f;
                 break;
             }
         }
