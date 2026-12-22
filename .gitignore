@@ -22,3 +22,6 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# Generated preview bundle (npm run build in figure/viewer)
+figure/viewer/bundle.js
