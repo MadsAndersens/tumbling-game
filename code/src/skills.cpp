@@ -1,4 +1,5 @@
 #include "tumble/skills.hpp"
+#include "tumble/motion.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -1047,6 +1048,11 @@ void PassController::reset(double approachSpeed) {
     sim_->setTime(0);
     sim_->extTorque = nullptr;
     sim_->extForce = nullptr;
+    playing_ = false;
+    if (pass_[0] == SkillId::RoundOff && pd("roMotion", 1.0) > 0) {
+        playStart(approachSpeed);
+        return;
+    }
     if (pass_[0] == SkillId::RoundOff && pd("roLunge", 0.0) > 0) {
         // Round-off from the lunge (QA v9 from 2026 Worlds video; Mads: "front
         // knee bends, back leg swings up, arms and upper body twist into the
@@ -1745,6 +1751,9 @@ bool PassController::tooLateToChoose() const {
     // track that can no longer be carried out: a later choice gave a double
     // back without rotation, or a salto out of a handspring landing on the
     // hands (game thread, 2026-12-22). Refuse it; the pass goes on as chosen.
+    // The round-off's reference motion lands the same whatever follows, so
+    // there the choice stays open until the feet are down.
+    if (playing_) return false;
     return phase_ == Phase::Flight1 || phase_ == Phase::HandContact || phase_ == Phase::Flight;
 }
 
@@ -1796,8 +1805,103 @@ Frame PassController::captureFrame() const {
     return f;
 }
 
+// ---------------------------------------------------------------------------
+// Round-off from its reference motion: the whole body follows roundOffMotion()
+// from the first hand touching to the feet landing, and the physics continues
+// from there with the motion's pose, speeds and angular momentum.
+
+void PassController::playStart(double approachSpeed) {
+    playRate_ = std::clamp(approachSpeed / kRoundOffRunSpeed, 0.85, 1.1);
+    playing_ = true;
+    roundOffMotion().drive(*sim_, 0.0, 1e-4, playRate_);
+    const auto k = sim_->kinematics();
+    prevAxis_ = k.origin[Head] - k.origin[Pelvis];
+    theta_ = std::atan2(prevAxis_.x, prevAxis_.z);
+    psi_ = 0;
+    SkillReport r;
+    r.id = id();
+    r.comHands = sim_->state().com.z;
+    const Vec3 z = k.R[Pelvis].col(2);
+    r.leanHands = std::atan2(z.x, z.z);
+    reports_.push_back(r);
+    tucked_ = opened_ = twisting_ = unwrapped_ = false;
+    twistTarget_ = 0;
+    clipPhase_ = -1;
+    kin_ = false;
+    phase_ = Phase::HandContact;
+    tPhase_ = tContactStart_ = 0;
+}
+
+void PassController::playStep(double dt) {
+    const RefMotion& m = roundOffMotion();
+    const double t = sim_->state().t + dt;
+    m.drive(*sim_, t, dt, playRate_);
+    updateAngles();
+    const auto k = sim_->kinematics();
+    psi_ += dot(k.omegaRoot, normalized(k.origin[Head] - k.origin[Pelvis])) * dt;
+    auto& r = reports_.back();
+    if (phase_ == Phase::HandContact && t * playRate_ >= m.event("handsOff")) {
+        r.tTakeoff = t;
+        r.vTakeoff = sim_->state().vcom;
+        r.LTakeoff = sim_->state().L;
+        r.comTakeoff = sim_->state().com.z;
+        r.contactTime = t;
+        thetaTakeoff_ = theta_;
+        psiTakeoff_ = psi_;
+        phase_ = Phase::Flight;
+        tPhase_ = t;
+    }
+    if (phase_ == Phase::Flight) r.peakCom = std::max(r.peakCom, sim_->state().com.z);
+    if (t * playRate_ < m.event("feetDown")) return;
+    // Feet down: physics from here. The traced feet arrive within a few mm of
+    // the floor; put the lowest point just into it so the contact holds.
+    playing_ = false;
+    double zmin = 1e9;
+    for (const auto& c : k.cp) zmin = std::min(zmin, c.z);
+    sim_->shift({0, 0, -zmin - 5e-4});
+    tLastContact_ = t;
+    onFlightLanded();
+}
+
+// The final flight of the current element ends with the feet on the floor.
+void PassController::onFlightLanded() {
+    auto& r = reports_.back();
+    const double t = sim_->state().t;
+    r.flightTime = t - r.tTakeoff;
+    r.somersault = (theta_ - thetaTakeoff_) / (2 * kPi);
+    r.twist = (psi_ - psiTakeoff_) / (2 * kPi);
+    r.vLandVert = sim_->state().vcom.z;
+    r.vLandHoriz = sim_->state().vcom.x;
+    const auto k = sim_->kinematics();
+    {
+        const Vec3 z = k.R[Pelvis].col(2);
+        r.leanLand = std::atan2(z.x, z.z);
+        r.omegaLand = k.omegaRoot.y;
+        const Vec3 ly = k.R[Pelvis].col(1);
+        const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
+        r.yawLand = deg(std::atan2(ly.x, -ly.y));
+        r.twistRateLand = dot(k.omegaRoot, ax);
+        r.rollLand = deg(std::asin(std::clamp(ax.y, -1.0, 1.0)));
+        {
+            const Vec3 hip = (k.origin[ThighL] + k.origin[ThighR]) * 0.5;
+            const Vec3 ank = (k.origin[FootL] + k.origin[FootR]) * 0.5;
+            r.legLand = deg(std::atan2(ank.x - hip.x, hip.z - ank.z));
+            r.hipLand = deg(0.5 * (sim_->jointAngle(HipL, 0) + sim_->jointAngle(HipR, 0)));
+            r.comLand = sim_->state().com.z;
+        }
+    }
+    const Vec3 a = k.origin[Head] - k.origin[Pelvis];
+    r.trunkAngleLand = deg(std::atan2(a.x, a.z));
+    const Vec3 fwd = k.R[Pelvis].col(0);
+    r.facingLand = deg(std::atan2(fwd.y, fwd.x));
+    r.landedOnFeet = true;
+    sim_->extTorque = nullptr;
+    beginSkill(cur_ + 1);
+}
+
 void PassController::step(double dt) {
     if (finished_) return;
+    if (playing_) { playStep(dt); return; }
     if (kin_) kinStep(dt); else sim_->step(dt);
     loads_.update(*sim_, dt);
     updateAngles();
@@ -1993,36 +2097,7 @@ void PassController::step(double dt) {
             // ignore the floor for the first 30 ms)
             if (feet && !(kinAir_ && t - r.tTakeoff < 0.03)) {
                 kinAir_ = false;
-                r.flightTime = t - r.tTakeoff;
-                r.somersault = (theta_ - thetaTakeoff_) / (2 * kPi);
-                r.twist = (psi_ - psiTakeoff_) / (2 * kPi);
-                r.vLandVert = sim_->state().vcom.z;
-                r.vLandHoriz = sim_->state().vcom.x;
-                const auto k = sim_->kinematics();
-                {
-                    const Vec3 z = k.R[Pelvis].col(2);
-                    r.leanLand = std::atan2(z.x, z.z);
-                    r.omegaLand = k.omegaRoot.y;
-                    const Vec3 ly = k.R[Pelvis].col(1);
-                    const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
-                    r.yawLand = deg(std::atan2(ly.x, -ly.y));
-                    r.twistRateLand = dot(k.omegaRoot, ax);
-                    r.rollLand = deg(std::asin(std::clamp(ax.y, -1.0, 1.0)));
-                    {
-                        const Vec3 hip = (k.origin[ThighL] + k.origin[ThighR]) * 0.5;
-                        const Vec3 ank = (k.origin[FootL] + k.origin[FootR]) * 0.5;
-                        r.legLand = deg(std::atan2(ank.x - hip.x, hip.z - ank.z));
-                        r.hipLand = deg(0.5 * (sim_->jointAngle(HipL, 0) + sim_->jointAngle(HipR, 0)));
-                        r.comLand = sim_->state().com.z;
-                    }
-                }
-                const Vec3 a = k.origin[Head] - k.origin[Pelvis];
-                r.trunkAngleLand = deg(std::atan2(a.x, a.z));
-                const Vec3 fwd = k.R[Pelvis].col(0);
-                r.facingLand = deg(std::atan2(fwd.y, fwd.x));
-                r.landedOnFeet = true;
-                sim_->extTorque = nullptr;
-                beginSkill(cur_ + 1);
+                onFlightLanded();
             }
             break;
         }
