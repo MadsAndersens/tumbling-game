@@ -106,7 +106,7 @@ def main():
         if A is not None:
             print(f"{name}: {nkey} keys, glTF bone vs physics segment: max position error {err_p*1000:.3f} mm, max rotation-matrix error {err_r:.1e}")
         if cpp_skin is not None:
-            print(f"  C++ skinMatrices() vs glb bones x inverseBindMatrices (all 24 bones, 7 poses): max element difference {cpp_err:.1e}")
+            print(f"  C++ skinMatrices() vs glb bones x inverseBindMatrices (all {len(joints)} bones, 7 poses): max element difference {cpp_err:.1e}")
         for nm, dv in vols:
             print(f"  pose {nm:11s}: skinned volume change {dv*100:+.1f}%")
 

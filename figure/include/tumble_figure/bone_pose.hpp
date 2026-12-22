@@ -6,6 +6,8 @@
 //
 //   skinMatrix[i] = World_i(t) * inverse(Bind_i)
 //
+// Bones 24-25 (toe_l, toe_r) are visual-only toe bones at the ball of each foot
+// (the physics has one foot segment); see toeBend() below.
 // Bones 0-15 are the physics segments. Bones 16-23 are helper bones that the
 // physics does not know about: at the shoulders, elbows, hips and knees a bone
 // sits at the joint centre and swings half as far as the limb away from the
@@ -21,6 +23,7 @@
 // 4 weights per vertex in the glb (JOINTS_0 / WEIGHTS_0). A Y-up renderer
 // applies its own Z-up -> Y-up rotation once, in the view matrix.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include "tumble/body.hpp"
@@ -64,7 +67,19 @@ inline BindFrames bindFrames(const tumble::Body& body) {
 // direction (an arm reaching up across the head, a knee bent 180 deg).
 struct Helper { int parent, child; };
 constexpr int kNumHelpers = 8;
-constexpr int kNumBones = tumble::kNumSeg + kNumHelpers;   // order matches the glb skin
+constexpr int kNumToes = 2;
+constexpr int kNumBones = tumble::kNumSeg + kNumHelpers + kNumToes;   // order matches the glb skin
+
+// ---- toe bones (visual only) ---------------------------------------------
+// Each toe bone hangs off its foot at the ball of the foot (MTP joint) and starts
+// with the foot's orientation. Positions in the foot segment's frame, metres; they
+// come from the avatar's own toe bone and toe-tip vertex (tools/make_figure.py prints
+// them, and checks they match this table, when it writes the glb).
+struct Toe { int foot; double mtp[3]; double tip[3]; };
+constexpr Toe kToes[kNumToes] = {
+    {tumble::FootL, {0.1377, 0.0139, -0.0386}, {0.1892, 0.0257, -0.0376}},
+    {tumble::FootR, {0.1377, -0.0139, -0.0386}, {0.1892, -0.0257, -0.0376}}};
+constexpr double kToeMaxBend = 1.0472;   // 60 deg of dorsiflexion at most
 constexpr Helper kHelpers[kNumHelpers] = {
     {tumble::Thorax, tumble::UpperArmL}, {tumble::Thorax, tumble::UpperArmR},
     {tumble::UpperArmL, tumble::ForearmL}, {tumble::UpperArmR, tumble::ForearmR},
@@ -113,8 +128,46 @@ inline tumble::Mat3 helperRot(const Helper& h, const tumble::Mat3& Rp, const tum
     return Rp * Lb * detail::halfSwing(Lb.transpose() * L);
 }
 
-// All 24 skinning matrices (16 physics bones, then the 8 helpers).
-inline std::array<Mat4, kNumBones> skinMatrices(const tumble::Kinematics& k, const BindFrames& bind) {
+// Rotation by angle t (rad) about unit axis a.
+inline tumble::Mat3 axisAngle(const tumble::Vec3& a, double t) {
+    const double c = std::cos(t), s = std::sin(t), C = 1 - c;
+    tumble::Mat3 R;
+    R(0, 0) = c + a.x * a.x * C;       R(0, 1) = a.x * a.y * C - a.z * s; R(0, 2) = a.x * a.z * C + a.y * s;
+    R(1, 0) = a.y * a.x * C + a.z * s; R(1, 1) = c + a.y * a.y * C;       R(1, 2) = a.y * a.z * C - a.x * s;
+    R(2, 0) = a.z * a.x * C - a.y * s; R(2, 1) = a.z * a.y * C + a.x * s; R(2, 2) = c + a.z * a.z * C;
+    return R;
+}
+
+// Toe bend (rad, an axisAngle() angle about the foot's y axis, signed so the toes lift) that keeps
+// the toe tip from going below the floor: when the heel lifts with the ball of the foot
+// down (run, takeoff, round-off push), the toes stay flat on the floor. If the ball itself
+// is below the floor (feet sinking into the mat), the toes only come up level with it.
+// Toes in the air stay straight.
+inline double toeBend(const Toe& t, const tumble::Mat3& R, const tumble::Vec3& o, double floorZ) {
+    const tumble::Vec3 m = o + R * tumble::Vec3{t.mtp[0], t.mtp[1], t.mtp[2]};
+    const tumble::Vec3 d = R * tumble::Vec3{t.tip[0] - t.mtp[0], t.tip[1] - t.mtp[1], t.tip[2] - t.mtp[2]};
+    const double target = std::min(floorZ, m.z);
+    if (m.z + d.z >= target - 1e-4) return 0.0;
+    const tumble::Vec3 a = R * tumble::Vec3{0, 1, 0};
+    // which way round lifts the tip: z of (a x d)
+    const double up = a.x * d.y - a.y * d.x;
+    const double sgn = up >= 0 ? 1.0 : -1.0;
+    auto tipZ = [&](double th) { return m.z + (axisAngle(a, sgn * th) * d).z; };
+    if (tipZ(kToeMaxBend) <= target) return sgn * kToeMaxBend;
+    double lo = 0, hi = kToeMaxBend;
+    for (int i = 0; i < 30; ++i) {
+        const double mid = 0.5 * (lo + hi);
+        (tipZ(mid) < target ? lo : hi) = mid;
+    }
+    return sgn * hi;
+}
+
+// All 26 skinning matrices (16 physics bones, the 8 helpers, then the 2 toes).
+// floorZ: height of the surface under the feet (track/mat top), physics frame.
+// toeOverride: optional 2 angles (rad, about the foot's y axis, the axisAngle sign
+// convention) for toe_l, toe_r; NaN (or a null pointer) = the automatic floor rule.
+inline std::array<Mat4, kNumBones> skinMatrices(const tumble::Kinematics& k, const BindFrames& bind,
+                                                double floorZ = 0.0, const double* toeOverride = nullptr) {
     std::array<Mat4, kNumBones> out;
     for (int i = 0; i < tumble::kNumSeg; ++i) {
         const tumble::Mat3 R = k.R[i] * bind.R[i].transpose();
@@ -126,6 +179,18 @@ inline std::array<Mat4, kNumBones> skinMatrices(const tumble::Kinematics& k, con
         const tumble::Mat3 H = helperRot(h, k.R[h.parent], k.R[h.child], bind);
         const tumble::Mat3 R = H * Hb.transpose();
         detail::store(out[tumble::kNumSeg + j], R, k.origin[h.child] - R * bind.o[h.child]);
+    }
+    for (int j = 0; j < kNumToes; ++j) {
+        const Toe& t = kToes[j];
+        const tumble::Mat3& Rf = k.R[t.foot];
+        double th = toeOverride ? toeOverride[j] : NAN;
+        if (std::isnan(th)) th = toeBend(t, Rf, k.origin[t.foot], floorZ);
+        const tumble::Vec3 mL{t.mtp[0], t.mtp[1], t.mtp[2]};
+        const tumble::Vec3 m = k.origin[t.foot] + Rf * mL;                       // ball of the foot now
+        const tumble::Vec3 mb = bind.o[t.foot] + bind.R[t.foot] * mL;           // and in the bind pose
+        const tumble::Mat3 Rt = axisAngle(Rf * tumble::Vec3{0, 1, 0}, th) * Rf;   // toe bone world frame
+        const tumble::Mat3 R = Rt * bind.R[t.foot].transpose();
+        detail::store(out[tumble::kNumSeg + kNumHelpers + j], R, m - R * mb);
     }
     return out;
 }

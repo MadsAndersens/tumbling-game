@@ -295,6 +295,26 @@ RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "n
       # a little more muscle on a fit but slim source man (QA: world-class tumbler, not a bodybuilder)
       "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
 
+# QA v7: with the arms overhead the top of the shoulder rose into a lump beside the head:
+# the avatar's skin between the neck and the shoulder joint follows the upper arm. Real
+# shoulders shrug the clavicle instead (no such bone in the physics), so that skin is
+# handed to the thorax, fading in from SETTLE["width"] inside the shoulder joint.
+SETTLE = {"inset": 0.035, "width": 0.045}
+
+def settle_shoulders(V, W, segs):
+    names = [s_["name"] for s_ in segs]; th = names.index("thorax")
+    W = W.copy()
+    for sd in "lr":
+        ua = names.index("upperarm_" + sd); sh = segs[ua]["o"]
+        lat = np.abs(V[:, 1]) ; ys = abs(sh[1])
+        f = np.clip((lat - (ys - SETTLE["inset"] - SETTLE["width"])) / SETTLE["width"], 0, 1)   # 0 medial .. 1 at joint
+        top = np.clip((V[:, 2] - (sh[2] - 0.06)) / 0.04, 0, 1)                                    # only above the armpit
+        side = (V[:, 1] * sh[1]) > 0
+        k = (1 - f) * top * side
+        mv = W[:, ua] * k
+        W[:, ua] -= mv; W[:, th] += mv
+    return W
+
 def rocketbox_maps(bk, ao, thick, size):
     """Body+head atlas (4096 x 2048, body left, head right) from the avatar's own photo
     textures; AO and the subsurface/thinness mask are baked here (square bake, resized)."""
@@ -499,7 +519,7 @@ def transfer_weights(body, J, W, P, remap=None):
     """Skin weights at points P: interpolated (barycentric) from the closest point on the body surface.
     remap moves one bone's weight onto another (the singlet's armholes follow the shoulder helper,
     not the whole arm, so the fabric isn't dragged into a sleeve)."""
-    nb = 16 + len(HELPERS_META)
+    nb = 16 + len(HELPERS_META) + len(TOES)
     D = np.zeros((len(J), nb)); np.put_along_axis(D, J.astype(int), W, 1)
     for a_, b_ in (remap or {}).items():
         D[:, b_] += D[:, a_]; D[:, a_] = 0
@@ -716,6 +736,48 @@ class GLB:
         self.views.append({"buffer": 0, "byteOffset": len(self.bin), "byteLength": len(data)})
         self.bin += data; return len(self.views) - 1
 
+# Visual-only toe bones (bones 24, 25: toe_l, toe_r), children of the feet at the ball of the
+# foot (MTP). The physics has one foot segment; bone_pose.hpp bends these so the toes stay on
+# the floor when the heel lifts. Filled by add_toes(); empty for bodies without toe weights.
+TOES = []
+
+def add_toes(V, J, W, segs, share, mtp):
+    """Move each vertex's toe share of its foot weight onto the toe bone; record the bones."""
+    names = [s_["name"] for s_ in segs]
+    J = J.copy(); W = W.astype(float).copy()
+    nb = 16 + len(HELPERS_META)
+    for c, sd in enumerate("lr"):
+        fi = names.index("foot_" + sd); ti = nb + c
+        t = np.clip(share[:, c], 0, 1)
+        slot = np.where(J == fi, W, 0).argmax(1); wf = W[np.arange(len(W)), slot]
+        has = (J[np.arange(len(J)), slot] == fi) & (wf > 0) & (t > 0.02)
+        move = wf * t
+        for v in np.nonzero(has)[0]:
+            W[v, slot[v]] -= move[v]
+            free = np.nonzero(W[v] <= 1e-6)[0]
+            k = free[0] if len(free) else int(np.argmin(W[v]))
+            if not len(free): W[v, slot[v]] += W[v, k]   # the dropped bone's weight stays with the foot
+            J[v, k] = ti; W[v, k] = move[v]
+        foot = segs[fi]
+        sel = t > 0.5
+        tipx = V[sel][:, 0].max()
+        tip = np.array([tipx, V[sel][:, 1].mean(), V[sel][:, 2].min()])
+        TOES.append(dict(name="toe_" + sd, p=fi, R=foot["R"].copy(), o=np.asarray(mtp[sd], float),
+                         jointPos=foot["R"].T @ (np.asarray(mtp[sd], float) - foot["o"]),
+                         tipLocal=foot["R"].T @ (tip - foot["o"])))
+        print(f"toe_{sd}: MTP (foot frame) {np.round(TOES[-1]['jointPos'], 4).tolist()}, "
+              f"tip {np.round(TOES[-1]['tipLocal'], 4).tolist()}, {int(sel.sum())} toe vertices", file=sys.stderr)
+    W /= W.sum(1, keepdims=True)
+    # bone_pose.hpp keeps the same MTP/tip table for the floor rule: check it matches
+    import re
+    hp = open(os.path.join(os.path.dirname(__file__), "..", "include", "tumble_figure", "bone_pose.hpp")).read()
+    rows = re.findall(r"\{tumble::Foot([LR]), \{([^}]*)\}, \{([^}]*)\}\}", hp)
+    for (sd, mt, tp), t_ in zip(rows, TOES):
+        e = max(np.abs(np.array([float(x) for x in mt.split(",")]) - t_["jointPos"]).max(),
+                np.abs(np.array([float(x) for x in tp.split(",")]) - t_["tipLocal"]).max())
+        if e > 0.001: print(f"warning: bone_pose.hpp kToes {sd} is {e*1000:.1f} mm off; update it to the values above", file=sys.stderr)
+    return J, W.astype(np.float32)
+
 def write_glb(path, parts, segs, anims, extras, meta):
     """parts: list of dict(name, V, N, F, J, W, C or None, material=dict). Part 0 must be the body."""
     helpers = helper_bind(segs, meta)
@@ -755,7 +817,7 @@ def write_glb(path, parts, segs, anims, extras, meta):
         prims.append({"attributes": attrs, "indices": g.add(p["F"].astype(np.uint32).reshape(-1), 5125, "SCALAR", 34963),
                       "material": len(mats) - 1, "extras": ex})
     ibm = []
-    for s in list(segs) + helpers:
+    for s in list(segs) + helpers + TOES:
         M = np.eye(4); M[:3, :3] = C_YUP @ s["R"]; M[:3, 3] = C_YUP @ s["o"]
         ibm.append(np.linalg.inv(M).T.reshape(-1))   # column-major
     ibma = g.add(np.array(ibm, np.float32), 5126, "MAT4")
@@ -766,17 +828,22 @@ def write_glb(path, parts, segs, anims, extras, meta):
             P = segs[s["parent"]]; t, R = s["jointPos"], P["R"].T @ s["R"]
         n = {"name": s["name"], "translation": [float(x) for x in t], "rotation": [float(x) for x in mat_to_quat(R)],
              "extras": {"mass_kg": s["mass"], "physics_segment": i}}
-        ch = [k + 1 for k, c in enumerate(segs) if c["parent"] == i] + [17 + k for k, h in enumerate(helpers) if h["p"] == i]
+        ch = [k + 1 for k, c in enumerate(segs) if c["parent"] == i] + [17 + k for k, h in enumerate(helpers) if h["p"] == i] \
+            + [17 + len(helpers) + k for k, t_ in enumerate(TOES) if t_["p"] == i]
         if ch: n["children"] = ch
         nodes.append(n)
     for h in helpers:
         nodes.append({"name": "helper_" + h["name"], "translation": [float(x) for x in h["jointPos"]],
                       "rotation": [float(x) for x in mat_to_quat(segs[h["p"]]["R"].T @ h["R"])],
                       "extras": {"helper": "half of the swing of " + segs[h["c"]]["name"]}})
+    for t_ in TOES:
+        nodes.append({"name": t_["name"], "translation": [float(x) for x in t_["jointPos"]],
+                      "extras": {"toe": "visual only: bone_pose.hpp bends it to keep the toes on the floor",
+                                 "tip_in_foot_frame": [float(x) for x in t_["tipLocal"]]}})
     nodes.append({"name": "gymnast", "mesh": 0, "skin": 0})
     gl = {"asset": {"version": "2.0", "generator": "tumbling/figure/tools/make_figure.py"},
           "scene": 0, "scenes": [{"nodes": [0, len(nodes) - 1]}], "nodes": nodes,
-          "skins": [{"name": "physics_skeleton", "joints": list(range(1, 17 + len(helpers))), "inverseBindMatrices": ibma, "skeleton": 1}],
+          "skins": [{"name": "physics_skeleton", "joints": list(range(1, 17 + len(helpers) + len(TOES))), "inverseBindMatrices": ibma, "skeleton": 1}],
           "materials": mats,
           **({"images": images, "textures": textures,
               "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}]} if images else {}),
@@ -891,17 +958,20 @@ def main():
         h = G.h
         mp = mesh_mass_props(G, segs)
         V, Fc, FUVs = Vf, Tf, FUV
-        Wsub = Wa
+        Wsub = np.c_[Wa, fr.LAST_TOE["share"]]
         for _ in range(RB["subdiv"]):   # low-poly game mesh: smooth the silhouette for close-ups
             V, Fc, FUVs, Wsub = uvmesh.loop_subdivide(V, Fc, FUVs, X=Wsub)
             partf = np.repeat(partf, 4)
+        toe_share = np.clip(Wsub[:, 16:], 0, 1); Wsub = Wsub[:, :16]
         Wsub = np.clip(Wsub, 0, None); Wsub /= Wsub.sum(1, keepdims=True)
         hp_s = np.zeros(len(V))
         m = trimesh.Trimesh(V, Fc, process=False)
         ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
         N = uvmesh.vertex_normals(V, Fc)
+        Wsub = settle_shoulders(V, Wsub, segs)
         J, W, own, w_arm0, (J_kit, W_kit) = game_weights(V, Fc, segs, W0=Wsub)
         world_eyes = None
+        J, W = add_toes(V, J, W, segs, toe_share, fr.LAST_TOE["mtp"])
     else:
         # 1) calibrate girth scales so volume * density = de Leva mass (coarse grid, symmetric pairs averaged)
         for it in range(5):
@@ -940,7 +1010,7 @@ def main():
         Ns = N[vid]
         T4 = uvmesh.tangents(V[vid], Ns, Fs, UV)
         W16 = np.zeros((len(V), 16))
-        hmap = np.array(list(range(16)) + [h_["child"] for h_ in HELPERS_META])
+        hmap = np.array(list(range(16)) + [h_["child"] for h_ in HELPERS_META] + [t_["p"] for t_ in TOES])
         for k_ in range(4):
             np.add.at(W16, (np.arange(len(V)), hmap[J[:, k_].astype(int)]), W[:, k_])
         ao, thick = vertex_ao_thickness(G, V, N)

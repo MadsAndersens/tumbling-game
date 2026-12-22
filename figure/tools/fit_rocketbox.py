@@ -176,6 +176,15 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
             np.add.at(Wsrc, (off + np.arange(len(p["P"])), seg), p["W"][:, k])
         off += len(p["P"])
     W = Wsrc[first]; W /= W.sum(1, keepdims=True)
+    # toe share of each vertex (Biped Toe0 bones), for the visual-only toe bones
+    Tsrc = np.zeros((len(Wsrc), 2)); off = 0
+    for p in prims:
+        for k in range(4):
+            for c, S in enumerate("LR"):
+                is_toe = np.array([names[j].startswith(f"Bip01 {S} Toe") for j in p["J"][:, k]])
+                Tsrc[off + np.arange(len(p["P"])), c] += p["W"][:, k] * is_toe
+        off += len(p["P"])
+    TOE = Tsrc[first]
     # Biped joints in MakeHuman's names, so fit_makehuman's frames apply
     J = {}
     for s, S in (("l", "L"), ("r", "R")):
@@ -198,6 +207,11 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
         maps[n] = (M, om, op)
         out += W[:, i:i + 1] * ((V - om) @ M.T + op)
     out = aim_eyes(out, F, FUV, glb)
+    global LAST_TOE
+    LAST_TOE = {"share": TOE, "mtp": {}}
+    for c, (s, S) in enumerate((("l", "L"), ("r", "R"))):
+        M, om, op = maps["foot_" + s]
+        LAST_TOE["mtp"][s] = M @ (joints[f"Bip01 {S} Toe0"] - om) + op
     eyes = {}
     for s, S in (("l", "L"), ("r", "R")):
         M, om, op = maps["head"]

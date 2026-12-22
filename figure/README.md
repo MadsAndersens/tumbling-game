@@ -42,6 +42,14 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   AO, roughness from its specular map). Hair, eyes and mouth are in the head mesh and
   texture, so v5 has no `hair` or `eyes` primitives.
 * **Kit**: the v4 singlet and shorts shells over it; skin under them is hidden.
+* **Toes** (2026-12-22): two visual-only bones (24 toe_l, 25 toe_r) at the ball of each foot,
+  weighted from the avatar's Toe0 bones. The physics has one foot segment, so
+  `bone_pose.hpp` bends them itself (`toeBend`): when the heel lifts with the ball of the foot
+  down, the toes stay flat on the floor (up to 60 deg). `skinMatrices(k, bind, floorZ,
+  toeOverride)` takes the floor height and optional explicit angles. make_figure.py checks
+  that the header's `kToes` table matches the glb.
+* **Shoulders**: skin between the neck and the shoulder joint goes to the thorax
+  (`settle_shoulders`), so the top of the shoulder doesn't rise into a lump with the arms up.
 
 The v4 notes below describe the MakeHuman build.
 
