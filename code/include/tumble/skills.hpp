@@ -34,6 +34,10 @@ struct SkillReport {
     double contactTime = 0;      // final takeoff contact duration
     double preHandFlight = 0;    // handsprings: flight from feet takeoff to hand contact
     double tFeetOff = 0;
+    double leanFeetOff = 0;      // pelvis lean when the feet leave (rad, as leanLand)
+    Vec3 vFeetOff;               // COM velocity when the feet leave
+    double leanHands = 0;        // handsprings: pelvis lean at hand contact
+    double comHands = 0;         // handsprings: COM height at hand contact
     double peakGrf = 0;          // peak vertical ground reaction during takeoff contact (N)
     Vec3 vTakeoff;               // COM velocity at takeoff
     Vec3 LTakeoff;               // angular momentum about COM at takeoff
@@ -83,12 +87,37 @@ public:
     void run(double tMax = 12.0, double dt = 4e-4, std::vector<Frame>* frames = nullptr, double frameDt = 1.0 / 120);
     // Advance by one step (for interactive use).
     void step(double dt);
-    void input(Input in);           // player input
+    void input(Input in);           // player input (Tuck/Twist before takeoff are held until the flight starts)
+    // Free play: replace the element that starts at the next touchdown (any
+    // skill or SkillId::Landing to end the pass); the pass is cut after it.
+    // Returns false once the pass is over. Call before that touchdown; with
+    // adaptive=false the element uses its tuned "<prev>__<skill>" technique.
+    bool chooseNext(SkillId next, const Params& overrides = {});
+    // Same for any later element (idx > currentSkill(), at most one past the
+    // last chosen one). The adaptive autopilot plans each contact for the
+    // element after it, so with adaptive=true choose two ahead.
+    bool setElement(int idx, SkillId next, const Params& overrides = {});
+    SkillId nextSkill() const { return cur_ + 1 < (int)pass_.size() ? pass_[cur_ + 1] : SkillId::Landing; }
+    const std::vector<SkillId>& pass() const { return pass_; }
     bool autopilot = true;          // issue inputs automatically
     // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
     // variations of the contact technique in short look-ahead simulations and
     // keeps the one that best delivers what comes next (see adaptContact()).
+    // Not used in guided round-off passes: the guidance already holds every
+    // contact to its tuned nominal, which the look-ahead would only detune.
     bool adaptive = true;
+    // Contact guidance [APPROXIMATION, Mads 2026-12-22: natural-looking,
+    // dependable links matter more than strict physical purity]. In each feet
+    // or hand contact of a linking element or salto takeoff, a small capped
+    // force at the pelvis and a pitch torque make the COM velocity and the
+    // angular momentum follow the nominal contact (recorded once per
+    // transition from the tuned technique), so each element hands the next one
+    // the entry its technique was tuned for. Flight stays ballistic.
+    bool guided = true;
+    // Compute the nominal contacts of every transition up front (they are
+    // otherwise computed on first use, ~0.5-1 s each). Thread-safe.
+    static void warmGuides();
+    struct GuideRec;                   // recorded nominal contact (skills.cpp)
 
     const std::vector<SkillReport>& reports() const { return reports_; }
     const std::vector<Params>& params() const { return params_; }
@@ -122,6 +151,19 @@ private:
     bool inRollout_ = false;
     double predictLandingH(bool openNow, double arms = -1) const;
     double p(const char* key) const;
+    double pd(const char* key, double def) const;   // optional param
+    Params buildParams(int i, const Params& overrides) const;
+    static double wristSupport();
+    void applyPendingInputs();
+    std::vector<Input> pendingInputs_;
+    std::vector<Params> overrides_;   // caller's param overrides per element
+    double approachSpeed_ = 5.0;
+    int recordIdx_ = -1;               // reference run: record this element's contacts
+    std::shared_ptr<GuideRec> recFeet_, recHands_;
+    void installGuide(bool hands);
+    void clearGuide();
+    std::string guideKey(int idx) const;
+    friend struct GuideBuilder;
     SkillId id() const;
     void updateAngles();
     Frame captureFrame() const;

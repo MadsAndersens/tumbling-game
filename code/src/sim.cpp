@@ -249,6 +249,11 @@ Simulator::Deriv Simulator::deriv(const XState& x, std::vector<Vec3>* forcesOut,
         State sv; sv.t = x.t; sv.com = k0.com; sv.q = x.q;
         fExt = extForce(sv, k0, F);
     }
+    if (guideForce || guideTorque) {
+        State sv; sv.t = x.t; sv.com = k0.com; sv.q = x.q;
+        if (guideForce) fExt += guideForce(sv, k0, F);
+        if (guideTorque) tauExt += guideTorque(sv, k0, F);
+    }
     std::vector<double> tau(nf, 0.0), dqce(nf, 0.0);
     for (int i = 0; i < nf; ++i) {
         const int j = free_[i];

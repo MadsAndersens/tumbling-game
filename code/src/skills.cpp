@@ -153,15 +153,18 @@ Params defaultTechnique(SkillId id) {
                     {"landHip", 0.35}, {"landKnee", 0.25}};
         }
         case SkillId::Landing:
-            return {{"absorbKnee", 2.0}, {"absorbHip", 1.4}, {"absorbTime", 0.5}, {"armsFwd", 1.6},
+            // absorb posture from competition video (QA v3 L1/L3): knees ~90 deg,
+            // trunk 30-45 deg forward over the thighs, hands forward-down near
+            // the knees, then a quick stand-up (0.4-0.6 s) with the arms rising
+            return {{"absorbKnee", 1.6}, {"absorbHip", 1.6}, {"absorbTime", 0.5}, {"armsFwd", 0.6}, {"absorbSpine", 0.4},
                     // balance feedback gains (rad per m of capture-point error) [tuned]
                     {"balHip", 0.0}, {"balArms", 0.0}, {"balAnkle", 0.0}, {"balKnee", 0.0},
                     {"landStiff", 1.0}, {"landDamp", 1.0}, {"landAnkleDamp", 1.0}, {"toeDown", 0.0},
                     // planned absorption (absorbDepth > 0) [GUESS: hips sink ~0.3 m, typical
                     // of competition landings]; landH: spotting target, angular
                     // momentum about the feet at touchdown (kg m^2/s) [tuned with assist]
-                    {"absorbDepth", 0.3}, {"absorbPre", 0.5}, {"landHold", 1.4}, {"landH", 60.0},
-                    {"standUp", 1.0}, {"standDelay", 0.15}, {"standTime", 0.6},
+                    {"absorbDepth", 0.2}, {"absorbPre", 0.5}, {"landHold", 1.4}, {"landH", 60.0},
+                    {"standUp", 1.0}, {"standDelay", 0.0}, {"standTime", 0.45},
                     // balance assist (installLandingAssist) [GUESS gains]
                     {"assist", 1.0}, {"asKv", 10.0}, {"asKp", 25.0}, {"asKw", 15.0}, {"asCop", 0.10},
                     // caps: total horizontal ground force <= asMu * N (landing GRFs are
@@ -177,21 +180,291 @@ PassController::PassController(Simulator& sim, std::vector<SkillId> pass, std::v
     : sim_(&sim), loads_(sim.body()), pass_(std::move(pass)), params_(std::move(params)) {
     pass_.push_back(SkillId::Landing);
     params_.resize(pass_.size());
-    for (size_t i = 0; i < pass_.size(); ++i) {
-        Params d = defaultParams(pass_[i]);
-        // Technique adapted to the preceding element (entry state differs, e.g.
-        // a handspring out of a round-off vs out of a whip): entries named
-        // "<previous>__<skill>" in tuned_params.inc, tuned in the real pass.
-        if (i > 0) {
-            auto it = kTuned.find(std::string(skillName(pass_[i - 1])) + "__" + skillName(pass_[i]));
-            if (it != kTuned.end()) for (auto& kv : it->second) d[kv.first] = kv.second;
+    overrides_ = params_;
+    for (size_t i = 0; i < pass_.size(); ++i) params_[i] = buildParams((int)i, overrides_[i]);
+}
+
+Params PassController::buildParams(int i, const Params& overrides) const {
+    Params d = defaultParams(pass_[i]);
+    // Technique adapted to the preceding element (entry state differs, e.g.
+    // a handspring out of a round-off vs out of a whip): entries named
+    // "<previous>__<skill>" in tuned_params.inc, tuned in the real pass.
+    // Keys "prev.<key>" there belong to the element before (e.g. how a
+    // round-off snaps down into a handspring rather than into a whip).
+    // Elements are linked through two standard entries: every element that
+    // leads into a handspring or whip hands it the state a round-off does,
+    // and every element before a salto the state a handspring does (the
+    // "prev." keys of "<x>__<y>" tune how x snaps down for that). So an entry
+    // without its own technique uses the round-off's / handspring's one.
+    if (i > 0) {
+        const SkillId c = pass_[i], pr = pass_[i - 1];
+        const bool linking = c == SkillId::BackHandspring || c == SkillId::Whip;
+        const SkillId stdPrev = linking ? SkillId::RoundOff : SkillId::BackHandspring;
+        if (pr != stdPrev && c != SkillId::Landing && c != SkillId::RoundOff) {
+            auto it = kTuned.find(std::string(skillName(stdPrev)) + "__" + skillName(c));
+            if (it != kTuned.end())
+                for (auto& kv : it->second)
+                    if (kv.first.rfind("prev.", 0) != 0) d[kv.first] = kv.second;
         }
-        for (auto& kv : params_[i]) d[kv.first] = kv.second;
-        params_[i] = d;
+        auto it = kTuned.find(std::string(skillName(pr)) + "__" + skillName(c));
+        if (it != kTuned.end())
+            for (auto& kv : it->second)
+                if (kv.first.rfind("prev.", 0) != 0) d[kv.first] = kv.second;
+    }
+    if (i + 1 < (int)pass_.size()) {
+        auto it = kTuned.find(std::string(skillName(pass_[i])) + "__" + skillName(pass_[i + 1]));
+        if (it != kTuned.end())
+            for (auto& kv : it->second)
+                if (kv.first.rfind("prev.", 0) == 0) d[kv.first.substr(5)] = kv.second;
+    }
+    for (auto& kv : overrides) d[kv.first] = kv.second;
+    return d;
+}
+
+bool PassController::chooseNext(SkillId next, const Params& overrides) {
+    return setElement(cur_ + 1, next, overrides);
+}
+
+bool PassController::setElement(int idx, SkillId next, const Params& overrides) {
+    // An element can be replaced until its touchdown (free play: the keys held
+    // at each punch pick the element). The pass is cut after it, and ends with
+    // the landing. The adaptive autopilot plans each contact for the element
+    // after it, so with adaptive=true choose two ahead (idx = current + 2)
+    // where possible; choosing later still works but the current contact was
+    // not planned for it.
+    if (finished_ || next == SkillId::RoundOff) return false;
+    if (idx <= cur_ || idx > (int)pass_.size() || pass_[idx - 1] == SkillId::Landing) return false;
+    pass_.resize(idx + 1);
+    params_.resize(idx + 1);
+    overrides_.resize(idx + 1);
+    pass_[idx] = next;
+    overrides_[idx] = overrides;
+    if (next != SkillId::Landing) {
+        pass_.push_back(SkillId::Landing);
+        params_.emplace_back();
+        overrides_.emplace_back();
+    }
+    // the element before may adapt to its successor ("prev." keys): rebuild it
+    // (its own technique is only read from its next phase on)
+    // (the current element keeps what the autopilot adapted; only the
+    // successor-dependent keys are merged in)
+    for (int i = std::max(idx - 1, cur_ + 1); i < (int)pass_.size(); ++i) params_[i] = buildParams(i, overrides_[i]);
+    if (idx - 1 == cur_) {
+        const Params fresh = buildParams(cur_, overrides_[cur_]);
+        auto it = kTuned.find(std::string(skillName(pass_[cur_])) + "__" + skillName(next));
+        if (it != kTuned.end())
+            for (auto& kv : it->second)
+                if (kv.first.rfind("prev.", 0) == 0) params_[cur_][kv.first.substr(5)] = fresh.at(kv.first.substr(5));
+    }
+    // already in the last flight of the current element: mat or track below
+    if (idx == cur_ + 1 && phase_ == Phase::Flight) sim_->setOnLandingMat(next == SkillId::Landing);
+    return true;
+}
+
+
+// ---------------------------------------------------------------------------
+// Contact guidance (see PassController::guided)
+
+// all references are run from the nominal round-off entry (the game's
+// run-up), so a pass entered a little faster or slower is guided back to it
+constexpr double kGuideSpeed = 5.0;
+
+struct PassController::GuideRec {
+    std::vector<double> t;
+    std::vector<Vec3> v, L;
+};
+
+namespace {
+std::mutex gGuideMu;
+std::map<std::string, std::pair<std::shared_ptr<PassController::GuideRec>, std::shared_ptr<PassController::GuideRec>>> gGuides;
+
+// how each element is normally reached, for its reference run
+std::vector<SkillId> canonTo(SkillId a) {
+    switch (a) {
+        case SkillId::RoundOff: return {SkillId::RoundOff};
+        case SkillId::BackHandspring: return {SkillId::RoundOff, SkillId::BackHandspring};
+        case SkillId::Whip: return {SkillId::RoundOff, SkillId::Whip};
+        default: return {SkillId::RoundOff, SkillId::BackHandspring, a};
     }
 }
 
+bool hasPrevKeys(SkillId a, SkillId b) {
+    auto it = kTuned.find(std::string(skillName(a)) + "__" + skillName(b));
+    if (it == kTuned.end()) return false;
+    for (auto& kv : it->second) if (kv.first.rfind("prev.", 0) == 0) return true;
+    return false;
+}
+
+Vec3 bodyMomentum(const Body& b, const Kinematics& k, Vec3& vcom) {
+    double M = 0; Vec3 com{}, v{};
+    for (int i = 0; i < kNumSeg; ++i) { const double m = b.segments()[i].mass; M += m; com += k.segCom[i] * m; v += k.segVel[i] * m; }
+    com = com / M; v = v / M; vcom = v;
+    Vec3 L{};
+    for (int i = 0; i < kNumSeg; ++i) {
+        const auto& sg = b.segments()[i];
+        L += cross(k.segCom[i] - com, k.segVel[i] - v) * sg.mass;
+        L += k.R[i] * (sg.inertia * (k.R[i].transpose() * k.segOmega[i]));
+    }
+    return L;
+}
+
+// linear interpolation in a recorded profile
+bool sampleRec(const PassController::GuideRec& r, double t, Vec3& v, Vec3& L) {
+    if (r.t.empty() || t < 0 || t > r.t.back()) return false;
+    auto it = std::upper_bound(r.t.begin(), r.t.end(), t);
+    size_t j = std::min<size_t>(it - r.t.begin(), r.t.size() - 1);
+    size_t i = j ? j - 1 : 0;
+    const double a = r.t[j] > r.t[i] ? (t - r.t[i]) / (r.t[j] - r.t[i]) : 0.0;
+    v = r.v[i] * (1 - a) + r.v[j] * a;
+    L = r.L[i] * (1 - a) + r.L[j] * a;
+    return true;
+}
+}  // namespace
+
+std::string PassController::guideKey(int idx) const {
+    const SkillId c = pass_[idx];
+    std::string k = idx > 0 ? std::string(skillName(pass_[idx - 1])) : std::string("start");
+    k += "__" + std::string(skillName(c));
+    if (idx + 1 < (int)pass_.size() && hasPrevKeys(c, pass_[idx + 1])) k += "|" + std::string(skillName(pass_[idx + 1]));
+    return k;
+}
+
+struct GuideBuilder {
+    // Run the reference pass for element idx of pc's pass and record its
+    // contacts (guided itself up to that element, nominal technique).
+    static std::pair<std::shared_ptr<PassController::GuideRec>, std::shared_ptr<PassController::GuideRec>>
+    build(const PassController& pc, int idx) {
+        const SkillId c = pc.pass_[idx];
+        std::vector<SkillId> ref;
+        if (idx == 0) ref = {c};
+        else { ref = canonTo(pc.pass_[idx - 1]); ref.push_back(c); }
+        const int rIdx = (int)ref.size() - 1;
+        if (idx + 1 < (int)pc.pass_.size() && pc.pass_[idx + 1] != SkillId::Landing) ref.push_back(pc.pass_[idx + 1]);
+        Body body;
+        Simulator sim(body);
+        PassController r(sim, ref);
+        r.adaptive = false;
+        r.autopilot = true;
+        r.guided = true;
+        r.recordIdx_ = rIdx;
+        r.recFeet_ = std::make_shared<PassController::GuideRec>();
+        r.recHands_ = std::make_shared<PassController::GuideRec>();
+        r.reset(kGuideSpeed);
+        while (!r.finished() && sim.time() < 8.0 && r.cur_ <= rIdx) r.step(4e-4);
+        if (r.cur_ < rIdx) return {nullptr, nullptr};   // never reached the element
+        return {r.recFeet_->t.size() > 5 ? r.recFeet_ : nullptr, r.recHands_->t.size() > 5 ? r.recHands_ : nullptr};
+    }
+};
+
+void PassController::warmGuides() {
+    const SkillId all[] = {SkillId::BackHandspring, SkillId::Whip, SkillId::BackTuck, SkillId::BackLayout,
+                           SkillId::FullTwist, SkillId::DoubleFull, SkillId::DoubleBackTuck};
+    Body body;
+    for (SkillId prev : {SkillId::RoundOff, SkillId::BackHandspring, SkillId::Whip})
+        for (SkillId c : all) {
+            Simulator sim(body);
+            PassController pc(sim, {prev, c});
+            for (int i = 0; i < 2; ++i) {
+                const std::string key = pc.guideKey(i);
+                { std::lock_guard<std::mutex> g(gGuideMu); if (gGuides.count(key)) continue; }
+                auto r = GuideBuilder::build(pc, i);
+                std::lock_guard<std::mutex> g(gGuideMu);
+                gGuides[key] = r;
+            }
+        }
+}
+
+void PassController::clearGuide() {
+    sim_->guideForce = nullptr;
+    sim_->guideTorque = nullptr;
+}
+
+void PassController::installGuide(bool hands) {
+    clearGuide();
+    if (!guided || std::getenv("TUMBLE_NOGUIDE") || (recordIdx_ >= 0 && cur_ >= recordIdx_) || id() == SkillId::Landing) return;
+    if (cur_ == 0 && id() != SkillId::RoundOff) return;   // isolated element tests start from start* values
+    const std::string key = guideKey(cur_);
+    std::shared_ptr<GuideRec> rec;
+    bool have = false;
+    {
+        std::lock_guard<std::mutex> g(gGuideMu);
+        auto it = gGuides.find(key);
+        if (it != gGuides.end()) { have = true; rec = hands ? it->second.second : it->second.first; }
+    }
+    if (!have) {
+        auto r = GuideBuilder::build(*this, cur_);
+        std::lock_guard<std::mutex> g(gGuideMu);
+        gGuides[key] = r;
+        rec = hands ? r.second : r.first;
+    }
+    if (std::getenv("TUMBLE_GUIDE_DEBUG") && !inRollout_ && recordIdx_ < 0)
+        std::fprintf(stderr, "guide %s %s: %s (%zu samples)\n", key.c_str(), hands ? "hands" : "feet", rec ? "on" : "none", rec ? rec->t.size() : 0);
+    if (!rec) return;
+    const double t0 = sim_->state().t;
+    const Body* body = &sim_->body();
+    const double mass = body->totalMass(), g = 9.81;
+    // Optional takeoff targets for this contact (guideVz, guideLy): the
+    // reference is shifted, growing linearly over the contact, so it ends at
+    // the target instead of the nominal takeoff (helps saltos the tuned
+    // technique can't launch high enough; capped like the rest).
+    if (!hands && (params_[cur_].count("guideVz") || params_[cur_].count("guideLy"))) {
+        auto r2 = std::make_shared<GuideRec>(*rec);
+        const double T = r2->t.back();
+        const double dvz = params_[cur_].count("guideVz") ? p("guideVz") - r2->v.back().z : 0.0;
+        const double dLy = params_[cur_].count("guideLy") ? p("guideLy") - r2->L.back().y : 0.0;
+        for (size_t i = 0; i < r2->t.size(); ++i) {
+            const double a = r2->t[i] / T;
+            r2->v[i].z += dvz * a;
+            r2->L[i].y += dLy * a;
+        }
+        rec = r2;
+    }
+    const double kv = pd("guideKv", 20.0), kw = pd("guideKw", 20.0);
+    const double capF = pd("guideCap", 0.35) * mass * g, cop = pd("guideCop", 0.12);
+    // force: COM velocity follows the nominal contact (capped, only while
+    // loaded); torque: angular momentum follows it, within what a centre of
+    // pressure shift of +-cop under the contact force could give
+    sim_->guideForce = [=](const State& st, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
+        Vec3 vr, Lr, v;
+        if (!sampleRec(*rec, st.t - t0, vr, Lr)) return {};
+        double N = 0; for (auto& f : F) N += std::max(0.0, f.z);
+        if (N <= 1.0) return {};
+        bodyMomentum(*body, k, v);
+        Vec3 f = (vr - v) * (mass * kv);
+        const double n = norm(f);
+        if (n > capF) f = f * (capF / n);
+        return f;
+    };
+    sim_->guideTorque = [=](const State& st, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
+        Vec3 vr, Lr, v;
+        if (!sampleRec(*rec, st.t - t0, vr, Lr)) return {};
+        double N = 0; for (auto& f : F) N += std::max(0.0, f.z);
+        if (N <= 1.0) return {};
+        const Vec3 L = bodyMomentum(*body, k, v);
+        Vec3 tq = (Lr - L) * kw;
+        const double n = norm(tq), cap = N * cop;
+        if (n > cap) tq = tq * (cap / n);
+        return tq;
+    };
+}
+
+double PassController::wristSupport() {
+    // Hand support: the wrist is extended (dorsiflexed, negative) ~70 deg so the
+    // palm lies on the floor with the fingers along it, pointing the way the
+    // body travels (in line with the forearm the 19 cm hand dug its fingers
+    // 14-17 cm into the floor; visual QA A5/L6). With the arms leaning back
+    // over the hands at contact, fingers pointing back toward the feet would
+    // need >110 deg of extension. [GUESS: finger direction; wrist extension
+    // 60-90 deg is the usual range in hand support]
+    return -1.2;
+}
+
 SkillId PassController::id() const { return pass_[cur_]; }
+
+double PassController::pd(const char* key, double def) const {
+    auto it = params_[cur_].find(key);
+    return it == params_[cur_].end() ? def : it->second;
+}
 
 double PassController::p(const char* key) const {
     auto it = params_[cur_].find(key);
@@ -239,7 +512,10 @@ void traceEvent(const Simulator& sim, const char* what, const char* skill, bool 
 }  // namespace
 
 void PassController::reset(double approachSpeed) {
+    approachSpeed_ = approachSpeed;
+    clearGuide();
     reports_.clear();
+    pendingInputs_.clear();
     loads_.reset();
     cur_ = 0;
     finished_ = crashed_ = false;
@@ -264,6 +540,7 @@ void PassController::reset(double approachSpeed) {
         entry[HipR] = {-p("entrySplit") * 0.5, 0, 0};
         entry[AnkleL] = {0.6, 0, 0};
         entry[AnkleR] = {0.6, 0, 0};
+        setBoth(entry, WristL, WristR, {wristSupport(), 0, 0});
         sim_->motor() = MotorProgram(entry, 0);
         // Body already part-way through the round-off's half turn (it starts in
         // the lunge, before the hands touch): entryTwist about the long axis,
@@ -340,11 +617,12 @@ void PassController::beginSkill(int idx) {
     tContactStart_ = sim_->state().t;
     phase_ = Phase::FeetContact;
     onFeetTouchdown();
+    installGuide(false);
 }
 
 void PassController::onFeetTouchdown() {
     traceEvent(*sim_, "feet-down", skillName(id()), inRollout_);
-    if (adaptive && autopilot && !inRollout_) adaptContact(false);
+    if (adaptive && autopilot && !inRollout_ && !(guided && pass_[0] == SkillId::RoundOff)) adaptContact(false);
     auto& m = sim_->motor();
     const double t = sim_->state().t;
     switch (id()) {
@@ -424,9 +702,13 @@ void PassController::onFeetTouchdown() {
                     sim_->motor().restartDof(hj, 0, t, qh, p("absorbPre") * (p("absorbHip") - qh) * 1.5 / T, T);
                     sim_->motor().moveDof(hj, 0, p("absorbHip"), t, T);
                 }
+                // arms come forward and down, hands toward the knees (video:
+                // hands near the knees in the squat, then rise); trunk bends
+                // forward over the thighs
                 for (int s2 : {ShoulderL, ShoulderR}) m.moveDof(s2, 0, p("armsFwd"), t, T);
-                m.moveDof(Lumbar, 0, 0.18, t, T);
-                m.moveDof(Thoracic, 0, 0.12, t, T);
+                for (int e : {ElbowL, ElbowR}) m.moveDof(e, 0, 0.3, t, T);
+                m.moveDof(Lumbar, 0, 0.6 * pd("absorbSpine", 0.3), t, T);
+                m.moveDof(Thoracic, 0, 0.4 * pd("absorbSpine", 0.3), t, T);
                 for (int j : {HipL, HipR, KneeL, KneeR}) {
                     sim_->muscles().kpScale[j] = p("landStiff");
                     sim_->muscles().kdScale[j] = p("landDamp");
@@ -454,12 +736,19 @@ void PassController::onFeetTouchdown() {
 
 void PassController::onTakeoff() {
     traceEvent(*sim_, "feet-off", skillName(id()), inRollout_);
+    clearGuide();
     spotHave_ = false;
     auto& m = sim_->motor();
     const double t = sim_->state().t;
     auto& r = reports_.back();
     const bool handSkill = id() == SkillId::BackHandspring || id() == SkillId::RoundOff;
     r.tFeetOff = t;
+    {
+        const auto k = sim_->kinematics();
+        const Vec3 z = k.R[Pelvis].col(2);
+        r.leanFeetOff = std::atan2(z.x, z.z);
+        r.vFeetOff = sim_->state().vcom;
+    }
     if (!handSkill) sim_->extTorque = nullptr;
     if (!handSkill) {
         r.tTakeoff = t;
@@ -474,10 +763,15 @@ void PassController::onTakeoff() {
     switch (id()) {
         case SkillId::BackHandspring: {
             // first flight: keep arched, reach back for the floor
+            // (arms thrown past vertical and the upper back and head extended
+            // reach the floor earlier: reachShoulder, reachArch)
             Pose reach = m.pose(t);
-            setBoth(reach, ShoulderL, ShoulderR, {kPi, 0.1, 0});
+            setBoth(reach, ShoulderL, ShoulderR, {pd("reachShoulder", kPi), 0.1, 0});
             for (int h : {HipL, HipR}) reach[h] = {p("hipExt") * 0.6, 0, 0};
             for (int k : {KneeL, KneeR}) reach[k] = {0.05, 0, 0};
+            reach[Thoracic][0] += pd("reachArch", 0.0);
+            reach[Neck][0] = std::min(reach[Neck][0], -0.4 + pd("reachArch", 0.0));
+            setBoth(reach, WristL, WristR, {wristSupport(), 0, 0});  // hands flat on the floor
             m.moveTo(reach, t, 0.08);
             phase_ = Phase::Flight1;
             return;
@@ -513,6 +807,13 @@ void PassController::onTakeoff() {
     phase_ = Phase::Flight;
     tPhase_ = t;
     if (pass_[cur_ + 1] == SkillId::Landing) sim_->setOnLandingMat(true);
+    applyPendingInputs();
+}
+
+void PassController::applyPendingInputs() {
+    auto pend = std::move(pendingInputs_);
+    pendingInputs_.clear();
+    for (Input in : pend) input(in);
 }
 
 Vec3 PassController::steerTorque(const Kinematics& k, const std::vector<Vec3>& F, bool twisting, double contactTwist) const {
@@ -572,7 +873,7 @@ Vec3 PassController::steerTorque(const Kinematics& k, const std::vector<Vec3>& F
 
 void PassController::onHandTouchdown() {
     traceEvent(*sim_, "hands-down", skillName(id()), inRollout_);
-    if (adaptive && autopilot && !inRollout_) adaptContact(true);
+    if (adaptive && autopilot && !inRollout_ && !(guided && pass_[0] == SkillId::RoundOff)) adaptContact(true);
     auto& m = sim_->motor();
     const double t = sim_->state().t;
     phase_ = Phase::HandContact;
@@ -581,6 +882,12 @@ void PassController::onHandTouchdown() {
     // torque-driven (strength-limited) while the hands are down.
     for (int sh : {ShoulderL, ShoulderR}) sim_->setJointFree(sh, true);
     if (reports_.back().tFeetOff > 0) reports_.back().preHandFlight = t - reports_.back().tFeetOff;
+    {
+        const auto k = sim_->kinematics();
+        const Vec3 z = k.R[Pelvis].col(2);
+        reports_.back().leanHands = std::atan2(z.x, z.z);
+        reports_.back().comHands = sim_->state().com.z;
+    }
     // Snap-down / repulsion: legs whip down (hip flexion), shoulders push.
     Pose snap = m.pose(t);
     for (int h : {HipL, HipR}) snap[h] = {p("snapHip"), 0, 0};
@@ -651,13 +958,16 @@ void PassController::onHandTouchdown() {
         m.moveDof(Lumbar, 0, 0.15, t + p("snapDelay"), p("snapTime"));
         m.moveDof(Thoracic, 0, 0.1, t + p("snapDelay"), p("snapTime"));
     }
+    installGuide(true);
 }
 
 void PassController::onHandTakeoff() {
     traceEvent(*sim_, "hands-off", skillName(id()), inRollout_);
+    clearGuide();
     for (int sh : {ShoulderL, ShoulderR}) sim_->setJointFree(sh, false);
     auto& m = sim_->motor();
     const double t = sim_->state().t;
+    for (int w : {WristL, WristR}) m.moveDof(w, 0, 0.0, t, 0.12);
     auto& r = reports_.back();
     r.tTakeoff = t;
     r.vTakeoff = sim_->state().vcom;
@@ -668,19 +978,28 @@ void PassController::onHandTakeoff() {
     psiTakeoff_ = psi_;
     phase_ = Phase::Flight;
     tPhase_ = t;
+    pendingInputs_.clear();   // no tuck or twist in a handspring's snap-down
     if (pass_[cur_ + 1] == SkillId::Landing) sim_->setOnLandingMat(true);
     // prepare for the next touchdown: into the posture the next element's
     // technique starts from (or legs slightly flexed, arms forward-up, before
     // the final landing)
-    const Pose land = pass_[cur_ + 1] == SkillId::Landing ? makePose(0.15, p("landShoulder"), p("landHip"), p("landKnee"), 0.3)
-                                                          : entryPose();
-    m.moveTo(land, t + 0.02, 0.15);
+    // snapNext*: the snap-down posture into the next element (defaults =
+    // entryPose(), the posture each element's technique was tuned from)
+    const Pose land = pass_[cur_ + 1] == SkillId::Landing
+                          ? makePose(0.15, p("landShoulder"), p("landHip"), p("landKnee"), 0.3)
+                          : makePose(pd("snapNextSpine", 0.2), pd("snapNextArms", 2.6), pd("snapNextHip", 0.5), pd("snapNextKnee", 0.2), 0.3);
+    m.moveTo(land, t + 0.02, pd("snapNextTime", 0.15));
 }
 
 void PassController::input(Input in) {
     auto& m = sim_->motor();
     const double t = sim_->state().t;
-    if (phase_ != Phase::Flight) return;
+    if (phase_ != Phase::Flight) {
+        // pressed before takeoff (contact, or the first flight and hand
+        // support of a handspring): applied as soon as the final flight starts
+        if (in == Input::Tuck || in == Input::Twist) pendingInputs_.push_back(in);
+        return;
+    }
     switch (in) {
         case Input::Tuck:
             if (!tucked_) { tucked_ = true; m.moveTo(tuckPose(), t, p("tuckTime")); }
@@ -765,8 +1084,9 @@ void PassController::flightUpdate() {
         case SkillId::Whip:
             if (!opened_ && theta_ - thetaTakeoff_ > 0 && rot > p("snapAngle") - kPi) {
                 opened_ = true;
-                Pose snap = pass_[cur_ + 1] == SkillId::Landing ? makePose(0.1, p("landShoulder"), 0.45, p("landKnee"), 0.3)
-                                                                : entryPose();
+                Pose snap = pass_[cur_ + 1] == SkillId::Landing
+                                ? makePose(0.1, p("landShoulder"), 0.45, p("landKnee"), 0.3)
+                                : makePose(pd("snapNextSpine", 0.2), pd("snapNextArms", 2.6), pd("snapNextHip", 0.5), pd("snapNextKnee", 0.2), 0.3);
                 sim_->motor().moveTo(snap, t, p("snapTime"));
             }
             break;
@@ -835,6 +1155,14 @@ void PassController::step(double dt) {
         fz += cs[j].force.z;
     }
     if (feet || hands) tLastContact_ = t;
+    if (recordIdx_ == cur_ && recFeet_ && (phase_ == Phase::FeetContact || phase_ == Phase::HandContact)) {
+        auto& r = phase_ == Phase::FeetContact ? *recFeet_ : *recHands_;
+        Vec3 v;
+        const Vec3 L = bodyMomentum(sim_->body(), sim_->kinematics(), v);
+        r.t.push_back(t - (phase_ == Phase::FeetContact ? tContactStart_ : tPhase_));
+        r.v.push_back(v);
+        r.L.push_back(L);
+    }
     {
         // legs squeezed together off the feet (flight, hand support), stance
         // width on the feet, knees free to part in the tuck (hands on shins)
@@ -1151,6 +1479,10 @@ void PassController::adaptContact(bool hands) {
     Reference ref;
     if (!linking) {
         if (!salto) return;
+        // a salto tuned for this entry ("<prev>__<salto>") already aims for
+        // its landing; the reference takeoff is the isolated skill's, from a
+        // different entry, so adapting toward it would only detune it
+        if (cur_ > 0 && kTuned.count(std::string(skillName(pass_[cur_ - 1])) + "__" + skillName(sk))) return;
         ref = referenceTakeoff(sk);
         if (!ref.ok) return;
     }
@@ -1328,7 +1660,7 @@ void PassController::landingBalance() {
         standing_ = false;
     }
     if (standing_) return;
-    if (p("standUp") > 0 && t - tLanding_ > absorbT_ + p("standDelay") && norm(st.vcom) < 0.5 && std::fabs(xi) < 0.15) {
+    if (p("standUp") > 0 && t - tLanding_ > absorbT_ + p("standDelay") && norm(st.vcom) < pd("standV", 0.5) && std::fabs(xi) < pd("standXi", 0.15)) {
         // Stand up and present (arms up), as athletes do after sticking.
         // [GUESS timing; competition video shows ~0.5-0.8 s from touchdown]
         standing_ = true;

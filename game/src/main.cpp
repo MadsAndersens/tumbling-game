@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -552,6 +553,10 @@ int main(int argc, char** argv) {
 
     // Plan the live passes in the background (see PassPlanner); the athlete
     // waits at the start of the run-up.
+#ifdef TUMBLE_HAS_CHOOSE_NEXT
+    // record every transition's guided contact now, so live play never stalls on first use
+    std::thread([] { tumble::PassController::warmGuides(); }).detach();
+#endif
     app.planner = std::make_unique<PassPlanner>(livePasses());
     app.idle = passStartSample(livePasses().front());
     gApp = &app;
