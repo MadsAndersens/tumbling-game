@@ -118,7 +118,7 @@ down instead of jumping.
 * **Arena**: lit stands with a crowd, LED boards, overhead lighting aimed
   at the track (key light with soft shadow map, fill, strong rim, hemisphere ambient),
   distance haze, broadcast depth of field, ACES tone mapping, 4x MSAA.
-* **Rod floor track**: 26 m x 2 m plus 11.5 m run-up, top at z = 0, 0.3 m
+* **Rod floor track**: 26 m x 2 m plus 14 m run-up, top at z = 0, 0.3 m
   platform, lane lines 1.5 m apart, 1.2 m panels. The surface dips under the
   feet by the sim's contact depth, spread over ~0.65 m (rods spread the load).
 * **Landing mat**: FIG 6 x 3 x 0.3 m with the 4 x 2 m landing zone marked. The
@@ -126,7 +126,7 @@ down instead of jumping.
   surface depression (`xstate().sMat`, up to ~5 cm on a double back), with a
   local dent under each sole point, and shallow creases radiate from the
   feet in the bowl. Its edge is placed right behind the heel at the final
-  takeoff contact. In free play it starts 22 m after the round-off's hands.
+  takeoff contact. In free play it starts 24.5 m after the round-off's hands.
 * **Gymnast**: `gymnast.glb` (MakeHuman-based mesh, singlet, shorts, hair),
   24 bones from `tumble_figure::skinMatrices`. glTF textures are used when
   present (baseColor sRGB, normal map +Y, ORM with R=AO G=roughness, alphaMode
