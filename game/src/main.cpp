@@ -426,15 +426,16 @@ struct App {
                 if (graded) lines.push_back("Timing " + std::to_string(lastOutcome.timingScore) + " / " + std::to_string(2 * graded));
             }
             float wmax = 0;
-            for (auto& l : lines) wmax = std::max(wmax, hud.textWidth(l, s));
-            const float ph = (lines.size() * 12 + 10) * s;
-            const float px = (W - wmax) / 2 - 10 * s, py = 50 * s;   // top, below the status box: keeps the landing visible
-            hud.panel(px, py, wmax + 20 * s, ph, 0.02f, 0.03f, 0.06f, 0.6f);
+            const float ts = s * 0.72f;   // smaller, at the left: the gymnast stands in the middle
+            for (auto& l : lines) wmax = std::max(wmax, hud.textWidth(l, ts));
+            const float ph = (lines.size() * 12 + 10) * ts;
+            const float px = 10 * s, py = 44 * s;   // top left, below the status box: keeps the gymnast and the landing visible
+            hud.panel(px, py, wmax + 20 * ts, ph, 0.02f, 0.03f, 0.06f, 0.6f);
             for (size_t i = 0; i < lines.size(); ++i) {
                 const bool last = i == lastOutcome.elements.size();   // verdict line
                 const bool note = i > lastOutcome.elements.size();
                 const float g = last ? (lastOutcome.crashed ? 0.45f : 1.0f) : (note ? 0.8f : 1.0f);
-                hud.text(px + 10 * s, py + 6 * s + i * 12 * s, lines[i], s, last && lastOutcome.crashed ? 1.f : (last ? 0.5f : 1.f), g,
+                hud.text(px + 10 * ts, py + 6 * ts + i * 12 * ts, lines[i], ts, last && lastOutcome.crashed ? 1.f : (last ? 0.5f : 1.f), g,
                          last && !lastOutcome.crashed ? 0.6f : (last ? 0.4f : (note ? 0.35f : 1.f)));
             }
         }
