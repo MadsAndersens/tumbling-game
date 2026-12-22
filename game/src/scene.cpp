@@ -121,7 +121,9 @@ uniform mat4 uLightVP;
 uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam)
 uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
 uniform int uNumPress;
+uniform vec4 uDish;         // landing mat: foam dish under the feet: centre x, y, depth (engine sMat), feet half-spread
 out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec2 vUV; out vec4 vLight;
+out float vDent; out vec2 vDentC;
 
 float depthAt(vec2 p) {
     float core = uDeform == 1 ? 0.10 : 0.07;     // flat under the sole/hand
@@ -131,6 +133,14 @@ float depthAt(vec2 p) {
         float r = length(p - uPress[i].xy);
         float f = 1.0 - smoothstep(core, rad, r);
         d = max(d, uPress[i].z * f);
+    }
+    if (uDeform == 2 && uDish.z > 0.0) {
+        // The foam is a single depressed surface (engine state sMat) dished
+        // around the feet; the vinyl cover spreads it ~0.5 m beyond them.
+        vec2 q = p - uDish.xy;
+        float r = length(vec2(q.x, max(abs(q.y) - uDish.w, 0.0)));
+        float u = clamp(r / 0.55, 0.0, 1.0);
+        d = max(d, uDish.z * (1.0 - u * u) * (1.0 - u * u));
     }
     return d;
 }
@@ -147,6 +157,8 @@ void main() {
         n = normalize(vec3(dx / (2.0 * e), dy / (2.0 * e), 1.0));
     }
     vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
+    vDent = (uDeform == 2) ? p.z - aPos.z : 0.0;
+    vDentC = uDish.xy;
     vLight = uLightVP * vec4(p, 1.0);
     gl_Position = uVP * vec4(p, 1.0);
 }
@@ -154,6 +166,7 @@ void main() {
 
 const char* kLitFS = R"GLSL(
 in vec3 vPos; in vec3 vNrm; in vec3 vCol; in vec2 vUV; in vec4 vLight;
+in float vDent; in vec2 vDentC;
 uniform int uMaterial;
 uniform float uRough;
 uniform vec3 uFogCol;
@@ -184,6 +197,17 @@ void main() {
         albedo = mix(albedo, vec3(0.75, 0.75, 0.73), zone);
         float seam = smoothstep(0.01, 0.0, abs(q.x - 3.0)) * 0.35;
         albedo *= 1.0 - seam;
+        // Pressed-in cover: shallow creases radiating from the feet, darker
+        // and less shiny in the bowl.
+        float dent = clamp(-vDent / 0.04, 0.0, 1.0);
+        if (dent > 0.0) {
+            vec2 rq = p - vDentC;
+            float a = atan(rq.y, rq.x);
+            float w = sin(a * 8.0 + 2.5 * fbm(rq * 5.0)) * 0.5 + 0.5;
+            float crease = smoothstep(0.55, 0.95, w) * dent * smoothstep(0.06, 0.2, length(rq)) * (1.0 - smoothstep(0.35, 0.6, length(rq)));
+            albedo *= 1.0 - 0.12 * dent - 0.16 * crease;
+            N = normalize(N + vec3(normalize(vec2(-sin(a), cos(a))) * (w - 0.5) * 0.35 * dent, 0.0));
+        }
         rough = 0.55;
     } else if (uMaterial == 3) {                  // arena floor: competition carpet
         albedo *= 0.85 + 0.25 * fbm(p * 30.0) + 0.1 * fbm(p * 2.0);
@@ -668,6 +692,15 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         }
         glUniform4fv(glGetUniformLocation(litProg_, "uPress"), 16, press);
         setI(litProg_, "uNumPress", n);
+        // foam dish: centre between the feet, depth = engine mat depression
+        float dish[4] = {0, 0, 0, 0};
+        if (s.sMat > 1e-4f) {
+            double sx = 0, sy = 0, ymin = 1e9, ymax = -1e9; int m = 0;
+            for (size_t j = 0; j < s.cp.size(); ++j)
+                if (s.cp[j].z < 0.02) { sx += s.cp[j].x; sy += s.cp[j].y; ymin = std::min(ymin, s.cp[j].y); ymax = std::max(ymax, s.cp[j].y); ++m; }
+            if (m) { dish[0] = float(sx / m); dish[1] = float(sy / m); dish[2] = s.sMat; dish[3] = float(0.5 * (ymax - ymin)); }
+        }
+        glUniform4fv(glGetUniformLocation(litProg_, "uDish"), 1, dish);
     }
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);

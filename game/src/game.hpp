@@ -24,6 +24,7 @@ struct Sample {
     std::vector<tumble::Vec3> cp;      // contact point positions (world); z < 0 = surface pressed in
     std::vector<float> cpForce;        // vertical force at each contact point (N)
     bool onMat = false;
+    float sMat = 0;                    // landing-mat surface depression from the engine (m)
     int skill = 0;
 };
 
@@ -37,12 +38,13 @@ struct Timeline {
 
 enum class Key { Space, Up, Down, Left, Right, Shift };
 
-struct KeyEvent { Key key; bool down; double t; };   // t in simulation seconds
+struct KeyEvent { Key key; bool down; double t; int arg = -1; };   // t in simulation seconds; Space: arg = chosen SkillId
 
 struct ElementResult {
     std::string name;          // classified element, e.g. "Back tuck", "Double full"
     std::string technique;     // takeoff technique the engine used
     double somersault = 0, twist = 0, peakCom = 0, flight = 0, vz = 0;
+    double tTakeoff = 0;       // sim time the element left the floor
     bool landedOnFeet = true;
 };
 
@@ -50,21 +52,75 @@ struct PassOutcome {
     std::vector<ElementResult> elements;
     bool finished = false, crashed = false, stuck = false;
     std::string reason;
+    std::string note;          // free play: short pass, landed off the mat
 };
 
-// A pass (or single skill) simulated live with player input.
+// A full autopilot pass simulated ahead of time: what a demo plays back, and
+// the technique the live run replays up to the player's element.
+struct PassResult {
+    Timeline timeline;                    // run-up (t < 0) + simulated pass
+    PassOutcome outcome;
+    std::vector<tumble::Params> params;   // technique after the engine's adaptation
+    double trackEnd = 0.4;                // takeoffEdge(timeline)
+};
+PassResult simulatePass(const std::vector<tumble::SkillId>& pass, bool adaptive,
+                        const std::atomic<bool>* stop = nullptr, std::atomic<double>* progress = nullptr);
+std::string passLabel(const std::vector<tumble::SkillId>& pass);
+
+// Plans the live passes in the background while the game runs (INTERIM).
+// The engine needs its adaptive look-ahead at the round-off and handspring
+// contacts for the double back and double full to land, and that costs
+// ~10-15 s of CPU per pass. The adapted technique (Params) of each pass is
+// computed once here; a live run then replays it with adaptive off, which is
+// deterministic and real-time. Drop this when the engine's non-adaptive
+// transitions land (physics thread is tuning them).
+class PassPlanner {
+public:
+    explicit PassPlanner(std::vector<std::vector<tumble::SkillId>> passes);
+    ~PassPlanner();
+    // nullptr until planned
+    std::shared_ptr<const PassResult> get(const std::vector<tumble::SkillId>& pass) const;
+    int planned() const { return done_; }
+    int total() const { return int(passes_.size()); }
+
+private:
+    std::vector<std::vector<tumble::SkillId>> passes_;
+    std::vector<std::shared_ptr<const PassResult>> results_;
+    mutable std::mutex mu_;
+    std::atomic<bool> stop_{false};
+    std::atomic<int> done_{0};
+    std::thread th_;
+};
+
+// A pass simulated live with player input. INTERIM until the engine can
+// choose the next element at runtime: the whole pass is fixed when Space is
+// pressed (round-off, back handspring, then the salto picked by the held
+// keys), and the player's flight keys act on the last element.
 class LiveRun {
 public:
-    // INTERIM single-element trainer: the takeoff technique comes from the keys
-    // held at Space (see chooseTakeoff). Starts from the skill's tuned entry
-    // state (the engine's standalone reset).
-    // assist = Coach level: the player picks takeoff and shapes, the autopilot
-    // times the opening (spotting) and the landing. Elite: the player times everything.
-    LiveRun(tumble::SkillId takeoff, bool assist = true);
+    // assist = Coach level: the player picks the salto and its shapes, the
+    // autopilot times the opening (spotting) and the landing. Elite: the
+    // player times the opening. plan: technique computed by the PassPlanner
+    // (nullptr: the engine's tuned non-adaptive technique).
+    // locateTakeoff: pre-run the pass to find where the mat goes (fixed passes).
+    LiveRun(std::vector<tumble::SkillId> pass, bool assist = true, std::shared_ptr<const PassResult> plan = nullptr, bool locateTakeoff = true);
+    // FREE PLAY (controls doc, Mads 2026-12-20): only the round-off and the
+    // element after it are known at the start; Space with held keys during
+    // each element picks the one that starts at the next touchdown, no Space =
+    // that touchdown is the landing. At most kMaxElements. Needs the engine's
+    // PassController::chooseNext (see freePlayAvailable()).
+    static constexpr int kMaxElements = 8;
+    static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist);
+    bool isFreePlay() const { return free_; }
+    // Elements so far (done, current, and the one chosen for the next touchdown).
+    const std::vector<tumble::SkillId>& elements() const { return pass_; }
+    int currentElement() const { return pc_.currentSkill(); }
     bool assisted() const { return assist_; }
-    // Advance to simulation time tEnd, applying events at their times.
+    // Advance to simulation time tEnd, applying events at their times. Times
+    // before 0 are the (kinematic) run-up.
     void advance(double tEnd, std::vector<KeyEvent>& events, double maxCpuSeconds);
-    double time() const { return sim_.time(); }
+    double time() const { return std::max(clock_, sim_.time()); }
+    double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
     bool done() const { return pc_.finished(); }
     PassOutcome outcome() const;
@@ -72,30 +128,52 @@ public:
     bool tucked() const { return tuckHeld_; }
     bool twisting() const { return twistHeld_; }
     double somersault() const { return pc_.somersaultAngle(); }
-    tumble::SkillId takeoff() const { return takeoff_; }
+    tumble::SkillId takeoff() const { return pass_.back(); }
+    const std::vector<tumble::SkillId>& pass() const { return pass_; }
     double trackEnd() const { return trackEnd_; }
+    bool planned() const { return planned_; }
 
 private:
     void apply(const KeyEvent& e);
     void record();
-    bool inFlight() const;
+    bool chooseNext(tumble::SkillId next);   // free play; false if not accepted
+    bool playerElement(int i) const;         // flight keys act on element i
+    bool inFlight() const;       // in the flight of a player's element
+    bool tookOff() const;        // the current element has left the floor
     tumble::Body body_;
     tumble::Simulator sim_;
+    std::vector<tumble::SkillId> pass_;
+    int last_ = 0;               // index of the player's element
     tumble::PassController pc_;
-    tumble::SkillId takeoff_;
     Timeline tl_;
     double nextRecord_ = 0;
+    double clock_ = 0;           // display clock during the run-up (< 0)
     bool tuckHeld_ = false, pikeHeld_ = false, twistHeld_ = false, opened_ = false, everTucked_ = false, everTwisted_ = false;
     double leftDownAt_ = -1, downDownAt_ = -1;
-    bool tookOff_ = false;
+    bool wasTookOff_ = false;
+    int curSeen_ = 0;
+    std::vector<char> tuckedEl_, pikedEl_;   // per element: the player tucked / piked it
     double trackEnd_ = 0.4;
     bool assist_ = true;
+    bool planned_ = false;
+    bool free_ = false;
 };
+
+// True when this build's engine can choose the next element at runtime.
+bool freePlayAvailable();
+// The element picked by the keys held at Space in free play: Up = back
+// handspring, Down = whip, otherwise the salto from chooseTakeoff.
+tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, bool ctrl);
+// Free play: the landing mat is fixed at the end of a FIG 25 m track; the
+// round-off hands go down about 1.5 m onto it.
+constexpr double kFreeTrackFromHands = 23.5;
+double freePlayTrackEnd();
 
 // Background computation of a full autopilot pass (demo and validation).
 class DemoRun {
 public:
-    explicit DemoRun(std::vector<tumble::SkillId> pass, bool adaptive = true);
+    // cached: the planner's result for this pass, if it has one (instant)
+    explicit DemoRun(std::vector<tumble::SkillId> pass, bool adaptive = true, std::shared_ptr<const PassResult> cached = nullptr);
     ~DemoRun();
     bool ready() const { return ready_; }
     double progress() const { return progress_; }   // simulated seconds so far
@@ -107,12 +185,21 @@ private:
     std::thread th_;
     std::atomic<bool> ready_{false};
     std::atomic<double> progress_{0};
+    std::atomic<bool> stop_{false};
     Timeline tl_;
     PassOutcome out_;
 };
 
 // Keys held when Space is pressed choose the takeoff (controls doc).
 tumble::SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, bool ctrl);
+// The live pass for the keys held at Space: round-off, back handspring, then
+// the salto from chooseTakeoff (Up / Down are not used until the engine can
+// link handsprings and whips; physics thread).
+std::vector<tumble::SkillId> livePass(bool left, bool shift, bool ctrl);
+// First sample of a pass (standing at the start of the run-up).
+Sample passStartSample(const std::vector<tumble::SkillId>& pass);
+// The five live passes, in planning order.
+std::vector<std::vector<tumble::SkillId>> livePasses();
 // Judge the end of the timeline: a body lying down or sitting is a fall even
 // if the engine reports a landing.
 void judgeFinalPosture(const Timeline& tl, PassOutcome& o);

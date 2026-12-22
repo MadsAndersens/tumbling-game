@@ -32,6 +32,18 @@ add_executable(tumbling_game
   third_party/glad/src/gl.c src/third_party_impl.cpp)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads)
+# Free play (runtime choice of the next element) switches on by itself once the
+# engine has PassController::chooseNext(SkillId) (physics work in progress).
+include(CheckCXXSourceCompiles)
+set(CMAKE_REQUIRED_INCLUDES ${TUMBLE_CODE_DIR}/include)
+set(CMAKE_REQUIRED_FLAGS "-std=c++17")
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+check_cxx_source_compiles("#include \"tumble/skills.hpp\"
+void f(tumble::PassController& pc) { pc.chooseNext(tumble::SkillId::BackTuck); }" TUMBLE_HAS_CHOOSE_NEXT)
+unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+if(TUMBLE_HAS_CHOOSE_NEXT)
+  target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_CHOOSE_NEXT=1)
+endif()
 target_compile_definitions(tumbling_game PRIVATE
   GAME_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
   FIGURE_GLB="${TUMBLE_FIGURE_DIR}/out/gymnast.glb")

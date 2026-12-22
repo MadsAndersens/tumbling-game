@@ -48,6 +48,7 @@ Sample Timeline::at(double t) const {
     }
     r.com = a.com + (b.com - a.com) * u;
     r.vcom = a.vcom + (b.vcom - a.vcom) * u;
+    r.sMat = float(a.sMat + (b.sMat - a.sMat) * u);
     if (a.cp.size() == b.cp.size())
         for (size_t j = 0; j < r.cp.size(); ++j) {
             r.cp[j] = a.cp[j] + (b.cp[j] - a.cp[j]) * u;
@@ -65,6 +66,7 @@ Sample sampleFrom(const Simulator& sim, int skill) {
     s.com = sim.state().com;
     s.vcom = sim.state().vcom;
     s.cp = k.cp;
+    s.sMat = float(sim.xstate().sMat);
     s.cpForce.resize(k.cp.size());
     const auto& cs = sim.contacts();
     for (size_t j = 0; j < k.cp.size() && j < cs.size(); ++j) s.cpForce[j] = cs[j].active ? float(cs[j].force.z) : 0.f;
@@ -131,45 +133,155 @@ std::string classify(const SkillReport& r, bool tucked, bool piked) {
     return name;
 }
 
-// ---------------------------------------------------------------- LiveRun
+// ---------------------------------------------------------------- passes
 namespace {
 // The player can tuck or twist out of any salto takeoff, but the engine keeps
 // shape timings per skill: lend the takeoff skill the flight parameters it
 // lacks from the back tuck / full twist techniques (INTERIM until the engine
 // separates takeoff technique from flight shape).
-std::vector<Params> flightParams(SkillId takeoff) {
+Params lentFlightParams(SkillId takeoff, const Params& have) {
     Params p = defaultParams(takeoff);
+    for (auto& kv : have) p[kv.first] = kv.second;
     Params extra;
     for (SkillId donor : {SkillId::BackTuck, SkillId::FullTwist, SkillId::BackLayout})
         for (auto& kv : defaultParams(donor))
             if (!p.count(kv.first) && !extra.count(kv.first)) extra[kv.first] = kv.second;
-    return {extra};
+    return extra;
 }
+std::vector<Params> liveParams(const std::vector<SkillId>& pass, const PassResult* plan) {
+    std::vector<Params> prm = plan ? plan->params : std::vector<Params>{};
+    prm.resize(pass.size() + 1);
+    const size_t last = pass.size() - 1;
+    for (auto& kv : lentFlightParams(pass[last], prm[last])) prm[last].insert(kv);
+    return prm;
+}
+double entrySpeed(const std::vector<SkillId>& pass) {
+    return pass[0] == SkillId::RoundOff ? 5.0 : defaultParams(pass[0]).at("startSpeed");
+}
+bool isTuckSkill(SkillId id) { return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck; }
 }  // namespace
 
-LiveRun::LiveRun(SkillId takeoff, bool assist)
-    : sim_(body_), pc_(sim_, {takeoff}, flightParams(takeoff)), takeoff_(takeoff), assist_(assist) {
-    pc_.adaptive = false;   // INTERIM: look-ahead costs 1-3 s of CPU, not real-time yet
-    // Whip and handspring have no flight keys yet (snap is automatic): leave the
-    // autopilot on. Saltos: the player flies them; the autopilot takes over
-    // the landing once the player opens (or on touchdown).
-    pc_.autopilot = assist || (takeoff == SkillId::Whip || takeoff == SkillId::BackHandspring);
-    pc_.reset(defaultParams(takeoff).at("startSpeed"));
+std::string passLabel(const std::vector<SkillId>& pass) {
+    static const char* names[] = {"Round-off", "Back handspring", "Whip", "Back tuck", "Back layout", "Full twist", "Double full", "Double back tuck", "Landing"};
+    std::string label;
+    for (size_t i = 0; i < pass.size(); ++i) label += (i ? " - " : "") + std::string(names[int(pass[i])]);
+    return label;
+}
+
+Sample passStartSample(const std::vector<SkillId>& pass) {
+    Body body;
+    Simulator sim(body);
+    PassController pc(sim, pass);
+    pc.reset(entrySpeed(pass));
+    if (pass[0] == SkillId::RoundOff) return makeRunUp(runUpStartFrom(sim)).front();
+    return sampleFrom(sim, 0);
+}
+
+std::vector<SkillId> livePass(bool left, bool shift, bool ctrl) {
+    return {SkillId::RoundOff, SkillId::BackHandspring, chooseTakeoff(false, false, left, shift, ctrl)};
+}
+
+bool freePlayAvailable() {
+#ifdef TUMBLE_HAS_CHOOSE_NEXT
+    return true;
+#else
+    return false;
+#endif
+}
+
+SkillId chooseElement(bool up, bool down, bool left, bool shift, bool ctrl) {
+    if (up) return SkillId::BackHandspring;
+    if (down) return SkillId::Whip;
+    return chooseTakeoff(false, false, left, shift, ctrl);
+}
+
+std::vector<std::vector<SkillId>> livePasses() {
+    // most likely first
+    return {livePass(false, false, false), livePass(true, false, false), livePass(false, true, false),
+            livePass(true, false, true), livePass(false, true, true)};
+}
+
+PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const std::atomic<bool>* stop, std::atomic<double>* progress) {
+    PassResult res;
+    Body body;
+    Simulator sim(body);
+    PassController pc(sim, pass);
+    pc.adaptive = adaptive;
+    pc.reset(entrySpeed(pass));
+    Timeline& tl = res.timeline;
+    // A pass starts at the round-off hand contact: animate the run-up first.
+    if (pass[0] == SkillId::RoundOff) tl.s = makeRunUp(runUpStartFrom(sim));
+    double next = 0;
+    while (!pc.finished() && sim.time() < 12.0) {
+        if (stop && *stop) return res;
+        if (sim.time() >= next) { tl.s.push_back(sampleFrom(sim, pc.currentSkill())); next = sim.time() + kRecordDt; }
+        pc.step(kDt);
+        if (progress) *progress = sim.time();
+    }
+    tl.s.push_back(sampleFrom(sim, pc.currentSkill()));
+    PassOutcome& o = res.outcome;
+    o.finished = true; o.crashed = pc.crashed(); o.reason = pc.crashReason();
+    for (const auto& r : pc.reports()) {
+        if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
+        ElementResult e;
+        e.technique = skillName(r.id);
+        e.name = classify(r, isTuckSkill(r.id), false);
+        e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
+        e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
+        o.elements.push_back(e);
+    }
+    judgeFinalPosture(tl, o);
+    res.params = pc.params();
+    res.trackEnd = takeoffEdge(tl);
+    return res;
+}
+
+// ---------------------------------------------------------------- PassPlanner
+PassPlanner::PassPlanner(std::vector<std::vector<SkillId>> passes) : passes_(std::move(passes)), results_(passes_.size()) {
+    th_ = std::thread([this] {
+        for (size_t i = 0; i < passes_.size() && !stop_; ++i) {
+            auto r = std::make_shared<PassResult>(simulatePass(passes_[i], true, &stop_));
+            if (stop_) break;
+            { std::lock_guard<std::mutex> lk(mu_); results_[i] = r; }
+            ++done_;
+            if (std::getenv("TUMBLE_DEBUG"))
+                std::fprintf(stderr, "planned %s: %s\n", passLabel(passes_[i]).c_str(), r->outcome.crashed ? r->outcome.reason.c_str() : "lands");
+        }
+    });
+}
+PassPlanner::~PassPlanner() { stop_ = true; if (th_.joinable()) th_.join(); }
+std::shared_ptr<const PassResult> PassPlanner::get(const std::vector<SkillId>& pass) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    for (size_t i = 0; i < passes_.size(); ++i)
+        if (passes_[i] == pass) return results_[i];
+    return nullptr;
+}
+
+// ---------------------------------------------------------------- LiveRun
+LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const PassResult> plan, bool locateTakeoff)
+    : sim_(body_), pass_(pass), last_(int(pass.size()) - 1), pc_(sim_, pass, liveParams(pass, plan.get())), assist_(assist), planned_(plan != nullptr) {
+    // INTERIM: the look-ahead costs seconds of CPU; a plan carries its result.
+    pc_.adaptive = false;
+    pc_.autopilot = true;   // the elements before the player's run on the autopilot
+    pc_.reset(entrySpeed(pass_));
+    if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(runUpStartFrom(sim_));
+    clock_ = tl_.s.empty() ? 0.0 : tl_.s.front().t;
     record();
-    {
-        // Where will the takeoff contact be? Run the contact phase on a copy (no
-        // player input acts before the feet leave the floor), so the landing
+    if (plan) {
+        trackEnd_ = plan->trackEnd;   // same technique, same takeoff point
+    } else if (locateTakeoff) {
+        // Where will the takeoff of the player's element be? Run the pass up
+        // to it on a copy (no player input acts before then), so the landing
         // mat can be placed right behind the takeoff point.
         Simulator s2(body_);
-        PassController p2(s2, {takeoff});
+        PassController p2(s2, pass_, liveParams(pass_, nullptr));
         p2.adaptive = false;
-        p2.autopilot = pc_.autopilot;
-        p2.reset(defaultParams(takeoff).at("startSpeed"));
+        p2.reset(entrySpeed(pass_));
         Timeline t2;
-        while (s2.time() < 0.6 && !p2.finished()) {
+        while (s2.time() < 6.0 && !p2.finished()) {
             p2.step(kDt);
             if (t2.s.empty() || s2.time() - t2.s.back().t >= kRecordDt) t2.s.push_back(sampleFrom(s2, 0));
-            if (!p2.reports().empty() && p2.reports()[0].tTakeoff > 0) break;
+            if (int(p2.reports().size()) > last_ && p2.reports()[last_].tTakeoff > 0) break;
         }
         t2.s.push_back(sampleFrom(s2, 0));   // in flight: closes the contact interval
         trackEnd_ = takeoffEdge(t2);
@@ -209,12 +321,68 @@ double takeoffEdge(const Timeline& tl) {
     return xmax + 0.10;
 }
 
-bool LiveRun::inFlight() const { return tookOff_ && !sim_.inContact(); }
+std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
+    // The engine pass starts as round-off + the first choice; chooseNext
+    // replaces what follows at runtime. Landing physics (mat) comes with the
+    // element after the last one chosen.
+    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff, second}, assist, nullptr, false);
+    r->free_ = true;
+    r->trackEnd_ = freePlayTrackEnd();
+    return r;
+}
+
+double freePlayTrackEnd() {
+    Body body;
+    Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(entrySpeed({SkillId::RoundOff}));
+    double hx = 1e9;
+    const auto k = sim.kinematics();
+    const auto& cps = body.contacts();
+    for (size_t j = 0; j < k.cp.size() && j < cps.size(); ++j)
+        if (cps[j].seg == HandL || cps[j].seg == HandR) hx = std::min(hx, k.cp[j].x);
+    return (hx < 1e8 ? hx : sim.state().com.x) + kFreeTrackFromHands;
+}
+
+bool LiveRun::chooseNext(SkillId next) {
+    if (!free_ || pc_.finished()) return false;
+    const int cur = pc_.currentSkill();
+    if (int(pass_.size()) >= kMaxElements && cur + 1 >= int(pass_.size())) return false;   // pass full
+#ifdef TUMBLE_HAS_CHOOSE_NEXT
+    pc_.chooseNext(next);
+    pass_.resize(cur + 1);
+    pass_.push_back(next);
+    return true;
+#else
+    (void)next;
+    return false;
+#endif
+}
+
+namespace {
+bool isSalto(SkillId id) {
+    return id == SkillId::BackTuck || id == SkillId::BackLayout || id == SkillId::FullTwist ||
+           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck;
+}
+}
+
+bool LiveRun::playerElement(int i) const {
+    if (i < 0 || i >= int(pass_.size())) return false;
+    return free_ ? isSalto(pass_[i]) : i == last_;
+}
+bool LiveRun::tookOff() const {
+    const int cur = pc_.currentSkill();
+    return int(pc_.reports().size()) > cur && pc_.reports()[cur].tTakeoff > 0;
+}
+bool LiveRun::inFlight() const { return playerElement(pc_.currentSkill()) && tookOff() && !sim_.inContact(); }
 
 void LiveRun::apply(const KeyEvent& e) {
     auto& m = sim_.motor();
     const double t = sim_.time();
     switch (e.key) {
+        case Key::Space:
+            if (e.down && e.arg >= 0) chooseNext(SkillId(e.arg));
+            break;
         case Key::Left:
             if (e.down) {
                 tuckHeld_ = true; leftDownAt_ = e.t;
@@ -229,7 +397,7 @@ void LiveRun::apply(const KeyEvent& e) {
                 tuckHeld_ = false; pikeHeld_ = false; leftDownAt_ = -1;
                 if (was && inFlight() && everTucked_ && !opened_ && !assist_) {
                     pc_.input(Input::Open); opened_ = true;
-                    if (!everTwisted_ || takeoff_ != SkillId::DoubleFull) pc_.autopilot = true;
+                    if (!everTwisted_ || pass_[pc_.currentSkill()] != SkillId::DoubleFull) pc_.autopilot = true;
                 }
             }
             break;
@@ -241,7 +409,11 @@ void LiveRun::apply(const KeyEvent& e) {
                     pikeHeld_ = true;
                     if (inFlight() && !opened_) m.moveTo(pikePose(), t, 0.15);
                 } else if (inFlight() && !opened_ && !tuckHeld_ && !assist_) {
-                    pc_.input(Input::Open); opened_ = true;
+                    // Straight body: nothing to open; Down hands the spotting
+                    // and landing to the autopilot from this moment (an engine
+                    // Open here throws the landing arms too early).
+                    if (everTucked_ || pikeHeld_) pc_.input(Input::Open);
+                    opened_ = true;
                     pc_.autopilot = true;
                 }
             } else downDownAt_ = -1;
@@ -274,20 +446,42 @@ void LiveRun::record() {
 void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu) {
     const auto c0 = std::chrono::steady_clock::now();
     size_t ei = 0;
-    while (sim_.time() < tEnd && !pc_.finished()) {
+    // run-up: kinematic, already in the timeline
+    if (clock_ < 0) {
+        clock_ = std::min(tEnd, 0.0);
+        while (ei < events.size() && events[ei].t <= clock_) apply(events[ei++]);
+    }
+    while (clock_ >= 0 && sim_.time() < tEnd && !pc_.finished()) {
         while (ei < events.size() && events[ei].t <= sim_.time()) apply(events[ei++]);
         const bool wasFlight = inFlight();
         pc_.step(kDt);
-        if (!tookOff_ && !pc_.reports().empty() && pc_.reports()[0].tTakeoff > 0) tookOff_ = true;
+        const int cur = pc_.currentSkill();
+        if (cur != curSeen_) {
+            // New element (touchdown): its contact runs on the autopilot, and
+            // the landing absorbs and balances automatically.
+            if (curSeen_ < int(pass_.size())) {
+                tuckedEl_.resize(pass_.size()); pikedEl_.resize(pass_.size());
+                tuckedEl_[curSeen_] = everTucked_; pikedEl_[curSeen_] = pikeHeld_ && everTucked_;
+            }
+            curSeen_ = cur;
+            wasTookOff_ = false;
+            opened_ = everTucked_ = everTwisted_ = false;
+            pc_.autopilot = true;
+        }
+        if (!wasTookOff_ && tookOff()) {
+            wasTookOff_ = true;
+            // Elite: the player times the opening of their saltos.
+            if (!assist_ && playerElement(cur)) pc_.autopilot = false;
+        }
         if (!wasFlight && inFlight()) {
             // Shapes held through takeoff start as the feet leave the floor.
             if (tuckHeld_ && !opened_) { if (pikeHeld_) sim_.motor().moveTo(pikePose(), sim_.time(), 0.15); else pc_.input(Input::Tuck); everTucked_ = true; }
             if (twistHeld_ && !opened_) { pc_.input(Input::Twist); everTwisted_ = true; }
         }
-        if (pc_.currentSkill() >= 1) pc_.autopilot = true;   // landing: absorb and balance automatically
         if (sim_.time() >= nextRecord_) record();
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count() > maxCpu) break;
     }
+    if (clock_ >= 0) clock_ = sim_.time();
     // Events not yet reached stay queued.
     events.erase(events.begin(), events.begin() + ei);
     if (pc_.finished() && (tl_.s.empty() || tl_.s.back().t < sim_.time())) record();
@@ -295,8 +489,11 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
 
 std::string LiveRun::phaseLabel() const {
     if (pc_.finished()) return pc_.crashed() ? "Fall" : "Landed";
-    if (!tookOff_) return "Takeoff";
-    if (pc_.currentSkill() >= 1) return "Landing";
+    if (clock_ < 0) return "Run-up";
+    const int cur = pc_.currentSkill();
+    if (cur >= int(pass_.size())) return "Landing";
+    if (!playerElement(cur)) return classify(SkillReport{pass_[cur]}, false, false);
+    if (!tookOff()) return "Takeoff";
     return "Flight";
 }
 
@@ -305,54 +502,43 @@ PassOutcome LiveRun::outcome() const {
     o.finished = pc_.finished();
     o.crashed = pc_.crashed();
     o.reason = pc_.crashReason();
-    for (const auto& r : pc_.reports()) {
+    const auto& reps = pc_.reports();
+    for (size_t i = 0; i < reps.size(); ++i) {
+        const auto& r = reps[i];
         if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
         ElementResult e;
         e.technique = skillName(r.id);
-        e.name = classify(r, everTucked_ && !pikeHeld_, false);
+        const bool player = playerElement(int(i));
+        const bool cur = int(i) == curSeen_;
+        const bool tk = cur ? everTucked_ : (i < tuckedEl_.size() && tuckedEl_[i]);
+        const bool pk = cur ? (pikeHeld_ && everTucked_) : (i < pikedEl_.size() && pikedEl_[i]);
+        e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), player && pk);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
-        e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet;
+        e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
         o.elements.push_back(e);
+    }
+    if (free_ && o.finished) {
+        const int n = int(o.elements.size());
+        if (n < kMaxElements) o.note = "Short pass: " + std::to_string(n) + " of " + std::to_string(kMaxElements) + " elements";
+        if (!tl_.s.empty() && tl_.s.back().com.x < trackEnd_) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
     }
     return o;
 }
 
 // ---------------------------------------------------------------- DemoRun
-DemoRun::DemoRun(std::vector<SkillId> pass, bool adaptive) {
-    static const char* names[] = {"Round-off", "Back handspring", "Whip", "Back tuck", "Back layout", "Full twist", "Double full", "Double back tuck", "Landing"};
-    for (size_t i = 0; i < pass.size(); ++i) label += (i ? " - " : "") + std::string(names[int(pass[i])]);
+DemoRun::DemoRun(std::vector<SkillId> pass, bool adaptive, std::shared_ptr<const PassResult> cached) {
+    label = passLabel(pass);
+    if (cached) {
+        tl_ = cached->timeline;
+        out_ = cached->outcome;
+        ready_ = true;
+        return;
+    }
     th_ = std::thread([this, pass, adaptive] {
-        Body body;
-        Simulator sim(body);
-        PassController pc(sim, pass);
-        pc.adaptive = adaptive;
-        pc.reset(pass[0] == SkillId::RoundOff ? 5.0 : defaultParams(pass[0]).at("startSpeed"));
-        Timeline tl;
-        // A pass starts at the round-off hand contact: animate the run-up first.
-        if (pass[0] == SkillId::RoundOff) tl.s = makeRunUp(runUpStartFrom(sim));
-        double next = 0;
-        while (!pc.finished() && sim.time() < 12.0) {
-            if (sim.time() >= next) { tl.s.push_back(sampleFrom(sim, pc.currentSkill())); next = sim.time() + kRecordDt; }
-            pc.step(kDt);
-            progress_ = sim.time();
-        }
-        tl.s.push_back(sampleFrom(sim, pc.currentSkill()));
-        PassOutcome o;
-        o.finished = true; o.crashed = pc.crashed(); o.reason = pc.crashReason();
-        for (const auto& r : pc.reports()) {
-            if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
-            const bool tuck = r.id == SkillId::BackTuck || r.id == SkillId::DoubleBackTuck;
-            ElementResult e;
-            e.technique = skillName(r.id);
-            e.name = classify(r, tuck, false);
-            e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
-            e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet;
-            o.elements.push_back(e);
-        }
-        judgeFinalPosture(tl, o);
-        tl_ = std::move(tl);
-        out_ = o;
+        PassResult r = simulatePass(pass, adaptive, &stop_, &progress_);
+        tl_ = std::move(r.timeline);
+        out_ = r.outcome;
         ready_ = true;
     });
 }
-DemoRun::~DemoRun() { if (th_.joinable()) th_.join(); }
+DemoRun::~DemoRun() { stop_ = true; if (th_.joinable()) th_.join(); }

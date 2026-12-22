@@ -44,25 +44,34 @@ The figure mesh path is baked in at configure time (`../figure/out/gymnast.glb`)
 Override the engine/figure locations with `-DTUMBLE_CODE_DIR=... -DTUMBLE_FIGURE_DIR=...`.
 Always build Release: the physics is ~10x slower in Debug.
 
-## Controls (single-salto trainer, Mads chose "shape at Space" 2026-12-20)
+## Controls (Mads chose "shape at Space" 2026-12-20)
 
-| Held with Space | Takeoff |
+Space starts a pass: animated run-up, round-off, back handspring, then the
+salto picked by the keys held with Space (all simulated live from the
+round-off hand contact on).
+
+| Held with Space | Salto |
 |---|---|
 | nothing | back layout |
 | Left | back tuck |
 | Shift | full twist |
 | Ctrl + Left | double back tuck |
 | Ctrl + Shift | double full |
-| Up | back handspring |
-| Down | whip |
 
-In flight: hold Left = tuck (release opens), Left+Down within 60 ms = pike,
-hold Shift = twist (release unwraps), Down = open.
+In the salto's flight: hold Left = tuck (release opens), Left+Down within
+60 ms = pike, hold Shift = twist (release unwraps), Down = open (in a layout:
+hand the spotting and landing to the autopilot from that moment).
+
+**Free play** (8 elements, Space in each element picks the next; Up =
+handspring, Down = whip, no Space = land) is built and switches on by itself
+when the engine gets `PassController::chooseNext` (CMake checks for it,
+`TUMBLE_HAS_CHOOSE_NEXT`). Until then the pass is the fixed round-off,
+handspring, salto above.
 
 | Key | |
 |---|---|
 | A | assist: **Coach** (default; the autopilot times the opening and the landing) / **Elite** (you time the opening) |
-| 1-8 | demo: back tuck, layout, full twist, double full, double back, handspring+layout, whip+layout, round-off pass |
+| 1-8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
 | P | replay the last attempt at 0.35x |
 | T | slow motion 0.4x for live play |
 | C | camera: broadcast side, three-quarter, low, down the track, judges (end-on from behind the landing mat) |
@@ -77,9 +86,13 @@ down instead of jumping.
 ```bash
 # demo pass, 30 fps PNG frames (works under Xvfb)
 ./build/tumbling_game --demo "double_back_tuck" --shots out/ --fps 30 --size 1280x720
-# scripted live run: takeoff keys + "time:key:down" events in sim seconds
-./build/tumbling_game --live --takeoff left --script "0.9:left:0" --shots out/
-# options: --cam 0-4 (4 = judges end-on), --slow 0.35, --from/--to t, --no-hud, --elite, --fps 0 = simulate only
+# scripted live pass: salto keys held at Space + "time:key:down" events in sim
+# seconds (0 = round-off hand contact; the salto leaves the floor at ~1.25 s)
+./build/tumbling_game --live --elite --takeoff left --script "1.26:left:1,1.55:left:0" --shots out/
+# free play (once the engine has chooseNext): "t:space+left:1" = Space with Left held
+./build/tumbling_game --live --free --takeoff up --script "0.6:space+left:1" --shots out/
+# options: --cam 0-4 (4 = judges end-on), --slow 0.35, --from/--to t, --no-hud, --elite,
+#          --no-plan (live pass without the planned technique), --fps 0 = simulate only
 ```
 
 ## What is drawn
@@ -91,9 +104,11 @@ down instead of jumping.
   platform, lane lines 1.5 m apart, 1.2 m panels. The surface dips under the
   feet by the sim's contact depth, spread over ~0.65 m (rods spread the load).
 * **Landing mat**: FIG 6 x 3 x 0.3 m with the 4 x 2 m landing zone marked. The
-  foam dishes locally under the feet by the sim's compression (10-19 cm), so
-  feet never visibly sink through. Its edge is placed right behind the heel at
-  the final takeoff contact (computed by a quick pre-run of the contact phase).
+  cover dishes around the feet (~0.55 m beyond them) by the engine's mat
+  surface depression (`xstate().sMat`, up to ~5 cm on a double back), with a
+  local dent under each sole point, and shallow creases radiate from the
+  feet in the bowl. Its edge is placed right behind the heel at the final
+  takeoff contact. In free play it is fixed at the end of a 25 m track.
 * **Gymnast**: `gymnast.glb` (MakeHuman-based mesh, singlet, shorts, hair),
   24 bones from `tumble_figure::skinMatrices`. Skin has wrapped diffuse with a
   red subsurface tint; kit has a fabric sheen. Recorded at 240 Hz and drawn
@@ -109,38 +124,44 @@ down instead of jumping.
 * **Landing verdict**: besides the engine's crash checks, the game calls it a
   fall when the pass ends with the hips below 0.45 m or the trunk more than
   55 deg from vertical (the engine can report a landing that later tips over).
-* **HUD**: takeoff, phase, held shape, assist level; after landing the
-  element is named from the measured somersault and twist (e.g. 0.97 som,
-  0.00 twist, tucked = "Back tuck").
+* **HUD**: pass, phase, held shape, assist level and the element strip
+  (done white, current yellow, chosen next cyan); after landing each element
+  is named from the measured somersault and twist (e.g. 0.97 som, 0.00 twist,
+  tucked = "Back tuck"). Free play adds "Short pass: N of 8 elements" and
+  "landed on the track, not the mat".
 
 ## Interim limits (engine work in progress, see the physics thread)
 
-* **Single saltos only.** The engine fixes the pass at construction and can't
-  chain past the back handspring yet, so free-play 8-element passes aren't
-  possible. `LiveRun` will become a pass runner once the engine gets a
-  runtime `chooseNext()` and `input()` outside flight.
-* **Passes that start with a round-off get an animated run-up** (`src/leadin.cpp`):
-  stand, sprint (stride and arm swing scale with speed), hurdle with arms
-  swinging overhead, left-leg lunge, then a 0.25 s joint-space blend into the
-  engine's round-off start pose, arriving with its start velocity (5 m/s).
-  This part is animation, not physics. Single-salto attempts still start
-  just before the takeoff touchdown, (the engine's
-  behind a short fade.
-* **Adaptive look-ahead is off** in live play (1-3 s of CPU per contact). Demos
-  (1-8) are simulated with it in the background, then played back.
-* With **Elite** assist almost every landing fails (bounces off or sits down):
-  the engine's landing only holds a narrow band of touchdown states.
+* **Fixed 3-element pass** until the engine's runtime `chooseNext()` lands;
+  the free-play layer is ready for it (see Controls).
+* **Planned technique**: the double back and double full only land with the
+  engine's adaptive look-ahead at the round-off and handspring contacts,
+  which costs ~10-15 s of CPU per pass. `PassPlanner` runs it for the five
+  live passes in a background thread at startup (Idle shows "planning
+  passes n/5"); a live pass then replays the adapted technique (`params()`)
+  with adaptive off, which is deterministic and real time. Before a pass is
+  planned, layout, tuck and full twist still land; the doubles may not.
+  Drop this when the engine's non-adaptive transitions land.
+* **Run-up** (`src/leadin.cpp`): stand, sprint, hurdle, lunge, then a 0.25 s
+  blend into the engine's round-off start pose at its start velocity
+  (5 m/s). Animation, not physics.
+* **Elite** works on the passes with tight timing windows, e.g. tuck from
+  takeoff (~1.25 s) to ~1.55 s, layout Down at 1.5-1.7 s, full twist release
+  Shift by ~1.35 s; later openings sit down or bounce.
 * Unwrap and pike drive the motor program directly from the game, because the
   engine has no `Input::Unwrap`/`Input::Pike` yet.
-* Status per skill (Coach, engine snapshot 2026-12-20 19:55): back tuck,
-  back layout, full twist, double back land; double full lands only in the
-  demo (adaptive on); handspring + layout and whip + layout bounce on landing.
+* Status (engine 383f6ad, 2026-12-22): all five round-off passes stand up in
+  demo and in live Coach play (planned). In the round-off pass the engine's
+  "double full" only twists ~1.03 times. Standalone full twist and double
+  full fail in the engine's own CLI too, so the demos are passes now.
+  Handspring/whip links (BHS-BHS, whip) crash; physics is retuning them.
 
 ## Files
 
 ```
 src/main.cpp         window, input, states (idle/live/result/demo/replay), cameras, HUD, capture
-src/game.*           LiveRun (player-driven sim), DemoRun (background autopilot pass), timeline, element names
+src/game.*           LiveRun (player-driven pass, free play), PassPlanner, DemoRun, timeline, element names
+src/leadin.*         animated run-up into the round-off
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
 src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the physics Z-up frame
 src/hud.*            2D overlay (stb_easy_font)

@@ -38,10 +38,16 @@ struct Options {
     double slow = 1.0;                 // capture playback speed (0.5 = half speed)
     bool hud = true;
     bool elite = false;
+    bool free = false;                 // capture --live --free: free play (engine chooseNext)
+    bool plan = true;                  // capture --live: use the planned technique (--no-plan: as before planning finishes)
 };
 
-const char* kDemoKeys[] = {"back_tuck", "back_layout", "full_twist", "double_full", "double_back_tuck",
-                           "back_handspring back_layout", "whip back_layout", "round_off back_handspring back_layout"};
+// 1-5: the live passes (planned in the background, so instant once planned).
+// The engine's standalone full twist / double full don't land (its own CLI
+// agrees), so single saltos are only the two that do.
+const char* kDemoKeys[] = {"round_off back_handspring back_layout", "round_off back_handspring back_tuck",
+                           "round_off back_handspring full_twist", "round_off back_handspring double_back_tuck",
+                           "round_off back_handspring double_full", "back_handspring back_layout", "back_tuck", "double_back_tuck"};
 
 std::string pretty(SkillId id) {
     switch (id) {
@@ -111,6 +117,7 @@ struct App {
     State state = State::Idle;
     std::unique_ptr<LiveRun> live;
     std::unique_ptr<DemoRun> demo;
+    std::unique_ptr<PassPlanner> planner;
     Timeline lastTimeline;           // for replay
     PassOutcome lastOutcome;
     std::string lastLabel;
@@ -121,6 +128,7 @@ struct App {
     std::vector<KeyEvent> pending;   // live key events, in sim time
     double frameWall = 0;            // wall time at the start of the current frame
     Sample idle = standingSample(0);
+    bool idleTrackSet = false;
     std::string toast;
     double toastUntil = 0;
     double fade = 0;                 // 1 = black
@@ -128,18 +136,34 @@ struct App {
     bool held(int key) const { return win && glfwGetKey(win, key) == GLFW_PRESS; }
 
     void startLive(bool up, bool down, bool left, bool shift, bool ctrl) {
-        const SkillId tk = chooseTakeoff(up, down, left, shift, ctrl);
-        live = std::make_unique<LiveRun>(tk, !opt.elite);
+        if (freePlayAvailable()) {
+            // Free play: the keys pick the element after the round-off; Space
+            // during each element picks the next one.
+            live = LiveRun::freePlay(chooseElement(up, down, left, shift, ctrl), !opt.elite);
+            state = State::Live;
+            t = live->startTime();
+            pending.clear();
+            resultAt = -1;
+            fade = 1.0;
+            lastLabel = "Free play";
+            setTrackEnd(live->trackEnd());
+            return;
+        }
+        const auto pass = livePass(left, shift, ctrl);
+        auto plan = planner ? planner->get(pass) : nullptr;
+        live = std::make_unique<LiveRun>(pass, !opt.elite, plan);
         state = State::Live;
-        t = 0;
+        t = live->startTime();
         pending.clear();
         resultAt = -1;
         fade = 1.0;
-        // keys already held at Space count as pressed at t = 0
-        if (left) pending.push_back({Key::Left, true, 0});
-        if (shift) pending.push_back({Key::Shift, true, 0});
-        lastLabel = pretty(tk) + " takeoff";
+        // Keys held at Space only pick the salto: the run-up is long, and the
+        // autopilot shapes the salto unless the player presses keys in its flight.
+        lastLabel = passLabel(pass);
         setTrackEnd(live->trackEnd());
+        if (up || down) say("Handspring / whip links come with the next engine update");
+        else if (!plan && (pass.back() == SkillId::DoubleFull || pass.back() == SkillId::DoubleBackTuck))
+            say("Still planning this pass: the double may not land yet", 3.5);
     }
     void setTrackEnd(double x) {
         Layout l = renderer.layout;
@@ -150,7 +174,8 @@ struct App {
         cam.matEnd = l.trackEnd + l.matLen;
     }
     void startDemo(int i) {
-        demo = std::make_unique<DemoRun>(parsePass(kDemoKeys[i]));
+        const auto pass = parsePass(kDemoKeys[i]);
+        demo = std::make_unique<DemoRun>(pass, true, planner ? planner->get(pass) : nullptr);
         state = State::DemoWait;
         t = 0;
         fade = 1.0;
@@ -175,12 +200,20 @@ struct App {
         switch (key) {
             case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(win, 1); break;
             case GLFW_KEY_SPACE:
+                if (state == State::Live && live && live->isFreePlay()) {
+                    const double tEv = t + (glfwGetTime() - frameWall) * timeScale;
+                    const SkillId next = chooseElement(held(GLFW_KEY_UP), held(GLFW_KEY_DOWN), held(GLFW_KEY_LEFT),
+                                                       held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT),
+                                                       held(GLFW_KEY_LEFT_CONTROL) || held(GLFW_KEY_RIGHT_CONTROL));
+                    pending.push_back({Key::Space, true, tEv, int(next)});
+                    break;
+                }
                 if (state == State::Idle || state == State::Result || state == State::Replay || state == State::DemoPlay)
                     startLive(held(GLFW_KEY_UP), held(GLFW_KEY_DOWN), held(GLFW_KEY_LEFT),
                               held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT),
                               held(GLFW_KEY_LEFT_CONTROL) || held(GLFW_KEY_RIGHT_CONTROL));
                 break;
-            case GLFW_KEY_R: state = State::Idle; live.reset(); fade = 1.0; break;
+            case GLFW_KEY_R: state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; break;
             case GLFW_KEY_P:
                 if (!lastTimeline.s.empty()) { state = State::Replay; t = lastTimeline.t0(); timeScale = 0.35; say("Replay at 0.35x"); }
                 break;
@@ -211,6 +244,11 @@ struct App {
         fade = std::max(0.0, fade - dt * 3.0);
         switch (state) {
             case State::Idle:
+                // the mat where the most common pass needs it, once planned
+                if (!idleTrackSet && planner) {
+                    if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd()); idleTrackSet = true; }
+                    else if (auto p = planner->get(livePasses().front())) { setTrackEnd(p->trackEnd); idleTrackSet = true; }
+                }
                 return idle;
             case State::Live: {
                 const double target = t + dt * timeScale;
@@ -259,7 +297,12 @@ struct App {
         // top-left status
         std::string title, line2;
         switch (state) {
-            case State::Idle: title = "Ready"; line2 = "Hold keys and press Space to take off"; break;
+            case State::Idle:
+                title = "Ready";
+                line2 = "Hold the salto keys and press Space: run-up, round-off, back handspring, salto";
+                if (planner && planner->planned() < planner->total())
+                    line2 += "   (planning passes " + std::to_string(planner->planned()) + "/" + std::to_string(planner->total()) + ")";
+                break;
             case State::Live: title = lastLabel; line2 = live ? live->phaseLabel() + (opt.elite ? "   [Elite]" : "   [Coach]") : ""; break;
             case State::Result: title = lastLabel; break;
             case State::DemoWait: title = "Simulating demo..."; line2 = demo ? "simulated " + std::to_string(int(demo->progress() * 1000) / 1000.0).substr(0, 4) + " s" : ""; break;
@@ -274,6 +317,27 @@ struct App {
             if (live->twisting()) shape += shape.empty() ? "TWIST" : " + TWIST";
             if (!shape.empty()) hud.text(18 * s / 2 + 6, 18 * s / 2 + 6 + 26 * s, shape, s * 1.2f, 1.0f, 0.85f, 0.3f);
         }
+        if (state == State::Live && live) {
+            // element strip: done (white), current (yellow), chosen next (cyan)
+            const auto& el = live->elements();
+            const int cur = live->currentElement();
+            const int slots = live->isFreePlay() ? LiveRun::kMaxElements : int(el.size());
+            float x = 18 * s / 2 + 6, y = 18 * s / 2 + 6 + 40 * s;
+            float sw = 0;
+            for (int i = 0; i < slots; ++i) sw = std::max(sw, hud.textWidth("8 " + (i < int(el.size()) ? pretty(el[i]) : std::string("-")), s * 0.9f));
+            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+            for (int i = 0; i < slots; ++i) {
+                std::string nm = i < int(el.size()) ? pretty(el[i]) : "-";
+                float r = 0.5f, g = 0.5f, b = 0.55f;
+                if (i < int(el.size())) {
+                    if (i < cur) { r = g = b = 0.95f; }
+                    else if (i == cur) { r = 1.0f; g = 0.85f; b = 0.3f; }
+                    else { r = 0.45f; g = 0.85f; b = 1.0f; }
+                }
+                hud.text(x, y, std::to_string(i + 1) + " " + nm, s * 0.9f, r, g, b);
+                y += 10 * s;
+            }
+        }
         if (timeScale < 1.0 && state != State::Idle) hud.text(W - hud.textWidth("SLOW 0.4x", s * 1.2f) - 20, 20, timeScale < 0.39 ? "SLOW 0.35x" : "SLOW 0.4x", s * 1.2f, 1, 0.8f, 0.3f);
         // result panel
         if ((state == State::Result || state == State::DemoPlay || state == State::Replay) && !lastOutcome.elements.empty() &&
@@ -286,23 +350,28 @@ struct App {
             }
             std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : "Landed (step)");
             lines.push_back(verdict);
+            if (!lastOutcome.note.empty()) lines.push_back(lastOutcome.note);
             float wmax = 0;
             for (auto& l : lines) wmax = std::max(wmax, hud.textWidth(l, s));
             const float ph = (lines.size() * 12 + 10) * s;
-            const float px = (W - wmax) / 2 - 10 * s, py = 14 * s;   // top: keeps the landing visible
+            const float px = (W - wmax) / 2 - 10 * s, py = 50 * s;   // top, below the status box: keeps the landing visible
             hud.panel(px, py, wmax + 20 * s, ph, 0.02f, 0.03f, 0.06f, 0.6f);
             for (size_t i = 0; i < lines.size(); ++i) {
-                const bool last = i + 1 == lines.size();
-                const float g = last ? (lastOutcome.crashed ? 0.45f : 1.0f) : 1.0f;
-                hud.text(px + 10 * s, py + 6 * s + i * 12 * s, lines[i], s, last && lastOutcome.crashed ? 1.f : (last ? 0.5f : 1.f), g, last && !lastOutcome.crashed ? 0.6f : (last ? 0.4f : 1.f));
+                const bool last = i == lastOutcome.elements.size();   // verdict line
+                const bool note = i > lastOutcome.elements.size();
+                const float g = last ? (lastOutcome.crashed ? 0.45f : 1.0f) : (note ? 0.8f : 1.0f);
+                hud.text(px + 10 * s, py + 6 * s + i * 12 * s, lines[i], s, last && lastOutcome.crashed ? 1.f : (last ? 0.5f : 1.f), g,
+                         last && !lastOutcome.crashed ? 0.6f : (last ? 0.4f : (note ? 0.35f : 1.f)));
             }
         }
         if (showHelp) {
             const char* help[] = {
-                "Take off with Space. Hold with it: nothing = layout, Left = back tuck, Shift = full twist, Ctrl+Left = double back, Ctrl+Shift = double full",
+                freePlayAvailable() ? "Space starts the pass; press Space again in each element to pick the next (no Space = land). Up = handspring, Down = whip"
+                                    : "Space starts the pass: run-up, round-off, back handspring, salto.",
+                "Hold with Space: nothing = layout, Left = tuck, Shift = full twist, Ctrl+Left = double back, Ctrl+Shift = double full",
                 "In flight: hold Left = tuck, Left+Down = pike, hold Shift = twist (release unwraps), Down = open.  A: assist Coach/Elite",
                 "1-8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   H: hide help   F12: screenshot"};
-            float y = H - 3 * 11 * s - 12;
+            float y = H - 4 * 11 * s - 12;
             float wmax = 0;
             for (auto* h : help) wmax = std::max(wmax, hud.textWidth(h, s * 0.9f));
             hud.panel(0, y - 6, float(W), float(H) - y + 6, 0.f, 0.f, 0.f, 0.45f);
@@ -327,42 +396,65 @@ std::vector<KeyEvent> parseScript(const std::string& s) {
     std::string item;
     static const std::map<std::string, Key> km = {{"left", Key::Left}, {"down", Key::Down}, {"shift", Key::Shift}, {"up", Key::Up}, {"space", Key::Space}};
     while (std::getline(is, item, ',')) {
-        double t; char k[32]; int d;
-        if (std::sscanf(item.c_str(), "%lf:%31[^:]:%d", &t, k, &d) == 3 && km.count(k)) ev.push_back({km.at(k), d != 0, t});
+        double t; char k[64]; int d;
+        if (std::sscanf(item.c_str(), "%lf:%63[^:]:%d", &t, k, &d) != 3) continue;
+        const std::string ks = k;
+        if (ks.rfind("space", 0) == 0 && ks.size() > 5) {
+            // free play: "space+ctrl+left" = Space with those keys held
+            auto has = [&](const char* m) { return ks.find(m) != std::string::npos; };
+            ev.push_back({Key::Space, d != 0, t, int(chooseElement(has("+up"), has("+down"), has("+left"), has("+shift"), has("+ctrl")))});
+        } else if (ks == "space") ev.push_back({Key::Space, d != 0, t, int(chooseElement(false, false, false, false, false))});
+        else if (km.count(ks)) ev.push_back({km.at(ks), d != 0, t});
     }
     return ev;
 }
 
 // Headless capture: simulate (demo or scripted live run), then render frames.
 int capture(App& app) {
+    double fixedTrackEnd = -1e9;
     Timeline tl;
     PassOutcome out;
     std::string label;
     if (!app.opt.demo.empty()) {
-        DemoRun d(app.opt.demo);
+        auto plan = std::make_shared<PassResult>(simulatePass(app.opt.demo, true));
+        DemoRun d(app.opt.demo, true, plan);
         while (!d.ready()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
         tl = d.timeline(); out = d.outcome(); label = "Demo: " + d.label;
     } else {
         const std::string& k = app.opt.takeoff;
         const bool ctrl = k.find("ctrl") != std::string::npos;
         const bool kl = k.find("left") != std::string::npos, ks = k.find("shift") != std::string::npos;
-        const SkillId tk = chooseTakeoff(k == "up", k == "down", kl, ks, ctrl);
-        LiveRun run(tk, !app.opt.elite);
-        auto ev = parseScript(app.opt.script);
-        if (kl) ev.insert(ev.begin(), {Key::Left, true, 0});
-        if (ks) ev.insert(ev.begin(), {Key::Shift, true, 0});
+        if (app.opt.free) {
+            if (!freePlayAvailable()) { std::fprintf(stderr, "--free: this engine has no chooseNext yet\n"); return 1; }
+            auto run = LiveRun::freePlay(chooseElement(k == "up", k == "down", kl, ks, ctrl), !app.opt.elite);
+            auto ev = parseScript(app.opt.script);
+            std::sort(ev.begin(), ev.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
+            while (!run->done() && run->time() < 15.0) run->advance(run->time() + 0.1, ev, 1e9);
+            tl = run->timeline(); out = run->outcome();
+            judgeFinalPosture(tl, out);
+            label = "Free play";
+            fixedTrackEnd = run->trackEnd();   // fixed mat, not behind the last takeoff
+        }
+        const auto pass = livePass(kl, ks, ctrl);
+        if (!app.opt.free) {
+        // As the player gets it once the background planner is done (--no-plan: before).
+        std::shared_ptr<const PassResult> plan;
+        if (app.opt.plan) plan = std::make_shared<PassResult>(simulatePass(pass, true));
+        LiveRun run(pass, !app.opt.elite, plan);
+        auto ev = parseScript(app.opt.script);   // times in sim seconds (0 = round-off hand contact)
         std::sort(ev.begin(), ev.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
         while (!run.done() && run.time() < 8.0) run.advance(run.time() + 0.1, ev, 1e9);
         tl = run.timeline(); out = run.outcome();
-        judgeFinalPosture(tl, out); label = pretty(tk) + " takeoff";
+        judgeFinalPosture(tl, out); label = passLabel(pass) + (plan ? "" : " (unplanned)");
+        }
     }
     std::printf("%s: %s\n", label.c_str(), out.crashed ? ("FALL: " + out.reason).c_str() : (out.stuck ? "stuck" : "landed"));
-    for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f flight %.2f vz %.2f\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.flight, e.vz);
+    for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f takeoff %.3f flight %.2f vz %.2f\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.tTakeoff, e.flight, e.vz);
     if (app.opt.fps <= 0) return out.crashed ? 2 : 0;   // simulate only
     app.lastTimeline = tl; app.lastOutcome = out; app.lastLabel = label;
     app.state = State::DemoPlay;
     app.showHelp = false;
-    app.setTrackEnd(takeoffEdge(tl));
+    app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl));
     const double t0 = std::max(tl.t0(), app.opt.from);
     const double t1 = app.opt.to > 0 ? app.opt.to : tl.t1() + 0.8;
     int n = 0;
@@ -401,6 +493,8 @@ int main(int argc, char** argv) {
         else if (a == "--slow") o.slow = std::stod(next());
         else if (a == "--no-hud") o.hud = false;
         else if (a == "--elite") o.elite = true;
+        else if (a == "--no-plan") o.plan = false;
+        else if (a == "--free") o.free = true;
         else if (a == "--size") std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height);
         else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
     }
@@ -430,6 +524,10 @@ int main(int argc, char** argv) {
         return rc;
     }
 
+    // Plan the live passes in the background (see PassPlanner); the athlete
+    // waits at the start of the run-up.
+    app.planner = std::make_unique<PassPlanner>(livePasses());
+    app.idle = passStartSample(livePasses().front());
     gApp = &app;
     glfwSetKeyCallback(app.win, keyCb);
     glfwSetFramebufferSizeCallback(app.win, sizeCb);
