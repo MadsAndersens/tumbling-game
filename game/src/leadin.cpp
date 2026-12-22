@@ -227,7 +227,7 @@ RunUpStart runUpStartFrom(const Simulator& sim) {
 std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
     static Body body;
     const double dt = 1.0 / 240;
-    const double tHurdle = -0.62, tLunge = -0.40, tReach = -0.25, tRelease = -0.21;
+    const double tHurdle = -0.62, tLunge = -0.40, tReach = -0.25, tRelease = -0.06;
     const double tSet = -D;                  // pre-run routine: shake-out, arms up, rock forward
     const double tRun = -D + 1.25;           // first step
     const double vmax = std::max(3.0, st.v0.x);   // speed into the round-off (engine)
@@ -472,8 +472,10 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             } else {
                 const double u = (t - tLunge) / (tReach - tLunge);
                 rp.pose = lerpPose(hurdlePose(1), lungePose(u), smooth(0, 0.35, u));
-                pitch = 0.05 + 0.55 * smooth(0, 1, u);
-                z = zStand - 0.05 - 0.10 * smooth(0, 1, u);
+                // step into a deep lunge: the front knee gives (~70-80 deg) as
+                // the chest drops over it; it pushes straight again in the reach
+                pitch = 0.05 + 0.50 * smooth(0, 1, u);
+                z = zStand - 0.05 - 0.19 * smooth(0, 0.8, u);
             }
             rp.q = Quat::fromAxisAngle({0, 1, 0}, pitch);
             rp.p = {xAt(t), 0, z};
@@ -482,6 +484,10 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             // reach: joint-space blend into the engine's entry pose; root path set below
             const double T = -tReach, s = (t - tReach) / T;
             rp.pose = lerpPose(lungePose(1), st.entryPose, smooth(0, 1, s));
+            // the back leg swings up hard as the chest goes down, so hands,
+            // hips and back foot form one lever over the bent front leg
+            rp.pose[HipR][0] -= 0.75 * std::sin(kPi * smooth(0.0, 1.0, s));
+            rp.pose[KneeR][0] = std::max(0.0, rp.pose[KneeR][0] - 0.2 * std::sin(kPi * s));
             rp.q = lungeEnd.q;
             rp.p = lungeEnd.p;
         }
@@ -503,6 +509,9 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             const double s = (tt[i] - tReach) / T;
             const double h00 = 2 * s * s * s - 3 * s * s + 1, h10 = s * s * s - 2 * s * s + s, h01 = -2 * s * s * s + 3 * s * s, h11 = s * s * s - s * s;
             rps[i].p = p0 * h00 + m0 * h10 + p1 * h01 + m1 * h11;
+            // hips rise over the hands as the back leg swings up; no dip
+            // (the sim's upward entry speed made the Hermite sag into a flat dive)
+            rps[i].p.z = std::max(rps[i].p.z, p0.z + (p1.z - p0.z) * std::sin(0.5 * kPi * s));   // front leg pushes straight early
             rps[i].q = slerpQ(lungeEnd.q, st.q0, smooth(0, 1, s));
         }
     }
@@ -518,7 +527,10 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 const int sh = hand == HandL ? ShoulderL : ShoulderR, el = hand == HandL ? ElbowL : ElbowR;
                 const Vec3 A = pointWorld(body, rps[iR], jp), B = pointWorld(body, rps.back(), jp);
                 for (size_t i = iR + 1; i + 1 < rps.size(); ++i) {
-                    const double u = (tt[i] - tReach) / (-tReach);
+                    // first hand (the lunge side) is down ~0.1 s before the
+                    // second, as the trunk passes horizontal; then it stays
+                    const double tHand = hand == HandL ? -0.10 : 0.0;
+                    const double u = std::min(1.0, (tt[i] - tReach) / (tHand - tReach));
                     const double eh = smooth(0.0, 0.85, u), ey = smooth(0.0, 0.55, u);
                     Vec3 T{A.x + (B.x - A.x) * eh, A.y + (B.y - A.y) * ey, A.z + (B.z - A.z) * smooth(0.0, 1.0, u)};
                     T.z = std::max(T.z, B.z + 0.10 * (1 - smooth(0.80, 1.0, u)));
@@ -556,6 +568,7 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
             for (int foot : {FootL, FootR}) {
                 const FootTarget ft = targetOf(foot, tt[i]);
                 if (!ft.on || ft.ball.z > 0.02) continue;
+                if (tt[i] > tReach) continue;   // in the reach the front foot lets go instead of pulling the hips down
                 const Mat3 R = rps[i].q.toMat();
                 const Vec3 hipP = rps[i].p + R * Vec3{0, foot == FootL ? kHipW : -kHipW, 0};
                 const Vec3 ank = ft.ball + Vec3{-0.124 * std::cos(ft.theta) + 0.068 * std::sin(ft.theta), 0, 0.068 * std::cos(ft.theta) + 0.124 * std::sin(ft.theta)};
@@ -583,10 +596,11 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
         for (size_t i = 0; i < rps.size(); ++i) {
             if (tt[i] < tReach) continue;
             const double zl = pointWorld(body, rps[i], pl).z, zr = pointWorld(body, rps[i], pr).z;
-            // clearance shrinks to 0 only in the last 50 ms, so the hand comes
-            // down onto its spot instead of sweeping along the floor (QA v6)
-            const double clear = 0.002 + 0.07 * (1 - smooth(-0.05, 0.0, tt[i]));
-            const double lift = std::max(0.0, -std::min(zl, zr) + clear);
+            // clearance shrinks to 0 only in the last 50 ms before each hand's
+            // plant, so it comes down onto its spot instead of sweeping (QA v6)
+            const double cl = 0.002 + 0.07 * (1 - smooth(-0.15, -0.10, tt[i]));
+            const double cr = 0.002 + 0.07 * (1 - smooth(-0.05, 0.0, tt[i]));
+            const double lift = std::max({0.0, cl - zl, cr - zr});
             rps[i].p.z += lift;
         }
     }
