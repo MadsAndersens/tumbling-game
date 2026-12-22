@@ -28,6 +28,9 @@ struct Sample {
     float sMat = 0;                    // landing-mat surface depression from the engine (m)
     int skill = 0;
     float fist = 0;                    // hands closed as in running (0 relaxed or flat, 1 running)
+    float twist = -1;                  // player twist: turns about the long axis since takeoff (-1 = not twisting)
+    float twistTarget = 0;             // turns the twist will end on (0 while still open-ended)
+    bool twistHeld = false;            // Shift held (arms wrapped)
 };
 
 struct Timeline {
@@ -159,6 +162,7 @@ public:
     // the last Space press: predicted grade and when (sim time)
     const std::string& lastGrade() const { return lastGrade_; }
     double lastGradeAt() const { return lastGradeAt_; }
+    double twistDone() const;     // turns twisted since the current salto's takeoff
     tumble::SkillId takeoff() const { return pass_.back(); }
     const std::vector<tumble::SkillId>& pass() const { return pass_; }
     double trackEnd() const { return trackEnd_ + handX_; }   // the mat moves along when the run takes extra steps
@@ -166,6 +170,7 @@ public:
     bool planned() const { return planned_; }
 
 private:
+    void releaseTwist();
     void apply(const KeyEvent& e);
     double addRunSteps();        // two more steps before the round-off; returns the time they take
     void record();
@@ -185,7 +190,9 @@ private:
     bool go_ = true;             // the round-off has been asked for (free play: by Space in the run)
     bool extraSteps_ = false;
     double handX_ = 0;           // where the engine's x = 0 (the first hand) is in the hall
-    bool tuckHeld_ = false, pikeHeld_ = false, twistHeld_ = false, opened_ = false, everTucked_ = false, everTwisted_ = false, twistReleased_ = false;
+    bool tuckHeld_ = false, pikeHeld_ = false, twistHeld_ = false, opened_ = false, everTucked_ = false, everTwisted_ = false, twistReleased_ = false, deferRelease_ = false;
+    double psiTo_ = 0;           // twist angle at the current salto's takeoff
+    double releaseTarget_ = 0;   // target once released
     double leftDownAt_ = -1, downDownAt_ = -1;
     bool wasTookOff_ = false;
     int curSeen_ = 0;

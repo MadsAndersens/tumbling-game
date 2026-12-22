@@ -29,9 +29,9 @@ find_package(Threads REQUIRED)
 
 add_executable(tumbling_game
   src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/scene.cpp src/game.cpp src/hud.cpp src/runup.cpp
-  third_party/glad/src/gl.c src/third_party_impl.cpp)
+  third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
-target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads)
+target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
 # Free play (runtime choice of the next element) switches on by itself once the
 # engine has PassController::chooseNext(SkillId) (physics work in progress).
 include(CheckCXXSourceCompiles)

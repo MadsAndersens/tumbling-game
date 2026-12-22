@@ -22,6 +22,7 @@
 #include <vector>
 #include "game.hpp"
 #include "hud.hpp"
+#include "audio.hpp"
 #include "scene.hpp"
 
 using namespace tumble;
@@ -143,6 +144,27 @@ struct App {
     PassOutcome lastOutcome;
     std::string lastLabel;
     double t = 0;                    // display time within the current timeline
+    Sample shown;                    // the sample on screen (twist counter, cues)
+    int twistHalvesSeen = -1;        // half turns already ticked for the shown twist
+    bool twistHeldSeen = false;
+    // Twist cues for the shown sample: a tick at each half turn, a lower
+    // click when the arms open. Returns the cues (for captures).
+    std::vector<audio::Cue> twistCues(const Sample& s) {
+        std::vector<audio::Cue> out;
+        if (s.twist < 0) { twistHalvesSeen = -1; twistHeldSeen = false; return out; }
+        const int h = int(std::floor(s.twist * 2.0 + 1e-3));
+        if (twistHalvesSeen < 0) twistHalvesSeen = 0;
+        if (h > twistHalvesSeen) { out.push_back(audio::Cue::TwistTick); twistHalvesSeen = h; }
+        if (twistHeldSeen && !s.twistHeld) out.push_back(audio::Cue::TwistRelease);
+        twistHeldSeen = s.twistHeld;
+        return out;
+    }
+    static std::string turnsText(double turns) {
+        const int h = int(std::floor(turns * 2.0 + 1e-3));
+        if (h <= 0) return "0";
+        if (h == 1) return "1/2";
+        return std::to_string(h / 2) + (h % 2 ? " 1/2" : "");
+    }
     double timeScale = 1.0;
     double resultAt = -1;
     bool showHelp = true;
@@ -414,6 +436,17 @@ struct App {
                 hud.text((W - hud.textWidth(g, s * 1.6f)) / 2, cy - 40 * s / 2, g, s * 1.6f, gr, gg, gb);
             }
         }
+        // twist counter (top right): half turns done; yellow
+        // while Shift holds the arms in, white with the landing amount after
+        if (shown.twist >= 0 && state != State::Idle) {
+            const float cs = 2.2f * s;
+            std::string txt = "TWIST " + turnsText(shown.twist);
+            if (!shown.twistHeld && shown.twistTarget > 0.25) txt += "  -> " + turnsText(shown.twistTarget);
+            const float cw = hud.textWidth(txt, cs), cx = W - cw - 24 * s, cy = 40 * s;   // top right, clear of the gymnast
+            hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
+            if (shown.twistHeld) hud.text(cx, cy, txt, cs, 1.0f, 0.85f, 0.3f);
+            else hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
+        }
         if (timeScale < 1.0 && state != State::Idle) hud.text(W - hud.textWidth("SLOW 0.4x", s * 1.2f) - 20, 20, timeScale < 0.39 ? "SLOW 0.35x" : "SLOW 0.4x", s * 1.2f, 1, 0.8f, 0.3f);
         // result panel
         if ((state == State::Result || state == State::DemoPlay || state == State::Replay) && !lastOutcome.elements.empty() &&
@@ -608,6 +641,7 @@ int capture(App& app) {
     const std::vector<CameraKey> camPath = app.opt.camFile.empty() ? std::vector<CameraKey>{} : loadCameraPath(app.opt.camFile);
     if (!camPath.empty() && camPath.front().c.eye.y < 0) app.renderer.keyDir.y *= -1;   // light on the camera's side
     const double step = app.opt.slow / app.opt.fps;
+    std::vector<audio::Timed> cues;   // twist ticks, written as audio.wav next to the frames
     for (double t = t0; t <= t1 + 1e-9; t += step, ++n) {
         Sample s = tl.at(t);
         if (t > tl.t1() && !out.crashed)   // after the pass: same standing life as the Result screen
@@ -616,12 +650,17 @@ int capture(App& app) {
         Camera c = app.cam.update(s, n == 0 ? 10.0 : step);
         if (!camPath.empty()) c = cameraAt(camPath, t);
         app.renderer.draw(s, c);
+        app.shown = s;
+        for (auto q : app.twistCues(s)) cues.push_back({t - t0, q});
         if (app.opt.hud) app.drawHud();
         char path[512];
         std::snprintf(path, sizeof path, "%s/frame_%04d.png", app.opt.shotsDir.c_str(), n);
         app.saveShot(path);
     }
     std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());
+    // sound track in video time (slow motion stretches it)
+    for (auto& q : cues) q.t /= app.opt.slow;
+    audio::writeWav(app.opt.shotsDir + "/audio.wav", cues, n / app.opt.fps);
     return out.crashed ? 2 : 0;
 }
 
@@ -688,6 +727,7 @@ int main(int argc, char** argv) {
     app.planner = std::make_unique<PassPlanner>(livePasses());
     app.idle = passStartSample(livePasses().front());
     gApp = &app;
+    audio::init();
     glfwSetKeyCallback(app.win, keyCb);
     glfwSetFramebufferSizeCallback(app.win, sizeCb);
     double prev = glfwGetTime();
@@ -699,11 +739,14 @@ int main(int argc, char** argv) {
         prev = now;
         const Sample s = app.update(dt);
         app.frameWall = now;
+        app.shown = s;
+        for (auto q : app.twistCues(s)) audio::play(q);
         const Camera c = app.cam.update(s, dt);
         app.renderer.draw(s, c);
         app.drawHud();
         glfwSwapBuffers(app.win);
     }
+    audio::shutdown();
     glfwTerminate();
     return 0;
 }

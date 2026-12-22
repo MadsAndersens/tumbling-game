@@ -64,6 +64,16 @@ In the salto's flight: hold Left = tuck (release opens), Left+Down within
 60 ms = pike, hold Shift = twist (release unwraps), Down = open (in a layout:
 hand the spotting and landing to the autopilot from that moment).
 
+Twisting (hold to twist): Shift down starts the twist (also when pressed
+before takeoff) and the arms stay wrapped while it is held; letting go opens
+the arms and he finishes the turn he is in. A counter at the top right shows
+the half turns (yellow while held, then the amount he will land), with a tick
+sound at each half turn and a lower click on release. Coach rounds towards
+whole turns: a half comes only from a clearly early release. A 1/2 or 1 1/2
+lands facing forward, so the pass ends there. Captures write the ticks to
+audio.wav next to the frames (TUMBLE_NO_AUDIO turns live sound off; sound is
+miniaudio, public domain / MIT-0, in third_party/).
+
 **Free play** (8 elements, Space in each element picks the next; Up =
 handspring, Down = whip, no Space = land) is built and switches on by itself
 when the engine gets `PassController::chooseNext` (CMake checks for it,

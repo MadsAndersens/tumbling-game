@@ -50,6 +50,9 @@ Sample Timeline::at(double t) const {
     r.vcom = a.vcom + (b.vcom - a.vcom) * u;
     r.sMat = float(a.sMat + (b.sMat - a.sMat) * u);
     r.fist = float(a.fist + (b.fist - a.fist) * u);
+    r.twist = (a.twist < 0 || b.twist < 0) ? (u < 0.5 ? a.twist : b.twist) : float(a.twist + (b.twist - a.twist) * u);
+    r.twistTarget = u < 0.5 ? a.twistTarget : b.twistTarget;
+    r.twistHeld = u < 0.5 ? a.twistHeld : b.twistHeld;
     if (a.cp.size() == b.cp.size())
         for (size_t j = 0; j < r.cp.size(); ++j) {
             r.cp[j] = a.cp[j] + (b.cp[j] - a.cp[j]) * u;
@@ -604,7 +607,15 @@ void LiveRun::apply(const KeyEvent& e) {
             } else {
                 const bool was = twistHeld_;
                 twistHeld_ = false;
-                if (was && everTwisted_ && inFlight()) { pc_.input(Input::TwistRelease); twistReleased_ = true; }
+                if (was && everTwisted_ && inFlight() && !twistReleased_) {
+                    // Coach rounds towards whole turns: a release that would end
+                    // on a half (1/2, 1 1/2) keeps the arms in until the next
+                    // whole turn, unless it came clearly early (first ~40 %).
+                    const double T = pc_.twistTarget(), done = twistDone();
+                    const bool odd = T > 0.25 && std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1;
+                    if (assist_ && odd && done >= T - 0.4) deferRelease_ = true;
+                    else releaseTwist();
+                }
             }
             break;
         default: break;
@@ -621,9 +632,22 @@ double LiveRun::addRunSteps() {
     return longer;
 }
 
+double LiveRun::twistDone() const { return std::fabs(pc_.twistAngle() - psiTo_) / (2 * kPi); }
+void LiveRun::releaseTwist() {
+    pc_.input(Input::TwistRelease);
+    twistReleased_ = true;
+    releaseTarget_ = pc_.twistTarget();
+}
+
 void LiveRun::record() {
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
     shiftSample(tl_.s.back(), 0, handX_);
+    if (everTwisted_ && tookOff() && playerElement(pc_.currentSkill())) {
+        auto& b = tl_.s.back();
+        b.twist = float(twistDone());
+        b.twistHeld = twistHeld_ || deferRelease_;
+        b.twistTarget = float(twistReleased_ ? pc_.twistTarget() : 0.0);
+    }
     nextRecord_ = sim_.time() + kRecordDt;
 }
 
@@ -664,7 +688,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             touchT_.resize(std::max<size_t>(touchT_.size(), cur + 1), -1.0);
             touchT_[cur] = sim_.time();
             wasTookOff_ = false;
-            opened_ = everTucked_ = everTwisted_ = twistReleased_ = false;
+            opened_ = everTucked_ = everTwisted_ = twistReleased_ = deferRelease_ = false;
             pc_.autopilot = true;
         }
         if (!wasTookOff_ && tookOff()) {
@@ -675,14 +699,20 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         if (!wasFlight && inFlight()) {
             // Shapes held through takeoff start as the feet leave the floor.
             if (tuckHeld_ && !opened_) { if (pikeHeld_) sim_.motor().moveTo(pikePose(), sim_.time(), 0.15); else pc_.input(Input::Tuck); everTucked_ = true; }
+            psiTo_ = pc_.twistAngle();
             if (twistHeld_ && !opened_ && !everTwisted_) { pc_.input(Input::TwistHold); everTwisted_ = true; }
             // Shift let go before the feet left: the twist still starts, and is released at once (a half)
-            if (everTwisted_ && !twistHeld_ && !twistReleased_) { pc_.input(Input::TwistRelease); twistReleased_ = true; }
+            if (everTwisted_ && !twistHeld_ && !twistReleased_) releaseTwist();
         }
         // A twist ending on an odd half turn (1/2, 1 1/2) lands facing
         // forward: no backward element can follow, so that landing ends the
         // pass. Decided once the amount is fixed (release, or the engine's own
         // release ~0.2 s before the landing).
+        if (deferRelease_ && inFlight()) {
+            const double T = pc_.twistTarget();
+            const bool odd = std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1;
+            if (!odd || predictedLead() < 0.25) { deferRelease_ = false; releaseTwist(); }
+        }
         static const bool noEnd = std::getenv("TUMBLE_NO_TWIST_END") != nullptr;
         if (!noEnd && free_ && everTwisted_ && inFlight() && (twistReleased_ || predictedLead() < 0.2)) {
             const double tgt = pc_.twistTarget();
