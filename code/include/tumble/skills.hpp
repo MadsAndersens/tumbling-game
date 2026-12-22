@@ -26,7 +26,11 @@ Params defaultParams(SkillId id);
 
 // Player inputs that can be issued during a skill. The autopilot issues the
 // same inputs at good times; a human player issues them via the game front end.
-enum class Input { Tuck, Open, Twist, Push };
+// TwistHold: twist starts and the arms stay wrapped while held (Coach only
+// auto-unwraps when the landing is close). TwistRelease: Coach picks the
+// nearest half turn >= the twist done that can still be reached and unwraps
+// for it; Elite (twistSnap off) unwraps now. Unwrap: open the wrap now.
+enum class Input { Tuck, Open, Twist, Push, TwistHold, TwistRelease, Unwrap };
 
 struct SkillReport {
     SkillId id;
@@ -84,8 +88,11 @@ class PassController {
 public:
     PassController(Simulator& sim, std::vector<SkillId> pass, std::vector<Params> params = {});
 
-    // Initialize at the start of the round-off approach (hurdle flight) or, if the
-    // pass does not start with a round-off, standing on feet with an initial speed.
+    // Initialize at t = 0: the first hand touching in the round-off or, if the
+    // pass does not start with one, just above the floor with an initial speed.
+    // The round-off is played from its reference motion (motion.hpp) until the
+    // feet land, where the physics takes over; approachSpeed (m/s, the run)
+    // sets how fast it is played.
     void reset(double approachSpeed = 6.5);
 
     // Run until the pass ends (landed and settled, crashed, or tMax).
@@ -131,7 +138,11 @@ public:
     // Reference clip for a skill (nullptr clears): its joint-angle curves are
     // followed in every element of that skill (feet contact, air, hands, air),
     // contact in real time, air stretched to the predicted flight time.
+    // built-in clips (whip, double back, first whip after the round-off) are
+    // used where no clip was set; false = the fully simulated mode
+    static bool useDefaultClips;
     static void setClip(SkillId s, std::shared_ptr<Clip> c);
+    static void setClip(SkillId prev, SkillId s, std::shared_ptr<Clip> c);   // for this transition only
     // Tuning: override tuned techniques ("<prev>__<skill>" -> keys) for
     // passes run on this thread; guide references are re-recorded with them.
     static void setTechniqueOverrides(const std::map<std::string, Params>& o);
@@ -155,6 +166,7 @@ private:
     void onHandTouchdown();
     Vec3 steerTorque(const Kinematics& k, const std::vector<Vec3>& F, bool twisting, double contactTwist) const;
     void onHandTakeoff();
+    void onFlightLanded();
     void flightUpdate();
     void beginSkill(int idx);
     void closeSkillLoads();
@@ -162,6 +174,11 @@ private:
     void landingBalance();
     void footFlatten();
     void applyOpen(MotorProgram& m, double t, double arms = -1) const;
+    // round-off played from its reference motion (up to the feet landing)
+    bool playing_ = false;
+    double playRate_ = 1;
+    void playStart(double approachSpeed);
+    void playStep(double dt);
     struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0;  double yaw = 0, roll = 0; };
     enum class Until { Takeoff, NextTouchdown };
     Rollout rollout(const Params& trial, bool hands, Until until) const;
@@ -175,8 +192,11 @@ private:
     void applyPendingInputs();
     void unwrapArms(double t);
     void twistSnapUpdate();
+    void twistReach(double& reach, double& lead, double& done, double& tl) const;
     bool tooLateToChoose() const;
     double twistTarget_ = 0;
+    bool twistHeld_ = false, twistReleased_ = false, twistSettle_ = false;
+    void installTwistSettle();
     std::vector<Input> pendingInputs_;
     std::vector<Params> overrides_;   // caller's param overrides per element
     double approachSpeed_ = 5.0;

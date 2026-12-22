@@ -6,6 +6,7 @@
 // spins stay with the physics (and contact guidance).
 #include <memory>
 #include <string>
+#include <istream>
 #include <vector>
 #include "tumble/body.hpp"
 
@@ -29,6 +30,8 @@ struct Clip {
     std::vector<ClipPhase> phases;
     // nullptr (and a message on stderr) if the file can't be read
     static std::shared_ptr<Clip> load(const std::string& path);
+    static std::shared_ptr<Clip> fromText(const char* text);
+    static std::shared_ptr<Clip> parse(std::istream& in, const std::string& name);
 };
 
 }  // namespace tumble

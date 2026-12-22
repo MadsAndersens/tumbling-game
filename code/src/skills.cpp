@@ -1,4 +1,5 @@
 #include "tumble/skills.hpp"
+#include "tumble/motion.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -245,7 +246,9 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     // not planned for it.
     if (finished_ || next == SkillId::RoundOff) return false;
     if (idx <= cur_ || idx > (int)pass_.size() || pass_[idx - 1] == SkillId::Landing) return false;
-    if (idx == cur_ + 1 && pass_[idx] != next && tooLateToChoose()) return false;
+    // (ending the pass is always allowed: a landing facing forward after a
+    // half twist ends it wherever it is)
+    if (idx == cur_ + 1 && pass_[idx] != next && next != SkillId::Landing && tooLateToChoose()) return false;
     pass_.resize(idx + 1);
     params_.resize(idx + 1);
     overrides_.resize(idx + 1);
@@ -336,9 +339,14 @@ bool sampleRec(const PassController::GuideRec& r, double t, Vec3& v, Vec3& L) {
 }
 }  // namespace
 
+// round-off of the guide reference runs: the traced motion unless the pass
+// being guided uses the old simulated one (roMotion 0 on element 0)
+static thread_local double tlRefRoMotion = 1.0;
+
 std::string PassController::guideKey(int idx) const {
     const SkillId c = pass_[idx];
     std::string k = idx > 0 ? std::string(skillName(pass_[idx - 1])) : std::string("start");
+    if (!params_.empty() && params_[0].count("roMotion") && params_[0].at("roMotion") <= 0) k = "ro0:" + k;
     k += "__" + std::string(skillName(c));
     if (idx + 1 < (int)pass_.size() && hasPrevKeys(c, pass_[idx + 1])) k += "|" + std::string(skillName(pass_[idx + 1]));
     return k;
@@ -357,6 +365,8 @@ struct GuideBuilder {
         if (idx + 1 < (int)pc.pass_.size() && pc.pass_[idx + 1] != SkillId::Landing) ref.push_back(pc.pass_[idx + 1]);
         Body body;
         Simulator sim(body);
+        struct RoSave { double v; ~RoSave() { tlRefRoMotion = v; } } roSave{tlRefRoMotion};
+        tlRefRoMotion = (!pc.params_.empty() && pc.params_[0].count("roMotion")) ? pc.params_[0].at("roMotion") : 1.0;
         PassController r(sim, ref);
         r.adaptive = false;
         r.autopilot = true;
@@ -378,21 +388,57 @@ void PassController::setClip(SkillId sk, std::shared_ptr<Clip> c) {
     if (c) gClips[(int)sk] = c; else gClips.erase((int)sk);
 }
 
-static std::shared_ptr<Clip> clipFor(SkillId sk) {
+// transition clip ("<prev>__<skill>"), used before the skill's own one
+void PassController::setClip(SkillId prev, SkillId sk, std::shared_ptr<Clip> c) {
     std::lock_guard<std::mutex> g(gClipMu);
-    auto it = gClips.find((int)sk);
-    return it == gClips.end() ? nullptr : it->second;
+    const int key = 1000 + 64 * (int)prev + (int)sk;
+    if (c) gClips[key] = c; else gClips.erase(key);
+}
+
+bool PassController::useDefaultClips = true;
+
+namespace {
+// built-in clips (clips/*.clip, embedded by tools/clips2inc.py)
+struct DefaultClip { const char* key; const char* text; };
+const DefaultClip kDefaultClips[] = {
+#include "default_clips.inc"
+};
+std::map<int, std::shared_ptr<Clip>>& defaultClips() {
+    static std::map<int, std::shared_ptr<Clip>> m = [] {
+        std::map<int, std::shared_ptr<Clip>> r;
+        for (const auto& d : kDefaultClips) {
+            const std::string k = d.key; const auto u = k.find("__");
+            auto c = Clip::fromText(d.text);
+            if (!c) continue;
+            if (u == std::string::npos) r[(int)skillFromName(k)] = c;
+            else r[1000 + 64 * (int)skillFromName(k.substr(0, u)) + (int)skillFromName(k.substr(u + 2))] = c;
+        }
+        return r;
+    }();
+    return m;
+}
+}  // namespace
+
+static std::shared_ptr<Clip> clipFor2(int prev, SkillId sk) {
+    std::lock_guard<std::mutex> g(gClipMu);
+    for (auto* m : {&gClips, PassController::useDefaultClips ? &defaultClips() : nullptr}) {
+        if (!m) continue;
+        if (prev >= 0) { auto it = m->find(1000 + 64 * prev + (int)sk); if (it != m->end()) return it->second; }
+        auto it = m->find((int)sk);
+        if (it != m->end()) return it->second;
+    }
+    return nullptr;
 }
 
 void PassController::clipEnter(const char* kind, double duration) {
-    auto c = clipFor(id());
+    auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id());
     auto off = [&] {
         if (clipPhase_ >= 0 || legsPrescribed_)
             for (int j : {HipL, KneeL, AnkleL, HipR, KneeR, AnkleR}) sim_->setJointFree(j, true);
         legsPrescribed_ = false;
         clipPhase_ = -1;
     };
-    if (!c || pd("useClip", 1.0) <= 0) { off(); return; }
+    if (!c || recordIdx_ >= 0 || pd("useClip", 1.0) <= 0) { off(); return; }   // guide references are recorded without clips
     int i = clipPhase_ + 1;
     while (i < (int)c->phases.size() && c->phases[i].kind != kind) ++i;
     if (i >= (int)c->phases.size()) { off(); return; }
@@ -410,7 +456,7 @@ void PassController::clipEnter(const char* kind, double duration) {
 
 void PassController::clipFollow(double t) {
     if (clipPhase_ < 0 || t < tNextClip_) return;
-    auto c = clipFor(id());
+    auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id());
     if (!c || clipPhase_ >= (int)c->phases.size()) return;
     // follow a little ahead so the motor program arrives on time
     const double look = pd("clipLook", 0.025);
@@ -454,7 +500,7 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     // orientation is the clip's). Hermite terms take the pelvis from its
     // actual touchdown position/velocity onto that path (kinDp0_, kinA_) and
     // give the takeoff COM velocity (kinB_).
-    auto c = clipFor(id());
+    auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id());
     if (!c || clipPhase_ < 0) return false;
     const auto& ph = c->phases[clipPhase_];
     const double tau = std::clamp((t - kinT0_) / kinTc_, 0.0, 1.0);
@@ -474,7 +520,7 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
 
 Vec3 PassController::kinClipCom(double tau, const Vec3& p, const Quat& q, Vec3* feet) const {
     // whole-body COM (and the feet's mean contact point) of the clip pose at tau with root (p, q)
-    auto c = clipFor(id());
+    auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id());
     const auto& ph = c->phases[clipPhase_];
     Simulator s2 = *sim_;
     s2.extForce = s2.extTorque = s2.guideForce = s2.guideTorque = nullptr;
@@ -588,7 +634,7 @@ void PassController::kinFootIK(const Vec3& p0, const Quat& q, Pose& pose) {
 }
 
 void PassController::kinStart() {
-    auto c = clipFor(id());
+    auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id());
     if (!c || clipPhase_ < 0 || !c->phases[clipPhase_].hasRoot()) return;
     const auto& ph = c->phases[clipPhase_];
     const auto& x = sim_->xstate();
@@ -661,7 +707,7 @@ void PassController::kinStart() {
 
 void PassController::kinStep(double dt) {
     const double t = sim_->state().t + dt;
-    auto c = clipFor(id());
+    auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id());
     if (!c || clipPhase_ < 0) { kin_ = false; sim_->step(dt); return; }
     const auto& ph = c->phases[clipPhase_];
     const double tau = (t - kinT0_) / kinTc_;
@@ -705,7 +751,7 @@ void PassController::kinStep(double dt) {
 
 void PassController::kinFinish() {
     kin_ = false;
-    auto c = clipFor(id());
+    auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id());
     const double t = sim_->state().t;
     // the air phase of the clip, scheduled on the motor program (also used
     // by the rollouts), stretched to the ballistic flight time
@@ -903,7 +949,7 @@ void PassController::installGuide(bool hands) {
             // 60% of the extra speed is carried, so a series settles at about
             // +0.2 m/s (all perfect) .. -0.4 m/s (all early/late) of nominal
             vzEnd *= 1.0 + 0.04 * (q - 0.75);
-            vxEnd = std::clamp(vxEnd + pd("whipCarry", 0.6) * ds + pd("whipBonus", 0.6) * (q - 0.75), 3.6, 5.3);
+            vxEnd = std::clamp(vxEnd + pd("whipCarry", 0.6) * ds + pd("whipBonus", 0.6) * (q - 0.75), pd("whipVxMin", 3.6), pd("whipVxMax", 5.3));
         }
         const double dvx = vxEnd - r2->v.back().x;
         const double dvz = vzEnd - r2->v.back().z;
@@ -1047,6 +1093,11 @@ void PassController::reset(double approachSpeed) {
     sim_->setTime(0);
     sim_->extTorque = nullptr;
     sim_->extForce = nullptr;
+    playing_ = false;
+    if (pass_[0] == SkillId::RoundOff && (recordIdx_ >= 0 ? tlRefRoMotion : pd("roMotion", 1.0)) > 0) {
+        playStart(approachSpeed);
+        return;
+    }
     if (pass_[0] == SkillId::RoundOff && pd("roLunge", 0.0) > 0) {
         // Round-off from the lunge (QA v9 from 2026 Worlds video; Mads: "front
         // knee bends, back leg swings up, arms and upper body twist into the
@@ -1200,11 +1251,24 @@ void PassController::beginSkill(int idx) {
     reports_.push_back(r);
     tucked_ = opened_ = twisting_ = unwrapped_ = false;
     twistTarget_ = 0;
+    twistHeld_ = twistReleased_ = false;
+    if (twistSettle_) { sim_->extTorque = nullptr; twistSettle_ = false; }
     peakGrf_ = 0;
     tContactStart_ = sim_->state().t;
     phase_ = Phase::FeetContact;
     onFeetTouchdown();
     guideEndOk_ = false;
+    {   // clip mode (kinematic contact) ahead: its takeoff targets are the
+        // technique's "kin.X" keys (the fully simulated mode keeps X)
+        auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id());
+        bool rootFeet = false;
+        if (c) for (auto& ph : c->phases) if (ph.kind == "feet") { rootFeet = ph.hasRoot(); break; }
+        if (rootFeet && cur_ > 0 && recordIdx_ < 0 && pd("clipKin", 1.0) > 0) {
+            std::vector<std::pair<std::string, double>> kin;
+            for (auto& kv : params_[cur_]) if (kv.first.rfind("kin.", 0) == 0) kin.push_back({kv.first.substr(4), kv.second});
+            for (auto& kv : kin) params_[cur_][kv.first] = kv.second;
+        }
+    }
     installGuide(false);
     clipPhase_ = -1;
     kin_ = false;
@@ -1625,7 +1689,7 @@ void PassController::input(Input in) {
     if (phase_ != Phase::Flight) {
         // pressed before takeoff (contact, or the first flight and hand
         // support of a handspring): applied as soon as the final flight starts
-        if (in == Input::Tuck || in == Input::Twist) pendingInputs_.push_back(in);
+        if (in == Input::Tuck || in == Input::Twist || in == Input::TwistHold || in == Input::TwistRelease) pendingInputs_.push_back(in);
         return;
     }
     switch (in) {
@@ -1661,6 +1725,29 @@ void PassController::input(Input in) {
             break;
         }
         case Input::Push: break;
+        case Input::TwistHold:
+            twistHeld_ = true; twistReleased_ = false;
+            input(Input::Twist);
+            break;
+        case Input::TwistRelease: {
+            if (!twisting_ || unwrapped_) { twistHeld_ = false; break; }
+            twistHeld_ = false;
+            if (!twistSnap) { unwrapArms(t); break; }
+            // Coach: the nearest half turn at or past what the unwrap would
+            // finish now; if the landing comes first, the most that is reachable
+            double reach, lead, done, tl;
+            twistReach(reach, lead, done, tl);
+            double tgt = std::max(0.5, std::ceil((done + lead) * 2.0 - 1e-6) / 2.0);
+            if (tgt > reach + 0.25) tgt = std::max(0.5, std::round(reach * 2.0) / 2.0);
+            twistTarget_ = tgt;
+            twistReleased_ = true;
+            installTwistSettle();
+            break;
+        }
+        case Input::Unwrap:
+            if (twisting_ && !unwrapped_) unwrapArms(t);
+            twistHeld_ = false;
+            break;
     }
 }
 
@@ -1728,7 +1815,7 @@ void PassController::flightUpdate() {
         case SkillId::DoubleFull: {
             const double twists = p("twists");
             if (twists > 0 && !twisting_ && t - tPhase_ > p("twistStart")) input(Input::Twist);
-            if (twists > 0 && twisting_ && !unwrapped_ && (psi_ - psiTakeoff_) > twists * 2 * kPi - p("unwrapLead") * 2 * kPi * 0.5) {
+            if (twists > 0 && twisting_ && !unwrapped_ && !twistHeld_ && !twistReleased_ && (psi_ - psiTakeoff_) > twists * 2 * kPi - p("unwrapLead") * 2 * kPi * 0.5) {
                 // unwrap before twist completes
                 unwrapArms(t);
             }
@@ -1745,6 +1832,9 @@ bool PassController::tooLateToChoose() const {
     // track that can no longer be carried out: a later choice gave a double
     // back without rotation, or a salto out of a handspring landing on the
     // hands (game thread, 2026-12-22). Refuse it; the pass goes on as chosen.
+    // The round-off's reference motion lands the same whatever follows, so
+    // there the choice stays open until the feet are down.
+    if (playing_) return false;
     return phase_ == Phase::Flight1 || phase_ == Phase::HandContact || phase_ == Phase::Flight;
 }
 
@@ -1761,25 +1851,61 @@ void PassController::unwrapArms(double t) {
     unwrapped_ = true;
 }
 
-void PassController::twistSnapUpdate() {
-    // Twist assist (game "Coach" level): once the player has started a twist,
-    // pick the nearest half turn the twist can still reach before the landing
-    // and unwrap the arms at the right moment for it. Only the timing of the
-    // arm action is automatic; flight stays torque-free (physics).
-    if (!twistSnap || !twisting_ || unwrapped_ || phase_ != Phase::Flight) return;
+void PassController::twistReach(double& reach, double& lead, double& done, double& tl) const {
     const auto& st = sim_->state();
     const auto k = sim_->kinematics();
     const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
     const double rate = dot(k.omegaRoot, ax);                 // twist rate (rad/s)
     // time until the COM is back at touchdown height (~1.0 m)
     const double g = 9.81, dz = st.com.z - 1.0;
-    const double tl = (st.vcom.z + std::sqrt(std::max(0.0, st.vcom.z * st.vcom.z + 2 * g * dz))) / g;
-    const double done = std::fabs(psi_ - psiTakeoff_) / (2 * kPi);
+    tl = (st.vcom.z + std::sqrt(std::max(0.0, st.vcom.z * st.vcom.z + 2 * g * dz))) / g;
+    done = std::fabs(psi_ - psiTakeoff_) / (2 * kPi);
     // the unwrap takes ~0.15 s and roughly halves the remaining twist
-    const double reach = done + std::fabs(rate) * std::max(0.0, tl - 0.15) / (2 * kPi) + std::fabs(rate) * 0.075 / (2 * kPi);
-    twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
-    const double lead = std::fabs(rate) * 0.075 / (2 * kPi);   // twist still made during the unwrap
-    if (done >= twistTarget_ - lead || tl < 0.2) unwrapArms(st.t);
+    lead = std::fabs(rate) * 0.075 / (2 * kPi);   // twist still made during the unwrap
+    reach = done + std::fabs(rate) * std::max(0.0, tl - 0.15) / (2 * kPi) + lead;
+}
+
+void PassController::installTwistSettle() {
+    // Coach twist assist [GAMEPLAY ASSIST, not physics; Mads OK'd snapping
+    // twists to half turns]: after the release a capped torque about the long
+    // axis settles the twist on twistTarget_ by the landing.
+    const double sgn = (psi_ - psiTakeoff_) >= 0 ? 1.0 : -1.0;
+    const double tgt = twistTarget_, kp = pd("twistSettleKp", 60.0), kd = pd("twistSettleKd", 15.0), cap = pd("twistSettleMax", 40.0);
+    sim_->extTorque = [this, sgn, tgt, kp, kd, cap](const State&, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
+        for (auto& f : F) if (f.z > 1.0) return {};   // flight only
+        const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
+        const double I = dot(ax, k.inertia * ax);
+        const double err = sgn * tgt * 2 * kPi - (psi_ - psiTakeoff_);
+        const double rate = dot(k.omegaRoot, ax);
+        const double tau = std::clamp(I * (kp * err - kd * rate), -cap, cap);
+        return ax * tau;
+    };
+    twistSettle_ = true;
+}
+
+void PassController::twistSnapUpdate() {
+    // Twist assist (game "Coach" level): once the player has started a twist,
+    // pick the nearest half turn the twist can still reach before the landing
+    // and unwrap the arms at the right moment for it. Only the timing of the
+    // arm action is automatic; flight stays torque-free (physics).
+    // With TwistHold the arms stay wrapped while held and the target is set
+    // at TwistRelease.
+    if (!twistSnap || !twisting_ || unwrapped_ || phase_ != Phase::Flight) return;
+    double reach, lead, done, tl;
+    twistReach(reach, lead, done, tl);
+    const double t = sim_->state().t;
+    if (twistHeld_) {
+        twistTarget_ = std::max(0.5, std::ceil((done + lead) * 2.0 - 1e-6) / 2.0);   // where a release now would end
+        if (tl < 0.2) {   // landing close: release for the player
+            twistHeld_ = false; twistReleased_ = true;
+            twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
+            installTwistSettle();
+            unwrapArms(t);
+        }
+        return;
+    }
+    if (!twistReleased_) twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
+    if (done >= twistTarget_ - lead || tl < 0.2) unwrapArms(t);
 }
 
 Frame PassController::captureFrame() const {
@@ -1796,8 +1922,103 @@ Frame PassController::captureFrame() const {
     return f;
 }
 
+// ---------------------------------------------------------------------------
+// Round-off from its reference motion: the whole body follows roundOffMotion()
+// from the first hand touching to the feet landing, and the physics continues
+// from there with the motion's pose, speeds and angular momentum.
+
+void PassController::playStart(double approachSpeed) {
+    playRate_ = std::clamp(approachSpeed / kRoundOffRunSpeed, 0.85, 1.1);
+    playing_ = true;
+    roundOffMotion().drive(*sim_, 0.0, 1e-4, playRate_);
+    const auto k = sim_->kinematics();
+    prevAxis_ = k.origin[Head] - k.origin[Pelvis];
+    theta_ = std::atan2(prevAxis_.x, prevAxis_.z);
+    psi_ = 0;
+    SkillReport r;
+    r.id = id();
+    r.comHands = sim_->state().com.z;
+    const Vec3 z = k.R[Pelvis].col(2);
+    r.leanHands = std::atan2(z.x, z.z);
+    reports_.push_back(r);
+    tucked_ = opened_ = twisting_ = unwrapped_ = false;
+    twistTarget_ = 0;
+    clipPhase_ = -1;
+    kin_ = false;
+    phase_ = Phase::HandContact;
+    tPhase_ = tContactStart_ = 0;
+}
+
+void PassController::playStep(double dt) {
+    const RefMotion& m = roundOffMotion();
+    const double t = sim_->state().t + dt;
+    m.drive(*sim_, t, dt, playRate_);
+    updateAngles();
+    const auto k = sim_->kinematics();
+    psi_ += dot(k.omegaRoot, normalized(k.origin[Head] - k.origin[Pelvis])) * dt;
+    auto& r = reports_.back();
+    if (phase_ == Phase::HandContact && t * playRate_ >= m.event("handsOff")) {
+        r.tTakeoff = t;
+        r.vTakeoff = sim_->state().vcom;
+        r.LTakeoff = sim_->state().L;
+        r.comTakeoff = sim_->state().com.z;
+        r.contactTime = t;
+        thetaTakeoff_ = theta_;
+        psiTakeoff_ = psi_;
+        phase_ = Phase::Flight;
+        tPhase_ = t;
+    }
+    if (phase_ == Phase::Flight) r.peakCom = std::max(r.peakCom, sim_->state().com.z);
+    if (t * playRate_ < m.event("feetDown")) return;
+    // Feet down: physics from here. The traced feet arrive within a few mm of
+    // the floor; put the lowest point just into it so the contact holds.
+    playing_ = false;
+    double zmin = 1e9;
+    for (const auto& c : k.cp) zmin = std::min(zmin, c.z);
+    sim_->shift({0, 0, -zmin - 5e-4});
+    tLastContact_ = t;
+    onFlightLanded();
+}
+
+// The final flight of the current element ends with the feet on the floor.
+void PassController::onFlightLanded() {
+    auto& r = reports_.back();
+    const double t = sim_->state().t;
+    r.flightTime = t - r.tTakeoff;
+    r.somersault = (theta_ - thetaTakeoff_) / (2 * kPi);
+    r.twist = (psi_ - psiTakeoff_) / (2 * kPi);
+    r.vLandVert = sim_->state().vcom.z;
+    r.vLandHoriz = sim_->state().vcom.x;
+    const auto k = sim_->kinematics();
+    {
+        const Vec3 z = k.R[Pelvis].col(2);
+        r.leanLand = std::atan2(z.x, z.z);
+        r.omegaLand = k.omegaRoot.y;
+        const Vec3 ly = k.R[Pelvis].col(1);
+        const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
+        r.yawLand = deg(std::atan2(ly.x, -ly.y));
+        r.twistRateLand = dot(k.omegaRoot, ax);
+        r.rollLand = deg(std::asin(std::clamp(ax.y, -1.0, 1.0)));
+        {
+            const Vec3 hip = (k.origin[ThighL] + k.origin[ThighR]) * 0.5;
+            const Vec3 ank = (k.origin[FootL] + k.origin[FootR]) * 0.5;
+            r.legLand = deg(std::atan2(ank.x - hip.x, hip.z - ank.z));
+            r.hipLand = deg(0.5 * (sim_->jointAngle(HipL, 0) + sim_->jointAngle(HipR, 0)));
+            r.comLand = sim_->state().com.z;
+        }
+    }
+    const Vec3 a = k.origin[Head] - k.origin[Pelvis];
+    r.trunkAngleLand = deg(std::atan2(a.x, a.z));
+    const Vec3 fwd = k.R[Pelvis].col(0);
+    r.facingLand = deg(std::atan2(fwd.y, fwd.x));
+    r.landedOnFeet = true;
+    sim_->extTorque = nullptr;
+    beginSkill(cur_ + 1);
+}
+
 void PassController::step(double dt) {
     if (finished_) return;
+    if (playing_) { playStep(dt); return; }
     if (kin_) kinStep(dt); else sim_->step(dt);
     loads_.update(*sim_, dt);
     updateAngles();
@@ -1993,36 +2214,7 @@ void PassController::step(double dt) {
             // ignore the floor for the first 30 ms)
             if (feet && !(kinAir_ && t - r.tTakeoff < 0.03)) {
                 kinAir_ = false;
-                r.flightTime = t - r.tTakeoff;
-                r.somersault = (theta_ - thetaTakeoff_) / (2 * kPi);
-                r.twist = (psi_ - psiTakeoff_) / (2 * kPi);
-                r.vLandVert = sim_->state().vcom.z;
-                r.vLandHoriz = sim_->state().vcom.x;
-                const auto k = sim_->kinematics();
-                {
-                    const Vec3 z = k.R[Pelvis].col(2);
-                    r.leanLand = std::atan2(z.x, z.z);
-                    r.omegaLand = k.omegaRoot.y;
-                    const Vec3 ly = k.R[Pelvis].col(1);
-                    const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
-                    r.yawLand = deg(std::atan2(ly.x, -ly.y));
-                    r.twistRateLand = dot(k.omegaRoot, ax);
-                    r.rollLand = deg(std::asin(std::clamp(ax.y, -1.0, 1.0)));
-                    {
-                        const Vec3 hip = (k.origin[ThighL] + k.origin[ThighR]) * 0.5;
-                        const Vec3 ank = (k.origin[FootL] + k.origin[FootR]) * 0.5;
-                        r.legLand = deg(std::atan2(ank.x - hip.x, hip.z - ank.z));
-                        r.hipLand = deg(0.5 * (sim_->jointAngle(HipL, 0) + sim_->jointAngle(HipR, 0)));
-                        r.comLand = sim_->state().com.z;
-                    }
-                }
-                const Vec3 a = k.origin[Head] - k.origin[Pelvis];
-                r.trunkAngleLand = deg(std::atan2(a.x, a.z));
-                const Vec3 fwd = k.R[Pelvis].col(0);
-                r.facingLand = deg(std::atan2(fwd.y, fwd.x));
-                r.landedOnFeet = true;
-                sim_->extTorque = nullptr;
-                beginSkill(cur_ + 1);
+                onFlightLanded();
             }
             break;
         }

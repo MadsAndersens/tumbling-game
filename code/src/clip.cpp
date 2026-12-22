@@ -29,6 +29,15 @@ void ClipPhase::rootAt(double s, Vec3& p, Quat& q) const {
 std::shared_ptr<Clip> Clip::load(const std::string& path) {
     std::ifstream in(path);
     if (!in) { std::fprintf(stderr, "clip: cannot read %s\n", path.c_str()); return nullptr; }
+    return parse(in, path);
+}
+
+std::shared_ptr<Clip> Clip::fromText(const char* text) {
+    std::istringstream in(text);
+    return parse(in, "(built-in)");
+}
+
+std::shared_ptr<Clip> Clip::parse(std::istream& in, const std::string& path) {
     auto c = std::make_shared<Clip>();
     std::string tag;
     in >> tag >> c->skill;

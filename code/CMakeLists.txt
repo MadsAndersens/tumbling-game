@@ -7,7 +7,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 add_compile_options(-Wall -Wextra -Wpedantic)
 
-add_library(tumble src/clip.cpp src/body.cpp src/motor.cpp src/sim.cpp src/skills.cpp src/io.cpp src/loads.cpp src/torques.cpp)
+add_library(tumble src/clip.cpp src/motion.cpp src/body.cpp src/motor.cpp src/sim.cpp src/skills.cpp src/io.cpp src/loads.cpp src/torques.cpp)
 target_include_directories(tumble PUBLIC include)
 
 add_executable(tumble_cli apps/tumble_cli.cpp)
