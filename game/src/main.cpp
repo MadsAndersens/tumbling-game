@@ -384,13 +384,15 @@ struct App {
             // element strip: done (white), current (yellow), chosen next (cyan)
             const auto& el = live->elements();
             const int cur = live->currentElement();
-            const int slots = live->isFreePlay() ? LiveRun::kMaxElements : int(el.size());
+            // free play: the last 10 (the pass runs until the end mat)
+            const int first = live->isFreePlay() ? std::max(0, int(el.size()) + 1 - 10) : 0;
+            const int slots = live->isFreePlay() ? std::min(10, int(el.size()) + 1) : int(el.size());
             float x = 18 * s / 2 + 6, y = 18 * s / 2 + 6 + 40 * s;
             float sw = 0;
-            for (int i = 0; i < slots; ++i) sw = std::max(sw, hud.textWidth("8 " + (i < int(el.size()) ? pretty(el[i]) : std::string("-")) + "  Perfect", s * 0.9f));
+            for (int i = first; i < first + slots; ++i) sw = std::max(sw, hud.textWidth("8 " + (i < int(el.size()) ? pretty(el[i]) : std::string("-")) + "  Perfect", s * 0.9f));
             hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
             const PassOutcome lo = live->isFreePlay() ? live->outcome() : PassOutcome{};
-            for (int i = 0; i < slots; ++i) {
+            for (int i = first; i < first + slots; ++i) {
                 std::string nm = i < int(el.size()) ? pretty(el[i]) : "-";
                 if (i < int(lo.elements.size()) && !lo.elements[i].timing.empty()) nm += "  " + lo.elements[i].timing;
                 float r = 0.5f, g = 0.5f, b = 0.55f;
@@ -421,6 +423,14 @@ struct App {
             char sp[64];
             std::snprintf(sp, sizeof sp, "SPEED %.1f m/s", v);
             hud.text(bx, by - 14 * s / 2, sp, s * 0.9f, 0.85f, 0.95f, 1.0f);
+            // gain or loss at the last takeoff (whips build speed, big skills spend it)
+            double at = -1;
+            const double dv = live->speedChange(&at);
+            if (at >= 0 && live->time() - at < 1.5 && std::fabs(dv) >= 0.05) {
+                char d[32];
+                std::snprintf(d, sizeof d, "%+.1f", dv);
+                hud.text(bx + hud.textWidth(sp, s * 0.9f) + 8 * s, by - 14 * s / 2, d, s * 1.1f, dv > 0 ? 0.4f : 1.0f, dv > 0 ? 1.0f : 0.45f, dv > 0 ? 0.5f : 0.4f);
+            }
             // punch cue (bottom centre): fills as the next contact comes; green
             // in the Perfect window (0.10 s before touchdown until takeoff)
             const double ttd = live->inContactNow() ? 0.0 : live->timeToTouchdown();

@@ -514,8 +514,26 @@ double LiveRun::predictedLead() const {
     return std::max(0.0, (vz + std::sqrt(disc)) / g);
 }
 
+double LiveRun::speedChange(double* at) const {
+    const auto& reps = pc_.reports();
+    for (int i = int(reps.size()) - 1; i >= 1; --i)
+        if (reps[i].tTakeoff > 0 && reps[i - 1].tTakeoff > 0) {
+            if (at) *at = reps[i].tTakeoff;
+            return reps[i].vTakeoff.x - reps[i - 1].vTakeoff.x;
+        }
+    if (at) *at = -1;
+    return 0;
+}
+
+bool LiveRun::landsOnMat() const {
+    if (!tookOff() || sim_.inContact()) return false;
+    const auto& st = sim_.state();
+    return st.com.x + st.vcom.x * predictedLead() + 0.3 >= trackEnd_;
+}
+
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
+    if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there
     const int cur = pc_.currentSkill();
     // On the floor (before the current element's takeoff) Space picks the
     // element after it; in its flight the engine refuses that (44f0b99), so
@@ -737,6 +755,13 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         // forward: no backward element can follow, so that landing ends the
         // pass. Decided once the amount is fixed (release, or the engine's own
         // release ~0.2 s before the landing).
+        // The end mat ends the pass: an element whose landing reaches the mat
+        // is the last one, whatever was chosen after it.
+        if (free_ && landsOnMat() && int(pass_.size()) > cur + 1 && pass_[cur + 1] != SkillId::Landing &&
+            pc_.setElement(cur + 1, SkillId::Landing)) {
+            pass_.resize(cur + 1); pass_.push_back(SkillId::Landing);
+            pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
+        }
         if (deferRelease_ && inFlight()) {
             const double T = pc_.twistTarget();
             const bool odd = std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1;
@@ -775,6 +800,13 @@ PassOutcome LiveRun::outcome() const {
     o.finished = pc_.finished();
     o.crashed = pc_.crashed();
     o.reason = pc_.crashReason();
+    if (free_ && o.crashed && !pass_.empty()) {
+        // a whip or handspring that reaches the end mat can't be landed
+        int last = -1;
+        for (int i = int(pass_.size()) - 1; i >= 0; --i) if (pass_[i] != SkillId::Landing) { last = i; break; }
+        if (last >= 0 && (pass_[last] == SkillId::Whip || pass_[last] == SkillId::BackHandspring) && sim_.state().com.x >= trackEnd_ - 0.5)
+            o.reason = "ran out of track: finish with a salto before the mat";
+    }
     const auto& reps = pc_.reports();
     for (size_t i = 0; i < reps.size(); ++i) {
         const auto& r = reps[i];
@@ -802,7 +834,7 @@ PassOutcome LiveRun::outcome() const {
     }
     if (free_ && o.finished) {
         const int n = int(o.elements.size());
-        if (n < kMaxElements) o.note = "Short pass: " + std::to_string(n) + " of " + std::to_string(kMaxElements) + " elements";
+        (void)n;
         if (!tl_.s.empty() && tl_.s.back().com.x < trackEnd()) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
     }
     return o;

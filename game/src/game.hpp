@@ -128,7 +128,7 @@ public:
     // each element picks the one that starts at the next touchdown, no Space =
     // that touchdown is the landing. At most kMaxElements. Needs the engine's
     // PassController::chooseNext (see freePlayAvailable()).
-    static constexpr int kMaxElements = 8;
+    static constexpr int kMaxElements = 24;   // safety cap: the end mat ends the pass
     // The run-up goes on until Space is pressed again: the round-off starts at
     // the next left toe-off after it (keys held then can still change the
     // element after the round-off). Without a press it starts by itself after
@@ -158,6 +158,10 @@ public:
     // Free-play feedback
     double speed() const { return sim_.state().vcom.x; }     // horizontal speed now (m/s)
     double timeToTouchdown() const { return predictedLead(); }   // airborne: s to the next touchdown; contact: 1
+    // Speed change at the last takeoff: horizontal takeoff speed minus the one
+    // before it (whips build speed, big skills spend it). at = takeoff time, -1 none.
+    double speedChange(double* at) const;
+    bool landsOnMat() const;      // airborne and the next touchdown is on the end mat
     bool inContactNow() const { return sim_.inContact(); }
     // the last Space press: predicted grade and when (sim time)
     const std::string& lastGrade() const { return lastGrade_; }
