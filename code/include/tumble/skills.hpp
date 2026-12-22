@@ -26,7 +26,11 @@ Params defaultParams(SkillId id);
 
 // Player inputs that can be issued during a skill. The autopilot issues the
 // same inputs at good times; a human player issues them via the game front end.
-enum class Input { Tuck, Open, Twist, Push };
+// TwistHold: twist starts and the arms stay wrapped while held (Coach only
+// auto-unwraps when the landing is close). TwistRelease: Coach picks the
+// nearest half turn >= the twist done that can still be reached and unwraps
+// for it; Elite (twistSnap off) unwraps now. Unwrap: open the wrap now.
+enum class Input { Tuck, Open, Twist, Push, TwistHold, TwistRelease, Unwrap };
 
 struct SkillReport {
     SkillId id;
@@ -134,7 +138,11 @@ public:
     // Reference clip for a skill (nullptr clears): its joint-angle curves are
     // followed in every element of that skill (feet contact, air, hands, air),
     // contact in real time, air stretched to the predicted flight time.
+    // built-in clips (whip, double back, first whip after the round-off) are
+    // used where no clip was set; false = the fully simulated mode
+    static bool useDefaultClips;
     static void setClip(SkillId s, std::shared_ptr<Clip> c);
+    static void setClip(SkillId prev, SkillId s, std::shared_ptr<Clip> c);   // for this transition only
     // Tuning: override tuned techniques ("<prev>__<skill>" -> keys) for
     // passes run on this thread; guide references are re-recorded with them.
     static void setTechniqueOverrides(const std::map<std::string, Params>& o);
@@ -184,8 +192,11 @@ private:
     void applyPendingInputs();
     void unwrapArms(double t);
     void twistSnapUpdate();
+    void twistReach(double& reach, double& lead, double& done, double& tl) const;
     bool tooLateToChoose() const;
     double twistTarget_ = 0;
+    bool twistHeld_ = false, twistReleased_ = false, twistSettle_ = false;
+    void installTwistSettle();
     std::vector<Input> pendingInputs_;
     std::vector<Params> overrides_;   // caller's param overrides per element
     double approachSpeed_ = 5.0;
