@@ -123,6 +123,9 @@ public:
     // landing balance assist (see skills.cpp). Called in each derivative
     // evaluation with the contact forces of that evaluation.
     std::function<Vec3(const State&, const Kinematics&, const std::vector<Vec3>& forces)> extForce;
+    // Contact guidance (skills.cpp, PassController::installGuide): force at the
+    // pelvis COM and torque, added to extForce / extTorque.
+    std::function<Vec3(const State&, const Kinematics&, const std::vector<Vec3>& forces)> guideForce, guideTorque;
 
     bool inContact() const;
     bool handsInContact() const;

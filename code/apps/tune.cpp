@@ -84,6 +84,7 @@ int main(int argc, char** argv) {
         Simulator sim(body);
         PassController pc(sim, pass, prm);
         pc.adaptive = false;  // tune the nominal technique itself
+        pc.guided = false;    // (guidance follows the stored nominal, not the trial)
         pc.reset(speed);
         pc.run(8.0, 4e-4);
         const auto& R = pc.reports();

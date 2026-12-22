@@ -103,7 +103,21 @@ public:
     // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
     // variations of the contact technique in short look-ahead simulations and
     // keeps the one that best delivers what comes next (see adaptContact()).
+    // Not used in guided round-off passes: the guidance already holds every
+    // contact to its tuned nominal, which the look-ahead would only detune.
     bool adaptive = true;
+    // Contact guidance [APPROXIMATION, Mads 2026-12-22: natural-looking,
+    // dependable links matter more than strict physical purity]. In each feet
+    // or hand contact of a linking element or salto takeoff, a small capped
+    // force at the pelvis and a pitch torque make the COM velocity and the
+    // angular momentum follow the nominal contact (recorded once per
+    // transition from the tuned technique), so each element hands the next one
+    // the entry its technique was tuned for. Flight stays ballistic.
+    bool guided = true;
+    // Compute the nominal contacts of every transition up front (they are
+    // otherwise computed on first use, ~0.5-1 s each). Thread-safe.
+    static void warmGuides();
+    struct GuideRec;                   // recorded nominal contact (skills.cpp)
 
     const std::vector<SkillReport>& reports() const { return reports_; }
     const std::vector<Params>& params() const { return params_; }
@@ -143,6 +157,13 @@ private:
     void applyPendingInputs();
     std::vector<Input> pendingInputs_;
     std::vector<Params> overrides_;   // caller's param overrides per element
+    double approachSpeed_ = 5.0;
+    int recordIdx_ = -1;               // reference run: record this element's contacts
+    std::shared_ptr<GuideRec> recFeet_, recHands_;
+    void installGuide(bool hands);
+    void clearGuide();
+    std::string guideKey(int idx) const;
+    friend struct GuideBuilder;
     SkillId id() const;
     void updateAngles();
     Frame captureFrame() const;
