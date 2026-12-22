@@ -462,6 +462,7 @@ void PassController::clipEnter(const char* kind, double duration) {
 
 void PassController::clipFollow(double t) {
     if (clipPhase_ < 0 || t < tNextClip_) return;
+    if (clipAirPlaying_) return;   // clip mode scheduled the whole air phase (kinFinish)
     auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id(), cur_ + 1 < (int)pass_.size() ? (int)pass_[cur_ + 1] : -1);
     if (!c || clipPhase_ >= (int)c->phases.size()) return;
     // follow a little ahead so the motor program arrives on time
@@ -544,97 +545,115 @@ Vec3 PassController::kinClipCom(double tau, const Vec3& p, const Quat& q, Vec3* 
 }
 
 
-std::vector<Vec3> PassController::footPoints(const Vec3& p0, const Quat& q, const Pose& pose) const {
-    // forward kinematics of the contact points (positions only; non-foot points unused)
-    const auto& body = sim_->body();
-    const auto& segs = body.segments();
-    std::array<Mat3, kNumSeg> R; std::array<Vec3, kNumSeg> o;
-    R[Pelvis] = q.toMat(); o[Pelvis] = p0;
-    for (int i = 1; i < kNumSeg; ++i) {
-        const int par = segs[i].parent;
-        o[i] = o[par] + R[par] * segs[i].jointPos;
-        R[i] = R[par] * Body::jointRotation(i, pose[i]);
-    }
-    const auto& cps = body.contacts();
-    std::vector<Vec3> out(cps.size());
-    for (size_t j = 0; j < cps.size(); ++j) out[j] = o[cps[j].seg] + R[cps[j].seg] * cps[j].local;
-    return out;
+bool PassController::clipDrivesFeet(int idx) const {
+    if (idx <= 0 || idx >= (int)pass_.size() || recordIdx_ >= 0) return false;
+    auto c = clipFor2((int)pass_[idx - 1], pass_[idx], idx + 1 < (int)pass_.size() ? (int)pass_[idx + 1] : -1);
+    if (!c) return false;
+    const auto k = params_[idx].find("clipKin");
+    if (k != params_[idx].end() && k->second <= 0) return false;
+    for (const auto& ph : c->phases) if (ph.kind == "feet") return ph.hasRoot();
+    return false;
 }
 
-void PassController::kinFootIK(const Vec3& p0, const Quat& q, Pose& pose) {
-    // Loaded points (the lowest of the clip pose, within kinLockDz) are
-    // anchored in x/y where they became loaded; hip (3), knee and ankle are
-    // solved by damped Gauss-Newton to hold them there. Height follows the
-    // clip (track deflection).
-    const auto& cps = sim_->body().contacts();
-    std::vector<Vec3> c = footPoints(p0, q, pose);
-    double zmin = 1e9;
-    for (size_t j = 0; j < cps.size(); ++j) if (isFoot(cps[j].seg)) zmin = std::min(zmin, c[j].z);
-    const double dz = pd("kinLockDz", 0.012);
-    std::vector<size_t> fresh;
-    for (size_t j = 0; j < cps.size(); ++j) {
-        if (!isFoot(cps[j].seg)) continue;
-        const bool loaded = c[j].z < zmin + dz;
-        if (loaded && !kinOn_[j]) fresh.push_back(j);
-        kinOn_[j] = loaded && kinOn_[j];
+void PassController::legFk(int side, const Vec3& p, const Mat3& R, const Pose& pose, Vec3& ankle, Mat3& foot) const {
+    const auto& segs = sim_->body().segments();
+    ankle = p; foot = R;
+    for (int i : side ? std::array<int, 3>{HipR, KneeR, AnkleR} : std::array<int, 3>{HipL, KneeL, AnkleL}) {
+        ankle += foot * segs[i].jointPos;
+        foot = foot * Body::jointRotation(i, pose[i]);
     }
-    // points loaded only now are anchored where the solved legs put them
-    struct Fresh { std::vector<size_t>& f; std::vector<char>& on; std::vector<Vec3>& an; const PassController* pc;
-                   const Vec3& p0; const Quat& q; Pose& pose;
-                   ~Fresh() { const auto cc = pc->footPoints(p0, q, pose); for (size_t j : f) { on[j] = 1; an[j] = cc[j]; } } }
-        fr{fresh, kinOn_, kinAnchor_, this, p0, q, pose};
-    if (std::none_of(kinOn_.begin(), kinOn_.end(), [](char v) { return v != 0; })) return;
-    const Pose clipPose = pose;
+}
+
+Vec3 PassController::ballLocal(int side) const {
+    for (const auto& cp : sim_->body().contacts())
+        if (cp.seg == (side ? FootR : FootL) && cp.name.rfind("ball", 0) == 0) return cp.local;
+    return {};
+}
+
+void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& pose) {
+    // The body's path is corrected against the clip's (kinRoot), so the clip's
+    // legs would slide the feet. Hip (3), knee and ankle are solved so that the
+    // ball of the foot stays where it was put down, at the clip's height (the
+    // give of the track) and with the foot pointing as in the clip; what
+    // differs at touchdown fades out over 40 ms. Position and direction leave
+    // one solution near the clip's, so the legs move as smoothly as the clip.
+    // (Until 2026-12-22 only x and y of the loaded points were held: feet
+    // pitched up or down by the same angle fitted equally well, and the legs
+    // flicked between the two.)
+    auto c = clipFor2(cur_ > 0 ? (int)pass_[cur_ - 1] : -1, id(), cur_ + 1 < (int)pass_.size() ? (int)pass_[cur_ + 1] : -1);
+    if (!c || clipPhase_ < 0) return;
+    const auto& ph = c->phases[clipPhase_];
+    const double tau = std::clamp((t - kinT0_) / kinTc_, 0.0, 1.0);
+    const double bl = std::clamp((t - kinT0_) / 0.04, 0.0, 1.0), fade = 1 - bl * bl * (3 - 2 * bl);
+    Vec3 pc; Quat qc;
+    ph.rootAt(tau, pc, qc);
+    const Pose clip = ph.at(tau);
+    const Mat3 R0 = q.toMat();
     for (int side = 0; side < 2; ++side) {
         const int hip = side ? HipR : HipL, knee = side ? KneeR : KneeL, ank = side ? AnkleR : AnkleL;
-        const int foot = side ? FootR : FootL;
-        std::vector<size_t> pts;
-        for (size_t j = 0; j < cps.size(); ++j) if (cps[j].seg == foot && kinOn_[j]) pts.push_back(j);
-        if (pts.empty()) continue;
+        KinFoot& f = kinFoot_[side];
+        // points on the sole that fix the foot: ball, heel and toe, the ball first
+        std::vector<std::pair<Vec3, double>> pts;   // local position, weight
+        const Vec3 ball = ballLocal(side);
+        for (const auto& cp : sim_->body().contacts())
+            if (cp.seg == (side ? FootR : FootL)) pts.push_back({cp.local, cp.name.rfind("ball", 0) == 0 ? 1.0 : 0.3});
+        Vec3 ac; Mat3 Rc;
+        legFk(side, pc, qc.toMat(), clip, ac, Rc);
+        const double ang = norm(f.turn);
+        const Mat3 Rt = ang > 1e-9 ? Quat::fromAxisAngle(f.turn, ang * fade).toMat() * Rc : Rc;
+        const Vec3 target{f.ball.x, f.ball.y, (ac + Rc * ball).z + f.dz * fade};
         double* var[5] = {&pose[hip].x, &pose[hip].y, &pose[hip].z, &pose[knee].x, &pose[ank].x};
-        const double* ref[5] = {&clipPose[hip].x, &clipPose[hip].y, &clipPose[hip].z, &clipPose[knee].x, &clipPose[ank].x};
-        const double lam = 1e-4;   // pull toward the clip angles (m^2 per rad^2)
-        for (int it = 0; it < 4; ++it) {
-            auto resid = [&](std::vector<double>& r) {
-                const auto cc = footPoints(p0, q, pose);
-                r.clear();
-                for (size_t j : pts) { r.push_back(cc[j].x - kinAnchor_[j].x); r.push_back(cc[j].y - kinAnchor_[j].y); }
-                for (int k = 0; k < 5; ++k) r.push_back(std::sqrt(lam) * (*var[k] - *ref[k]));
-            };
-            std::vector<double> r0; resid(r0);
-            double e = 0; for (size_t i = 0; i + 5 < r0.size(); ++i) e += r0[i] * r0[i];
-            if (e < 1e-8) break;
-            const size_t m = r0.size();
-            std::vector<std::array<double, 5>> J(m);
+        double ref[5];
+        for (int k = 0; k < 5; ++k) { ref[k] = *var[k]; *var[k] += f.corr[k]; }
+        constexpr int kMaxRes = 3 * 4 + 6;
+        const int np = std::min<int>(4, (int)pts.size()), m = 3 * np + 6;
+        auto resid = [&](std::array<double, kMaxRes>& r) {
+            Vec3 a; Mat3 Rf;
+            legFk(side, p0, R0, pose, a, Rf);
+            for (int i = 0; i < np; ++i) {
+                const Vec3 d = (a + Rf * pts[i].first - target - Rt * (pts[i].first - ball)) * pts[i].second;
+                r[3 * i] = d.x; r[3 * i + 1] = d.y; r[3 * i + 2] = d.z;
+            }
+            for (int k = 0; k < 5; ++k) r[3 * np + k] = 0.004 * (*var[k] - ref[k]);   // light pull toward the clip (m per rad)
+            // out of reach: before the knee is quite straight the heel comes up instead
+            const double nearly = std::max(0.0, 0.25 - pose[knee].x);
+            r[3 * np + 5] = 0.4 * nearly * nearly;
+        };
+        for (int it = 0; it < 6; ++it) {
+            std::array<double, kMaxRes> r0{}, r1{};
+            resid(r0);
+            double J[kMaxRes][5];
             for (int k = 0; k < 5; ++k) {
                 const double h = 1e-5, save = *var[k];
                 *var[k] = save + h;
-                std::vector<double> r1; resid(r1);
+                resid(r1);
                 *var[k] = save;
-                for (size_t i = 0; i < m; ++i) J[i][k] = (r1[i] - r0[i]) / h;
+                for (int i = 0; i < m; ++i) J[i][k] = (r1[i] - r0[i]) / h;
             }
-            // normal equations 5x5
-            double A[5][6] = {};
+            double A[5][6] = {};   // normal equations
             for (int a = 0; a < 5; ++a) {
-                for (int b = 0; b < 5; ++b) { double sum = 0; for (size_t i = 0; i < m; ++i) sum += J[i][a] * J[i][b]; A[a][b] = sum; }
-                double g = 0; for (size_t i = 0; i < m; ++i) g += J[i][a] * r0[i];
-                A[a][5] = -g;
+                for (int b = 0; b < 5; ++b) for (int i = 0; i < m; ++i) A[a][b] += J[i][a] * J[i][b];
+                for (int i = 0; i < m; ++i) A[a][5] -= J[i][a] * r0[i];
                 A[a][a] += 1e-6;
             }
             for (int a = 0; a < 5; ++a) {   // Gauss-Jordan
                 int piv = a; for (int b = a + 1; b < 5; ++b) if (std::fabs(A[b][a]) > std::fabs(A[piv][a])) piv = b;
                 for (int cc = 0; cc < 6; ++cc) std::swap(A[a][cc], A[piv][cc]);
-                const double d = A[a][a]; if (std::fabs(d) < 1e-12) continue;
+                const double d = A[a][a]; if (std::fabs(d) < 1e-14) continue;
                 for (int cc = 0; cc < 6; ++cc) A[a][cc] /= d;
-                for (int b = 0; b < 5; ++b) if (b != a) { const double f = A[b][a]; for (int cc = 0; cc < 6; ++cc) A[b][cc] -= f * A[a][cc]; }
+                for (int b = 0; b < 5; ++b) if (b != a) { const double g = A[b][a]; for (int cc = 0; cc < 6; ++cc) A[b][cc] -= g * A[a][cc]; }
             }
-            for (int k = 0; k < 5; ++k) *var[k] += std::clamp(A[k][5], -0.2, 0.2);
+            double step = 0;
+            for (int k = 0; k < 5; ++k) { const double d = std::clamp(A[k][5], -0.2, 0.2); *var[k] += d; step = std::max(step, std::fabs(d)); }
+            if (step < 1e-6) break;
         }
-        if (std::getenv("TUMBLE_KIN_DEBUG3") && !inRollout_) {
-            const auto cc = footPoints(p0, q, pose);
-            double e = 0; for (size_t j : pts) e = std::max(e, std::hypot(cc[j].x - kinAnchor_[j].x, cc[j].y - kinAnchor_[j].y));
-            std::fprintf(stderr, "    ik t=%.4f side %d pts %zu err %.4f hip %.2f %.2f %.2f knee %.2f ank %.2f (clip %.2f %.2f %.2f %.2f %.2f)\n", sim_->state().t, side, pts.size(), e,
-                         pose[hip].x, pose[hip].y, pose[hip].z, pose[knee].x, pose[ank].x, clipPose[hip].x, clipPose[hip].y, clipPose[hip].z, clipPose[knee].x, clipPose[ank].x);
+        pose[knee].x = std::max(pose[knee].x, 0.0);   // a knee doesn't bend forward
+        for (int k = 0; k < 5; ++k) f.corr[k] = *var[k] - ref[k];
+        if (std::getenv("TUMBLE_KIN_DEBUG3") && !inRollout_ && !kinDry_) {
+            Vec3 a; Mat3 Rf;
+            legFk(side, p0, R0, pose, a, Rf);
+            std::fprintf(stderr, "    ik t=%.4f side %d ball off by %.4f m, corr hip %.2f %.2f %.2f knee %.2f ank %.2f\n", t, side, norm(a + Rf * ball - target),
+                         f.corr[0], f.corr[1], f.corr[2], f.corr[3], f.corr[4]);
         }
     }
 }
@@ -657,14 +676,25 @@ void PassController::kinStart() {
         for (size_t j = 0; j < cps.size(); ++j) if (isFoot(cps[j].seg)) { f += k.cp[j]; ++n; }
         kinF_ = f / double(std::max(1, n));
     }
-    kinAnchor_.assign(sim_->body().contacts().size(), Vec3{});
-    kinOn_.assign(sim_->body().contacts().size(), 0);
     kinPrevOk_ = false;
     Vec3 pc0, pc1, fc0; Quat qc0, qc1;
     ph.rootAt(0, pc0, qc0);
     ph.rootAt(1, pc1, qc1);
     kinClipCom(0, pc0, qc0, &fc0);
     kinTm_ = kinF_ - fc0;
+    {   // where the feet are put down, against the clip's first frame
+        const auto k = sim_->kinematics();
+        for (int side = 0; side < 2; ++side) {
+            const int ft = side ? FootR : FootL;
+            Vec3 ac; Mat3 Rc;
+            legFk(side, pc0, qc0.toMat(), ph.at(0), ac, Rc);
+            KinFoot& f = kinFoot_[side];
+            f = KinFoot{};
+            f.ball = k.origin[ft] + k.R[ft] * ballLocal(side);
+            f.dz = f.ball.z - (ac + Rc * ballLocal(side)).z;
+            f.turn = angVelFromRotations(Rc, k.R[ft], 1.0);
+        }
+    }
     kinD_ = x.q * qconj(qc0);
     if (kinD_.w < 0) kinD_ = kinD_ * -1.0;
     kinA_ = kinB_ = kinDp0_ = {};
@@ -689,12 +719,20 @@ void PassController::kinStart() {
         std::fprintf(stderr, "kinStart %s t=%.3f ok=%d end=(%.2f %.2f) clip COM end=(%.2f %.2f) dp0=(%.3f %.3f) A=(%.2f %.2f) tilt err=%.1f deg tc=%.3f\n", skillName(id()), x.t,
                      (int)guideEndOk_, vx, vz, vcEnd.x, vcEnd.z, kinDp0_.x, kinDp0_.z, kinA_.x, kinA_.z,
                      deg(2 * std::acos(std::min(1.0, kinD_.w))), kinTc_);
-    // joints start from the actual touchdown pose
-    for (int j = 1; j < kNumSeg; ++j) for (int cc = 0; cc < 3; ++cc) kinPose0_[j][cc] = sim_->jointAngle(j, cc);
+    // joints start from the actual touchdown pose and speed; what differs from
+    // the clip there fades out (kinStep)
+    {
+        const Pose c0 = ph.at(0), c1 = ph.at(1e-3 / kinTc_);
+        for (int j = 1; j < kNumSeg; ++j)
+            for (int cc = 0; cc < 3; ++cc) {
+                kinPose0_[j][cc] = sim_->jointAngle(j, cc) - c0[j][cc];
+                kinRate0_[j][cc] = sim_->jointRate(j, cc) - (c1[j][cc] - c0[j][cc]) / 1e-3;
+            }
+    }
     // The foot IK changes the legs' motion, so the takeoff COM velocity is
     // not quite the clip's: play the contact on a copy and correct kinB_.
     for (int it = 0; it < 2; ++it) {
-        const auto on = kinOn_; const auto an = kinAnchor_; const Pose pp = kinPrevPose_; const bool po = kinPrevOk_;
+        const auto feet0 = kinFoot_; const Pose pp = kinPrevPose_; const bool po = kinPrevOk_;
         Simulator s2 = *sim_;
         s2.extForce = s2.extTorque = s2.guideForce = s2.guideTorque = nullptr;
         Simulator* save = sim_;
@@ -703,7 +741,7 @@ void PassController::kinStart() {
         while (s2.state().t < kinT0_ + kinTc_ - 1e-9) kinStep(dt);
         const Vec3 ve = s2.state().vcom;
         sim_ = save; kinDry_ = false; kin_ = true;
-        kinOn_ = on; kinAnchor_ = an; kinPrevPose_ = pp; kinPrevOk_ = po;
+        kinFoot_ = feet0; kinPrevPose_ = pp; kinPrevOk_ = po;
         if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
             std::fprintf(stderr, "   dry run %d: takeoff COM v (%.2f %.2f) target (%.2f %.2f)\n", it, ve.x, ve.z, kinVt_.x, kinVt_.z);
         kinB_.x += kinVt_.x - ve.x;
@@ -717,19 +755,23 @@ void PassController::kinStep(double dt) {
     if (!c || clipPhase_ < 0) { kin_ = false; sim_->step(dt); return; }
     const auto& ph = c->phases[clipPhase_];
     const double tau = (t - kinT0_) / kinTc_;
-    // joints: the clip, blended in from the touchdown pose over 40 ms, legs
-    // corrected so the loaded foot points stay put
+    // joints: the clip, plus what the body brought along at touchdown (angles
+    // and speeds against the clip's), faded out over kinBlend s without a
+    // jump in speed; legs corrected so the feet stay put
     Pose qa = ph.at(tau);
     {
-        const double bl = std::clamp((t - kinT0_) / 0.04, 0.0, 1.0);
-        if (bl < 1) qa = Pose::lerp(kinPose0_, qa, bl * bl * (3 - 2 * bl));
+        const double T = std::min(pd("kinBlend", 0.06), kinTc_), u = std::clamp((t - kinT0_) / T, 0.0, 1.0);
+        if (u < 1) {
+            const double h00 = (2 * u - 3) * u * u + 1, h10 = ((u - 2) * u + 1) * u * T;
+            for (int j = 1; j < kNumSeg; ++j) qa[j] += kinPose0_[j] * h00 + kinRate0_[j] * h10;
+        }
     }
     Vec3 p1, p2, pa; Quat q1, q2, qa2;
     kinRoot(t, p1, q1);
     const double tb = std::min(t + 1e-3, kinT0_ + kinTc_), ta = tb - 1e-3;
     kinRoot(ta, pa, qa2);
     kinRoot(tb, p2, q2);
-    if (pd("kinFootIK", 1.0) > 0) kinFootIK(p1, q1, qa);
+    if (pd("kinFootIK", 1.0) > 0) kinFootIK(t, p1, q1, qa);
     Pose v;
     if (kinPrevOk_) for (int j = 1; j < kNumSeg; ++j) for (int c2 = 0; c2 < 3; ++c2) v[j][c2] = (qa[j][c2] - kinPrevPose_[j][c2]) / dt;
     kinPrevPose_ = qa; kinPrevOk_ = true;
@@ -737,18 +779,18 @@ void PassController::kinStep(double dt) {
     sim_->stepKinematic(dt, p1, (p2 - pa) / 1e-3, q1, qAngVel(qa2, q2, 1e-3));
     tNextClip_ = t + 1.0;   // the per-tick follow is not used in kinematic contact
     if (std::getenv("TUMBLE_KIN_TRACE") && !inRollout_ && (std::fmod(tau * 16, 1.0) < dt / kinTc_ * 16 || tau > 0.98))
-        std::fprintf(stderr, "    %s dt %.5f v0 (%.2f %.2f) tau %.4f vcom (%.2f %.2f) p0 (%.3f %.3f) on %d\n", kinDry_ ? "dry " : "real", dt, sim_->xstate().v0.x, sim_->xstate().v0.z, tau, sim_->state().vcom.x, sim_->state().vcom.z, sim_->xstate().p0.x, sim_->xstate().p0.z,
-                     (int)std::count(kinOn_.begin(), kinOn_.end(), 1));
+        std::fprintf(stderr, "    %s dt %.5f v0 (%.2f %.2f) tau %.4f vcom (%.2f %.2f) p0 (%.3f %.3f)\n", kinDry_ ? "dry " : "real", dt, sim_->xstate().v0.x, sim_->xstate().v0.z, tau, sim_->state().vcom.x, sim_->state().vcom.z, sim_->xstate().p0.x, sim_->xstate().p0.z);
     if (kinDry_) return;
-    if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_) {   // foot slip: toe/heel x travel while on the floor
+    if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_) {   // foot slip: how far the balls of the feet leave their place
         const auto k = sim_->kinematics();
         const auto& cps = sim_->body().contacts();
-        static std::vector<double> x0; static double tl = -1, worst = 0, minz = 1;
-        if (tl != kinT0_) { tl = kinT0_; x0.assign(cps.size(), 1e9); worst = 0; minz = 1; }
-        for (size_t j = 0; j < cps.size(); ++j) {
-            if (!isFoot(cps[j].seg)) continue;
-            minz = std::min(minz, k.cp[j].z);
-            if (j < kinOn_.size() && kinOn_[j]) worst = std::max(worst, std::hypot(k.cp[j].x - kinAnchor_[j].x, k.cp[j].y - kinAnchor_[j].y));
+        static double tl = -1, worst = 0, minz = 1;
+        if (tl != kinT0_) { tl = kinT0_; worst = 0; minz = 1; }
+        for (size_t j = 0; j < cps.size(); ++j) if (isFoot(cps[j].seg)) minz = std::min(minz, k.cp[j].z);
+        for (int side = 0; side < 2; ++side) {
+            const int ft = side ? FootR : FootL;
+            const Vec3 b = k.origin[ft] + k.R[ft] * ballLocal(side) - kinFoot_[side].ball;
+            worst = std::max(worst, std::hypot(b.x, b.y));
         }
         if (tau >= 1.0 - 1e-6) std::fprintf(stderr, "   slip %.3f m, lowest foot point %.3f m, vcom before takeoff (%.2f %.2f)\n", worst, minz, sim_->state().vcom.x, sim_->state().vcom.z);
     }
@@ -765,20 +807,45 @@ void PassController::kinFinish() {
     while (c && ia < (int)c->phases.size() && c->phases[ia].kind != "air") ++ia;
     const ClipPhase* air = c && ia < (int)c->phases.size() ? &c->phases[ia] : nullptr;
     const double g = 9.81, vz = kinVt_.z;
-    const double T = (vz + std::sqrt(std::max(0.0, vz * vz + 2 * g * pd("clipLandDz", 0.05)))) / g;
+    // the clip's last air frame is its landing pose: the flight ends when the
+    // COM is down at the height it has there (each link lands in another pose)
+    // (not before a simulated contact: those are tuned to 5 cm)
+    double landDz = 0.05;
+    const bool nextOpen = cur_ + 1 >= (int)pass_.size();   // free play: not chosen yet
+    const bool toClip = air && air->hasRoot() && (nextOpen ? id() == SkillId::Whip || id() == SkillId::BackHandspring : clipDrivesFeet(cur_ + 1));
+    if (toClip) {
+        const auto& body = sim_->body();
+        const double zEnd = (air->rootP.back() + air->rootQ.back().toMat() * body.aggregate(body.fk(air->samples.back())).com).z;
+        landDz = std::clamp(sim_->state().com.z - zEnd, 0.0, 0.4);
+    }
+    landDz = pd("clipLandDz", landDz);
+    double T = (vz + std::sqrt(std::max(0.0, vz * vz + 2 * g * landDz))) / g;
     static const std::vector<int> joints = [] { std::vector<int> j; for (int i = 1; i < kNumSeg; ++i) j.push_back(i); return j; }();
     auto schedule = [&](MotorProgram& m, double t0) {
         if (!air) return;
+        if (&m == &sim_->motor()) clipAirPlaying_ = true;
         const int n = (int)air->samples.size();
-        // C1 through the samples (rates by central differences, at rest at the end)
-        const double dt = T / (n - 1);
-        for (int i = 1; i < n; ++i) {
-            Pose r{};
-            if (i + 1 < n)
-                for (int j = 1; j < kNumSeg; ++j) for (int c3 = 0; c3 < 3; ++c3)
-                    r[j][c3] = (air->samples[i + 1][j][c3] - air->samples[i - 1][j][c3]) / (2 * dt);
-            m.moveThrough(air->samples[i], r, t0 + dt * (i - 1), dt, &joints);
+        // C1 through the samples (rates by central differences; the last
+        // sample keeps the clip's own end rate, then eases to rest over
+        // 60 ms, so a touchdown a little late does not stop the limbs dead)
+        // What the legs differ from the clip at takeoff (foot IK) fades out over 0.1 s.
+        const double dt = T / (n - 1), fade = 0.1;
+        const Pose at0 = m.pose(t0);
+        std::vector<Pose> q(air->samples.begin(), air->samples.end());
+        for (int i = 0; i < n && dt * i < fade; ++i) {
+            const double u = dt * i / fade, w = 1 - u * u * (3 - 2 * u);
+            for (int j = 1; j < kNumSeg; ++j) q[i][j] += (at0[j] - air->samples[0][j]) * w;
         }
+        Pose r{};
+        for (int i = 1; i < n; ++i) {
+            r = Pose{};
+            const int a = i - 1, b = std::min(i + 1, n - 1);
+            for (int j = 1; j < kNumSeg; ++j) for (int c3 = 0; c3 < 3; ++c3) r[j][c3] = (q[b][j][c3] - q[a][j][c3]) / ((b - a) * dt);
+            m.moveThrough(q[i], r, t0 + dt * (i - 1), dt, &joints);
+        }
+        Pose q1 = q[n - 1];
+        for (int j = 1; j < kNumSeg; ++j) for (int c3 = 0; c3 < 3; ++c3) q1[j][c3] += r[j][c3] * 0.03;
+        m.moveThrough(q1, Pose{}, t0 + T, 0.06, &joints);
     };
     // somersault in the air: the clip's own (unwrapped long-axis angle)
     double dTheta = 0;
@@ -818,16 +885,32 @@ void PassController::kinFinish() {
     kinAir_ = true;
     schedule(sim_->motor(), t);
     // rollout: somersault reached at feet touchdown for a root pitch rate wy
+    double rollTouch = -1;
     auto rollout = [&](double wy) {
         Simulator s2 = *sim_;
         s2.extForce = s2.extTorque = s2.guideForce = s2.guideTorque = nullptr;
         s2.place(com, qr, kinVt_, {w.x, wy, w.z});
         double th = pitchOf(s2.kinematics()), tot = 0;
         bool left = false;
+        if (toClip) {
+            // turn over the whole flight, high above the floor: a toe that
+            // touches a few ms early would end the count before the landing
+            s2.shift({0, 0, 1.0});
+            for (int i = 0; i < 5000 && (s2.state().vcom.z > 0 || s2.state().com.z > com.z + 1.0 - landDz); ++i) {
+                s2.step(4e-4);
+                const double th2 = pitchOf(s2.kinematics());
+                tot += wrapPi(th2 - th); th = th2;
+            }
+            rollTouch = T;
+            if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
+                std::fprintf(stderr, "   rollout wy=%.2f rev=%.3f free, T=%.3f (%.3f)\n", wy, tot / (2 * kPi), s2.state().t - t, T);
+            return tot;
+        }
         // rotation when the COM is back down at its takeoff height less
         // clipLandDz (the landing instant of the ballistic flight; a contact
         // of anything first ends it too)
-        const double zLand = com.z - pd("clipLandDz", 0.05);
+        const double zLand = com.z - landDz;
+        rollTouch = -1;
         for (int i = 0; i < 5000; ++i) {
             s2.step(4e-4);
             const double th2 = pitchOf(s2.kinematics());
@@ -835,22 +918,54 @@ void PassController::kinFinish() {
             const bool any = std::any_of(s2.contacts().begin(), s2.contacts().end(), [](const auto& cc) { return cc.active; });
             if (!any) left = true;
             else if (left && s2.state().vcom.z < 0) {   // a foot grazing on the way up is not a landing
+                rollTouch = s2.state().t - t;
                 if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
                     for (size_t j = 0; j < s2.contacts().size(); ++j) if (s2.contacts()[j].active) { std::fprintf(stderr, "    first contact seg %d com z %.2f\n", s2.body().contacts()[j].seg, s2.state().com.z); break; }
                 break;
             }
-            if (left && s2.state().vcom.z < 0 && s2.state().com.z < zLand) break;
+            if (left && s2.state().vcom.z < 0 && s2.state().com.z < zLand) {
+                // rotation is measured here; go on (pose frozen) to find the touchdown time
+                const double rot = tot;
+                for (int k2 = 0; k2 < 250; ++k2) {
+                    s2.step(4e-4);
+                    if (std::any_of(s2.contacts().begin(), s2.contacts().end(), [](const auto& cc) { return cc.active; })) { rollTouch = s2.state().t - t; break; }
+                }
+                tot = rot;
+                break;
+            }
         }
         if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
             std::fprintf(stderr, "   rollout wy=%.2f rev=%.3f left=%d T=%.3f\n", wy, tot / (2 * kPi), (int)left, s2.state().t - t);
         return tot;
     };
     const double wMax = pd("kinWMax", 16.0);
-    double w0 = w.y, f0 = rollout(w0) - want;
-    double w1 = std::clamp(w0 + (f0 > 0 ? -1.0 : 1.0), -5.0, wMax), f1 = rollout(w1) - want;
-    for (int it = 0; it < 6 && std::fabs(f1) > 0.02; ++it) {
-        const double w2 = w1 - f1 * (w1 - w0) / (f1 - f0 + 1e-9);
-        w0 = w1; f0 = f1; w1 = std::clamp(w2, -5.0, wMax); f1 = rollout(w1) - want;
+    double w1 = w.y, f1 = rollout(w1) - want;
+    // spin that lands him in the clip's pose: secant steps. The turn grows with
+    // the spin by about the flight time; where a limb that touches first says
+    // otherwise, the flight time is taken instead, and the best try is kept.
+    auto solveSpin = [&](int tries) {
+        double wb = w1, fb = f1, wPrev = 0, fPrev = 0, slope = T;
+        for (int it = 0; it < tries && std::fabs(fb) > 0.02; ++it) {
+            if (it > 0) {
+                slope = (f1 - fPrev) / (w1 - wPrev + 1e-9);
+                if (!(slope > 0.4 * T && slope < 2.5 * T)) slope = T;
+            }
+            wPrev = w1; fPrev = f1;
+            w1 = std::clamp(w1 - f1 / slope, -5.0, wMax);
+            if (std::fabs(w1 - wPrev) < 1e-3) break;
+            f1 = rollout(w1) - want;
+            if (std::fabs(f1) < std::fabs(fb)) { wb = w1; fb = f1; }
+        }
+        w1 = wb; f1 = fb;
+    };
+    solveSpin(6);
+    // the air clip ends at the touchdown the rollout found (not at the
+    // ballistic estimate): restretch once and re-solve
+    if (air && rollTouch > 0 && std::fabs(rollTouch - T) > 0.004) {
+        T = rollTouch;
+        schedule(sim_->motor(), t);
+        f1 = rollout(w1) - want;
+        solveSpin(4);
     }
     sim_->place(com, qr, kinVt_, {w.x, w1, w.z});
     if (!reports_.empty()) reports_.back().LTakeoff = sim_->state().L;
@@ -1274,6 +1389,7 @@ void PassController::closeSkillLoads() {
 }
 
 void PassController::beginSkill(int idx) {
+    clipAirPlaying_ = false;
     closeSkillLoads();
     cur_ = idx;
     // the last element lands on the landing mat at the end of the track
@@ -1834,6 +1950,9 @@ void PassController::flightUpdate() {
     }
     switch (id()) {
         case SkillId::Whip:
+            // the clip's air phase has its own snap-down (a moveTo here would
+            // drop it and freeze the flight)
+            if (clipAirPlaying_) break;
             if (!opened_ && theta_ - thetaTakeoff_ > 0 && rot > p("snapAngle") - kPi) {
                 opened_ = true;
                 Pose snap = pass_[cur_ + 1] == SkillId::Landing
@@ -2006,13 +2125,16 @@ void PassController::playStep(double dt) {
         tPhase_ = t;
     }
     if (phase_ == Phase::Flight) r.peakCom = std::max(r.peakCom, sim_->state().com.z);
-    if (t * playRate_ < m.event("feetDown")) return;
-    // Feet down: physics from here. The traced feet arrive within a few mm of
-    // the floor; put the lowest point just into it so the contact holds.
+    if (t * playRate_ < m.t1() - 1e-9) return;   // its last frame: the next element's clip starts in it
+    // Feet down: physics from here. A contact played from a clip starts from the
+    // body as it is. A simulated one needs the lowest point just into the floor
+    // so the contact holds (the toes are 2-3 cm into the track by now).
     playing_ = false;
-    double zmin = 1e9;
-    for (const auto& c : k.cp) zmin = std::min(zmin, c.z);
-    sim_->shift({0, 0, -zmin - 5e-4});
+    if (!clipDrivesFeet(cur_ + 1)) {
+        double zmin = 1e9;
+        for (const auto& c : k.cp) zmin = std::min(zmin, c.z);
+        sim_->shift({0, 0, -zmin - 5e-4});
+    }
     tLastContact_ = t;
     onFlightLanded();
 }

@@ -236,24 +236,34 @@ private:
     // whole body through the feet contact; at its end the takeoff state is set
     // from the speed/timing rule and the somersault speed from flight rollouts.
     bool kin_ = false, kinAir_ = false, kinDry_ = false;
+    bool clipAirPlaying_ = false;   // the clip's air phase is on the motor: flight code leaves it alone
     bool guideEndOk_ = false;
     Vec3 guideEndV_, guideEndL_;   // takeoff state the guided contact aims at
     double kinT0_ = 0, kinTc_ = 0;
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
     Quat kinD_;
-    // foot IK in kinematic contact: loaded foot points stay where they were
-    // put down (x, y); legs solved for it each step
-    std::vector<Vec3> kinAnchor_;
-    std::vector<char> kinOn_;
+    // foot IK in kinematic contact: the ball of each foot stays where it was
+    // put down (x, y), its height and the foot's direction are the clip's;
+    // legs solved for it each step
+    struct KinFoot {
+        Vec3 ball;                 // ball of the foot at touchdown (world)
+        double dz = 0;             // its height there against the clip's
+        Vec3 turn;                 // the foot's direction there against the clip's (axis * angle)
+        double corr[5] = {};       // last correction: hip (3), knee, ankle
+    };
+    std::array<KinFoot, 2> kinFoot_;
+    // where a leg hung from a pelvis at (p, R) puts its foot: ankle, foot rotation
+    void legFk(int side, const Vec3& p, const Mat3& R, const Pose& pose, Vec3& ankle, Mat3& foot) const;
+    Vec3 ballLocal(int side) const;
     Pose kinPrevPose_;
     bool kinPrevOk_ = false;
-    std::vector<Vec3> footPoints(const Vec3& p0, const Quat& q, const Pose& pose) const;
-    void kinFootIK(const Vec3& p0, const Quat& q, Pose& pose);
-    Pose kinPose0_;
+    void kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    Pose kinPose0_, kinRate0_;   // joints at touchdown against the clip's start: angles and rates
     void kinStart();
     void kinStep(double dt);
     void kinFinish();
     bool kinRoot(double t, Vec3& p, Quat& q, bool corr = true) const;
+    bool clipDrivesFeet(int idx) const;   // element idx plays its feet contact from a clip
     Vec3 kinClipCom(double tau, const Vec3& p, const Quat& q, Vec3* feet = nullptr) const;
     void clipFollow(double t);
     double tLanding_ = -1;

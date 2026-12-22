@@ -1,6 +1,7 @@
 // Free-play API: the pass is chosen element by element while it runs
 // (chooseNext), and tuck/twist pressed before takeoff are held until the
 // flight starts. Each case must give the same pass as declaring it up front.
+#include <array>
 #include <cstdio>
 #include <cmath>
 #include "tumble/skills.hpp"
@@ -53,6 +54,29 @@ static Out runDeclared(std::vector<SkillId> pass, bool adaptive) {
     return o;
 }
 
+// Largest change in speed of any segment within 4 ms, from the first hand to the
+// last landing. A limb that is set to another pose, stopped dead or flicked by
+// the foot correction shows here as 10 to 50 m/s; muscles and floor give 2 to 5.
+static double worstJump(std::vector<SkillId> pass, double& at) {
+    Body body; Simulator sim(body);
+    PassController pc(sim, pass);
+    pc.reset(6.5);
+    std::array<Vec3, kNumSeg> o0{}, v0{};
+    double worst = 0; at = 0;
+    for (int n = 0; !pc.finished() && !pc.crashed() && sim.state().t < 12; ++n) {
+        const double t0 = sim.state().t;
+        for (int i = 0; i < 10; ++i) pc.step(4e-4);
+        const auto k = sim.kinematics();
+        const double dt = sim.state().t - t0;
+        for (int s = 0; s < kNumSeg; ++s) {
+            const Vec3 v = (k.origin[s] - o0[s]) / dt;
+            if (n > 1 && norm(v - v0[s]) > worst) { worst = norm(v - v0[s]); at = t0; }
+            v0[s] = v; o0[s] = k.origin[s];
+        }
+    }
+    return pc.crashed() ? 1e9 : worst;
+}
+
 int main() {
     int fails = 0;
     auto check = [&](bool ok, const char* what) { std::printf("%s %s\n", ok ? "PASS" : "FAIL", what); fails += !ok; };
@@ -71,6 +95,13 @@ int main() {
     // tucking from takeoff (instead of the tuned tuck delay) gives more rotation
     Out n = runFree({SkillId::BackHandspring, SkillId::BackTuck}, false, false);
     check(e.lastRot > n.lastRot + 0.02, "tuck pressed in contact is applied from takeoff");
+    // clips and physics take over from each other without a jump of the limbs
+    {
+        double at = 0;
+        const double j = worstJump({SkillId::RoundOff, SkillId::Whip, SkillId::Whip, SkillId::Whip, SkillId::DoubleBackTuck, SkillId::Landing}, at);
+        std::printf("largest jump in limb speed %.1f m/s at t = %.3f s\n", j, at);
+        check(j < 7.0, "round-off, three whips, double back: no limb jumps");
+    }
     std::printf("%d failures\n", fails);
     return fails ? 1 : 0;
 }
