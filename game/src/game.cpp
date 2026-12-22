@@ -74,6 +74,63 @@ Sample sampleFrom(const Simulator& sim, int skill) {
     return s;
 }
 
+namespace {
+// Rotate segment seg and everything distal to it about a world pivot.
+void rotateSubtree(Sample& s, const Body& body, int seg, const Vec3& pivot, const Mat3& Rd) {
+    const auto& segs = body.segments();
+    for (int i = 0; i < kNumSeg; ++i) {
+        int k = i;
+        while (k >= 0 && k != seg) k = segs[k].parent;
+        if (k != seg) continue;
+        s.o[i] = pivot + Rd * (s.o[i] - pivot);
+        s.R[i] = Rd * s.R[i];
+    }
+}
+Mat3 axisAngle(Vec3 a, double ang) {
+    const double n = norm(a);
+    if (n < 1e-9 || std::fabs(ang) < 1e-9) return Mat3::identity();
+    return Quat::fromAxisAngle(a * (1.0 / n), ang).toMat();
+}
+}  // namespace
+
+Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowerArms) {
+    static Body body;
+    Sample s = in;
+    // upright only: trunk axis close to vertical and hips high
+    const Vec3 up = s.R[Thorax] * Vec3{0, 0, 1};
+    if (up.z < 0.8 || s.o[Pelvis].z < 0.7) return s;
+    const Vec3 lat = s.R[Pelvis] * Vec3{0, 1, 0};       // body's left
+    const double rate = 0.23 + 0.35 * effort;           // breaths per second
+    const double ph = 2 * kPi * rate * tSince;
+    const double br = (0.010 + 0.025 * effort) * (0.5 - 0.5 * std::cos(ph));   // inhale 0 -> 1
+    // chest rises: thorax extends a little about the lumbar joint, shoulders lift
+    rotateSubtree(s, body, Thorax, s.o[Thorax], axisAngle(lat, -br));
+    for (int arm : {UpperArmL, UpperArmR}) {
+        const Vec3 lift = s.R[Thorax] * Vec3{0, 0, 0.012 * br / 0.035};
+        for (int i : {arm, arm + 1, arm + 2}) s.o[i] = s.o[i] + lift;
+    }
+    // head: slow drift, a little nod with the breath
+    const double nod = 0.02 * std::sin(2 * kPi * 0.11 * tSince) + 0.4 * br;
+    const double turn = 0.05 * std::sin(2 * kPi * 0.07 * tSince + 1.0);
+    rotateSubtree(s, body, Head, s.o[Head], axisAngle(s.R[Thorax] * Vec3{0, 0, 1}, turn) * axisAngle(lat, nod));
+    if (lowerArms) {
+        // after the salute the arms come down to the sides
+        const double u = std::clamp((tSince - 1.2) / 0.9, 0.0, 1.0);
+        const double e = u * u * (3 - 2 * u);
+        const Vec3 down = s.R[Thorax] * Vec3{0, 0, -1};
+        for (int arm : {UpperArmL, UpperArmR}) {
+            const Vec3 a = s.R[arm] * Vec3{0, 0, -1};   // upper arm long axis (distal)
+            const Vec3 axis = cross(a, down);
+            const double ang = std::acos(std::clamp(dot(a, down), -1.0, 1.0));
+            if (ang < 0.05) continue;
+            rotateSubtree(s, body, arm, s.o[arm], axisAngle(axis, ang * e));
+            // elbows soften on the way down
+            rotateSubtree(s, body, arm + 1, s.o[arm + 1], axisAngle(s.R[arm + 1] * Vec3{0, 1, 0}, -0.25 * std::sin(kPi * e)));
+        }
+    }
+    return s;
+}
+
 Sample standingSample(double x) {
     static Body body;
     Simulator sim(body);

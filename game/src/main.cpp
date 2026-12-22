@@ -241,6 +241,19 @@ struct App {
 
     // Advance the game by dt wall seconds; returns the sample to draw.
     Sample update(double dt) {
+        // standing still (idle or after a pass): breathing, head drift, arms down after the salute
+        if (state != lastState) { stillClock = 0; lastState = state; }
+        stillClock += dt;
+        if (state == State::Idle || state == State::DemoWait)
+            return secondaryMotion(updateCore(dt), stillClock + 3.0, 0.0, false);
+        if (state == State::Result)
+            return secondaryMotion(updateCore(dt), stillClock, std::exp(-stillClock / 6.0), true);
+        return updateCore(dt);
+    }
+    State lastState = State::Idle;
+    double stillClock = 0;
+
+    Sample updateCore(double dt) {
         fade = std::max(0.0, fade - dt * 3.0);
         switch (state) {
             case State::Idle:
@@ -461,6 +474,8 @@ int capture(App& app) {
     const double step = app.opt.slow / app.opt.fps;
     for (double t = t0; t <= t1 + 1e-9; t += step, ++n) {
         Sample s = tl.at(t);
+        if (t > tl.t1() && !out.crashed)   // after the pass: same standing life as the Result screen
+            s = secondaryMotion(s, t - tl.t1(), std::exp(-(t - tl.t1()) / 6.0), true);
         app.t = t;
         Camera c = app.cam.update(s, n == 0 ? 10.0 : step);
         app.renderer.draw(s, c);

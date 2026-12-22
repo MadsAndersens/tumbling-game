@@ -1,6 +1,8 @@
 #include "leadin.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 using namespace tumble;
 
@@ -49,7 +51,7 @@ Pose runPose(double phi, double v) {
 
 Pose hurdlePose(double u) {          // u: 0 -> 1 through the hurdle flight
     Pose p;
-    const double arms = 0.6 + 2.4 * smooth(0, 0.8, u);
+    const double arms = -0.8 + 3.8 * smooth(0, 0.9, u);   // from behind, up overhead in one swing
     p[ShoulderL] = {arms, 0.08, 0};
     p[ShoulderR] = {arms, 0.08, 0};
     p[ElbowL] = {0.6 * (1 - u), 0, 0};
@@ -106,6 +108,100 @@ double footMinZ(const Body& body, const RootPose& rp) {
         if (cps[j].seg == FootL || cps[j].seg == FootR) z = std::min(z, s.cp[j].z);
     return z;
 }
+
+// ---- gait with planted feet
+// The legs follow foot targets, not a joint-angle cycle: each foot is either
+// planted (stance: the ball stays where it touched down, the heel rolls up
+// for toe-off) or swinging along a curve from where it lifted to where it
+// will land. A small solver turns the targets into hip, knee and ankle
+// flexion, warm-started from the previous frame so the motion stays smooth.
+// Footfalls are planned backwards from the hurdle so the last running step
+// is the hurdle takeoff.
+constexpr double kBallToHeel = 0.182;   // heel is this far behind the ball (flat foot)
+constexpr double kLegLen = 0.826;       // hip joint to ankle, straight
+constexpr double kHipW = 0.082;
+
+struct FootTarget { bool on = false; Vec3 ball; double theta = 0; };   // theta: heel up (+) / toe up (-)
+struct Stance { int foot; double t0, t1; Vec3 ball; double thetaTd; };
+
+// heel and ball target points for ball position and pitch
+void footTargets(const FootTarget& ft, Vec3& heel, Vec3& ball) {
+    ball = ft.ball;
+    heel = ball + Vec3{-kBallToHeel * std::cos(ft.theta), 0, kBallToHeel * std::sin(ft.theta)};
+    // rigid foot: at toe-off it pivots on the toe tip, which must not go under
+    const double toeZ = ball.z - 0.067 * std::sin(ft.theta);
+    const double lift = -std::min(0.0, std::min(std::min(heel.z, ball.z), toeZ));
+    heel.z += lift; ball.z += lift;
+}
+
+int pointIndex(const Body& body, int foot, const char* name) {
+    const auto& cps = body.contacts();
+    for (size_t j = 0; j < cps.size(); ++j)
+        if (cps[j].seg == foot && cps[j].name.rfind(name, 0) == 0) return int(j);
+    return -1;
+}
+
+Vec3 pointWorld(const Body& body, const RootPose& rp, int j) {
+    const auto f = body.fk(rp.pose);
+    const auto& c = body.contacts()[j];
+    return rp.p + rp.q.toMat() * (f.o[c.seg] + f.R[c.seg] * c.local);
+}
+
+// Hip, knee, ankle flexion so the foot's heel and ball reach their targets
+// (sagittal: y is ignored). Starts from rp.pose; stays near ref where free.
+bool solveLegTo(const Body& body, RootPose& rp, int foot, const Vec3& heelT, const Vec3& ballT, const Pose& ref) {
+    const int hip = foot == FootL ? HipL : HipR, knee = foot == FootL ? KneeL : KneeR, ankle = foot == FootL ? AnkleL : AnkleR;
+    const int jh = pointIndex(body, foot, "heel"), jb = pointIndex(body, foot, "ball");
+    auto err = [&]() {
+        const auto f = body.fk(rp.pose);
+        const Mat3 R = rp.q.toMat();
+        const auto& cps = body.contacts();
+        const Vec3 h = rp.p + R * (f.o[foot] + f.R[foot] * cps[jh].local);
+        const Vec3 b = rp.p + R * (f.o[foot] + f.R[foot] * cps[jb].local);
+        const double dhx = h.x - heelT.x, dhz = h.z - heelT.z, dbx = b.x - ballT.x, dbz = b.z - ballT.z;
+        double e = dhx * dhx + dhz * dhz + 2 * (dbx * dbx + dbz * dbz);
+        for (int j : {hip, knee, ankle}) { const double d = rp.pose[j].x - ref[j].x; e += 1e-5 * d * d; }
+        if (rp.pose[knee].x < 0) e += 10 * rp.pose[knee].x * rp.pose[knee].x;
+        return e;
+    };
+    bool reach = true;
+    {
+        // analytic two-link solution in the pelvis sagittal plane, then refine
+        const Mat3 R = rp.q.toMat(), Rt = R.transpose();
+        Vec3 u = ballT - heelT;
+        u = u * (1.0 / std::max(1e-6, norm(u)));
+        const Vec3 n{-u.z, 0, u.x};
+        const Vec3 A = heelT + u * 0.058 + n * 0.068;                       // ankle joint
+        const Vec3 hipW = rp.p + R * Vec3{0, foot == FootL ? kHipW : -kHipW, 0};
+        const Vec3 d = Rt * (A - hipW);
+        const double l1 = 0.407, l2 = 0.419;
+        const double Lw = std::sqrt(d.x * d.x + d.z * d.z);
+        reach = Lw <= (l1 + l2) * 0.9995;
+        const double L = std::clamp(Lw, std::fabs(l1 - l2) + 1e-3, (l1 + l2) * 0.9995);
+        const double kap = kPi - std::acos(std::clamp((l1 * l1 + l2 * l2 - L * L) / (2 * l1 * l2), -1.0, 1.0));
+        const double alpha = std::atan2(d.x, -d.z);
+        const double beta = std::acos(std::clamp((l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), -1.0, 1.0));
+        const Vec3 up = Rt * u;
+        const double gam = std::atan2(up.z, up.x);
+        rp.pose[hip].x = alpha + beta;
+        rp.pose[knee].x = kap;
+        rp.pose[ankle].x = (alpha + beta) - kap - gam;
+    }
+    const int js[3] = {hip, knee, ankle};
+    for (int it = 0; it < 4; ++it) {
+        const double h = 0.02 / (1 + 0.5 * it);
+        for (int j : js) {
+            const double e0 = err(), a0 = rp.pose[j].x;
+            rp.pose[j].x = a0 + h; const double ep = err();
+            rp.pose[j].x = a0 - h; const double em = err();
+            const double g = (ep - em) / (2 * h), c = (ep + em - 2 * e0) / (h * h);
+            double a = c > 1e-9 ? a0 - g / c : (ep < em ? a0 + h : a0 - h);
+            rp.pose[j].x = std::clamp(a, a0 - 0.25, a0 + 0.25);
+            if (err() > e0) rp.pose[j].x = a0;
+        }
+    }
+    return reach;
+}
 }  // namespace
 
 RunUpStart runUpStartFrom(const Simulator& sim) {
@@ -117,74 +213,315 @@ RunUpStart runUpStartFrom(const Simulator& sim) {
     return r;
 }
 
+
 std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
     static Body body;
     const double dt = 1.0 / 240;
-    const double tHurdle = -0.62, tLunge = -0.40, tReach = -0.25;
-    const double tRun = -D + 0.7;            // standing before this
-    const double vmax = std::max(3.0, st.v0.x);
-    std::vector<Sample> out;
-    std::vector<RootPose> rps;
-    std::vector<double> ts;
-    double x = 0, phi = 0;
-    RootPose lungeEnd;
-    double lungeEndX = 0;
-    for (double t = -D; t < tReach - 1e-9; t += dt) {
-        // speed profile: stand, accelerate over the run, hold through the hurdle
-        const double v = vmax * smooth(tRun, tHurdle - 0.3, t) * (0.25 + 0.75 * smooth(tRun, tRun + 0.4, t));
-        x += v * dt;
-        const double f = 1.15 + 0.13 * v;    // stride frequency (Hz, full cycle)
-        phi += 2 * kPi * f * dt * (v > 0.05 ? 1 : 0);
-        RootPose rp;
-        double lift = 0, pitch = 0;
-        if (t < tRun + 0.05) {
-            rp.pose = lerpPose(standingPose(), runPose(phi, v), smooth(tRun - 0.15, tRun + 0.05, t));
-            pitch = 0.05 * smooth(tRun - 0.15, tRun + 0.05, t);
-        } else if (t < tHurdle) {
-            rp.pose = runPose(phi, v);
-            pitch = 0.06 + 0.035 * v;
-            lift = 0.035 * (v / 5) * (1 - std::cos(2 * phi)) / 2;
-            // blend into the hurdle over its last 0.08 s
-            const double b = smooth(tHurdle - 0.08, tHurdle, t);
-            if (b > 0) rp.pose = lerpPose(rp.pose, hurdlePose(0), b);
-        } else if (t < tLunge) {
-            const double u = (t - tHurdle) / (tLunge - tHurdle);
-            rp.pose = hurdlePose(u);
-            pitch = 0.12 - 0.12 * u;
-            lift = 0.16 * 4 * u * (1 - u);
-        } else {
-            const double u = (t - tLunge) / (tReach - tLunge);
-            rp.pose = lerpPose(hurdlePose(1), lungePose(u), smooth(0, 0.35, u));
-            pitch = 0.05 + 0.55 * smooth(0, 1, u);
+    const double tHurdle = -0.62, tLunge = -0.40, tReach = -0.25, tRelease = -0.21;
+    const double tRun = -D + 0.5;            // standing before this
+    const double vmax = std::max(3.0, st.v0.x);   // speed into the round-off (engine)
+    const double vpk = 1.2 * vmax;           // sprint peak; the hurdle and lunge bleed it off
+    const double zStand = 0.894;             // pelvis height standing (standingPose)
+    auto vAt = [&](double t) {
+        if (t <= tRun) return 0.0;
+        // explosive start: ~75 % of top speed after 1 s, then hold
+        const double run = vpk * (1 - std::exp(-(t - tRun) / 0.75)) * smooth(tRun, tRun + 0.15, t);
+        const double d = smooth(tHurdle - 0.3, tLunge, t);
+        return run * (1 - d) + vmax * d;
+    };
+    auto fsAt = [](double v) { return 1.8 + 0.25 * v; };                       // steps per second
+    auto tsAt = [&](double v) { return std::clamp(0.62 - 0.085 * v, 0.2, 0.62) * 2 / fsAt(v); };   // stance time
+
+    // ---- root x on a uniform grid (unshifted), extrapolated at vmax
+    std::vector<double> ts, xs;
+    {
+        double x = 0;
+        for (double t = -D; t < -1e-9; t += dt) { ts.push_back(t); xs.push_back(x); x += vAt(t) * dt; }
+    }
+    auto xAt = [&](double t) {
+        const double u = (t + D) / dt;
+        if (u <= 0) return xs.front();
+        const size_t i = size_t(u);
+        if (i + 1 >= xs.size()) return xs.back() + (t - ts.back()) * vmax;
+        return xs[i] + (xs[i + 1] - xs[i]) * (u - i);
+    };
+
+    // ---- footfalls, planned backwards from the lunge
+    std::vector<Stance> stances;
+    {
+        // lunge foot lands where the lunge pose puts it
+        RootPose lp;
+        lp.pose = lungePose(0);
+        lp.q = Quat::fromAxisAngle({0, 1, 0}, 0.05);
+        lp.p = {0, 0, 0.8};
+        const int jb = pointIndex(body, FootL, "ball");
+        const double off = pointWorld(body, lp, jb).x;
+        stances.push_back({FootL, tLunge, tRelease, {xAt(tLunge) + off, kHipW, 0}, 0.0});
+        // hurdle takeoff (right), then running steps alternating backwards
+        int foot = FootR;
+        double t1 = tHurdle, t0 = tHurdle - tsAt(vmax);
+        while (true) {
+            const double v = vAt(t0);
+            const double tmid = 0.5 * (t0 + t1);
+            const double yb = foot == FootL ? kHipW : -kHipW;
+            stances.push_back({foot, t0, t1, {xAt(tmid) + 0.09, yb, 0}, std::clamp(-0.15 + 0.06 * v, -0.15, 0.15)});
+            if (t0 < tRun + 0.35) break;
+            const double tdNext = t0;
+            foot = foot == FootL ? FootR : FootL;
+            t0 = tdNext - 1.0 / fsAt(vAt(tdNext));
+            t1 = t0 + tsAt(vAt(t0));
         }
-        rp.q = Quat::fromAxisAngle({0, 0, 1}, 0) * Quat::fromAxisAngle({0, 1, 0}, pitch);
-        rp.p = {x, 0, 0};
-        rp.p.z = -footMinZ(body, rp) + lift;
-        rps.push_back(rp);
-        ts.push_back(t);
-        lungeEnd = rp;
-        lungeEndX = x;
+        // the earliest stance becomes the standing foot; the other foot stands until tRun
+        Stance& first = stances.back();
+        const int other = first.foot == FootL ? FootR : FootL;
+        first.t0 = -D;
+        first.t1 = std::min(first.t1, tRun + 0.22);   // push-off: the back foot leaves early
+        first.ball = {xAt(-D) + 0.124, first.foot == FootL ? kHipW : -kHipW, 0};
+        first.thetaTd = 0;
+        stances.push_back({other, -D, tRun, {xAt(-D) + 0.124, other == FootL ? kHipW : -kHipW, 0}, 0.0});
+        std::sort(stances.begin(), stances.end(), [](const Stance& a, const Stance& b) { return a.t0 < b.t0; });
     }
-    // Place the run so the reach covers the gap to the sim's start at the approach speed.
-    const double shift = st.pelvis0.x - st.v0.x * (-tReach) - lungeEndX;
-    for (auto& rp : rps) rp.p.x += shift;
-    lungeEnd.p.x += shift;
-    for (size_t i = 0; i < rps.size(); ++i) out.push_back(sampleFromPose(body, rps[i], ts[i]));
-    // Reach: joint-space blend into the engine's entry pose, root along a
-    // Hermite curve that arrives with the engine's start velocity.
-    const double T = -tReach;
-    const Vec3 p0 = lungeEnd.p, p1 = st.pelvis0;
-    const Vec3 m0 = Vec3{vmax, 0, 0} * T, m1 = st.v0 * T;
-    for (double t = tReach; t < -1e-9; t += dt) {
-        const double s = (t - tReach) / T;
-        const double h00 = 2 * s * s * s - 3 * s * s + 1, h10 = s * s * s - 2 * s * s + s, h01 = -2 * s * s * s + 3 * s * s, h11 = s * s * s - s * s;
+    auto stanceOf = [&](int foot, double t, const Stance** next, const Stance** prev) -> const Stance* {
+        *next = nullptr; *prev = nullptr;
+        for (const auto& s : stances) {
+            if (s.foot != foot) continue;
+            if (t >= s.t0 && t <= s.t1) return &s;
+            if (s.t1 < t) *prev = &s;
+            if (s.t0 > t && !*next) *next = &s;
+        }
+        return nullptr;
+    };
+    const double rollEnd = 0.9;
+    auto targetOf = [&](int foot, double t) {
+        FootTarget ft;
+        const Stance *nx, *pv;
+        const Stance* s = stanceOf(foot, t, &nx, &pv);
+        if (s) {
+            const double len = s->t1 - s->t0;
+            const double land = std::min(0.25 * len, 0.06), roll = std::min(0.6 * len, 0.18);
+            const double thOff = s->t1 >= tRelease - 1e-6 ? 0.3 : rollEnd;
+            ft.on = true;
+            ft.ball = s->ball;
+            ft.theta = s->thetaTd * (1 - smooth(s->t0, s->t0 + land, t)) + thOff * smooth(s->t1 - roll, s->t1, t);
+            return ft;
+        }
+        if (pv && nx) {
+            const double sw = (t - pv->t1) / (nx->t0 - pv->t1);
+            const double vmid = vAt(0.5 * (pv->t1 + nx->t0));
+            const bool hurdle = nx->t0 >= tLunge - 1e-6;
+            const double H = hurdle ? 0.32 : 0.06 + 0.075 * vmid;
+            const double k = std::min(1.0, vmid / 5);
+            ft.on = true;
+            // heel kicks up behind, then the knee drives through high and the
+            // foot reaches past the landing spot and paws back onto it
+            const double ex = smooth(0.15, 0.85, sw) + 0.10 * k * std::sin(kPi * smooth(0.6, 1.0, sw));
+            ft.ball.x = pv->ball.x + (nx->ball.x - pv->ball.x) * ex;
+            ft.ball.y = nx->ball.y;
+            ft.ball.z = H * std::pow(std::sin(kPi * std::clamp(sw, 0.0, 1.0)), 0.8);
+            ft.theta = rollEnd * (1 - smooth(0, 0.6, sw)) + nx->thetaTd * smooth(0.6, 1, sw) + 0.5 * std::sin(kPi * sw) * k;
+            return ft;
+        }
+        if (foot == FootR && pv && std::fabs(pv->t1 - tHurdle) < 1e-6 && t < tReach) {
+            // hurdle takeoff leg trails behind and rises as the body pitches into the lunge
+            const double u = smooth(tHurdle, tReach, t);
+            ft.on = true;
+            ft.ball = pv->ball + Vec3{0.55 * (xAt(t) - xAt(tHurdle)), 0, 0.06 + 0.40 * u};
+            ft.ball.z += 0.10 * std::sin(kPi * smooth(tHurdle, tLunge, t));
+            ft.theta = rollEnd + 0.3 * u;
+            return ft;
+        }
+        return ft;   // no target: procedural leg
+    };
+    // gait phase for arms and trunk: 0 at a left touchdown, pi at a right touchdown
+    auto gaitPhase = [&](double t) {
+        const Stance* last = nullptr; const Stance* next = nullptr;
+        for (const auto& s : stances) {
+            if (s.t0 <= t && s.t0 > -D + 1e-6) last = &s;
+            if (s.t0 > t && !next) next = &s;
+        }
+        if (!last || !next) return 0.0;
+        const double base = last->foot == FootL ? 0 : kPi;
+        return base + kPi * (t - last->t0) / std::max(1e-3, next->t0 - last->t0);
+    };
+
+    // ---- procedural pose and root per frame
+    std::vector<RootPose> rps;
+    std::vector<double> tt;
+    RootPose lungeEnd;
+    for (size_t i = 0; i < ts.size(); ++i) {
+        const double t = ts[i];
+        const double v = vAt(t);
         RootPose rp;
-        const double b = smooth(0, 1, s);
-        rp.pose = lerpPose(lungePose(1), st.entryPose, b);
-        rp.q = slerpQ(lungeEnd.q, st.q0, b);
-        rp.p = p0 * h00 + m0 * h10 + p1 * h01 + m1 * h11;
-        out.push_back(sampleFromPose(body, rp, t));
+        double pitch = 0, z = zStand;
+        if (t < tReach) {
+            if (t < tHurdle) {
+                // running upper body: arms opposite the legs, elbows bend with speed
+                const double w = smooth(tRun - 0.1, tRun + 0.5, t);
+                const double psi = gaitPhase(t);
+                Pose p = standingPose();
+                // piston arm drive from the shoulder: hand to chin height in
+                // front, past the hip behind; elbow ~90 deg, a bit more in front
+                const double asw = std::min(0.95, 0.2 + 0.14 * v), mean = 0.02 + 0.02 * v;
+                const double e0 = std::clamp(0.5 + 0.2 * v, 0.5, 1.3);
+                const double sl = mean - asw * std::cos(psi), sr = mean + asw * std::cos(psi);
+                Pose r = p;
+                r[ShoulderL] = {sl, 0.14, 0};
+                r[ShoulderR] = {sr, 0.14, 0};
+                r[ElbowL] = {e0 + 0.25 * std::max(0.0, sl) - 0.2 * std::max(0.0, -sl), 0, 0};
+                r[ElbowR] = {e0 + 0.25 * std::max(0.0, sr) - 0.2 * std::max(0.0, -sr), 0, 0};
+                r[WristL] = {0.1, 0, 0};
+                r[WristR] = {0.1, 0, 0};
+                r[Lumbar] = {0.04, 0, 0.08 * std::cos(psi) * std::min(1.0, v / 3)};
+                // drive phase lean: strong while accelerating, ~10 deg at speed
+                pitch = (0.18 + 0.25 * std::clamp(1 - v / vpk, 0.0, 1.0) * smooth(tRun, tRun + 0.3, t)) * w;
+                r[Neck] = {-0.5 * pitch, 0, -0.05 * std::cos(psi) * std::min(1.0, v / 3)};
+                rp.pose = lerpPose(p, r, w);
+                // blend into the hurdle over its last 0.08 s
+                const double b = smooth(tHurdle - 0.16, tHurdle, t);
+                if (b > 0) rp.pose = lerpPose(rp.pose, hurdlePose(0), b);
+                // height: a little lower when running, lowest at mid-stance
+                const double A = 0.006 * v;
+                double bob = 0;
+                for (const auto& s : stances) if (s.t0 > -D + 1e-6) {
+                    const double tm = 0.5 * (s.t0 + s.t1), T = 1.0 / fsAt(v);
+                    if (std::fabs(t - tm) <= 0.5 * T) bob = -A * std::cos(2 * kPi * (t - tm) / T);
+                }
+                z = zStand - (0.03 + 0.012 * v) * smooth(tRun, tRun + 0.6, t) + bob;
+            } else if (t < tLunge) {
+                const double u = (t - tHurdle) / (tLunge - tHurdle);
+                rp.pose = hurdlePose(u);
+                pitch = 0.2 - 0.15 * u;
+                z = zStand - 0.05 + 0.10 * 4 * u * (1 - u);   // long, low skip
+            } else {
+                const double u = (t - tLunge) / (tReach - tLunge);
+                rp.pose = lerpPose(hurdlePose(1), lungePose(u), smooth(0, 0.35, u));
+                pitch = 0.05 + 0.55 * smooth(0, 1, u);
+                z = zStand - 0.05 - 0.10 * smooth(0, 1, u);
+            }
+            rp.q = Quat::fromAxisAngle({0, 1, 0}, pitch);
+            rp.p = {xAt(t), 0, z};
+            lungeEnd = rp;
+        } else {
+            // reach: joint-space blend into the engine's entry pose; root path set below
+            const double T = -tReach, s = (t - tReach) / T;
+            rp.pose = lerpPose(lungePose(1), st.entryPose, smooth(0, 1, s));
+            rp.q = lungeEnd.q;
+            rp.p = lungeEnd.p;
+        }
+        rps.push_back(rp);
+        tt.push_back(t);
     }
+    // place the run so the reach covers the gap to the sim's start at its speed
+    double xLE = 0;
+    for (size_t i = 0; i < tt.size(); ++i) if (tt[i] < tReach) xLE = rps[i].p.x;
+    const double shift = st.pelvis0.x - st.v0.x * (-tReach) - xLE;
+    for (auto& rp : rps) rp.p.x += shift;
+    for (auto& s : stances) s.ball.x += shift;
+    {
+        const Vec3 p0 = Vec3{xLE + shift, 0, lungeEnd.p.z}, p1 = st.pelvis0;
+        const double T = -tReach;
+        const Vec3 m0 = Vec3{vmax, 0, 0} * T, m1 = st.v0 * T;
+        for (size_t i = 0; i < tt.size(); ++i) {
+            if (tt[i] < tReach) continue;
+            const double s = (tt[i] - tReach) / T;
+            const double h00 = 2 * s * s * s - 3 * s * s + 1, h10 = s * s * s - 2 * s * s + s, h01 = -2 * s * s * s + 3 * s * s, h11 = s * s * s - s * s;
+            rps[i].p = p0 * h00 + m0 * h10 + p1 * h01 + m1 * h11;
+            rps[i].q = slerpQ(lungeEnd.q, st.q0, smooth(0, 1, s));
+        }
+    }
+    // ---- keep planted legs within reach: lower the hips where needed, smoothly
+    {
+        std::vector<double> drop(rps.size(), 0.0);
+        for (size_t i = 0; i < rps.size(); ++i) {
+            for (int foot : {FootL, FootR}) {
+                const FootTarget ft = targetOf(foot, tt[i]);
+                if (!ft.on || ft.ball.z > 0.02) continue;
+                const Mat3 R = rps[i].q.toMat();
+                const Vec3 hipP = rps[i].p + R * Vec3{0, foot == FootL ? kHipW : -kHipW, 0};
+                const Vec3 ank = ft.ball + Vec3{-0.124 * std::cos(ft.theta) + 0.068 * std::sin(ft.theta), 0, 0.068 * std::cos(ft.theta) + 0.124 * std::sin(ft.theta)};
+                const double dx = hipP.x - ank.x, lmax = 0.99 * kLegLen;
+                if (std::fabs(dx) >= lmax) continue;
+                const double zmax = ank.z + std::sqrt(lmax * lmax - dx * dx);
+                drop[i] = std::max(drop[i], hipP.z - zmax);
+            }
+        }
+        std::vector<double> sm = drop;
+        const int w = 8;   // +-33 ms
+        for (int pass = 0; pass < 2; ++pass) {
+            std::vector<double> src = sm;
+            for (size_t i = 0; i < sm.size(); ++i) {
+                double a = 0; int n = 0;
+                for (int k = -w; k <= w; ++k) { const long j = long(i) + k; if (j >= 0 && j < long(src.size())) { a += std::max(src[j], drop[j]); ++n; } }
+                sm[i] = a / n;
+            }
+        }
+        for (size_t i = 0; i < rps.size(); ++i) rps[i].p.z -= std::max(sm[i], drop[i]);
+    }
+    // ---- hands must not go through the floor as they reach for it
+    {
+        const int pl = pointIndex(body, HandL, "palm"), pr = pointIndex(body, HandR, "palm");
+        for (size_t i = 0; i < rps.size(); ++i) {
+            if (tt[i] < tReach) continue;
+            const double zl = pointWorld(body, rps[i], pl).z, zr = pointWorld(body, rps[i], pr).z;
+            const double lift = std::max(0.0, -std::min(zl, zr) + 0.002);
+            rps[i].p.z += lift;
+        }
+    }
+    // ---- legs to their targets
+    for (int foot : {FootL, FootR}) {
+        const int hip = foot == FootL ? HipL : HipR, knee = foot == FootL ? KneeL : KneeR, ankle = foot == FootL ? AnkleL : AnkleR;
+        bool have = false;
+        Vec3 last{0, 0, 0}, resid{0, 0, 0};
+        double tOff = -1e9, releasedUntil = -1e9;
+        for (size_t i = 0; i < rps.size(); ++i) {
+            RootPose& rp = rps[i];
+            const Pose ref = rp.pose;
+            const FootTarget ft = targetOf(foot, tt[i]);
+            bool on = ft.on && tt[i] < -0.02 && tt[i] > releasedUntil;
+            Vec3 h, b;
+            if (on) {
+                footTargets(ft, h, b);
+                RootPose trial = rp;
+                if (have) { trial.pose[hip].x = last.x; trial.pose[knee].x = last.y; trial.pose[ankle].x = last.z; }
+                // a planted foot the hips have run away from lets go (no dragging)
+                if (!solveLegTo(body, trial, foot, h, b, ref) && b.z < 0.01) {
+                    const Stance *nx, *pv;
+                    const Stance* st = stanceOf(foot, tt[i], &nx, &pv);
+                    releasedUntil = st ? st->t1 : tt[i];
+                    on = false;
+                }
+            }
+            if (on) {
+                if (have) { rp.pose[hip].x = last.x; rp.pose[knee].x = last.y; rp.pose[ankle].x = last.z; }
+                solveLegTo(body, rp, foot, h, b, ref);
+                last = {rp.pose[hip].x, rp.pose[knee].x, rp.pose[ankle].x};
+                resid = {last.x - ref[hip].x, last.y - ref[knee].x, last.z - ref[ankle].x};
+                have = true;
+                tOff = tt[i];
+            } else {
+                const double wb = 1 - smooth(0, 0.12, tt[i] - tOff);
+                rp.pose[hip].x += resid.x * wb;
+                rp.pose[knee].x = std::max(0.0, rp.pose[knee].x + resid.y * wb);
+                rp.pose[ankle].x += resid.z * wb;
+                have = false;
+            }
+        }
+    }
+    // ---- last guard: no foot point under the floor
+    for (int foot : {FootL, FootR}) {
+        const int jh = pointIndex(body, foot, "heel"), jb = pointIndex(body, foot, "ball"), jt = pointIndex(body, foot, "toe");
+        for (size_t i = 0; i < rps.size(); ++i) {
+            if (tt[i] > -0.02) continue;
+            Vec3 h = pointWorld(body, rps[i], jh), b = pointWorld(body, rps[i], jb);
+            const double zt = pointWorld(body, rps[i], jt).z;
+            const double under = -std::min({h.z, b.z, zt});
+            if (under <= 0.001) continue;
+            h.z += under; b.z += under;
+            solveLegTo(body, rps[i], foot, h, b, rps[i].pose);
+        }
+    }
+    std::vector<Sample> out;
+    for (size_t i = 0; i < rps.size(); ++i) out.push_back(sampleFromPose(body, rps[i], tt[i]));
     // velocities by finite differences
     for (size_t i = 0; i < out.size(); ++i) {
         const size_t a = i ? i - 1 : i, c = i + 1 < out.size() ? i + 1 : i;

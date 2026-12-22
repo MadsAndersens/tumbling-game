@@ -205,6 +205,12 @@ std::vector<std::vector<tumble::SkillId>> livePasses();
 void judgeFinalPosture(const Timeline& tl, PassOutcome& o);
 std::string classify(const tumble::SkillReport& r, bool tucked, bool piked);
 Sample sampleFrom(const tumble::Simulator& sim, int skill);
+// Small life on a standing body (visual only, no physics): breathing in the
+// chest and shoulders, a slow weight shift in the head, and after a pass the
+// arms come down from the salute. tSince: seconds since the pose was reached;
+// effort 0 = rested, 1 = just finished a pass (deeper, faster breaths).
+// Feet are never moved. A body that isn't upright is left as it is.
+Sample secondaryMotion(const Sample& s, double tSince, double effort, bool lowerArms);
 // Standing pose sample (idle).
 Sample standingSample(double x);
 // x of the heel edge during the takeoff contact before the final flight: the
