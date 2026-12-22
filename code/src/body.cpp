@@ -18,10 +18,10 @@ const double kSign[kNumSeg][3] = {
     {1, -1, 1},    // thoracic
     {1, -1, 1},    // neck
     {-1, 1, 1},    // shoulder L
-    {-1, 0, 0},    // elbow L
+    {-1, 0, 1},    // elbow L: flexion, and rot = forearm turn (as the shoulder's rot: palm down is negative)
     {-1, 0, 0},    // wrist L
     {-1, -1, -1},  // shoulder R
-    {-1, 0, 0},    // elbow R
+    {-1, 0, -1},   // elbow R
     {-1, 0, 0},    // wrist R
     {-1, 1, 1},    // hip L
     {1, 0, 0},     // knee L

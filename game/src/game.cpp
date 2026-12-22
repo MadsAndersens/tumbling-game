@@ -74,6 +74,32 @@ Sample sampleFrom(const Simulator& sim, int skill) {
     return s;
 }
 
+std::vector<Sample> motionSamples(const Body& body, const RefMotion& clip, double t0, double t1, int skill) {
+    std::vector<Sample> out;
+    auto comAt = [&](double t) {
+        const MotionState m = clip.at(t);
+        return m.p + m.q.toMat() * body.aggregate(body.fk(m.a)).com;
+    };
+    const int n = std::max(1, int(std::lround((t1 - t0) / kRecordDt)));
+    for (int i = 0; i <= n; ++i) {
+        const double t = t0 + (t1 - t0) * i / n;
+        const MotionState m = clip.at(t);
+        const auto f = body.fk(m.a);
+        const Mat3 R = m.q.toMat();
+        Sample s;
+        s.t = t;
+        s.skill = skill;
+        for (int j = 0; j < kNumSeg; ++j) { s.R[j] = R * f.R[j]; s.o[j] = m.p + R * f.o[j]; }
+        s.com = m.p + R * body.aggregate(f).com;
+        const double h = 1e-3, ta = std::max(clip.t0(), t - h), tb = std::min(clip.t1(), t + h);
+        s.vcom = (comAt(tb) - comAt(ta)) * (1.0 / (tb - ta));
+        for (const auto& c : body.contacts()) s.cp.push_back(s.o[c.seg] + s.R[c.seg] * c.local);
+        for (double f : contactLoads(body, clip, t)) s.cpForce.push_back(float(f));
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
 namespace {
 // Rotate segment seg and everything distal to it about a world pivot.
 void rotateSubtree(Sample& s, const Body& body, int seg, const Vec3& pivot, const Mat3& Rd) {

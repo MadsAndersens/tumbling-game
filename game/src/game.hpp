@@ -13,6 +13,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "tumble/motion.hpp"
 #include "tumble/skills.hpp"
 
 // One recorded moment: enough to skin the figure and deform the floor.
@@ -231,6 +232,8 @@ std::vector<std::vector<tumble::SkillId>> livePasses();
 void judgeFinalPosture(const Timeline& tl, PassOutcome& o);
 std::string classify(const tumble::SkillReport& r, bool tucked, bool piked);
 Sample sampleFrom(const tumble::Simulator& sim, int skill);
+// Samples of a reference clip from t0 to t1 (240 Hz, both ends included).
+std::vector<Sample> motionSamples(const tumble::Body& body, const tumble::RefMotion& clip, double t0, double t1, int skill = 0);
 // Small life on a standing body (visual only, no physics): breathing in the
 // chest and shoulders, a slow weight shift in the head, and after a pass the
 // arms come down from the salute. tSince: seconds since the pose was reached;

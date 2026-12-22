@@ -11,6 +11,7 @@
 struct Camera {
     gfx::V3 eye{0, 8, 1.6}, at{0, 0, 1.1};
     float fovy = 0.6f;
+    float znear = 0.1f;   // everything nearer than this is cut away
 };
 
 struct Layout {
@@ -31,6 +32,7 @@ public:
     int width() const { return w_; }
     int height() const { return h_; }
     Layout layout;
+    gfx::V3 keyDir = gfx::normalize(gfx::V3{0.15f, 0.45f, 1.0f});   // towards the overhead arena lights, a little on the camera side
     void setLayout(const Layout& l) { layout = l; buildEnvironment(); }
     // Read the default framebuffer (RGB, bottom-up).
     std::vector<unsigned char> readPixels() const;

@@ -311,28 +311,46 @@ out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec4 vLight;
 out vec2 vUV; out vec4 vTan;
 
 uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
+uniform vec4 uTurn;         // forearm turn left, right (rad), 1 / forearm length
+uniform vec3 uElbow[2];     // elbows in the bind pose
+uniform vec3 uForeAxis[2];  // forearm axis in the bind pose, wrist to elbow
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
+// The forearm bone comes without its turn (palm up / palm down). On a real arm
+// the skin follows the two forearm bones: no turn at the elbow, all of it at
+// the wrist. Adds the share that belongs at bind-pose point P.
+void turnForearm(int side, vec3 P, inout vec4 r, inout vec4 d) {
+    float u = clamp(dot(uElbow[side] - P, uForeAxis[side]) * uTurn.z, 0.0, 1.0);
+    float h = 0.5 * uTurn[side] * u;
+    vec4 q = vec4(uForeAxis[side] * sin(h), cos(h));
+    vec3 t = uElbow[side] - qrot(q, uElbow[side]);
+    vec4 e = 0.5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz));
+    d = qmul(r, e) + qmul(d, q);
+    r = qmul(r, q);
+}
 // Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
 // volume loss of linear blend skinning (shoulders with arms overhead, tucks).
-void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
+void dqBlend(vec4 j, vec4 w, vec3 P, out vec4 r, out vec4 d) {
     ivec4 b = ivec4(j);
     // Hemispheres are made consistent per bone on the CPU (each bone agrees
     // with its parent along the helper chain), so no per-vertex sign test.
     r = vec4(0.0); d = vec4(0.0);
     for (int k = 0; k < 4; ++k) {
         vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
+        if (b[k] == 5) turnForearm(0, P, rk, dk);         // forearm_l
+        else if (b[k] == 8) turnForearm(1, P, rk, dk);    // forearm_r
         float wk = w[k];
         r += wk * rk; d += wk * dk;
     }
     float n = length(r);
     r /= n; d /= n;
 }
-vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
 uniform mat4 uBones[32];
 uniform float uDQMix;       // 0 = linear blend skinning, 1 = dual quaternion
 void main() {
     vec4 r, d;
-    dqBlend(aJoints, aWeights, r, d);
+    dqBlend(aJoints, aWeights, aPos, r, d);
     mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
     bool left = aFlat.w > 0.0;
@@ -422,28 +440,46 @@ uniform vec4 uHand;
 uniform mat4 uLightVP;
 
 uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
+uniform vec4 uTurn;         // forearm turn left, right (rad), 1 / forearm length
+uniform vec3 uElbow[2];     // elbows in the bind pose
+uniform vec3 uForeAxis[2];  // forearm axis in the bind pose, wrist to elbow
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
+// The forearm bone comes without its turn (palm up / palm down). On a real arm
+// the skin follows the two forearm bones: no turn at the elbow, all of it at
+// the wrist. Adds the share that belongs at bind-pose point P.
+void turnForearm(int side, vec3 P, inout vec4 r, inout vec4 d) {
+    float u = clamp(dot(uElbow[side] - P, uForeAxis[side]) * uTurn.z, 0.0, 1.0);
+    float h = 0.5 * uTurn[side] * u;
+    vec4 q = vec4(uForeAxis[side] * sin(h), cos(h));
+    vec3 t = uElbow[side] - qrot(q, uElbow[side]);
+    vec4 e = 0.5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz));
+    d = qmul(r, e) + qmul(d, q);
+    r = qmul(r, q);
+}
 // Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
 // volume loss of linear blend skinning (shoulders with arms overhead, tucks).
-void dqBlend(vec4 j, vec4 w, out vec4 r, out vec4 d) {
+void dqBlend(vec4 j, vec4 w, vec3 P, out vec4 r, out vec4 d) {
     ivec4 b = ivec4(j);
     // Hemispheres are made consistent per bone on the CPU (each bone agrees
     // with its parent along the helper chain), so no per-vertex sign test.
     r = vec4(0.0); d = vec4(0.0);
     for (int k = 0; k < 4; ++k) {
         vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
+        if (b[k] == 5) turnForearm(0, P, rk, dk);         // forearm_l
+        else if (b[k] == 8) turnForearm(1, P, rk, dk);    // forearm_r
         float wk = w[k];
         r += wk * rk; d += wk * dk;
     }
     float n = length(r);
     r /= n; d /= n;
 }
-vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
 uniform mat4 uBones[32];
 uniform float uDQMix;
 void main() {
     vec4 r, d;
-    dqBlend(aJoints, aWeights, r, d);
+    dqBlend(aJoints, aWeights, aPos, r, d);
     mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
     bool left = aFlat.w > 0.0;
@@ -533,7 +569,6 @@ void setV3(GLuint p, const char* n, const V3& v) { glUniform3f(glGetUniformLocat
 void setF(GLuint p, const char* n, float v) { glUniform1f(glGetUniformLocation(p, n), v); }
 void setI(GLuint p, const char* n, int v) { glUniform1i(glGetUniformLocation(p, n), v); }
 
-const V3 kKeyDir = normalize(V3{0.15f, 0.45f, 1.0f});   // overhead arena lights, a little towards the camera side
 V3 toV3(const tumble::Vec3& v) { return {float(v.x), float(v.y), float(v.z)}; }
 
 }  // namespace
@@ -926,7 +961,7 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setM4(p, "uVP", vp);
     setM4(p, "uLightVP", lightVP);
     setV3(p, "uEye", c.eye);
-    setV3(p, "uKeyDir", kKeyDir);
+    setV3(p, "uKeyDir", keyDir);
     {
         static const char* kf = std::getenv("TUMBLE_KEYFIG");   // test: figure key light scale
         const float k = p == skinProg_ ? (kf ? float(std::atof(kf)) : 0.7f) : 1.f;
@@ -960,6 +995,22 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     tumble::Kinematics k;
     k.R = s.R;
     k.origin = s.o;
+    // Forearm turn (elbow rot): taken off the forearm bone here and given back
+    // in the vertex shader, growing from the elbow to the wrist. Palm down is
+    // up to about 200 deg from palm up, so the angle is kept on that side of
+    // the full circle.
+    float turn[4] = {0, 0, 0, 0};
+    for (int side = 0; side < 2; ++side) {
+        const int ua = side ? tumble::UpperArmR : tumble::UpperArmL, fa = ua + 1;
+        const auto q = tumble_figure::detail::quatOf(s.R[ua].transpose() * s.R[fa]);
+        double a = 2 * std::atan2(q.z, q.w);                       // about the forearm's long axis
+        const double inward = side ? 1 : -1;                       // sign of palm down
+        while (a * inward < -1.2) a += inward * 2 * tumble::kPi;
+        while (a * inward > 2 * tumble::kPi - 1.2) a -= inward * 2 * tumble::kPi;
+        turn[side] = float(a);
+        k.R[fa] = s.R[fa] * tumble::rotZ(-a);
+    }
+    turn[2] = float(1.0 / tumble::norm(bind_.o[tumble::HandL] - bind_.o[tumble::ForearmL]));
     const auto sk = tumble_figure::skinMatrices(k, bind_);
     // Skin matrices are rigid (rotation + translation): convert each to a unit
     // dual quaternion (real = rotation, dual = 0.5 * t * real).
@@ -999,6 +1050,17 @@ void Renderer::draw(const Sample& s, const Camera& c) {
             if (p < 0) continue;
             const float* a = bones + p * 8;
             float* b = bones + i * 8;
+            float full[4];
+            if (i == tumble::HandL || i == tumble::HandR) {   // the hand agrees with the fully turned end of its forearm
+                const int side = i == tumble::HandR;
+                const tumble::Vec3 ax = bind_.R[p].col(2);
+                const float h = 0.5f * turn[side], sn = std::sin(h), q[4] = {float(ax.x) * sn, float(ax.y) * sn, float(ax.z) * sn, std::cos(h)};
+                full[0] = a[3] * q[0] + q[3] * a[0] + a[1] * q[2] - a[2] * q[1];
+                full[1] = a[3] * q[1] + q[3] * a[1] + a[2] * q[0] - a[0] * q[2];
+                full[2] = a[3] * q[2] + q[3] * a[2] + a[0] * q[1] - a[1] * q[0];
+                full[3] = a[3] * q[3] - a[0] * q[0] - a[1] * q[1] - a[2] * q[2];
+                a = full;
+            }
             if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.f)
                 for (int k = 0; k < 8; ++k) b[k] = -b[k];
         }
@@ -1006,10 +1068,9 @@ void Renderer::draw(const Sample& s, const Camera& c) {
 
     const float aspect = float(w_) / float(h_);
     const M4 view = lookAt(c.eye, c.at, {0, 0, 1});
-    const M4 proj = perspective(c.fovy, aspect, 0.1f, 200.f);
+    const M4 proj = perspective(c.fovy, aspect, c.znear, 200.f);
     const M4 vp = proj * view;
     // Shadow camera: orthographic box around the athlete along the key light.
-    const V3 keyDir = kKeyDir;
     const V3 centre = toV3(s.com);
     const M4 lview = lookAt(centre + keyDir * 8.f, centre, {1, 0, 0});
     const M4 lightVP = ortho(-2.6f, 2.6f, -2.6f, 2.6f, 1.f, 16.f) * lview;
@@ -1033,10 +1094,20 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glUseProgram(shadowSkinProg_);
+    const tumble::Vec3 elb[2] = {bind_.o[tumble::ForearmL], bind_.o[tumble::ForearmR]};
+    const tumble::Vec3 fax[2] = {bind_.R[tumble::ForearmL].col(2), bind_.R[tumble::ForearmR].col(2)};
+    const float elbow[6] = {float(elb[0].x), float(elb[0].y), float(elb[0].z), float(elb[1].x), float(elb[1].y), float(elb[1].z)};
+    const float foreAxis[6] = {float(fax[0].x), float(fax[0].y), float(fax[0].z), float(fax[1].x), float(fax[1].y), float(fax[1].z)};
+    auto setTurn = [&](GLuint p) {
+        glUniform4fv(glGetUniformLocation(p, "uTurn"), 1, turn);
+        glUniform3fv(glGetUniformLocation(p, "uElbow"), 2, elbow);
+        glUniform3fv(glGetUniformLocation(p, "uForeAxis"), 2, foreAxis);
+    };
+    setTurn(shadowSkinProg_);
     glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uHand"), 1, hand);
     glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
-    setF(shadowSkinProg_, "uDQMix", 0.f);
+    setF(shadowSkinProg_, "uDQMix", 1.f);   // same shape as the body, forearm turn included
     setM4(shadowSkinProg_, "uLightVP", lightVP);
     for (const auto& part : figure_.parts) {
         glBindVertexArray(part.vao);
@@ -1088,6 +1159,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     setFrameUniforms(skinProg_, s, c, vp, lightVP);
     glUniform4fv(glGetUniformLocation(skinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniform4fv(glGetUniformLocation(skinProg_, "uHand"), 1, hand);
+    setTurn(skinProg_);
     glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
     for (const auto& part : figure_.parts) {
         int kind = 0;

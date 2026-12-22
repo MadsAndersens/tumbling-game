@@ -4,6 +4,7 @@
 // Headless capture (for visual checks, works under Xvfb):
 //   tumbling_game --demo back_tuck --shots out/ --fps 30
 //   tumbling_game --live --takeoff none --script "0.35:left:1,0.80:left:0" --shots out/
+//   tumbling_game --clip round_off.json --cam 0 --shots out/      (a reference clip on the figure)
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 #include <stb_image_write.h>
@@ -13,6 +14,7 @@
 #include <thread>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -30,7 +32,7 @@ struct Options {
     int width = 1600, height = 900;
     std::string shotsDir;              // non-empty: headless capture mode
     double fps = 30;
-    double from = -1e9, to = -1;
+    double from = -1e9, to = 1e9;
     std::vector<SkillId> demo;
     bool live = false;
     std::string takeoff = "none";      // keys held at Space in --live capture
@@ -40,6 +42,8 @@ struct Options {
     bool hud = true;
     bool elite = false;
     bool free = false;                 // capture --live --free: free play (engine chooseNext)
+    std::string clip;                  // capture --clip FILE: show a reference clip (tumble-clip/1 JSON), no simulation
+    std::string camFile;               // capture --cam-file FILE: camera per time ("t ex ey ez ax ay az fovy" lines), e.g. the broadcast camera of a traced video
     bool plan = true;                  // capture --live: use the planned technique (--no-plan: as before planning finishes)
 };
 
@@ -484,13 +488,51 @@ std::vector<KeyEvent> parseScript(const std::string& s) {
     return ev;
 }
 
+// A camera path for captures: one key per line, interpolated in between.
+struct CameraKey { double t; Camera c; };
+std::vector<CameraKey> loadCameraPath(const std::string& path) {
+    std::vector<CameraKey> v;
+    std::ifstream f(path);
+    CameraKey k;
+    while (f >> k.t >> k.c.eye.x >> k.c.eye.y >> k.c.eye.z >> k.c.at.x >> k.c.at.y >> k.c.at.z >> k.c.fovy) {
+        // a real broadcast camera stands further away than our hall is wide:
+        // cut away what is more than 6 m in front of the athlete
+        const float dx = k.c.at.x - k.c.eye.x, dy = k.c.at.y - k.c.eye.y, dz = k.c.at.z - k.c.eye.z;
+        k.c.znear = std::max(0.1f, std::sqrt(dx * dx + dy * dy + dz * dz) - 6.f);
+        v.push_back(k);
+    }
+    if (v.empty()) std::fprintf(stderr, "no camera keys in %s\n", path.c_str());
+    return v;
+}
+Camera cameraAt(const std::vector<CameraKey>& v, double t) {
+    if (t <= v.front().t) return v.front().c;
+    for (size_t i = 1; i < v.size(); ++i) {
+        if (t > v[i].t) continue;
+        const Camera &a = v[i - 1].c, &b = v[i].c;
+        const float u = float((t - v[i - 1].t) / std::max(1e-9, v[i].t - v[i - 1].t));
+        auto mix = [u](const gfx::V3& p, const gfx::V3& q) { return gfx::V3{p.x + (q.x - p.x) * u, p.y + (q.y - p.y) * u, p.z + (q.z - p.z) * u}; };
+        Camera c;
+        c.eye = mix(a.eye, b.eye); c.at = mix(a.at, b.at); c.fovy = a.fovy + (b.fovy - a.fovy) * u;
+        c.znear = std::min(a.znear, b.znear);
+        return c;
+    }
+    return v.back().c;
+}
+
 // Headless capture: simulate (demo or scripted live run), then render frames.
 int capture(App& app) {
     double fixedTrackEnd = -1e9;
     Timeline tl;
     PassOutcome out;
     std::string label;
-    if (!app.opt.demo.empty()) {
+    if (!app.opt.clip.empty()) {
+        const RefMotion clip = RefMotion::load(app.opt.clip);
+        static const Body body;
+        tl.s = motionSamples(body, clip, clip.t0(), clip.t1());
+        out.finished = true;
+        label = "Clip: " + clip.name();
+        fixedTrackEnd = 20.0;   // the landing mat is out of the way
+    } else if (!app.opt.demo.empty()) {
         auto plan = std::make_shared<PassResult>(simulatePass(app.opt.demo, true));
         DemoRun d(app.opt.demo, true, plan);
         while (!d.ready()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -532,8 +574,10 @@ int capture(App& app) {
     app.showHelp = false;
     app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl));
     const double t0 = std::max(tl.t0(), app.opt.from);
-    const double t1 = app.opt.to > 0 ? app.opt.to : tl.t1() + 0.8;
+    const double t1 = app.opt.to < 1e8 ? app.opt.to : tl.t1() + (app.opt.clip.empty() ? 0.8 : 0.0);
     int n = 0;
+    const std::vector<CameraKey> camPath = app.opt.camFile.empty() ? std::vector<CameraKey>{} : loadCameraPath(app.opt.camFile);
+    if (!camPath.empty() && camPath.front().c.eye.y < 0) app.renderer.keyDir.y *= -1;   // light on the camera's side
     const double step = app.opt.slow / app.opt.fps;
     for (double t = t0; t <= t1 + 1e-9; t += step, ++n) {
         Sample s = tl.at(t);
@@ -541,6 +585,7 @@ int capture(App& app) {
             s = secondaryMotion(s, t - tl.t1(), std::exp(-(t - tl.t1()) / 6.0), true);
         app.t = t;
         Camera c = app.cam.update(s, n == 0 ? 10.0 : step);
+        if (!camPath.empty()) c = cameraAt(camPath, t);
         app.renderer.draw(s, c);
         if (app.opt.hud) app.drawHud();
         char path[512];
@@ -573,6 +618,8 @@ int main(int argc, char** argv) {
         else if (a == "--elite") o.elite = true;
         else if (a == "--no-plan") o.plan = false;
         else if (a == "--free") o.free = true;
+        else if (a == "--clip") o.clip = next();
+        else if (a == "--cam-file") o.camFile = next();
         else if (a == "--size") std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height);
         else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
     }
