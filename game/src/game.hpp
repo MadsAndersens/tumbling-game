@@ -214,9 +214,10 @@ bool freePlayAvailable();
 // handspring, Down = whip, otherwise the salto from chooseTakeoff.
 tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, bool ctrl);
 // Free play: distance from the round-off's first hand to the landing mat. An
-// 8-element round-off, 6 whips, double back leaves the track 20.5-21.5 m from
-// the hands and lands 2-4 m into the mat (engine c1978d8).
-constexpr double kFreeTrackFromHands = 22.0;
+// 8-element round-off, 6 whips, double back takes off for the last time 22-24.4 m
+// from the hands and lands 1-3 m into the mat (engine a0d0d45, presses up to
+// 0.09 s early or late).
+constexpr double kFreeTrackFromHands = 24.5;
 double freePlayTrackEnd();
 
 // Background computation of a full autopilot pass (demo and validation).

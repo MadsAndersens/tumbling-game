@@ -36,7 +36,7 @@ using Mat4 = std::array<float, 16>;  // column-major, ready for glUniformMatrix4
 
 // A-pose used to sculpt the mesh. Changing it means regenerating the glb.
 inline tumble::Pose bindPose() {
-    tumble::Pose p = tumble::standingPose();
+    tumble::Pose p;                                            // all joints 0; the mesh was made with the forearms not turned
     p[tumble::ShoulderL].y = p[tumble::ShoulderR].y = 1.0472;  // 60 deg abduction
     p[tumble::HipL].y = p[tumble::HipR].y = 0.12;              // ~7 deg abduction
     return p;

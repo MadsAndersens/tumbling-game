@@ -18,7 +18,7 @@ struct Layout {
     // Track geometry along x (physics frame), top surface at z = 0.
     float trackEnd = 0.35f;       // x where the track meets the landing mat
     float trackLen = 26.f;        // FIG: 26 m x 2 m
-    float runUp = 11.5f;          // run-up strip in front of it; the run starts 15 m before the hands of the round-off
+    float runUp = 14.f;           // run-up strip in front of it; the run starts 15 m before the hands of the round-off
     float matLen = 6.f, matWid = 3.f, matThick = 0.3f;   // FIG landing area 6 x 3 x 0.3 m
     float platform = 0.3f;        // height of the track above the hall floor [FIG max 0.3]
 };
