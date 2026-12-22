@@ -97,8 +97,8 @@ down instead of jumping.
 
 ## What is drawn
 
-* **Arena**: dark stands with a dim crowd, LED boards, overhead lighting aimed
-  at the track (key light with soft shadow map, fill, rim, hemisphere ambient),
+* **Arena**: lit stands with a crowd, LED boards, overhead lighting aimed
+  at the track (key light with soft shadow map, fill, strong rim, hemisphere ambient),
   distance haze, broadcast depth of field, ACES tone mapping, 4x MSAA.
 * **Rod floor track**: FIG 25 m x 2 m plus 10 m run-up, top at z = 0, 0.3 m
   platform, lane lines 1.5 m apart, 1.2 m panels. The surface dips under the
@@ -110,8 +110,23 @@ down instead of jumping.
   feet in the bowl. Its edge is placed right behind the heel at the final
   takeoff contact. In free play it is fixed at the end of a 25 m track.
 * **Gymnast**: `gymnast.glb` (MakeHuman-based mesh, singlet, shorts, hair),
-  24 bones from `tumble_figure::skinMatrices`. Skin has wrapped diffuse with a
-  red subsurface tint; kit has a fabric sheen. Recorded at 240 Hz and drawn
+  24 bones from `tumble_figure::skinMatrices`. glTF textures are used when
+  present (baseColor sRGB, normal map +Y, ORM with R=AO G=roughness, alphaMode
+  MASK for the hairline, doubleSided kit); missing textures fall back to the
+  material factors. Skin has wrapped diffuse with a red subsurface tint whose
+  strength follows the body texture's alpha (thinness), plus light through
+  ears and fingers from behind; kit has a fabric sheen.
+  `TUMBLE_FIGURE_GLB=path` loads another figure (e.g. `figure/out_next`).
+* **Run-up and hurdle** (`leadin.cpp`, visual only): a planned sprint gait.
+  Footfalls are planned back from the hurdle and the round-off lunge and the
+  legs are solved by two-link IK, so stance feet stay planted and never sink.
+  Explosive start, forward lean, knee drive, arm drive from the shoulder;
+  long low hurdle with the arms swinging from behind to overhead.
+* **Standing**: before and after a pass the athlete breathes (deeper after
+  the pass), the head drifts, and after the salute the arms come down to the
+  sides. Upper body only; feet stay put. `TUMBLE_NO_LIFE=1` turns it off.
+* **Cameras**: height follows slowly so views don't nod on landings; the
+  judges view is a fixed tripod with a slow zoom. Recorded at 240 Hz and drawn
   with slerped segment rotations, so playback at any speed is smooth.
 * **Skinning**: dual-quaternion (DQS). Each bone's dual quaternion is
   flipped on the CPU to agree with its parent along the helper chain (thorax ->
