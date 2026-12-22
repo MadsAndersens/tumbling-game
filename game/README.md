@@ -149,6 +149,14 @@ down instead of jumping.
 * **Cameras**: height follows slowly so views don't nod on landings; the
   judges view is a fixed tripod with a slow zoom. Recorded at 240 Hz and drawn
   with slerped segment rotations, so playback at any speed is smooth.
+* **Shoulder correction** (`src/shoulder_fix.cpp`): if `shoulder_correction.bin` lies next to
+  the glb, the skin and singlet round each shoulder get offsets that depend on the arm's
+  rotation, so the armpit doesn't fold into a shelf with the arms overhead. The shape comes
+  from Blender (relaxed skin over about 150 arm poses). The file belongs to one glb and must be made
+  again when the figure's mesh or weights change; another vertex count is refused, and the
+  game then runs without it. The blend side of the shoulder helper is judged from an arm held
+  forward, so the skin no longer jumps when the arm passes vertical.
+  Try it: `TUMBLE_FIGURE_GLB=../figure/out_next/gymnast.glb ./build/tumbling_game`.
 * **Skinning**: dual-quaternion (DQS). Each bone's dual quaternion is
   flipped on the CPU to agree with its parent along the helper chain (thorax ->
   shoulder helper -> upper arm -> elbow helper -> forearm, likewise for the
