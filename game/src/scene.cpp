@@ -968,11 +968,14 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setV3(p, "uKeyDir", keyDir);
     {
         static const char* kf = std::getenv("TUMBLE_KEYFIG");   // test: figure key light scale
-        const float k = p == skinProg_ ? (kf ? float(std::atof(kf)) : 0.7f) : 1.f;
+        const float k = p == skinProg_ ? (kf ? float(std::atof(kf)) : 0.95f) : 1.f;
         setV3(p, "uKeyCol", V3{3.4f * k, 3.25f * k, 3.0f * k});
     }
     setV3(p, "uFillDir", normalize(V3{-0.3f, 1.0f, 0.3f}));
-    setV3(p, "uFillCol", V3{0.55f, 0.57f, 0.62f});
+    {
+        const float f = p == skinProg_ ? 0.6f : 1.f;   // less fill on the figure: more form (figure thread's light proposal)
+        setV3(p, "uFillCol", V3{0.55f * f, 0.57f * f, 0.62f * f});
+    }
     setV3(p, "uRimDir", normalize(V3{0.2f, -1.0f, 0.6f}));
     setV3(p, "uRimCol", V3{1.7f, 1.75f, 1.9f});
     setV3(p, "uSkyCol", V3{0.34f, 0.35f, 0.38f});
