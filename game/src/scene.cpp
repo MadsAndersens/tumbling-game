@@ -8,7 +8,7 @@ using namespace gfx;
 
 namespace {
 
-enum Material { MatPlain = 0, MatTrack = 1, MatLanding = 2, MatFloor = 3, MatWall = 4, MatEmissive = 5, MatSafety = 6, MatSkirt = 7, MatLED = 8, MatCrowd = 9 };
+enum Material { MatPlain = 0, MatTrack = 1, MatLanding = 2, MatFloor = 3, MatWall = 4, MatEmissive = 5, MatSafety = 6, MatSkirt = 7, MatLED = 8, MatCrowd = 9, MatCurtain = 10 };
 
 // ---------------------------------------------------------------- shaders
 const char* kCommon = R"GLSL(
@@ -245,19 +245,33 @@ void main() {
         float streak = 0.75 + 0.25 * sin(q.x * 2.3 + band * 9.0);
         emit = c1 * streak * 0.9;
         albedo = vec3(0.0);
-    } else if (uMaterial == 9) {                  // stands: dim crowd in the dark
-        vec2 cell = floor(vec2(vUV.x / 0.5, (vPos.z + 0.3) / 0.45));
-        float h = hash(cell);
-        vec3 shirt = 0.35 + 0.35 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67)));
-        float fx = abs(fract(vUV.x / 0.5) - 0.5);
+    } else if (uMaterial == 9) {                  // stands: dim, varied crowd in the dark
+        float row = floor((vPos.z + 0.3) / 0.45);
+        float sx = vUV.x / 0.52 + 0.5 * hash(vec2(row, 7.0));      // rows offset from each other
+        vec2 cell = vec2(floor(sx), row);
+        float h = hash(cell), h2 = hash(cell + 11.0), h3 = hash(cell + 23.0);
+        float occupied = step(0.22, h);                          // some empty seats
+        // muted clothing: mostly dark/neutral, some team colours
+        vec3 team = 0.30 + 0.30 * cos(6.2831 * (h2 + vec3(0.0, 0.33, 0.67)));
+        vec3 neutral = vec3(0.10 + 0.35 * h3);
+        vec3 shirt = mix(neutral, team, step(0.55, h2));
+        float jx = (h3 - 0.5) * 0.18, wid = 0.24 + 0.10 * h2, ht = 0.62 + 0.18 * h;   // size and lean vary
+        float fx = abs(fract(sx) - 0.5 - jx);
         float fz = fract((vPos.z + 0.3) / 0.45);
-        float body = step(0.3, h) * smoothstep(0.36, 0.28, fx) * step(0.1, fz) * step(fz, 0.75);
-        float head = step(0.3, h) * smoothstep(0.14, 0.10, length(vec2(fx, (fz - 0.86) * 0.9)));
-        vec3 skin = 1.1 * vec3(0.35, 0.22, 0.16) * (0.6 + 0.6 * hash(cell + 3.0));
+        float body = occupied * smoothstep(wid + 0.04, wid - 0.03, fx) * step(0.08, fz) * step(fz, ht);
+        float hy = ht + 0.11;
+        float head = occupied * smoothstep(0.13, 0.09, length(vec2(fx * 1.1, (fz - hy) * 0.95)));
+        vec3 skin = vec3(0.40, 0.26, 0.19) * (0.45 + 0.75 * hash(cell + 3.0));
+        vec3 hair = vec3(0.05 + 0.25 * step(0.8, h3) * h2);
+        float hairCap = head * step(hy + 0.02 + 0.03 * h, fz);
         float vertical = 1.0 - step(0.5, N.z);
-        albedo = mix(albedo, mix(vec3(0.45), shirt, 0.6) * 0.5, body * vertical);
-        albedo = mix(albedo, skin, head * vertical);
+        albedo = mix(albedo * 0.6, shirt * 0.55, body * vertical);
+        albedo = mix(albedo, mix(skin, hair, hairCap), head * vertical);
         rough = 0.9;
+    } else if (uMaterial == 10) {                 // black stage curtain: soft vertical folds
+        float f = sin(vUV.x * 9.0 + 1.7 * sin(vUV.x * 1.3)) * 0.5 + 0.5;
+        albedo = vec3(0.010, 0.010, 0.012) * (0.5 + 0.9 * f);
+        rough = 0.95;
     } else if (uMaterial == 7) {                  // track side skirt (fabric)
         albedo *= 0.85 + 0.2 * fbm(vec2(vUV.x * 40.0, vUV.y * 3.0));
         rough = 1.0; sheen = 0.3;
@@ -662,6 +676,142 @@ void Renderer::buildEnvironment() {
         w.quad({hallX0, -hallY, zt}, {hallX0, hallY, zt}, {hallX1, hallY, zt}, {hallX1, -hallY, zt}, srgb(0.12f, 0.12f, 0.14f));
         env_.push_back({w.build(), MatWall, 0.9f});
     }
+    // Back of the hall behind the run-up: black stage curtain with a wide
+    // generic wave banner across its foot (no text or logos).
+    {
+        MeshBuilder c;
+        const float xc = x0 - 5.0f;
+        c.quad({xc, hallY, floorZ}, {xc, -hallY, floorZ}, {xc, -hallY, floorZ + 11}, {xc, hallY, floorZ + 11}, srgb(0.03f, 0.03f, 0.03f));
+        for (auto& v : c.v) { v.uv[0] = v.p[1]; v.uv[1] = v.p[2]; }
+        env_.push_back({c.build(), MatCurtain, 0.95f});
+        MeshBuilder w;   // banner: a gently curved strip in front of the curtain
+        const int n = 40;
+        for (int i = 0; i < n; ++i) {
+            const float ya = -14.f + 28.f * i / n, yb = -14.f + 28.f * (i + 1) / n;
+            auto top = [&](float y) { return floorZ + 2.2f + 0.9f * std::sin(y * 0.22f + 0.6f) + 0.5f * std::sin(y * 0.5f); };
+            w.quad({xc + 0.3f, yb, floorZ + 0.6f}, {xc + 0.3f, ya, floorZ + 0.6f}, {xc + 0.3f, ya, top(ya)}, {xc + 0.3f, yb, top(yb)}, srgb(1, 1, 1));
+        }
+        for (auto& v : w.v) { v.uv[0] = -v.p[1] * 1.6f; v.uv[1] = (v.p[2] - floorZ - 0.6f) * 0.5f; }
+        env_.push_back({w.build(), MatLED, 1.0f});
+    }
+    // Trampolines along both sides (blue frame pads, black bed, legs), the
+    // way the Worlds hall shares the floor with the trampoline event.
+    {
+        MeshBuilder b, bed;
+        const V3 blue = srgb(0.10f, 0.28f, 0.70f), steel = srgb(0.55f, 0.56f, 0.60f), black = srgb(0.03f, 0.03f, 0.035f);
+        auto tramp = [&](float cx, float cy) {
+            const float hx = 2.6f, hy = 1.5f, z = floorZ + 1.15f, pad = 0.38f;
+            b.box({cx - hx, cy - hy, z - 0.08f}, {cx + hx, cy - hy + pad, z}, blue);
+            b.box({cx - hx, cy + hy - pad, z - 0.08f}, {cx + hx, cy + hy, z}, blue);
+            b.box({cx - hx, cy - hy + pad, z - 0.08f}, {cx - hx + pad, cy + hy - pad, z}, blue);
+            b.box({cx + hx - pad, cy - hy + pad, z - 0.08f}, {cx + hx, cy + hy - pad, z}, blue);
+            bed.box({cx - hx + pad, cy - hy + pad, z - 0.06f}, {cx + hx - pad, cy + hy - pad, z - 0.04f}, black);
+            for (float sx : {-1.f, 1.f}) for (float sy : {-1.f, 1.f})
+                b.box({cx + sx * (hx - 0.3f) - 0.04f, cy + sy * (hy - 0.15f) - 0.04f, floorZ}, {cx + sx * (hx - 0.3f) + 0.04f, cy + sy * (hy - 0.15f) + 0.04f, z - 0.08f}, steel);
+            // end decks (blue safety platforms)
+            b.box({cx - hx - 2.0f, cy - 1.0f, floorZ}, {cx - hx - 0.05f, cy + 1.0f, z - 0.1f}, blue);
+            b.box({cx - hx - 2.0f, cy - 1.0f - 1.0f, floorZ}, {cx + hx + 1.0f, cy - 1.6f, floorZ + 0.2f}, srgb(0.16f, 0.36f, 0.78f));
+        };
+        for (float cx : {x0 + 3.5f, x0 + 11.f, x1 - 3.0f}) tramp(cx, 7.0f);
+        for (float cx : {x0 + 6.f, x1 + 1.0f}) tramp(cx, -6.4f);
+        env_.push_back({b.build(), MatPlain, 0.6f});
+        env_.push_back({bed.build(), MatPlain, 0.85f});
+    }
+    // Floor prints beside the track: "TUMBLING" in grey block letters on
+    // the safety mats, reading along the run (5x7 dot font).
+    {
+        static const char* glyph[8][7] = {
+            {"11111", "00100", "00100", "00100", "00100", "00100", "00100"},   // T
+            {"10001", "10001", "10001", "10001", "10001", "10001", "01110"},   // U
+            {"10001", "11011", "10101", "10101", "10001", "10001", "10001"},   // M
+            {"11110", "10001", "10001", "11110", "10001", "10001", "11110"},   // B
+            {"10000", "10000", "10000", "10000", "10000", "10000", "11111"},   // L
+            {"01110", "00100", "00100", "00100", "00100", "00100", "01110"},   // I
+            {"10001", "11001", "10101", "10011", "10001", "10001", "10001"},   // N
+            {"01110", "10001", "10000", "10111", "10001", "10001", "01110"},   // G
+        };
+        const int word[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+        MeshBuilder b;
+        const V3 ink = srgb(0.30f, 0.30f, 0.33f);
+        const float px = 0.16f, z = floorZ + 0.052f;
+        for (float side : {-1.f, 1.f}) {
+            const float yc = side * 2.0f;
+            // letters run along +x; their "up" points away from the track
+            float xs = x1 - 12.0f;
+            for (int li = 0; li < 8; ++li, xs += 6 * px) {
+                const auto& g = glyph[word[li]];
+                for (int r = 0; r < 7; ++r) for (int c = 0; c < 5; ++c) {
+                    if (g[r][c] != '1') continue;
+                    const float xa = xs + c * px, ya = yc + side * (3.5f - r) * px;
+                    const float yb = ya - side * px;
+                    const float ylo = std::min(ya, yb), yhi = std::max(ya, yb);
+                    b.quad({xa, ylo, z}, {xa + px, ylo, z}, {xa + px, yhi, z}, {xa, yhi, z}, ink);
+                }
+            }
+        }
+        env_.push_back({b.build(), MatPlain, 0.9f});
+    }
+    // People round the floor: officials, coaches and camera crew, as simple
+    // standing figures (legs, torso, head); judges seated at a table beside
+    // the landing mat; broadcast cameras on tripods.
+    {
+        MeshBuilder b;
+        unsigned seed = 12345u;
+        auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return float((seed >> 8) & 0xffff) / 65535.f; };
+        auto person = [&](float x, float y, V3 top, V3 legs, float h, bool seated) {
+            const float s = h / 1.78f, w = 0.20f * s, d = 0.12f * s;
+            const V3 skin = srgb(0.55f + 0.25f * rnd(), 0.38f + 0.15f * rnd(), 0.28f + 0.12f * rnd());
+            const float hip = seated ? floorZ + 0.48f : floorZ + 0.90f * s;
+            if (seated) b.box({x - w, y - d, floorZ}, {x + w, y + d, floorZ + 0.46f}, legs);
+            else {
+                b.box({x - w, y - d, floorZ}, {x - 0.02f, y + d, hip}, legs);
+                b.box({x + 0.02f, y - d, floorZ}, {x + w, y + d, hip}, legs);
+            }
+            const float sh = hip + 0.58f * s;
+            b.box({x - w - 0.03f, y - d - 0.02f, hip}, {x + w + 0.03f, y + d + 0.02f, sh}, top);
+            b.box({x - 0.07f * s, y - 0.08f * s, sh + 0.02f}, {x + 0.07f * s, y + 0.08f * s, sh + 0.24f * s}, skin);
+            b.box({x - 0.075f * s, y - 0.085f * s, sh + 0.20f * s}, {x + 0.075f * s, y + 0.085f * s, sh + 0.26f * s}, srgb(0.05f + 0.3f * rnd(), 0.04f, 0.03f));
+        };
+        const V3 navy = srgb(0.08f, 0.10f, 0.22f), dark = srgb(0.06f, 0.06f, 0.07f), royal = srgb(0.10f, 0.25f, 0.65f);
+        // officials and coaches in a loose group near the start of the run-up
+        for (int i = 0; i < 14; ++i) {
+            const float x = x0 - 2.5f + 0.55f * i + 0.3f * rnd(), y = 3.6f + 1.4f * rnd();
+            const float pick = rnd();
+            const V3 top = pick < 0.3f ? royal : pick < 0.55f ? navy : pick < 0.75f ? srgb(0.85f, 0.85f, 0.85f) : srgb(0.2f + 0.6f * rnd(), 0.15f + 0.3f * rnd(), 0.1f + 0.3f * rnd());
+            person(x, y, top, dark, 1.65f + 0.2f * rnd(), false);
+        }
+        // a few along the far side and beside the mat
+        for (int i = 0; i < 4; ++i) person(x0 + 6.f + 7.0f * i + rnd(), -6.9f + 0.2f * rnd(), i % 2 ? navy : royal, dark, 1.7f + 0.15f * rnd(), false);   // in front of the boards
+        // judges' table beside the landing mat (blue skirted), five judges
+        {
+            const float tx0 = x1 - 3.0f, tx1 = x1 + 3.0f, ty = 5.2f;
+            b.box({tx0, ty - 0.4f, floorZ}, {tx1, ty + 0.4f, floorZ + 0.75f}, srgb(0.08f, 0.20f, 0.55f));
+            b.box({tx0 - 0.05f, ty - 0.45f, floorZ + 0.75f}, {tx1 + 0.05f, ty + 0.45f, floorZ + 0.79f}, srgb(0.9f, 0.9f, 0.92f));
+            for (int j = 0; j < 5; ++j) {
+                const float x = tx0 + 0.6f + j * 1.2f;
+                person(x, ty + 0.85f, j == 2 ? royal : navy, dark, 1.75f, true);
+                b.box({x - 0.18f, ty - 0.25f, floorZ + 0.79f}, {x + 0.18f, ty + 0.05f, floorZ + 0.80f}, srgb(0.15f, 0.15f, 0.17f));   // tablet
+            }
+        }
+        // broadcast cameras on tripods
+        auto tripod = [&](float x, float y, float h, float yaw) {
+            const V3 m = srgb(0.08f, 0.08f, 0.09f);
+            for (int k = 0; k < 3; ++k) {
+                const float a = yaw + 2.094f * k, fx = x + 0.45f * std::cos(a), fy = y + 0.45f * std::sin(a);
+                const float nx = -std::sin(a) * 0.02f, ny = std::cos(a) * 0.02f;
+                b.quad({fx - nx, fy - ny, floorZ}, {fx + nx, fy + ny, floorZ}, {x + nx, y + ny, floorZ + h}, {x - nx, y - ny, floorZ + h}, m);
+                b.quad({fx + nx, fy + ny, floorZ}, {fx - nx, fy - ny, floorZ}, {x - nx, y - ny, floorZ + h}, {x + nx, y + ny, floorZ + h}, m);
+            }
+            b.box({x - 0.22f, y - 0.12f, floorZ + h}, {x + 0.22f, y + 0.12f, floorZ + h + 0.26f}, srgb(0.05f, 0.05f, 0.06f));
+            b.box({x - 0.32f, y - 0.07f, floorZ + h + 0.06f}, {x - 0.22f, y + 0.07f, floorZ + h + 0.2f}, srgb(0.02f, 0.02f, 0.02f));
+        };
+        tripod(xm + 2.6f, 2.6f, 1.3f, 0.3f);
+        tripod(xm + 2.6f, -2.8f, 1.3f, -0.4f);
+        tripod(x1 - 6.0f, 4.0f, 1.4f, 1.0f);
+        tripod(x0 + 1.0f, 2.6f, 1.2f, 2.0f);
+        person(xm + 3.2f, 2.9f, dark, dark, 1.8f, false);   // camera operator
+        env_.push_back({b.build(), MatPlain, 0.8f});
+    }
     // Lighting rig: rows of fixtures high above the floor (emissive).
     {
         MeshBuilder b;
@@ -832,7 +982,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         setI(litProg_, "uMaterial", p.material);
         setF(litProg_, "uRough", p.roughness);
         setI(litProg_, "uDeform", p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
-        if (p.material == MatWall || p.material == MatEmissive || p.material == MatLED) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
+        if (p.material == MatWall || p.material == MatEmissive || p.material == MatLED || p.material == MatCurtain || p.material == MatPlain) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
         p.mesh.draw();
     }
 
