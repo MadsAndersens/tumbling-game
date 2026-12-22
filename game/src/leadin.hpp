@@ -16,4 +16,4 @@ struct RunUpStart {
 
 RunUpStart runUpStartFrom(const tumble::Simulator& sim);
 // Samples for t in [-duration, 0), 240 Hz, to put in front of the timeline.
-std::vector<Sample> makeRunUp(const RunUpStart& st, double duration = 3.6);
+std::vector<Sample> makeRunUp(const RunUpStart& st, double duration = 4.35);

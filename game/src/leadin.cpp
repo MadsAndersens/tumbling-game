@@ -218,7 +218,8 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
     static Body body;
     const double dt = 1.0 / 240;
     const double tHurdle = -0.62, tLunge = -0.40, tReach = -0.25, tRelease = -0.21;
-    const double tRun = -D + 0.5;            // standing before this
+    const double tSet = -D;                  // pre-run routine: shake-out, arms up, rock forward
+    const double tRun = -D + 1.25;           // first step
     const double vmax = std::max(3.0, st.v0.x);   // speed into the round-off (engine)
     const double vpk = 1.2 * vmax;           // sprint peak; the hurdle and lunge bleed it off
     const double zStand = 0.894;             // pelvis height standing (standingPose)
@@ -375,7 +376,27 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                 // drive phase lean: strong while accelerating, ~10 deg at speed
                 pitch = (0.18 + 0.25 * std::clamp(1 - v / vpk, 0.0, 1.0) * smooth(tRun, tRun + 0.3, t)) * w;
                 r[Neck] = {-0.5 * pitch, 0, -0.05 * std::cos(psi) * std::min(1.0, v / 3)};
-                rp.pose = lerpPose(p, r, w);
+                // Before the first step: shake the hands loose with a little
+                // bounce, snap the arms up overhead, then drop them down and
+                // back as the body rocks forward into the first step.
+                Pose pre = p;
+                double prePitch = 0, preZ = 0;
+                if (t < tRun + 0.1) {
+                    const double u = (t - tSet) / (tRun - tSet);
+                    const double shake = 1 - smooth(0.30, 0.40, u);
+                    const double up = smooth(0.34, 0.52, u) * (1 - smooth(0.66, 0.86, u));
+                    const double back = smooth(0.70, 0.90, u);
+                    const double fl = std::sin(2 * kPi * 7.5 * (t - tSet));
+                    for (int sh : {ShoulderL, ShoulderR}) pre[sh] = {2.85 * up - 0.75 * back + 0.06 * shake * fl, 0.12 + 0.08 * shake * std::fabs(fl), 0};
+                    for (int el : {ElbowL, ElbowR}) pre[el] = {0.35 * shake + 0.15 * up + 0.5 * back, 0, 0};
+                    pre[WristL] = {0.55 * shake * fl, 0, 0};
+                    pre[WristR] = {-0.55 * shake * fl, 0, 0};
+                    pre[Lumbar] = {-0.08 * up + 0.05 * back, 0, 0};
+                    pre[Neck] = {-0.05 * up, 0, 0.04 * shake * std::sin(2 * kPi * 1.5 * (t - tSet))};
+                    prePitch = 0.22 * back;
+                    preZ = -0.025 * shake * std::fabs(std::sin(2 * kPi * 3.75 * (t - tSet))) + 0.012 * up - 0.03 * back;
+                }
+                rp.pose = lerpPose(pre, r, w);
                 // blend into the hurdle over its last 0.08 s
                 const double b = smooth(tHurdle - 0.16, tHurdle, t);
                 if (b > 0) rp.pose = lerpPose(rp.pose, hurdlePose(0), b);
@@ -386,7 +407,8 @@ std::vector<Sample> makeRunUp(const RunUpStart& st, double D) {
                     const double tm = 0.5 * (s.t0 + s.t1), T = 1.0 / fsAt(v);
                     if (std::fabs(t - tm) <= 0.5 * T) bob = -A * std::cos(2 * kPi * (t - tm) / T);
                 }
-                z = zStand - (0.03 + 0.012 * v) * smooth(tRun, tRun + 0.6, t) + bob;
+                z = zStand - (0.03 + 0.012 * v) * smooth(tRun, tRun + 0.6, t) + bob + preZ * (1 - w);
+                pitch += prePitch * (1 - w);
             } else if (t < tLunge) {
                 const double u = (t - tHurdle) / (tLunge - tHurdle);
                 rp.pose = hurdlePose(u);
