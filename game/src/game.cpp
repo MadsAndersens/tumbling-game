@@ -226,15 +226,17 @@ std::string classify(const SkillReport& r, bool tucked, bool piked) {
     std::string name;
     if (nS <= 0) name = "Short rotation";
     else if (nS == 1) {
-        if (halfTw >= 4) name = std::string("Double full");
-        else if (halfTw >= 2) name = std::string("Full twist");
+        if (halfTw >= 5) name = std::string("Two-and-a-half twist");
+        else if (halfTw == 4) name = std::string("Double full");
+        else if (halfTw == 3) name = std::string("One-and-a-half twist");
+        else if (halfTw == 2) name = std::string("Full twist");
         else if (halfTw == 1) name = std::string("Half twist");
         else name = std::string("Back ") + shape;
     } else if (nS == 2) {
         if (halfTw >= 2) name = std::string("Double back with twist");
         else name = std::string("Double back ") + shape;
     } else name = "Triple back";
-    if (halfTw >= 2 && (tucked || piked) && nS == 1) name = std::string("Full-twisting ") + shape;
+    if (halfTw == 2 && (tucked || piked) && nS == 1) name = std::string("Full-twisting ") + shape;
     return name;
 }
 
@@ -497,13 +499,14 @@ bool LiveRun::chooseNext(SkillId next) {
     // Punch: the timing grade predicted at the press (Perfect gives that
     // element's takeoff up to +3 %, Early -3 %; engine scales within physics).
     Params ov = isSaltoId(next) ? lentFlightParams(next, {}) : Params{};
+    std::string grade;
     static const bool noPunch = std::getenv("TUMBLE_NO_PUNCH") != nullptr;   // test switch
     if (idx >= 2 && !noPunch) {
         // predicted grade at the press: in contact (before takeoff) = on the
         // beat; airborne: by the ballistic time to the touchdown
         const double lead = predictedLead();
         const std::string g = sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
-        lastGrade_ = g; lastGradeAt_ = sim_.time();
+        lastGrade_ = g; lastGradeAt_ = sim_.time(); grade = g;
         // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
         // 0.2 - the real grade in both assist levels. A low q keeps the speed
         // but loses height: a long, low final skill.
@@ -515,7 +518,8 @@ bool LiveRun::chooseNext(SkillId next) {
     pass_.resize(idx);
     pass_.push_back(next);
     pressT_.resize(pass_.size(), -1.0);
-    if (!same) pressT_.back() = std::max(0.0, sim_.time());   // re-pressing the same element keeps its first timing
+    pressGrade_.resize(pass_.size());
+    if (!same) { pressT_.back() = std::max(0.0, sim_.time()); pressGrade_.back() = grade; }   // re-pressing the same element keeps its first timing
     return true;
 #else
     (void)next;
@@ -588,19 +592,19 @@ void LiveRun::apply(const KeyEvent& e) {
             } else downDownAt_ = -1;
             break;
         case Key::Shift:
+            // Hold to twist (engine c1978d8): the twist starts on Shift down
+            // (queued until the feet leave if pressed before takeoff) and the
+            // arms stay wrapped while it is held. Release sets the amount:
+            // Coach finishes on the nearest half turn, Elite unwraps now.
             if (e.down) {
                 twistHeld_ = true;
-                if (inFlight() && !opened_) { pc_.input(Input::Twist); everTwisted_ = true; }
+                if (playerElement(pc_.currentSkill()) && !opened_ && (!tookOff() || inFlight())) {
+                    pc_.input(Input::TwistHold); everTwisted_ = true;
+                }
             } else {
                 const bool was = twistHeld_;
                 twistHeld_ = false;
-                if (was && everTwisted_ && inFlight()) {
-                    // INTERIM unwrap (engine has no Input::Unwrap yet): same arm
-                    // action as the autopilot's unwrap - arms out sideways, elbows straight.
-                    for (int s : {ShoulderL, ShoulderR}) { m.moveDof(s, 1, 1.4, t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12); }
-                    for (int el : {ElbowL, ElbowR}) m.moveDof(el, 0, 0.0, t, 0.12);
-                    m.moveDof(Lumbar, 1, 0.0, t, 0.12);
-                }
+                if (was && everTwisted_ && inFlight()) { pc_.input(Input::TwistRelease); twistReleased_ = true; }
             }
             break;
         default: break;
@@ -660,7 +664,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             touchT_.resize(std::max<size_t>(touchT_.size(), cur + 1), -1.0);
             touchT_[cur] = sim_.time();
             wasTookOff_ = false;
-            opened_ = everTucked_ = everTwisted_ = false;
+            opened_ = everTucked_ = everTwisted_ = twistReleased_ = false;
             pc_.autopilot = true;
         }
         if (!wasTookOff_ && tookOff()) {
@@ -671,7 +675,22 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         if (!wasFlight && inFlight()) {
             // Shapes held through takeoff start as the feet leave the floor.
             if (tuckHeld_ && !opened_) { if (pikeHeld_) sim_.motor().moveTo(pikePose(), sim_.time(), 0.15); else pc_.input(Input::Tuck); everTucked_ = true; }
-            if (twistHeld_ && !opened_) { pc_.input(Input::Twist); everTwisted_ = true; }
+            if (twistHeld_ && !opened_ && !everTwisted_) { pc_.input(Input::TwistHold); everTwisted_ = true; }
+            // Shift let go before the feet left: the twist still starts, and is released at once (a half)
+            if (everTwisted_ && !twistHeld_ && !twistReleased_) { pc_.input(Input::TwistRelease); twistReleased_ = true; }
+        }
+        // A twist ending on an odd half turn (1/2, 1 1/2) lands facing
+        // forward: no backward element can follow, so that landing ends the
+        // pass. Decided once the amount is fixed (release, or the engine's own
+        // release ~0.2 s before the landing).
+        static const bool noEnd = std::getenv("TUMBLE_NO_TWIST_END") != nullptr;
+        if (!noEnd && free_ && everTwisted_ && inFlight() && (twistReleased_ || predictedLead() < 0.2)) {
+            const double tgt = pc_.twistTarget();
+            const bool odd = tgt > 0.25 && std::fabs(std::fmod(tgt, 1.0) - 0.5) < 0.1;
+            const int nx = cur + 1;
+            if (odd && int(pass_.size()) > nx && pass_[nx] != SkillId::Landing && pc_.setElement(nx, SkillId::Landing)) {
+                pass_.resize(nx); pass_.push_back(SkillId::Landing); pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
+            }
         }
         if (sim_.time() >= nextRecord_) record();
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count() > maxCpu) break;
@@ -716,7 +735,8 @@ PassOutcome LiveRun::outcome() const {
         if (free_ && i >= 2 && i < pressT_.size() && pressT_[i] >= 0 && i - 1 < touchT_.size() && touchT_[i - 1] >= 0) {
             const double td = touchT_[i - 1], to = reps[i - 1].tTakeoff;
             e.lead = td - pressT_[i];
-            e.timing = timingGrade(pressT_[i], td, to);
+            // the grade the punch was sent with (so the result matches the jump)
+            e.timing = i < pressGrade_.size() && !pressGrade_[i].empty() ? pressGrade_[i] : timingGrade(pressT_[i], td, to);
             o.timingScore += e.timing == std::string("Perfect") ? 2 : e.timing == std::string("Good") ? 1 : 0;
         }
         o.elements.push_back(e);

@@ -185,7 +185,7 @@ private:
     bool go_ = true;             // the round-off has been asked for (free play: by Space in the run)
     bool extraSteps_ = false;
     double handX_ = 0;           // where the engine's x = 0 (the first hand) is in the hall
-    bool tuckHeld_ = false, pikeHeld_ = false, twistHeld_ = false, opened_ = false, everTucked_ = false, everTwisted_ = false;
+    bool tuckHeld_ = false, pikeHeld_ = false, twistHeld_ = false, opened_ = false, everTucked_ = false, everTwisted_ = false, twistReleased_ = false;
     double leftDownAt_ = -1, downDownAt_ = -1;
     bool wasTookOff_ = false;
     int curSeen_ = 0;
@@ -196,6 +196,7 @@ private:
     bool free_ = false;
     std::vector<double> pressT_;   // per element: sim time Space chose it (-1 = not the player)
     std::vector<double> touchT_;   // per element: touchdown that started it
+    std::vector<std::string> pressGrade_;   // per element: timing grade at the press (sent as the punch)
     std::string lastGrade_;
     double lastGradeAt_ = -1;
 };
