@@ -534,7 +534,6 @@ bool LiveRun::landsOnMat() const {
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there
-    if (pc_.currentSkill() == 0 && !tookOff() && isSaltoId(next)) next = SkillId::Whip;   // no salto straight out of the round-off yet (engine): whip
     const int cur = pc_.currentSkill();
     // On the floor (before the current element's takeoff) Space picks the
     // element after it; in its flight the engine refuses that (44f0b99), so
@@ -771,6 +770,8 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
                     pressGrade_[cur + 1] = "Missed";
                 }
             }
+            if (free_ && autoSeqAt_ < autoSeq_.size() && cur >= 1 && cur < int(pass_.size()) && pass_[cur] != SkillId::Landing)
+                chooseNext(autoSeq_[autoSeqAt_++]);
         }
         if (!wasTookOff_ && tookOff()) {
             wasTookOff_ = true;

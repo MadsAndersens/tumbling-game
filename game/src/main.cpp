@@ -37,6 +37,7 @@ struct Options {
     std::vector<SkillId> demo;
     bool live = false;
     std::string takeoff = "none";      // keys held at Space in --live capture
+    std::string seq;                   // --free test: elements chosen at each landing, e.g. "whip,whip,layout,whip,db"
     std::string script;                // "t:key:down,..." (t in sim seconds)
     int cam = 0;
     double slow = 1.0;                 // capture playback speed (0.5 = half speed)
@@ -631,6 +632,21 @@ int capture(App& app) {
         if (app.opt.free) {
             if (!freePlayAvailable()) { std::fprintf(stderr, "--free: this engine has no chooseNext yet\n"); return 1; }
             auto run = LiveRun::freePlay(chooseElement(k == "up", k == "down", kl, ks, saltos), !app.opt.elite);
+            if (!app.opt.seq.empty()) {
+                // names: whip, bhs, layout, tuck, full, dfull, db (and the engine's big skills when present)
+                static const std::map<std::string, SkillId> names = {
+                    {"whip", SkillId::Whip}, {"bhs", SkillId::BackHandspring}, {"layout", SkillId::BackLayout}, {"tuck", SkillId::BackTuck},
+                    {"full", SkillId::FullTwist}, {"dfull", SkillId::DoubleFull}, {"db", SkillId::DoubleBackTuck}};
+                std::vector<SkillId> seq;
+                std::istringstream ss(app.opt.seq);
+                for (std::string w; std::getline(ss, w, ',');) {
+                    if (!names.count(w)) { std::fprintf(stderr, "--seq: unknown element %s\n", w.c_str()); return 1; }
+                    seq.push_back(names.at(w));
+                }
+                run = LiveRun::freePlay(seq.front(), !app.opt.elite);
+                seq.erase(seq.begin());
+                run->setAutoSequence(seq);
+            }
             auto ev = parseScript(app.opt.script);
             std::sort(ev.begin(), ev.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
             // Space at a time before 0 asks for the round-off, as in the game; without one it starts at once
@@ -731,6 +747,7 @@ int main(int argc, char** argv) {
         else if (a == "--demo") o.demo = parsePass(next());
         else if (a == "--live") o.live = true;
         else if (a == "--takeoff") o.takeoff = next();
+        else if (a == "--seq") o.seq = next();
         else if (a == "--script") o.script = next();
         else if (a == "--cam") o.cam = std::stoi(next());
         else if (a == "--slow") o.slow = std::stod(next());

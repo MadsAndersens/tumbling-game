@@ -134,6 +134,9 @@ public:
     // element after the round-off). Without a press it starts by itself after
     // two extra steps.
     static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist);
+    // Test driver: choose these elements one by one, each at the touchdown
+    // before it (a Perfect press), after the element given to freePlay().
+    void setAutoSequence(std::vector<tumble::SkillId> seq) { autoSeq_ = std::move(seq); autoSeqAt_ = 0; }
     // Round-off without waiting for Space (scripted captures).
     void goAtOnce() { go_ = true; }
     bool roundOffAsked() const { return go_; }
@@ -207,6 +210,8 @@ private:
     bool free_ = false;
     std::vector<double> pressT_;   // per element: sim time Space chose it (-1 = not the player)
     std::vector<double> touchT_;   // per element: touchdown that started it
+    std::vector<tumble::SkillId> autoSeq_;
+    size_t autoSeqAt_ = 0;
     std::vector<char> autoFill_;   // per element: set by the game (no press in time), a press may replace it
     std::vector<std::string> pressGrade_;   // per element: timing grade at the press (sent as the punch)
     std::string lastGrade_;
