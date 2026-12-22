@@ -27,8 +27,7 @@ int main(int argc, char** argv) {
             std::string a = argv[++i]; auto e = a.find('=');
             auto c = Clip::load(a.substr(e + 1));
             const std::string k = a.substr(0, e); const auto u = k.find("__");
-            if (c && u != std::string::npos) PassController::setClip(skillFromName(k.substr(0, u)), skillFromName(k.substr(u + 2)), c);
-            else if (c) PassController::setClip(skillFromName(k), c);
+            if (c) PassController::setClip(k, c);
         }
         else if (!strcmp(argv[i], "--tech") && i + 1 < argc) {   // --tech round_off/key=val: technique override (guided as deployed)
             std::string a = argv[++i]; auto d = a.find('/'), e = a.find('=');

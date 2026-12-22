@@ -16,7 +16,15 @@
 
 namespace tumble {
 
-enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullTwist, DoubleFull, DoubleBackTuck, Landing };
+enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullTwist, DoubleFull, DoubleBackTuck, Landing,
+                     // big saltos played from clips; the engine runs them on
+                     // the double back's technique (baseSkill) with their own
+                     // clip, somersault count and twist
+                     DoubleLayout, FullFullLayout, FullFullTuck, TripleBackTuck, Miller };
+SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
+double skillSomersaults(SkillId id);  // 1, 2 or 3 (0 for links)
+double skillTwists(SkillId id);
+std::vector<SkillId> bigSkills();     // the clip-played big saltos
 const char* skillName(SkillId id);
 SkillId skillFromName(const std::string& n);
 std::vector<SkillId> allSkills();  // the 8 skills (not Landing)
@@ -116,8 +124,8 @@ public:
     // he is in.
     bool canChoose(int idx) const;
     static constexpr double kLateChoice = 0.045;
-    SkillId nextSkill() const { return cur_ + 1 < (int)pass_.size() ? pass_[cur_ + 1] : SkillId::Landing; }
-    const std::vector<SkillId>& pass() const { return pass_; }
+    SkillId nextSkill() const { return cur_ + 1 < (int)variant_.size() ? variant_[cur_ + 1] : SkillId::Landing; }
+    const std::vector<SkillId>& pass() const { return variant_; }
     bool autopilot = true;          // issue inputs automatically
     // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
     // variations of the contact technique in short look-ahead simulations and
@@ -150,6 +158,8 @@ public:
     static bool useDefaultClips;
     static void setClip(SkillId s, std::shared_ptr<Clip> c);
     static void setClip(SkillId prev, SkillId s, std::shared_ptr<Clip> c);   // for this transition only
+    // any clip key: "skill", "prev__skill", "skill__to__next", "prev__skill__to__next"
+    static void setClip(const std::string& key, std::shared_ptr<Clip> clip);
     // Tuning: override tuned techniques ("<prev>__<skill>" -> keys) for
     // passes run on this thread; guide references are re-recorded with them.
     static void setTechniqueOverrides(const std::map<std::string, Params>& o);
@@ -220,7 +230,10 @@ private:
     Simulator* sim_;
     JointLoadMonitor loads_;
     StrengthLimits strength_;
-    std::vector<SkillId> pass_;
+    std::vector<SkillId> pass_;      // technique of each element (baseSkill)
+    std::vector<SkillId> variant_;   // the element itself (clip, name, somersaults, twists)
+    SkillId real(int i) const { return i >= 0 && i < (int)variant_.size() ? variant_[i] : SkillId::Landing; }
+    std::shared_ptr<Clip> clipOf(int i) const;   // the clip element i is played from (between its neighbours), if any
     std::vector<Params> params_;
     std::vector<SkillReport> reports_;
     int cur_ = 0;
@@ -268,7 +281,7 @@ private:
     double flyT0_ = 0, flyT_ = 1, flyS0_ = 0;
     double flyShort_ = 0;          // turn (rad) that a badly timed takeoff misses
     bool flyToClip_ = false;       // it ends in the first pose of the next element's clip
-    struct LandTarget { Pose pose, rate; double pitch = 0, comZ = 0; };
+    struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
     bool landTarget(LandTarget& g) const;
     void planFlight(bool takeoff);
     void startContact(double since);
