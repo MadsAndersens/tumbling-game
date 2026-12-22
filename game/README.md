@@ -68,6 +68,17 @@ when the engine gets `PassController::chooseNext` (CMake checks for it,
 `TUMBLE_HAS_CHOOSE_NEXT`). Until then the pass is the fixed round-off,
 handspring, salto above.
 
+**Timing (free play, v1).** Space for each element is graded by how long
+before the touchdown that starts it was pressed: **Perfect** 0.12-0.28 s
+(calling the next skill as the feet come down), **Good** up to 0.5 s,
+**Early** before that, **Late** under 0.12 s (engine 41f6bcb falls then; the
+physics thread is asked to make a late choice safe). The grade shows next to
+each done element in the strip and in the result ("Timing N / M", 2 per
+Perfect, 1 per Good). Planned with the physics thread: the grade becomes
+override `punch` (1 / 0.5 / 0) so good timing gives a slightly stronger
+contact within physical limits, and a twist assist snaps the twist to the
+nearest half or full turn in Coach.
+
 | Key | |
 |---|---|
 | A | assist: **Coach** (default; the autopilot times the opening and the landing) / **Elite** (you time the opening) |

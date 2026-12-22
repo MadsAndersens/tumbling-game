@@ -428,6 +428,14 @@ double freePlayTrackEnd() {
     return (hx < 1e8 ? hx : sim.state().com.x) + kFreeTrackFromHands;
 }
 
+const char* timingGrade(double lead) {
+    if (lead < 0) return "";
+    if (lead < 0.12) return "Late";
+    if (lead <= 0.28) return "Perfect";
+    if (lead <= 0.50) return "Good";
+    return "Early";
+}
+
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     const int cur = pc_.currentSkill();
@@ -438,6 +446,8 @@ bool LiveRun::chooseNext(SkillId next) {
     if (!pc_.chooseNext(next, isSaltoId(next) ? lentFlightParams(next, {}) : Params{})) return false;
     pass_.resize(cur + 1);
     pass_.push_back(next);
+    pressT_.resize(pass_.size(), -1.0);
+    pressT_.back() = std::max(0.0, sim_.time());
     return true;
 #else
     (void)next;
@@ -550,6 +560,8 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
                 tuckedEl_[curSeen_] = everTucked_; pikedEl_[curSeen_] = pikeHeld_ && everTucked_;
             }
             curSeen_ = cur;
+            touchT_.resize(std::max<size_t>(touchT_.size(), cur + 1), -1.0);
+            touchT_[cur] = sim_.time();
             wasTookOff_ = false;
             opened_ = everTucked_ = everTwisted_ = false;
             pc_.autopilot = true;
@@ -601,6 +613,11 @@ PassOutcome LiveRun::outcome() const {
         e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), player && pk);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
+        if (free_ && i < pressT_.size() && i < touchT_.size() && pressT_[i] >= 0 && touchT_[i] >= 0 && i >= 2) {
+            e.lead = touchT_[i] - pressT_[i];
+            e.timing = timingGrade(e.lead);
+            o.timingScore += e.timing == std::string("Perfect") ? 2 : e.timing == std::string("Good") ? 1 : 0;
+        }
         o.elements.push_back(e);
     }
     if (free_ && o.finished) {

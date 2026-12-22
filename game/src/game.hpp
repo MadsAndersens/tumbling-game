@@ -46,6 +46,10 @@ struct ElementResult {
     double somersault = 0, twist = 0, peakCom = 0, flight = 0, vz = 0;
     double tTakeoff = 0;       // sim time the element left the floor
     bool landedOnFeet = true;
+    // Free play: how Space was timed for this element (seconds before the
+    // touchdown that started it; < 0 = not chosen by the player) and its grade.
+    double lead = -1;
+    std::string timing;        // "Perfect", "Good", "Early", or empty
 };
 
 struct PassOutcome {
@@ -53,7 +57,15 @@ struct PassOutcome {
     bool finished = false, crashed = false, stuck = false;
     std::string reason;
     std::string note;          // free play: short pass, landed off the mat
+    int timingScore = 0;       // free play: 2 per Perfect, 1 per Good
 };
+// Space timing in free play: the element is "punched" best when it is chosen
+// in the last part of the flight before its touchdown (rhythm, like calling
+// the next skill as the feet come down). Grades: Perfect 0.12-0.28 s before
+// touchdown, Good up to 0.50 s, Early before that, Late under 0.12 s (the
+// engine 41f6bcb then falls: reported to physics). The grade is passed to the
+// engine as override "punch" (1, 0.5, 0); see README for how it should act.
+const char* timingGrade(double lead);
 
 // A full autopilot pass simulated ahead of time: what a demo plays back, and
 // the technique the live run replays up to the player's element.
@@ -157,6 +169,8 @@ private:
     bool assist_ = true;
     bool planned_ = false;
     bool free_ = false;
+    std::vector<double> pressT_;   // per element: sim time Space chose it (-1 = not the player)
+    std::vector<double> touchT_;   // per element: touchdown that started it
 };
 
 // True when this build's engine can choose the next element at runtime.

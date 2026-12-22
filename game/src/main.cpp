@@ -346,10 +346,12 @@ struct App {
             const int slots = live->isFreePlay() ? LiveRun::kMaxElements : int(el.size());
             float x = 18 * s / 2 + 6, y = 18 * s / 2 + 6 + 40 * s;
             float sw = 0;
-            for (int i = 0; i < slots; ++i) sw = std::max(sw, hud.textWidth("8 " + (i < int(el.size()) ? pretty(el[i]) : std::string("-")), s * 0.9f));
+            for (int i = 0; i < slots; ++i) sw = std::max(sw, hud.textWidth("8 " + (i < int(el.size()) ? pretty(el[i]) : std::string("-")) + "  Perfect", s * 0.9f));
             hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+            const PassOutcome lo = live->isFreePlay() ? live->outcome() : PassOutcome{};
             for (int i = 0; i < slots; ++i) {
                 std::string nm = i < int(el.size()) ? pretty(el[i]) : "-";
+                if (i < int(lo.elements.size()) && !lo.elements[i].timing.empty()) nm += "  " + lo.elements[i].timing;
                 float r = 0.5f, g = 0.5f, b = 0.55f;
                 if (i < int(el.size())) {
                     if (i < cur) { r = g = b = 0.95f; }
@@ -367,12 +369,17 @@ struct App {
             std::vector<std::string> lines;
             for (const auto& e : lastOutcome.elements) {
                 char b[200];
-                std::snprintf(b, sizeof b, "%-22s %.2f som  %.2f tw  peak COM %.2f m", e.name.c_str(), e.somersault, std::fabs(e.twist), e.peakCom);
+                std::snprintf(b, sizeof b, "%-22s %.2f som  %.2f tw  peak COM %.2f m  %s", e.name.c_str(), e.somersault, std::fabs(e.twist), e.peakCom, e.timing.c_str());
                 lines.push_back(b);
             }
             std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : "Landed (step)");
             lines.push_back(verdict);
             if (!lastOutcome.note.empty()) lines.push_back(lastOutcome.note);
+            {
+                int graded = 0;
+                for (const auto& e : lastOutcome.elements) graded += !e.timing.empty();
+                if (graded) lines.push_back("Timing " + std::to_string(lastOutcome.timingScore) + " / " + std::to_string(2 * graded));
+            }
             float wmax = 0;
             for (auto& l : lines) wmax = std::max(wmax, hud.textWidth(l, s));
             const float ph = (lines.size() * 12 + 10) * s;
@@ -471,7 +478,7 @@ int capture(App& app) {
         }
     }
     std::printf("%s: %s\n", label.c_str(), out.crashed ? ("FALL: " + out.reason).c_str() : (out.stuck ? "stuck" : "landed"));
-    for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f takeoff %.3f flight %.2f vz %.2f\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.tTakeoff, e.flight, e.vz);
+    for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f takeoff %.3f flight %.2f vz %.2f %s\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.tTakeoff, e.flight, e.vz, e.timing.c_str());
     if (app.opt.fps <= 0) return out.crashed ? 2 : 0;   // simulate only
     app.lastTimeline = tl; app.lastOutcome = out; app.lastLabel = label;
     app.state = State::DemoPlay;
