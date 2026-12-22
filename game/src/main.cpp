@@ -57,19 +57,7 @@ const char* kDemoKeys[] = {"round_off back_handspring back_layout", "round_off b
                            "round_off back_handspring full_twist", "round_off back_handspring double_back_tuck",
                            "round_off back_handspring double_full", "back_handspring back_layout", "back_tuck", "double_back_tuck"};
 
-std::string pretty(SkillId id) {
-    switch (id) {
-        case SkillId::RoundOff: return "Round-off";
-        case SkillId::BackHandspring: return "Back handspring";
-        case SkillId::Whip: return "Whip";
-        case SkillId::BackTuck: return "Back tuck";
-        case SkillId::BackLayout: return "Back layout";
-        case SkillId::FullTwist: return "Full twist";
-        case SkillId::DoubleFull: return "Double full";
-        case SkillId::DoubleBackTuck: return "Double back tuck";
-        default: return "Landing";
-    }
-}
+std::string pretty(SkillId id) { return displayName(id); }
 
 std::vector<SkillId> parsePass(const std::string& s) {
     std::vector<SkillId> v;
@@ -357,18 +345,7 @@ struct App {
     // what the salto keys give in this build (big skills switch on as the engine gets them)
     static const std::string& saltoHelp() {
         static const std::string h = [] {
-            std::string t = "Salto with Space: nothing = straight, Left = tuck, Shift = twisting, hold 2 (or Ctrl) = double";
-#ifndef TUMBLE_HAS_DOUBLE_LAYOUT
-            t += " (tucked for now)";
-#endif
-#ifdef TUMBLE_HAS_TRIPLE
-            t += ", 3 = triple";
-#else
-            t += ", 3 = triple (not yet: gives the double)";
-#endif
-#ifndef TUMBLE_HAS_MILLER
-            t += ".  2+Shift = double full twist (one salto) until the Miller exists";
-#endif
+            std::string t = "Salto with Space: nothing = straight, Left = tuck, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller";
             return t;
         }();
         return h;
@@ -637,7 +614,9 @@ int capture(App& app) {
                 // names: whip, bhs, layout, tuck, full, dfull, db (and the engine's big skills when present)
                 static const std::map<std::string, SkillId> names = {
                     {"whip", SkillId::Whip}, {"bhs", SkillId::BackHandspring}, {"layout", SkillId::BackLayout}, {"tuck", SkillId::BackTuck},
-                    {"full", SkillId::FullTwist}, {"dfull", SkillId::DoubleFull}, {"db", SkillId::DoubleBackTuck}};
+                    {"full", SkillId::FullTwist}, {"dfull", SkillId::DoubleFull}, {"db", SkillId::DoubleBackTuck},
+                    {"dlayout", SkillId::DoubleLayout}, {"ffl", SkillId::FullFullLayout}, {"fft", SkillId::FullFullTuck},
+                    {"triple", SkillId::TripleBackTuck}, {"miller", SkillId::Miller}};
                 std::vector<SkillId> seq;
                 std::istringstream ss(app.opt.seq);
                 for (std::string w; std::getline(ss, w, ',');) {

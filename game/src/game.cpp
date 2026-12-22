@@ -199,30 +199,10 @@ SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, int saltos) {
     // twisting salto (the amount is then set by holding Shift in the air).
     if (up) return SkillId::BackHandspring;
     if (down) return SkillId::Whip;
-    if (saltos >= 3) {
-#ifdef TUMBLE_HAS_TRIPLE
-        return SkillId::TripleBackTuck;
-#else
-        return SkillId::DoubleBackTuck;   // INTERIM until the engine has a triple
-#endif
-    }
+    if (saltos >= 3) return shift ? SkillId::Miller : SkillId::TripleBackTuck;   // 3+Shift: three twists
     if (saltos == 2) {
-        if (left) {
-#ifdef TUMBLE_HAS_FULL_FULL
-            if (shift) return SkillId::FullFull;
-#endif
-            return SkillId::DoubleBackTuck;
-        }
-#ifdef TUMBLE_HAS_MILLER
-        if (shift) return SkillId::Miller;
-#else
-        if (shift) return SkillId::DoubleFull;   // INTERIM: single salto, two twists, until the engine has the Miller
-#endif
-#ifdef TUMBLE_HAS_DOUBLE_LAYOUT
-        return SkillId::DoubleLayout;
-#else
-        return SkillId::DoubleBackTuck;   // INTERIM until the engine has a double layout
-#endif
+        if (left) return shift ? SkillId::FullFullTuck : SkillId::DoubleBackTuck;
+        return shift ? SkillId::FullFullLayout : SkillId::DoubleLayout;
     }
     if (left) return SkillId::BackTuck;
     if (shift) return SkillId::FullTwist;
@@ -280,7 +260,7 @@ namespace {
 // separates takeoff technique from flight shape).
 bool isSaltoId(SkillId id) {
     return id == SkillId::BackTuck || id == SkillId::BackLayout || id == SkillId::FullTwist ||
-           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck;
+           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck || int(id) > int(SkillId::Landing);   // + the big skills
 }
 Params lentFlightParams(SkillId takeoff, const Params& have) {
     Params p = defaultParams(takeoff);
@@ -302,14 +282,35 @@ std::vector<Params> liveParams(const std::vector<SkillId>& pass, const PassResul
 double entrySpeed(const std::vector<SkillId>& pass) {
     return pass[0] == SkillId::RoundOff ? kRoundOffRunSpeed : defaultParams(pass[0]).at("startSpeed");
 }
-bool isTuckSkill(SkillId id) { return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck; }
+bool isTuckSkill(SkillId id) {
+    return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck || id == SkillId::FullFullTuck || id == SkillId::TripleBackTuck;
+}
 }  // namespace
 
 std::string passLabel(const std::vector<SkillId>& pass) {
-    static const char* names[] = {"Round-off", "Back handspring", "Whip", "Back tuck", "Back layout", "Full twist", "Double full", "Double back tuck", "Landing"};
     std::string label;
-    for (size_t i = 0; i < pass.size(); ++i) label += (i ? " - " : "") + std::string(names[int(pass[i])]);
+    for (size_t i = 0; i < pass.size(); ++i) label += (i ? " - " : "") + displayName(pass[i]);
     return label;
+}
+
+std::string displayName(SkillId id) {
+    switch (id) {
+        case SkillId::RoundOff: return "Round-off";
+        case SkillId::BackHandspring: return "Back handspring";
+        case SkillId::Whip: return "Whip";
+        case SkillId::BackTuck: return "Back tuck";
+        case SkillId::BackLayout: return "Back layout";
+        case SkillId::FullTwist: return "Full twist";
+        case SkillId::DoubleFull: return "Double full";
+        case SkillId::DoubleBackTuck: return "Double back tuck";
+        case SkillId::Landing: return "Landing";
+        case SkillId::DoubleLayout: return "Double layout";
+        case SkillId::FullFullLayout: return "Full-full (straight)";
+        case SkillId::FullFullTuck: return "Full-full (tuck)";
+        case SkillId::TripleBackTuck: return "Triple back tuck";
+        case SkillId::Miller: return "Miller";
+    }
+    return "?";
 }
 
 Sample passStartSample(const std::vector<SkillId>& pass) {
@@ -370,6 +371,8 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
         ElementResult e;
         e.technique = skillName(r.id);
         e.name = classify(r, isTuckSkill(r.id), false);
+        // big skills are played from their clips: named by the element unless clearly short
+        if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
         o.elements.push_back(e);
@@ -564,7 +567,8 @@ bool LiveRun::chooseNext(SkillId next) {
     if (int(pass_.size()) > idx && pass_[idx] == next && !wasAuto) return true;
     // Punch: the timing grade predicted at the press (Perfect gives that
     // element's takeoff up to +3 %, Early -3 %; engine scales within physics).
-    Params ov = isSaltoId(next) ? lentFlightParams(next, {}) : Params{};
+    // the 5 classic saltos borrow flight parameters; the big skills run on their own clips
+    Params ov = isSaltoId(next) && int(next) < int(SkillId::Landing) ? lentFlightParams(next, {}) : Params{};
     std::string grade;
     static const bool noPunch = std::getenv("TUMBLE_NO_PUNCH") != nullptr;   // test switch
     if (idx >= 2 && !noPunch) {
@@ -599,7 +603,7 @@ bool LiveRun::chooseNext(SkillId next) {
 namespace {
 bool isSalto(SkillId id) {
     return id == SkillId::BackTuck || id == SkillId::BackLayout || id == SkillId::FullTwist ||
-           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck;
+           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck || int(id) > int(SkillId::Landing);   // + the big skills
 }
 }
 
@@ -853,6 +857,8 @@ PassOutcome LiveRun::outcome() const {
         const bool tk = cur ? everTucked_ : (i < tuckedEl_.size() && tuckedEl_[i]);
         const bool pk = cur ? (pikeHeld_ && everTucked_) : (i < pikedEl_.size() && pikedEl_[i]);
         e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), player && pk);
+        // big skills are played from their clips: named by the element unless clearly short
+        if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
         e.vx = r.vTakeoff.x;

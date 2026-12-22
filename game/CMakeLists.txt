@@ -42,7 +42,7 @@ check_cxx_source_compiles("#include \"tumble/skills.hpp\"
 void f(tumble::PassController& pc) { pc.chooseNext(tumble::SkillId::BackTuck); }" TUMBLE_HAS_CHOOSE_NEXT)
 check_cxx_source_compiles("#include \"tumble/skills.hpp\"
 void f(tumble::PassController& pc) { pc.twistSnap = true; (void)pc.twistTarget(); }" TUMBLE_HAS_TWIST_SNAP)
-foreach(sk DoubleLayout TripleBackTuck FullFull Miller)
+foreach(sk DoubleLayout TripleBackTuck FullFullTuck Miller)
   check_cxx_source_compiles("#include \"tumble/skills.hpp\"
 int f() { return int(tumble::SkillId::${sk}); }" TUMBLE_HAS_SKILL_${sk})
 endforeach()
@@ -56,7 +56,7 @@ endif()
 if(TUMBLE_HAS_SKILL_TripleBackTuck)
   target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_TRIPLE=1)
 endif()
-if(TUMBLE_HAS_SKILL_FullFull)
+if(TUMBLE_HAS_SKILL_FullFullTuck)
   target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_FULL_FULL=1)
 endif()
 if(TUMBLE_HAS_SKILL_Miller)

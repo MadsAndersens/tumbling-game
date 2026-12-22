@@ -223,6 +223,7 @@ bool freePlayAvailable();
 // The element picked by the keys held at Space in free play: Up = back
 // handspring, Down = whip, otherwise the salto from chooseTakeoff.
 tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos);
+std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
 // Free play: distance from the round-off's first hand to the landing mat. An
 // 8-element round-off, 6 whips, double back takes off for the last time 22-24.4 m
 // from the hands and lands 1-3 m into the mat (engine a0d0d45, presses up to
