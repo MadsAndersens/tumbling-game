@@ -12,6 +12,7 @@ int main(int argc, char** argv) {
     double speed = 6.5, dt = 4e-4;  // same step as the tuner
     bool adapt = true;
     std::vector<std::pair<int, std::pair<std::string, double>>> sets;
+    std::map<std::string, Params> tech;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) framesOut = argv[++i];
         else if (!strcmp(argv[i], "--speed") && i + 1 < argc) speed = atof(argv[++i]);
@@ -21,8 +22,13 @@ int main(int argc, char** argv) {
             std::string a = argv[++i]; auto d = a.find('.'), e = a.find('=');
             sets.push_back({std::stoi(a.substr(0, d)), {a.substr(d + 1, e - d - 1), std::stod(a.substr(e + 1))}});
         }
+        else if (!strcmp(argv[i], "--tech") && i + 1 < argc) {   // --tech round_off/key=val: technique override (guided as deployed)
+            std::string a = argv[++i]; auto d = a.find('/'), e = a.find('=');
+            tech[a.substr(0, d)][a.substr(d + 1, e - d - 1)] = std::stod(a.substr(e + 1));
+        }
         else pass.push_back(skillFromName(argv[i]));
     }
+    if (!tech.empty()) PassController::setTechniqueOverrides(tech);
     if (pass.empty()) pass = {SkillId::RoundOff, SkillId::BackHandspring, SkillId::BackLayout};
     Body body;
     Simulator sim(body);
