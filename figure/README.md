@@ -48,7 +48,7 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   makes both from a glb written by `make_figure.py`; see `tools/blender/README.md`.
   `make_all.sh` writes the plain figure to `out/gymnast_plain.glb` (not committed) and runs `build.sh` on
   it when `BLENDER_PYTHON` (default `python3`) has bpy. Without bpy it leaves the pair untouched and warns
-  if `out/shoulder_correction.src` (sha256 of the plain glb the pair came from) no longer matches.
+  if `out/shoulder_correction.src` (hash of what the pair is made from: `tools/blender/pair_inputs.py`) no longer matches.
 * **Toes** (2026-12-22): two visual-only bones (24 toe_l, 25 toe_r) at the ball of each foot,
   weighted from the avatar's Toe0 bones. The physics has one foot segment, so
   `bone_pose.hpp` bends them itself (`toeBend`): when the heel lifts with the ball of the foot
