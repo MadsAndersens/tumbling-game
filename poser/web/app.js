@@ -48,7 +48,7 @@ const BONES = [['hd', 'sh'], ['sh', 'hip'], ['hip', 'kn'], ['kn', 'an'], ['an', 
 for (const _ of BONES) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, 1, 8), stickMat); m.renderOrder = 5; stick.add(m); }
 
 // ---- state
-const st = { clip: 0, i: 0, playing: false, speed: .5, part: 'hips', handle: 'hips', edits: {}, notes: {}, undo: [], redo: [], cam: 'side', yaw: -Math.PI / 2, pitch: .06, dist: 5.4 };
+const st = { clip: 0, i: 0, playing: false, speed: .5, part: 'hips', handle: 'hips', edits: {}, notes: {}, kept: {}, undo: [], redo: [], cam: 'side', yaw: -Math.PI / 2, pitch: .06, dist: 5.4 };
 let chain = null;    // the whole pass while it plays: [{clip, frames, x, t0, t1}]
 let live = null;     // {i, D}: the pose being dragged, before it is stored
 let frames, time = 0;
@@ -56,9 +56,12 @@ const clip = () => clips[st.clip], edit = () => st.edits[clip().name] ??= emptyE
 const edited = e => !!e && Object.keys(e.keys).length + Object.keys(e.durations).length > 0;
 const twisty = () => TWISTY.includes(clip().name);
 
-function persist() { const s = { edits: st.edits, notes: st.notes, clip: st.clip }; try { localStorage.setItem(STORE, JSON.stringify(s)); } catch { } return s; }
+function persist() { const s = { edits: st.edits, notes: st.notes, clip: st.clip, kept: st.kept }; try { localStorage.setItem(STORE, JSON.stringify(s)); } catch { } return s; }
 function restore(s) {
-  if (!s) return;
+  if (!s?.edits) return;
+  Object.assign(st.kept, s.kept);
+  // an edit made on an older starting motion is set aside, never thrown away
+  for (const [n, e] of Object.entries(s.edits)) if (edited(e) && by(n)?.id !== e.base) st.kept[`${n}@${e.base}`] = e;
   for (const c of clips) { const e = s.edits?.[c.name]; if (e && e.base === c.id) st.edits[c.name] = { ...emptyEdit(c), keys: e.keys ?? {}, durations: e.durations ?? {} }; }
   Object.assign(st.notes, s.notes); if (clips[s.clip]) st.clip = s.clip;
 }
@@ -327,7 +330,7 @@ $('save').onclick = async () => {
   const c = clip(), at = new Date(), doc = { clip: c.name, base: c.id, note: $('note').value.trim(), savedAt: at.toISOString(), edit: structuredClone(edit()) };
   if (!db) { $('saved').textContent = 'Still connecting. Try again in a moment.'; return; }
   $('save').disabled = true; $('saved').textContent = 'Saving…';
-  try { await db.doc(`skills/${c.name}`).set(doc); await db.doc(`history/${c.name}-${at.getTime()}`).set(doc); $('saved').textContent = `${c.title} saved at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Tell Claude in the chat when you want it in the game.`; }
+  try { await db.doc(`history/${c.name}-${at.getTime()}`).set(doc); await db.doc(`skills/${c.name}`).set(doc); $('saved').textContent = `${c.title} saved at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Tell Claude in the chat when you want it in the game.`; }
   catch (e) { $('saved').textContent = `Not saved (${e?.message ?? e}). Copy the edit and paste it in the chat instead.`; $('copy').hidden = false; }
   $('save').disabled = false;
 };
@@ -343,8 +346,8 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 let saved = null; try { saved = JSON.parse(localStorage.getItem(STORE)); } catch { }
-const hot = globalThis.claude?.hot; hot?.snapshot?.(() => ({ edits: st.edits, notes: st.notes, clip: st.clip }));
+const hot = globalThis.claude?.hot; hot?.snapshot?.(() => ({ edits: st.edits, notes: st.notes, clip: st.clip, kept: st.kept }));
 restore(saved); if (hot?.data) restore(hot.data);
-if (!saved && !hot?.data) st.clip = clips.findIndex(c => c.name === 'whip');
+if (!saved?.edits && !hot?.data?.edits) st.clip = clips.findIndex(c => c.name === 'whip');
 cams(); speeds(); pick(st.clip); $('load').remove(); requestAnimationFrame(loop);
 globalThis.studio = { st, clips, go, render, screen, spot, get frames() { return frames; } };
