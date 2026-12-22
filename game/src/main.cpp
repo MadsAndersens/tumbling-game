@@ -277,7 +277,8 @@ struct App {
                 break;
             case GLFW_KEY_F12: saveShot("screenshot.png"); say("Saved screenshot.png"); break;
             default:
-                if (key >= GLFW_KEY_1 && key <= GLFW_KEY_8) startDemo(key - GLFW_KEY_1);
+                // F1-F8: demos (the number keys choose doubles and triples)
+                if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8) startDemo(key - GLFW_KEY_F1);
         }
     }
 
@@ -501,11 +502,11 @@ struct App {
         }
         if (showHelp) {
             const char* help[] = {
-                freePlayAvailable() ? "Space starts the run, Space again = round-off, then Space in each element picks the next (no Space = land). Up = handspring, Down = whip"
+                freePlayAvailable() ? "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land"
                                     : "Space starts the pass: run-up, round-off, back handspring, salto.",
-                "Hold with Space: nothing = layout, Left = tuck, Shift = full twist, Ctrl+Left = double back, Ctrl+Shift = double full",
-                "In flight: hold Left = tuck, Left+Down = pike, hold Shift = twist (release unwraps), Down = open.  A: assist Coach/Elite",
-                "1-8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   H: hide help   F12: screenshot"};
+                "Salto with Space: nothing = straight, Left = tuck, hold 2 = double, 3 = triple (Ctrl = 2), Shift = twisting.  For now a salto ends the pass",
+                "In the air: hold Shift = twist, let go = stop on the next turn (counter top right).  Hold Left = tuck, Down = open.  A: assist Coach/Elite",
+                "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   H: hide help   F12: screenshot"};
             float y = H - 4 * 11 * s - 12;
             float wmax = 0;
             for (auto* h : help) wmax = std::max(wmax, hud.textWidth(h, s * 0.9f));

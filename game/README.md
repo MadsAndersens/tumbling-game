@@ -94,7 +94,7 @@ nearest half or full turn in Coach.
 | Key | |
 |---|---|
 | A | assist: **Coach** (default; the autopilot times the opening and the landing) / **Elite** (you time the opening) |
-| 1-8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
+| F1-F8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
 | P | replay the last attempt at 0.35x |
 | T | slow motion 0.4x for live play |
 | C | camera: broadcast side, three-quarter, low, down the track, judges (end-on from behind the landing mat) |
