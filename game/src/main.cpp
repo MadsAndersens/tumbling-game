@@ -608,12 +608,20 @@ int capture(App& app) {
     const std::vector<CameraKey> camPath = app.opt.camFile.empty() ? std::vector<CameraKey>{} : loadCameraPath(app.opt.camFile);
     if (!camPath.empty() && camPath.front().c.eye.y < 0) app.renderer.keyDir.y *= -1;   // light on the camera's side
     const double step = app.opt.slow / app.opt.fps;
-    for (double t = t0; t <= t1 + 1e-9; t += step, ++n) {
-        Sample s = tl.at(t);
-        if (t > tl.t1() && !out.crashed)   // after the pass: same standing life as the Result screen
-            s = secondaryMotion(s, t - tl.t1(), std::exp(-(t - tl.t1()) / 6.0), true);
+    auto sampleAt = [&](double t) {
+        const Sample s = tl.at(t);
+        // after the pass: same standing life as the Result screen
+        return t > tl.t1() && !out.crashed ? secondaryMotion(s, t - tl.t1(), std::exp(-(t - tl.t1()) / 6.0), true) : s;
+    };
+    // The follow camera has a memory. Run it up from the start of the pass, so
+    // that a pass rendered in pieces (--from, --to) fits together without a jump.
+    const int lead = int((t0 - tl.t0()) / step);
+    for (int i = lead; i > 0; --i) app.cam.update(sampleAt(t0 - i * step), i == lead ? 10.0 : step);
+    for (; t0 + n * step <= t1 + 1e-9; ++n) {
+        const double t = t0 + n * step;
+        const Sample s = sampleAt(t);
         app.t = t;
-        Camera c = app.cam.update(s, n == 0 ? 10.0 : step);
+        Camera c = app.cam.update(s, n == 0 && lead == 0 ? 10.0 : step);
         if (!camPath.empty()) c = cameraAt(camPath, t);
         app.renderer.draw(s, c);
         if (app.opt.hud) app.drawHud();
