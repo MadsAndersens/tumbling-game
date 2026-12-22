@@ -152,7 +152,7 @@ down instead of jumping.
 * **Shoulder correction** (`src/shoulder_fix.cpp`): if `shoulder_correction.bin` lies next to
   the glb, the skin and singlet round each shoulder get offsets that depend on the arm's
   rotation, so the armpit doesn't fold into a shelf with the arms overhead. The shape comes
-  from Blender (relaxed skin over about 150 arm poses). The file belongs to one glb and must be made
+  from Blender (relaxed skin over 180 poses). The file belongs to one glb and must be made
   again when the figure's mesh or weights change; another vertex count is refused, and the
   game then runs without it. The blend side of the shoulder helper is judged from an arm held
   forward, so the skin no longer jumps when the arm passes vertical.
