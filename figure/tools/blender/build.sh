@@ -1,7 +1,7 @@
 #!/bin/bash
 # Clean kit + shoulder correction for a figure from make_figure.py.
 #   build.sh <figure.glb> <out dir> [work dir]     writes <out dir>/gymnast.glb and <out dir>/shoulder_correction.bin
-# PYTHON must have bpy (see README.md). <figure.glb> must not be the output file.
+# numpy/scipy/trimesh only (no Blender). <figure.glb> must not be the output file.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 src="$1"; out="$2"; work="${3:-$(mktemp -d)}"; py="${PYTHON:-python3}"
