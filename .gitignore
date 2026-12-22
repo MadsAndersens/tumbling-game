@@ -13,6 +13,7 @@ node_modules/
 figure/out/*
 !figure/out/gymnast.glb
 !figure/out/shoulder_correction.bin
+!figure/out/shoulder_correction.src
 !figure/out/skeleton.json
 !figure/out/props/
 replays/

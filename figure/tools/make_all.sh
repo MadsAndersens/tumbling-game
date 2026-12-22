@@ -25,8 +25,19 @@ YK="--speed 4.46 --set 0.startVz=-0.67"
 ./build/twist_clips out/twisting_tuck.json tuck_sim tuckBase=1 startVz=-0.67 cutAfter=0.35 speed=4.431 contactTwist=34.4 \
   tWrap=0.137 wrapTime=0.207 hipFlex=1.425 kneeFlex=2.058 hipAbd=0.25 p.armLagTime=0.068 p.twistStart=0.146 p.unwrapLead=1.198
 CLIPS="reference_poses=out/reference_poses.json round_off=out/round_off.json back_handspring=out/back_handspring.json whip=out/whip.json back_tuck=out/back_tuck.json back_layout=out/back_layout.json full_twist=out/full_twist.json double_full=out/double_full.json double_back_tuck=out/double_back_tuck.json twisting_tuck=out/twisting_tuck.json"
-python3 tools/make_figure.py out/skeleton.json out/gymnast.glb $(for c in $CLIPS; do echo --anim $c; done) --report out/figure_report.json
-python3 tools/check_figure.py out/gymnast.glb $CLIPS | tee out/checks.txt
+# make_figure.py writes the plain figure (old offset-shell kit, no shoulder correction). The game's
+# figure is that glb passed through tools/blender/build.sh (kit cut from the skin + pose-driven
+# shoulder correction), which writes out/gymnast.glb and out/shoulder_correction.bin TOGETHER.
+python3 tools/make_figure.py out/skeleton.json out/gymnast_plain.glb $(for c in $CLIPS; do echo --anim $c; done) --report out/figure_report.json
+python3 tools/check_figure.py out/gymnast_plain.glb $CLIPS | tee out/checks.txt
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+if ${BLENDER_PYTHON:-python3} -c "import bpy" 2> /dev/null; then
+  PYTHON=${BLENDER_PYTHON:-python3} tools/blender/build.sh out/gymnast_plain.glb out
+  sha out/gymnast_plain.glb > out/shoulder_correction.src   # which plain glb the pair was built from
+elif [ "$(sha out/gymnast_plain.glb)" != "$(cat out/shoulder_correction.src 2> /dev/null)" ]; then
+  echo "WARNING: out/gymnast.glb + shoulder_correction.bin are STALE: the plain figure changed but no Python" >&2
+  echo "  with bpy was found (set BLENDER_PYTHON, see tools/blender/README.md). They were left as they were." >&2
+fi
 if command -v npm > /dev/null; then
   (cd viewer && npm install --silent && npx esbuild main.js --bundle --minify --format=iife --outfile=bundle.js --log-level=warning)
   python3 viewer/build_html.py viewer/template.html viewer/bundle.js out/gymnast.glb out/gymnast_preview.html
