@@ -36,10 +36,17 @@ const cam = new THREE.PerspectiveCamera(28, 1, .1, 60); cam.up.set(0, 0, 1);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.7));
 const sun = new THREE.DirectionalLight(0xffffff, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02;
 Object.assign(sun.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5, near: .5, far: 12 }); scene.add(sun, sun.target);
-const plane = (w, h, c, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ color: c, roughness: .95 })); m.position.set(2, 0, z); m.receiveShadow = true; scene.add(m); return m; };
-const hall = plane(160, 80, 0xb4b6c2, -.012); plane(110, 2, 0x4db5d8, -.006);
-for (const y of [-.94, .94]) plane(110, .05, 0xffffff, -.003).position.y = y;
-for (let x = -20; x <= 45; x++) { const m = plane(.015, 1.8, 0x83cde5, -.003); m.position.x = x; }
+// the track gives way under the feet: a round dent, x y = place, z = height, w = radius
+const dent = { value: new THREE.Vector4(0, 0, 0, .6) };
+const giving = m => { m.onBeforeCompile = s => { s.uniforms.dent = dent;
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 dent;')
+    .replace('#include <beginnormal_vertex>', 'vec2 dv = (modelMatrix * vec4(position, 1.)).xy - dent.xy; float du = max(0., 1. - dot(dv, dv) / (dent.w * dent.w)); vec3 objectNormal = normalize(vec3(dv * 4. * dent.z * du / (dent.w * dent.w), 1.));')
+    .replace('#include <begin_vertex>', 'vec3 transformed = position + vec3(0., 0., dent.z * du * du);'); }; return m; };
+const plane = (w, h, c, z, seg = [1, 1]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h, ...seg), giving(new THREE.MeshStandardMaterial({ color: c, roughness: .95 }))); m.position.set(2, 0, z); m.receiveShadow = true; scene.add(m); return m; };
+for (const y of [-20.99, 20.99]) plane(160, 40, 0xb4b6c2, -.012).position.y = y;   // the hall floor, left and right of the track
+plane(110, 2, 0x4db5d8, -.006, [1100, 20]);
+for (const y of [-.94, .94]) plane(110, .05, 0xffffff, -.003, [1100, 1]).position.y = y;
+for (let x = -20; x <= 45; x++) { const m = plane(.015, 1.8, 0x83cde5, -.003, [1, 18]); m.position.x = x; }
 const mesh = new FigureMesh(D.fig, D.textures), man = mesh.instance(), ghost = mesh.instance(0x1f2d7a), mate = mesh.instance(0xe06a00); scene.add(man, ghost, mate);
 const line = (color, w) => { const l = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity: w })); l.frustumCulled = false; scene.add(l); return l; };
 const arc = line(0xcf2030, .9), arc0 = line(0x1f2d7a, .45);
@@ -93,6 +100,7 @@ function realFrame(x) {   // the real athlete at the same stage of the skill
 
 function render() {
   const c = clip(), f = body.fk(nowPose()); man.pose(f); view.frame = f;
+  const low = [S.foot_l, S.foot_r].map(s => f.o[s]); dent.value.set((low[0][0] + low[1][0]) / 2 + (f.R[S.foot_l][0] + f.R[S.foot_r][0]) * .04, (low[0][1] + low[1][1]) / 2, chain ? chainFloor() : c.floorAt(st.i), .6);
   ghost.visible = $('ghost').ariaPressed === 'true' && (edited(edit()) || !!live) && !chain;
   if (ghost.visible) ghost.pose(body.fk(poseAt(c.cache.base, st.i)));
   const J = !chain && !st.playing && joinHere(); mate.visible = !!J;
@@ -165,6 +173,7 @@ function chainPose() {
   if (s.from && t < B) { const u = 1 - t / B, w = u * u * (3 - 2 * u), a = s.fr[0], f = s.from; o.a = o.a.map((v, k) => v + w * (f.a[k] - a.a[k])); o.p[2] += w * (f.p[2] - a.p[2]); o.q = slerp(o.q, f.q, w * Math.min(1, u)); }
   chain.now = s; return o;
 }
+const chainFloor = () => { const s = chain.now, t = Math.min(time, s.t1) - s.t0; return s.c.floorAt(s.c.frameAt(t, editOf(s.name))); };
 
 // ---- dragging a joint, turning the view
 const PART = { hips: 'hips', chest: 'back', head: 'head', elbow: 'arms', hand: 'arms', knee: 'legs', foot: 'legs', toe: 'legs' };

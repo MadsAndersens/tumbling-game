@@ -39,6 +39,7 @@ to the joints. A third argument also writes the edited motion in the shared clip
 
     python3 tools/import_clip.py clips/whip.json web/motions.json "From video, 22 Dec"
 
+A `floor` value per frame (height of the track under the feet) draws the track giving way.
 It becomes the newest starting motion of that skill. Older ones stay, because saved edits belong to one exact motion.
 The forearm turn is 0 palm up, -80 deg thumb up, about -170 deg palm down; motions with 0 throughout are read as -80, as in the engine.
 

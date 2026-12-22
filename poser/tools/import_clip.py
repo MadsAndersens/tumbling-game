@@ -21,7 +21,7 @@ if name == 'round_off':   # from the last right-foot running step to both feet l
              ('frontFootDown', 'Front foot down'), (('frontFootDown', 'frontFootOff'), 'Lunge'), ('frontFootOff', 'Front foot off'), ('firstHand', 'First hand'), ('secondHand', 'Second hand'),
              ('firstHandOff', 'First hand off'), ('handsOff', 'Hands off'), (('handsOff', 'feetDown'), 'Snap-down'), ('feetDown', 'Landing')]
 else:
-    start, end = ev['feetDown'], ev['land'] if 'stand' not in ev else ev['stand']
+    start, end = ev['feetDown'], ev.get('stand', ev.get('end', ev['land']))
     limbs = {'foot_l': [('feetDown', 'takeoff')], 'foot_r': [('feetDown', 'takeoff')], 'hand_l': [], 'hand_r': []}
     cuts, marks = [('feetDown', 'feet'), ('takeoff', 'air')], None
     if 'handsDown' in ev:
@@ -41,6 +41,8 @@ rec = dict(name=name, title=title, version=label, source=d.get('meta', {}).get('
            t=[round(f['t'] - fr[i0]['t'], 5) for f in sel], p=[f['p'] for f in sel], q=[f['q'] for f in sel],
            a=[[v for j in f['a'] for v in j] for f in sel],
            phases=[[b[i], b[i + 1], k] for i, (_, k) in enumerate(cuts)] + [[land, i1 - i0, 'feet']], limbs=lim)
+if any(f.get('floor') for f in sel):   # height of the track under the feet: it gives way
+    rec['floor'] = [round(f['floor'], 4) for f in sel]
 if marks:
     rec['moments'] = [dict(i=at(ev[m]) if isinstance(m, str) else round((at(ev[m[0]]) + at(ev[m[1]])) / 2), label=l) for m, l in marks]
 rec['id'] = hashlib.sha1(json.dumps([rec['t'], rec['p'], rec['q'], rec['a']]).encode()).hexdigest()[:10]

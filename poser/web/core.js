@@ -224,6 +224,8 @@ export class Clip {
     return m.sort((a, b) => a.i - b.i);
   }
   phaseAt(i) { const P = this.phases; return P.findIndex(([a, b, k], n) => k === 'air' ? i > a && i < b : i >= a && i <= b); }
+  /** Height of the track under the feet (it gives way in contact) at a frame, 0 when the motion doesn't say. */
+  floorAt(x) { const F = this.floor; if (!F) return 0; const j = Math.max(0, Math.min(this.n - 2, Math.floor(x))); return F[j] + (F[j + 1] - F[j]) * Math.min(1, x - j); }
   onFloor(limb, i) { return this.limbs[limb].some(([a, b]) => i >= a && i <= b); }
   /** Frame numbers and changes of all moments: edited ones, and the untouched ones that hold the original. */
   keyList(edit) {
@@ -425,7 +427,7 @@ export class Clip {
     return { name: this.name, format: 'tumble-skill-clip/1', dt, base: this.id, events, frames: Array.from({ length: n + 1 }, (_, k) => {
       const x = this.frameAt(Math.min(k * dt, this.duration(edit)), edit), j = Math.min(this.n - 2, Math.floor(x)), u = x - j, a = fr[j], b = fr[j + 1], mix = (p, q) => p.map((v, c) => v + (q[c] - v) * u);
       const ang = mix(a.a, b.a);
-      return { t: r(t0 + k * dt - shift), p: mix(a.p, b.p).map(r), q: slerp(a.q, b.q, u).map(r), a: SEG.map((_, s) => ang.slice(3 * s, 3 * s + 3).map(r)) };
+      return { t: r(t0 + k * dt - shift), ...(this.floor && { floor: r(this.floorAt(x)) }), p: mix(a.p, b.p).map(r), q: slerp(a.q, b.q, u).map(r), a: SEG.map((_, s) => ang.slice(3 * s, 3 * s + 3).map(r)) };
     }) };
   }
 
