@@ -23,6 +23,10 @@ public:
     // (lengthened if required by speed limits). `mask` selects joints (nullptr = all).
     void moveTo(const Pose& target, double t, double duration, const std::vector<int>* joints = nullptr);
     // Single joint, single component (0=flex,1=abd,2=rot)
+    // Kinematic playback: from t the dof moves linearly from q at rate v
+    // (no speed limit; overrides later transitions). setPose does all joints.
+    void setLinear(int j, int c, double t, double q, double v);
+    void setPose(const Pose& q, const Pose& v, double t);
     void moveDof(int joint, int comp, double target, double t, double duration);
     // Restart a DOF from a given angle and rate (used when a torque-driven
     // joint hands control back to the program), heading to its current goal.

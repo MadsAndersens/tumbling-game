@@ -39,7 +39,8 @@ static double field(const SkillReport& r, const std::string& f) {
     if (f == "tdvx") return r.vLandHoriz; if (f == "tdvz") return r.vLandVert;
     if (f == "tdlean") return r.leanLand; if (f == "tdomega") return r.omegaLand;
     if (f == "tdyaw") return r.yawLand; if (f == "tdtwist") return r.twistRateLand; if (f == "tdroll") return r.rollLand;
-    if (f == "tdleg") return r.legLand; if (f == "tdcom") return r.comLand;
+    if (f == "tdleg") return r.legLand; if (f == "tdhip") return r.hipLand;
+    if (f == "offleg") return r.legFeetOff; if (f == "offhip") return r.hipFeetOff; if (f == "tdcom") return r.comLand;
     fprintf(stderr, "unknown field %s\n", f.c_str()); exit(2);
 }
 

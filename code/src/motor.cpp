@@ -12,7 +12,8 @@ MotorProgram::MotorProgram(const Pose& initial, double t0) : dofs_(kNumSeg * 3) 
 }
 
 void MotorProgram::eval(const Seg& s, double t, double& q, double& v) {
-    if (s.T <= 0 || t >= s.t0 + s.T) { q = s.q1; v = 0; return; }
+    if (s.T < 0) { q = s.q0 + s.v0 * (t - s.t0); v = s.v0; return; }   // linear (setLinear)
+    if (s.T == 0 || t >= s.t0 + s.T) { q = s.q1; v = 0; return; }
     double u = (t - s.t0) / s.T;
     // Before the start: extrapolate with the start rate, so central differences
     // across a restart (free -> prescribed) see a smooth trajectory.
@@ -50,6 +51,16 @@ void MotorProgram::moveDof(int j, int c, double target, double t, double duratio
     // Remove transitions starting after t (they are being overridden).
     while (list.size() > 1 && list.back().t0 > t) list.pop_back();
     list.push_back({t, T, q, v, target});
+}
+
+void MotorProgram::setLinear(int j, int c, double t, double q, double v) {
+    auto& list = dofs_[j * 3 + c];
+    while (list.size() > 1 && list.back().t0 >= t) list.pop_back();
+    list.push_back({t, -1.0, q, v, q});
+}
+
+void MotorProgram::setPose(const Pose& q, const Pose& v, double t) {
+    for (int j = 1; j < kNumSeg; ++j) for (int c = 0; c < 3; ++c) setLinear(j, c, t, q[j][c], v[j][c]);
 }
 
 void MotorProgram::restartDof(int j, int c, double t, double q, double v, double duration) {

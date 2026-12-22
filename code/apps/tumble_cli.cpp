@@ -22,6 +22,11 @@ int main(int argc, char** argv) {
             std::string a = argv[++i]; auto d = a.find('.'), e = a.find('=');
             sets.push_back({std::stoi(a.substr(0, d)), {a.substr(d + 1, e - d - 1), std::stod(a.substr(e + 1))}});
         }
+        else if (!strcmp(argv[i], "--clip") && i + 1 < argc) {   // --clip whip=path/to/whip.clip
+            std::string a = argv[++i]; auto e = a.find('=');
+            auto c = Clip::load(a.substr(e + 1));
+            if (c) PassController::setClip(skillFromName(a.substr(0, e)), c);
+        }
         else if (!strcmp(argv[i], "--tech") && i + 1 < argc) {   // --tech round_off/key=val: technique override (guided as deployed)
             std::string a = argv[++i]; auto d = a.find('/'), e = a.find('=');
             tech[a.substr(0, d)][a.substr(d + 1, e - d - 1)] = std::stod(a.substr(e + 1));
