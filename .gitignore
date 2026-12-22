@@ -13,6 +13,7 @@ node_modules/
 figure/out/*
 !figure/out/gymnast.glb
 !figure/out/skeleton.json
+!figure/out/props/
 replays/
 
 # Python / editor
