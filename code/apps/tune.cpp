@@ -42,13 +42,14 @@ static double field(const SkillReport& r, const std::string& f) {
 
 int main(int argc, char** argv) {
     std::vector<SkillId> pass; int skill = 0; std::vector<Var> vars; std::vector<Target> targets;
-    std::vector<Params> base; int N = 400; unsigned seed = 1; int require = -1; double speed = 6.5;
+    std::vector<Params> base; int vskill = -1; int N = 400; unsigned seed = 1; int require = -1; double speed = 6.5;
     std::vector<std::pair<int, std::pair<std::string, double>>> sets;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() { return std::string(argv[++i]); };
         if (a == "--pass") for (auto& n : split(next(), ',')) pass.push_back(skillFromName(n));
         else if (a == "--skill") skill = atoi(argv[++i]);
+        else if (a == "--vars-skill") vskill = atoi(argv[++i]);   // element whose params are tuned (default: --skill)
         else if (a == "--n") N = atoi(argv[++i]);
         else if (a == "--require") require = atoi(argv[++i]);
         else if (a == "--seed") seed = atoi(argv[++i]);
@@ -58,12 +59,13 @@ int main(int argc, char** argv) {
         else if (a == "--set") { auto s = next(); auto dot = s.find('.'); auto eq = s.find('=');
             sets.push_back({std::stoi(s.substr(0, dot)), {s.substr(dot + 1, eq - dot - 1), std::stod(s.substr(eq + 1))}}); }
     }
+    if (vskill < 0) vskill = skill;
     base.resize(pass.size() + 1);
     for (auto& s : sets) base[s.first][s.second.first] = s.second.second;
     Body body;
     auto eval = [&](const std::vector<double>& x, SkillReport* out = nullptr, std::string* why = nullptr) {
         auto prm = base;
-        for (size_t k = 0; k < vars.size(); ++k) prm[skill][vars[k].key] = x[k];
+        for (size_t k = 0; k < vars.size(); ++k) prm[vskill][vars[k].key] = x[k];
         Simulator sim(body);
         PassController pc(sim, pass, prm);
         pc.adaptive = false;  // tune the nominal technique itself
@@ -82,8 +84,8 @@ int main(int argc, char** argv) {
         }
         double c = 0;
         for (auto& t : targets) { double d = (field(R[skill], t.field) - t.val) / t.tol; c += d * d; }
-        if (pass[skill + 1] == SkillId::Landing) {
-            if (pc.crashed()) c += 50;  // landing failed
+        if (skill + 1 >= (int)pass.size() || pass[skill + 1] == SkillId::Landing) {
+            if (pc.crashed()) c += 50 + 20 * std::max(0.0, 1.5 - (sim.time() - R.back().tStart));  // landing failed (less if it held longer)
             else if (!R.back().stuck) c += 10 + 20 * std::fabs(R.back().comOverFeet);
         }
         // strength: penalise peak joint moments above the athlete's limits
@@ -99,7 +101,7 @@ int main(int argc, char** argv) {
     std::vector<std::vector<double>> samples(N, std::vector<double>(D));
     for (auto& s : samples) for (size_t k = 0; k < D; ++k) s[k] = std::uniform_real_distribution<double>(vars[k].lo, vars[k].hi)(rng);
     // include the current defaults as sample 0
-    { auto d = defaultParams(pass[skill]); for (size_t k = 0; k < D; ++k) samples[0][k] = std::clamp(base[skill].count(vars[k].key) ? base[skill][vars[k].key] : d[vars[k].key], vars[k].lo, vars[k].hi); }
+    { auto d = defaultParams(pass[vskill]); for (size_t k = 0; k < D; ++k) samples[0][k] = std::clamp(base[vskill].count(vars[k].key) ? base[vskill][vars[k].key] : d[vars[k].key], vars[k].lo, vars[k].hi); }
     std::vector<double> cost(N);
     std::atomic<int> idx{0};
     std::vector<std::thread> th;

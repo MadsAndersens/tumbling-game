@@ -41,11 +41,18 @@ struct TrackParams {
     double cHand = 150;        // N s/m per hand
     // Landing mat (FIG: 0.3 m thick landing area at the end of the track).
     // [GUESS: soft, heavily damped; typical of 20-30 cm gymnastics landing mats]
-    double kMat = 30000;       // N/m (lumped, feet)
+    double kMat = 100000;       // N/m (lumped, feet)
     double cMat = 2500;        // N s/m
-    double kMatH = 30000;      // N/m horizontal (foam shear) [GUESS]
+    double kMatH = 100000;      // N/m horizontal (foam shear) [GUESS]
     double cMatH = 2500;       // N s/m: foam is lossy, so near-critical damping [GUESS]
-    double matUnload = 0.3;    // fraction of the foam force while it recovers (hysteresis) [GUESS]
+    // The mat surface is a massless node between the sole springs (kSole) and
+    // the foam (kMat parallel to cMat), with its depression as a state
+    // variable. The damper therefore acts through the sole, not directly on
+    // the light foot, and the foam recovers slowly after unloading (natural
+    // hysteresis, little rebound). The earlier lumped model put cMat straight
+    // on the foot points; with a ~1 kg foot that time constant (0.4 ms) was the
+    // step size, and the feet chattered and catapulted the body off the mat.
+    double matUnload = 0.3;    // unloading spring force / loading spring force (foam hysteresis) [GUESS]
 };
 
 struct State {
@@ -112,6 +119,10 @@ public:
     // Extra external torque (world) on the pelvis, e.g. hand-support yaw torque
     // in the round-off (see skills.cpp). Called during each derivative evaluation.
     std::function<Vec3(const State&, const Kinematics&, const std::vector<Vec3>& forces)> extTorque;
+    // Extra external force (world) at the pelvis centre of mass, e.g. the
+    // landing balance assist (see skills.cpp). Called in each derivative
+    // evaluation with the contact forces of that evaluation.
+    std::function<Vec3(const State&, const Kinematics&, const std::vector<Vec3>& forces)> extForce;
 
     bool inContact() const;
     bool handsInContact() const;
@@ -127,17 +138,18 @@ public:
         Quat q;                     // pelvis orientation
         std::vector<double> qf, qfd;  // free joint angles/rates
         std::vector<double> qce;      // contractile-element angles (joints with a series elastic element)
+        double sMat = 0;              // landing-mat surface depression (m)
     };
     const XState& xstate() const { return x_; }
 
 private:
-    struct Deriv { Vec3 dp, dv, dw; Quat dq; std::vector<double> dqf, dqfd, dqce; };
+    struct Deriv { Vec3 dp, dv, dw; Quat dq; std::vector<double> dqf, dqfd, dqce; double dsMat = 0; };
     // Kinematics for state x. withPrescribedRates=false zeroes the motor's joint
     // rates (used for Jacobian columns). Pose angles always from motor+state.
     void kinAt(const XState& x, bool withPrescribedRates, Kinematics& k) const;
     Deriv deriv(const XState& x, std::vector<Vec3>* forcesOut = nullptr, std::vector<double>* tauOut = nullptr) const;
-    void contactForces(const Kinematics& k, std::vector<Vec3>& F) const;
-    void footSolve(const Kinematics& k, std::vector<double>& f, double& sDep, double& vFloor) const;
+    void contactForces(const Kinematics& k, double sMat, std::vector<Vec3>& F) const;
+    void footSolve(const Kinematics& k, double sMat, std::vector<double>& f, double& sDep, double& vFloor) const;
     void refresh();                 // recompute s_ from x_
     Pose currentPose(const XState& x, Pose* rates, bool withPrescribedRates) const;
 

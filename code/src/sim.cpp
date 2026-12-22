@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstdlib>
 #include "tumble/sim.hpp"
 #include <algorithm>
 #include <cmath>
@@ -142,13 +144,21 @@ Kinematics Simulator::kinematics() const {
 // depression s solves  kTrack * s = sum_i kSole * max(0, d_i - s)  where d_i is
 // how far point i is below the undeformed surface. This is a conservative
 // series-spring system, continuous as points touch down and lift off.
-void Simulator::footSolve(const Kinematics& k, std::vector<double>& f, double& sDep, double& vFloor) const {
+void Simulator::footSolve(const Kinematics& k, double sMat, std::vector<double>& f, double& sDep, double& vFloor) const {
     const auto& cps = body_.contacts();
     f.assign(cps.size(), 0.0);
     std::vector<std::pair<double, int>> d;
     for (size_t j = 0; j < cps.size(); ++j)
         if (cps[j].seg != HandL && cps[j].seg != HandR && k.cp[j].z < 0) d.push_back({-k.cp[j].z, (int)j});
     sDep = 0; vFloor = 0;
+    if (onMat_) {
+        // mat: surface depression is a state (see TrackParams)
+        sDep = sMat;
+        double ftot = 0;
+        for (auto& e : d) { f[e.second] = track_.kSole * std::max(0.0, e.first - sMat); ftot += f[e.second]; }
+        if (ftot > 0) for (auto& e : d) vFloor += k.cpVel[e.second].z * f[e.second] / ftot;
+        return;
+    }
     if (d.empty()) return;
     std::sort(d.begin(), d.end(), [](auto& a, auto& b) { return a.first > b.first; });
     const double kt = onMat_ ? track_.kMat : track_.kVert, kl = track_.kSole;
@@ -163,16 +173,13 @@ void Simulator::footSolve(const Kinematics& k, std::vector<double>& f, double& s
     if (ftot > 0) for (auto& e : d) vFloor += k.cpVel[e.second].z * f[e.second] / ftot;
 }
 
-void Simulator::contactForces(const Kinematics& k, std::vector<Vec3>& F) const {
+void Simulator::contactForces(const Kinematics& k, double sMat, std::vector<Vec3>& F) const {
     const auto& cps = body_.contacts();
     F.assign(cps.size(), Vec3{});
     std::vector<double> fe; double sDep, vFloor;
-    footSolve(k, fe, sDep, vFloor);
-    const double cv = onMat_ ? track_.cMat : track_.cVert;
-    const double footDamp = -cv * std::min(1.0, sDep / track_.dampRamp) * vFloor;
-    // Landing-mat foam is hysteretic: it pushes back with only a fraction of
-    // its loading force while it recovers, so it does not rebound like a spring.
-    if (onMat_ && vFloor > 0) for (double& x : fe) x *= track_.matUnload;
+    footSolve(k, sMat, fe, sDep, vFloor);
+    // track: lumped damper on the feet; mat: damping is inside the mat model
+    const double footDamp = onMat_ ? 0.0 : -track_.cVert * std::min(1.0, sDep / track_.dampRamp) * vFloor;
     double fet = 0;
     for (double x : fe) fet += x;
     for (size_t j = 0; j < cps.size(); ++j) {
@@ -232,16 +239,21 @@ Simulator::Deriv Simulator::deriv(const XState& x, std::vector<Vec3>* forcesOut,
 
     // Forces
     std::vector<Vec3> F;
-    contactForces(k0, F);
-    Vec3 tauExt;
+    contactForces(k0, x.sMat, F);
+    Vec3 tauExt, fExt;
     if (extTorque) {
         State sv; sv.t = x.t; sv.com = k0.com; sv.q = x.q;
         tauExt = extTorque(sv, k0, F);
     }
+    if (extForce) {
+        State sv; sv.t = x.t; sv.com = k0.com; sv.q = x.q;
+        fExt = extForce(sv, k0, F);
+    }
     std::vector<double> tau(nf, 0.0), dqce(nf, 0.0);
     for (int i = 0; i < nf; ++i) {
         const int j = free_[i];
-        const double qT = motor_.dof(j, 0, x.t), qdT = motor_.dofRate(j, 0, x.t);
+        const double qT = motor_.dof(j, 0, x.t);
+        const double qdT = motor_.dofRate(j, 0, x.t);
         if (muscles_.hasSec(j)) tau[i] = muscles_.secTorque(j, x.qf[i], x.qfd[i], x.qce[i], qT, qdT, dqce[i]);
         else tau[i] = muscles_.torque(j, x.qf[i], x.qfd[i], qT, qdT);
     }
@@ -270,7 +282,7 @@ Simulator::Deriv Simulator::deriv(const XState& x, std::vector<Vec3>* forcesOut,
         if (F[cpi].z == 0 && F[cpi].x == 0 && F[cpi].y == 0) continue;
         for (int r = 0; r < n; ++r) rhs[r] += dot(J[r].cpVel[cpi], F[cpi]);
     }
-    for (int r = 0; r < n; ++r) rhs[r] += dot(J[r].segOmega[Pelvis], tauExt);
+    for (int r = 0; r < n; ++r) rhs[r] += dot(J[r].segOmega[Pelvis], tauExt) + dot(J[r].segVel[Pelvis], fExt);
     for (int i = 0; i < nf; ++i) rhs[6 + i] += tau[i];
     solve(Mm, rhs, n);
 
@@ -282,6 +294,19 @@ Simulator::Deriv Simulator::deriv(const XState& x, std::vector<Vec3>* forcesOut,
     d.dqf = x.qfd;
     d.dqfd.assign(rhs.begin() + 6, rhs.end());
     d.dqce = dqce;
+    if (onMat_) {
+        // mat surface: sole springs load the foam (kMat parallel to cMat)
+        std::vector<double> fe; double sDep, vFl;
+        footSolve(k0, x.sMat, fe, sDep, vFl);
+        double fs = 0;
+        for (double v : fe) fs += v;
+        // Foam hysteresis: loading follows kMat, unloading pushes back with
+        // only matUnload of that spring force, and in between the foam just
+        // stays compressed (no rebound from the stored compression).
+        d.dsMat = (fs - track_.kMat * x.sMat) / track_.cMat;
+        if (d.dsMat < 0) d.dsMat = std::min(0.0, (fs - track_.matUnload * track_.kMat * x.sMat) / track_.cMat);
+        if (x.sMat <= 0 && d.dsMat < 0) d.dsMat = 0;
+    }
     if (forcesOut) *forcesOut = F;
     if (tauOut) *tauOut = tau;
     return d;
@@ -295,6 +320,7 @@ void Simulator::step(double dt) {
         y.v0 += d.dv * hh;
         y.w0 += d.dw * hh;
         y.q = (a.q + d.dq * hh).normalized();
+        y.sMat += d.dsMat * hh;
         for (size_t i = 0; i < y.qf.size(); ++i) { y.qf[i] += d.dqf[i] * hh; y.qfd[i] += d.dqfd[i] * hh; y.qce[i] += d.dqce[i] * hh; }
         return y;
     };
@@ -308,6 +334,7 @@ void Simulator::step(double dt) {
     n.v0 += (k1.dv + k2.dv * 2 + k3.dv * 2 + k4.dv) * (dt / 6);
     n.w0 += (k1.dw + k2.dw * 2 + k3.dw * 2 + k4.dw) * (dt / 6);
     n.q = (x_.q + (k1.dq + k2.dq * 2 + k3.dq * 2 + k4.dq) * (dt / 6)).normalized();
+    n.sMat = onMat_ ? std::max(0.0, x_.sMat + (k1.dsMat + 2 * k2.dsMat + 2 * k3.dsMat + k4.dsMat) * (dt / 6)) : 0.0;
     for (size_t i = 0; i < n.qf.size(); ++i) {
         n.qf[i] += (k1.dqf[i] + 2 * k2.dqf[i] + 2 * k3.dqf[i] + k4.dqf[i]) * (dt / 6);
         n.qfd[i] += (k1.dqfd[i] + 2 * k2.dqfd[i] + 2 * k3.dqfd[i] + k4.dqfd[i]) * (dt / 6);
@@ -319,9 +346,9 @@ void Simulator::step(double dt) {
     Kinematics k;
     kinAt(x_, true, k);
     std::vector<Vec3> F;
-    contactForces(k, F);
+    contactForces(k, x_.sMat, F);
     std::vector<double> fe; double sDep, vFl;
-    footSolve(k, fe, sDep, vFl);
+    footSolve(k, x_.sMat, fe, sDep, vFl);
     double fet = 0;
     for (double v : fe) fet += v;
     const auto& cps = body_.contacts();
@@ -331,7 +358,10 @@ void Simulator::step(double dt) {
         if (p.z >= 0 || F[j].z <= 0) { c.active = false; c.force = {}; continue; }
         if (!c.active) { c.active = true; c.anchor = p; }
         const bool hand = isHandSeg(cps[j].seg);
-        double kh = hand ? track_.kHand : track_.kHoriz * (fet > 0 ? fe[j] / fet : 0.0);
+        // same tangential stiffness as contactForces (the mat's own on the mat;
+        // using the track's here let feet slide on the mat at about half the
+        // friction limit)
+        double kh = hand ? track_.kHand : (onMat_ ? track_.kMatH : track_.kHoriz) * (fet > 0 ? fe[j] / fet : 0.0);
         if (kh < 1e-6) kh = 1e-6;
         const double cap = track_.mu * F[j].z;
         const Vec3 springF{-kh * (p.x - c.anchor.x), -kh * (p.y - c.anchor.y), 0};
@@ -422,7 +452,7 @@ double Simulator::totalEnergy() const {
     double pe = body_.totalMass() * (-gravity.z) * k.com.z;
     const auto& cps = body_.contacts();
     std::vector<double> fe; double sDep, vFl;
-    footSolve(k, fe, sDep, vFl);
+    footSolve(k, x_.sMat, fe, sDep, vFl);
     double fet = 0;
     for (double v : fe) fet += v;
     pe += 0.5 * (onMat_ ? track_.kMat : track_.kVert) * sDep * sDep;
@@ -432,7 +462,7 @@ double Simulator::totalEnergy() const {
         if (hand) pe += 0.5 * track_.kHand * k.cp[j].z * k.cp[j].z;
         else pe += 0.5 * fe[j] * fe[j] / track_.kSole;
         if (cs_[j].active) {
-            const double kh = hand ? track_.kHand : track_.kHoriz * (fet > 0 ? fe[j] / fet : 0.0);
+            const double kh = hand ? track_.kHand : (onMat_ ? track_.kMatH : track_.kHoriz) * (fet > 0 ? fe[j] / fet : 0.0);
             const double dx = k.cp[j].x - cs_[j].anchor.x, dy = k.cp[j].y - cs_[j].anchor.y;
             pe += 0.5 * kh * (dx * dx + dy * dy);
         }

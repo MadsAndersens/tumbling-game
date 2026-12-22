@@ -149,6 +149,9 @@ private:
     double spotPrev_ = 0;
     bool spotHave_ = false;
     bool absorbed_ = false;
+    double absorbT_ = 0;
+    bool standing_ = false;
+    void installLandingAssist();   // planned absorption time (0: old yielding-leg landing)
     double holdKnee_ = 0, holdHip_ = 0, holdAnkle_ = 0, holdArms_ = 0;
     bool yawTorqueOn_ = false;
     bool snapPending_ = false;

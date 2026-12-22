@@ -33,6 +33,16 @@ double MuscleModel::secTorque(int j, double q, double qd, double qce, double qT,
     if (r <= 1.0) w = wmax * (1.0 - r) / (1.0 + G * r);
     else w = -std::min(wmax, (r - 1.0) / (ecc - 1.0) + (r > ecc ? 50.0 * (r - ecc) : 0.0));
     dqce = sgn * w;
+    // Overload (load above the eccentric maximum): the muscle gives way. Its CE
+    // lengthens at least as fast as the joint does, so the tendon (SEC) cannot
+    // wind up further and store a large spring torque during an impact, and it
+    // relaxes back towards ecc * a * T0. (Before this, the CE lengthening speed
+    // was capped at wmax; a hard landing drove the joint faster than that and
+    // the ankle SEC wound up to ~2.6 kN m, then catapulted the body off the mat.)
+    if (r > ecc) {
+        const double relax = std::min(wmax, 50.0 * (r - ecc));
+        dqce = sgn * std::min(-1.0, sgn * qd) - sgn * relax;
+    }
     double tau = tSec;
     if (q < s.lo) tau += kStop * (s.lo - q) - cStop * std::min(0.0, qd);
     if (q > s.hi) tau -= kStop * (q - s.hi) + cStop * std::max(0.0, qd);

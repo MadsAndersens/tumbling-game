@@ -22,6 +22,14 @@ bool isFoot(int seg) { return seg == FootL || seg == FootR; }
 void setBoth(Pose& p, int jl, int jr, const Vec3& v) { p[jl] = v; p[jr] = v; }
 
 // Helper building poses from a few numbers (radians).
+// Hip adduction that brings the feet together (hip joint centres are ~0.17 m
+// apart, so zero adduction leaves the feet a hip-width apart). Tumblers keep
+// the legs squeezed together in flight and through the snap-downs (QA A8,
+// figure thread measurement: ~0.08-0.10 rad per side). Applied from each feet
+// takeoff until the feet are back on the floor (legsTogether()); in foot
+// contact the feet stay about hip-width apart (stance).
+constexpr double kLegsTogether = 0.0;
+
 Pose makePose(double spine, double shoulder, double hip, double knee, double ankle, double elbow = 0,
               double shoulderAbd = 0) {
     Pose p;
@@ -93,6 +101,7 @@ Params defaultParams(SkillId id) {
     // where landing-only simulations stick (see tools/validation_notes.md).
     p.insert({"spot", 1.0});
     p.insert({"landH", 100.0});
+    p.insert({"landHold", 0.6});    // s on the mat before the landing is judged
     p.insert({"steerKp", 900.0});   // steering in support: PD on heading/roll [GUESS, ~30 rad/s bandwidth]
     p.insert({"steerKd", 60.0});
     p.insert({"roKp", 900.0});      // round-off: heading feedback on the hands [GUESS]
@@ -140,14 +149,25 @@ Params defaultTechnique(SkillId id) {
             return {{"kneeAbs", 0.45}, {"tExt", 0.03}, {"extTime", 0.08}, {"hipExt", -0.05}, {"leanSpine", 0.0},
                     {"armSwing", 3.1}, {"armTime", 0.10}, {"flightArch", -0.15}, {"armsDown", 1.0},
                     {"twists", twists}, {"twistStart", 0.12}, {"armLagTime", 0.06}, {"wrapTime", 0.12},
-                    {"unwrapLead", 0.30}, {"pikeAngle", 1.65 * kPi}, {"landShoulder", 1.6}, {"contactTwist", 0.0},
+                    {"unwrapLead", 0.30}, {"unwrapFlex", 1.9}, {"unwrapAbd", 0.35}, {"pikeAngle", 1.65 * kPi}, {"landShoulder", 1.6}, {"contactTwist", 0.0},
                     {"landHip", 0.35}, {"landKnee", 0.25}};
         }
         case SkillId::Landing:
-            return {{"absorbKnee", 1.0}, {"absorbHip", 1.0}, {"absorbTime", 0.5}, {"armsFwd", 1.6},
+            return {{"absorbKnee", 2.0}, {"absorbHip", 1.4}, {"absorbTime", 0.5}, {"armsFwd", 1.6},
                     // balance feedback gains (rad per m of capture-point error) [tuned]
                     {"balHip", 0.0}, {"balArms", 0.0}, {"balAnkle", 0.0}, {"balKnee", 0.0},
-                    {"landStiff", 0.03}, {"landDamp", 3.0}, {"landAnkleDamp", 1.0},
+                    {"landStiff", 1.0}, {"landDamp", 1.0}, {"landAnkleDamp", 1.0}, {"toeDown", 0.0},
+                    // planned absorption (absorbDepth > 0) [GUESS: hips sink ~0.3 m, typical
+                    // of competition landings]; landH: spotting target, angular
+                    // momentum about the feet at touchdown (kg m^2/s) [tuned with assist]
+                    {"absorbDepth", 0.3}, {"absorbPre", 0.5}, {"landHold", 1.4}, {"landH", 60.0},
+                    {"standUp", 1.0}, {"standDelay", 0.15}, {"standTime", 0.6},
+                    // balance assist (installLandingAssist) [GUESS gains]
+                    {"assist", 1.0}, {"asKv", 10.0}, {"asKp", 25.0}, {"asKw", 15.0}, {"asCop", 0.10},
+                    // caps: total horizontal ground force <= asMu * N (landing GRFs are
+                    // mostly vertical, horizontal/vertical ~0.3-0.5 [GUESS]), and the
+                    // assist itself <= asMax body weights
+                    {"asMu", 0.5}, {"asMax", 1.5},
                     {"tdHip", 0.6}, {"tdKnee", 0.7}};  // touchdown posture, only for landing-only tests
     }
     return {};
@@ -189,8 +209,28 @@ void traceEvent(const Simulator& sim, const char* what, const char* skill, bool 
     const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
     const Vec3 hip = (k.origin[ThighL] + k.origin[ThighR]) * 0.5, ank = (k.origin[FootL] + k.origin[FootR]) * 0.5;
     const Vec3 hd = k.origin[Head] - k.origin[Pelvis];
-    std::fprintf(stderr, "leg=%4.0f trunk=%4.0f hipflex=%4.0f ", deg(std::atan2(ank.x - hip.x, hip.z - ank.z)), deg(std::atan2(hd.x, hd.z)),
-                 deg(sim.jointAngle(HipL, 0)));
+    {
+        double xf = 0; int nf = 0;
+        const auto& cps = sim.body().contacts();
+        for (size_t j = 0; j < cps.size(); ++j) if (cps[j].seg == FootL || cps[j].seg == FootR) { xf += k.cp[j].x; ++nf; }
+        if (nf) std::fprintf(stderr, "dx=%5.2f ", st.com.x - xf / nf);
+    }
+    std::fprintf(stderr, "leg=%4.0f trunk=%4.0f hipflex=%4.0f knee=%4.0f ank=%4.0f ", deg(std::atan2(ank.x - hip.x, hip.z - ank.z)), deg(std::atan2(hd.x, hd.z)),
+                 deg(sim.jointAngle(HipL, 0)), deg(sim.jointAngle(KneeL, 0)), deg(sim.jointAngle(AnkleL, 0)));
+    {
+        double fz = 0, fx = 0;
+        for (auto& c : sim.contacts()) { fz += c.force.z; fx += c.force.x; }
+        const auto& fj = sim.freeJoints(); const auto& tq = sim.muscleTorques();
+        double tk = 0, th = 0, ta = 0;
+        for (size_t i = 0; i < fj.size() && i < tq.size(); ++i) {
+            if (fj[i] == KneeL) tk = tq[i];
+            if (fj[i] == HipL) th = tq[i];
+            if (fj[i] == AnkleL) ta = tq[i];
+        }
+        double qce = 0;
+        for (size_t i = 0; i < fj.size(); ++i) if (fj[i] == AnkleL && i < sim.xstate().qce.size()) qce = sim.xstate().qce[i];
+        std::fprintf(stderr, "F=(%5.0f %5.0f) tH=%5.0f tK=%5.0f tA=%5.0f qceA=%5.2f E=%6.0f sM=%.3f ", fx, fz, th, tk, ta, qce, sim.totalEnergy(), sim.xstate().sMat);
+    }
     std::fprintf(stderr, "EV %-14s %-16s t=%.3f v=(%.2f %.2f %.2f) L=(%.1f %.1f %.1f) wtw=%.1f yaw=%.0f roll=%.0f lean=%.2f com=%.2f\n",
                  what, skill, st.t, st.vcom.x, st.vcom.y, st.vcom.z, st.L.x, st.L.y, st.L.z,
                  dot(k.omegaRoot, ax), std::atan2(ly.x, -ly.y) * 57.2958, std::asin(std::clamp(ax.y, -1.0, 1.0)) * 57.2958,
@@ -210,6 +250,7 @@ void PassController::reset(double approachSpeed) {
     sim_->setOnLandingMat(pass_[0] == SkillId::Landing);
     sim_->setTime(0);
     sim_->extTorque = nullptr;
+    sim_->extForce = nullptr;
     if (pass_[0] == SkillId::RoundOff) {
         // The simulation starts at the instant the hands reach the floor in the
         // round-off: body inverted past horizontal, legs split, arms overhead,
@@ -349,6 +390,51 @@ void PassController::onFeetTouchdown() {
             break;
         }
         case SkillId::Landing: {
+            tLanding_ = t;
+            absorbed_ = false;
+            if (autopilot && p("assist") > 0) installLandingAssist();
+            if (p("absorbDepth") > 0) {
+                // Planned absorption [APPROXIMATION of landing technique]: the
+                // athlete flexes knees and hips so the hips sink by about
+                // absorbDepth while the downward speed is taken out, a
+                // roughly even deceleration over T = 2 D / v. The knees are
+                // already flexing at touchdown (pre-landing flexion,
+                // absorbPre of the rate that matches the fall), so the legs
+                // do not hit the mat as stiff struts. Muscles keep normal
+                // stiffness and follow the plan within their strength.
+                const auto k = sim_->kinematics();
+                const double vz = std::max(1.0, -sim_->state().vcom.z);
+                const double D = p("absorbDepth");
+                const double T = std::clamp(2.0 * D / vz, 0.12, 0.5);
+                absorbT_ = T;
+                for (int side = 0; side < 2; ++side) {
+                    const int th = side ? ThighR : ThighL, sh = side ? ShankR : ShankL, ft = side ? FootR : FootL;
+                    const double a = norm(k.origin[sh] - k.origin[th]), b = norm(k.origin[ft] - k.origin[sh]);
+                    const int kj = side ? KneeR : KneeL, hj = side ? HipR : HipL;
+                    const double q = sim_->jointAngle(kj, 0);
+                    const double l0 = std::sqrt(a * a + b * b + 2 * a * b * std::cos(q));
+                    const double l1 = std::max(0.25, l0 - D);
+                    const double c1 = std::clamp((l1 * l1 - a * a - b * b) / (2 * a * b), -1.0, 1.0);
+                    const double kEnd = std::min(std::acos(c1), p("absorbKnee"));
+                    const double dldk = a * b * std::sin(std::max(q, 0.2)) / l0;
+                    const double rate = p("absorbPre") * vz / dldk;
+                    sim_->motor().restartDof(kj, 0, t, q, rate, T);
+                    sim_->motor().moveDof(kj, 0, kEnd, t, T);
+                    const double qh = sim_->jointAngle(hj, 0);
+                    sim_->motor().restartDof(hj, 0, t, qh, p("absorbPre") * (p("absorbHip") - qh) * 1.5 / T, T);
+                    sim_->motor().moveDof(hj, 0, p("absorbHip"), t, T);
+                }
+                for (int s2 : {ShoulderL, ShoulderR}) m.moveDof(s2, 0, p("armsFwd"), t, T);
+                m.moveDof(Lumbar, 0, 0.18, t, T);
+                m.moveDof(Thoracic, 0, 0.12, t, T);
+                for (int j : {HipL, HipR, KneeL, KneeR}) {
+                    sim_->muscles().kpScale[j] = p("landStiff");
+                    sim_->muscles().kdScale[j] = p("landDamp");
+                }
+                for (int j : {AnkleL, AnkleR}) sim_->muscles().kdScale[j] = p("landAnkleDamp");
+                break;
+            }
+            absorbT_ = 0;
             Pose land = makePose(0.3, p("armsFwd"), p("absorbHip"), p("absorbKnee"), -0.2);
             m.moveTo(land, t, p("absorbTime"));
             // yielding legs: low stiffness, high damping (eccentric absorption)
@@ -361,8 +447,6 @@ void PassController::onFeetTouchdown() {
             }
             // ankles keep their stiffness (no slam into the end stop) but damp more
             for (int j : {AnkleL, AnkleR}) sim_->muscles().kdScale[j] = p("landAnkleDamp");
-            absorbed_ = false;
-            tLanding_ = t;
             break;
         }
     }
@@ -654,7 +738,8 @@ void PassController::flightUpdate() {
                 tNextSpot_ = t + 0.01;
                 // Two levers: when to open, and where the arms go (overhead slows
                 // the rotation, forward speeds it up). Predict both extremes.
-                const double target = p("landH");
+                // target belongs to the landing technique (next element)
+                const double target = params_[cur_ + 1].at("landH");
                 const double armUp = kPi, armFwd = 1.4;
                 const double hUp = predictLandingH(true, armUp), hFwd = predictLandingH(true, armFwd);
                 double d;            // best achievable error if we open now
@@ -697,8 +782,12 @@ void PassController::flightUpdate() {
             if (twists > 0 && twisting_ && !unwrapped_ && (psi_ - psiTakeoff_) > twists * 2 * kPi - p("unwrapLead") * 2 * kPi * 0.5) {
                 // unwrap before twist completes
                 auto& m = sim_->motor();
-                // open the wrap: arms out sideways, elbows straight
-                for (int s : {ShoulderL, ShoulderR}) { m.moveDof(s, 1, 1.4, t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12); }
+                // open the wrap: arms forward and up (as elite tumblers do;
+                // QA A7: arms flung out sideways looked wrong), elbows straight.
+                // Arms away from the long axis stop the twist either way.
+                for (int s : {ShoulderL, ShoulderR}) {
+                    m.moveDof(s, 0, p("unwrapFlex"), t, 0.12); m.moveDof(s, 1, p("unwrapAbd"), t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12);
+                }
                 for (int e : {ElbowL, ElbowR}) m.moveDof(e, 0, 0.0, t, 0.12);
                 m.moveDof(Lumbar, 1, 0.0, t, 0.12);
                 unwrapped_ = true;
@@ -746,7 +835,15 @@ void PassController::step(double dt) {
         fz += cs[j].force.z;
     }
     if (feet || hands) tLastContact_ = t;
-    if (!inRollout_ && std::getenv("TUMBLE_TRACE2") && std::fmod(t + 1e-9, 0.01) < dt)
+    {
+        // legs squeezed together off the feet (flight, hand support), stance
+        // width on the feet, knees free to part in the tuck (hands on shins)
+        const double add = (!feet && !(tucked_ && !opened_)) ? kLegsTogether : 0.0;
+        auto& mo = sim_->motor();
+        for (int h : {HipL, HipR})
+            if (std::fabs(mo.goal(h, 1) - add) > 1e-9) mo.moveDof(h, 1, add, t, 0.12);
+    }
+    if (!inRollout_ && std::getenv("TUMBLE_TRACE2") && std::fmod(t + 1e-9, std::getenv("TUMBLE_TICK") ? atof(std::getenv("TUMBLE_TICK")) : 0.01) < dt)
         traceEvent(*sim_, feet ? (hands ? "tick F+H" : "tick F") : (hands ? "tick H" : "tick air"), skillName(id()), false);
     const double noContactFor = t - tLastContact_;
 
@@ -778,7 +875,12 @@ void PassController::step(double dt) {
             peakGrf_ = std::max(peakGrf_, fz);
             if (hands && (id() == SkillId::RoundOff)) { onHandTouchdown(); break; }
             if (id() == SkillId::Landing) {
-                if (t - tLanding_ > 0.6) {
+                if (hands) {
+                    // hands on the mat = a fall in competition (FIG deduction), not a landing
+                    crashed_ = true; crashReason_ = "hands touched the landing mat"; finished_ = true;
+                    break;
+                }
+                if (t - tLanding_ > p("landHold")) {
                     finished_ = true; phase_ = Phase::Done;
                     const auto k = sim_->kinematics();
                     double xmin = 1e9, xmax = -1e9;
@@ -788,9 +890,10 @@ void PassController::step(double dt) {
                     auto& r = reports_.back();
                     r.comOverFeet = sim_->state().com.x - 0.5 * (xmin + xmax);
                     // stuck: COM projection inside the foot length and low speed
-                    r.stuck = std::fabs(r.comOverFeet) < 0.5 * (xmax - xmin) && norm(sim_->state().vcom) < 1.0;
+                    r.stuck = std::fabs(r.comOverFeet) < 0.5 * (xmax - xmin) && norm(sim_->state().vcom) < 0.4;
                 }
-                else if (noContactFor > 0.05) { crashed_ = true; crashReason_ = "bounced off on landing"; finished_ = true; }
+                // a small hop off the mat is survivable (deduction), a real rebound is not
+                else if (noContactFor > 0.2) { crashed_ = true; crashReason_ = "bounced off on landing"; finished_ = true; }
                 break;
             }
             if (!feet && !hands && noContactFor > 0.003) onTakeoff();
@@ -913,9 +1016,9 @@ void PassController::applyOpen(MotorProgram& m, double t, double arms) const {
     const double dur = params_[cur_].count("openTime") ? p("openTime") : 0.14;
     m.moveTo(land, t, dur);
     if (twisting_) {
-        // unwrap: arms out sideways to stop the twist
-        const double a = arms >= 0 ? arms : 1.4;
-        for (int s : {ShoulderL, ShoulderR}) { m.moveDof(s, 0, a, t, 0.12); m.moveDof(s, 1, arms >= 0 ? 0.0 : 1.3, t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12); }
+        // unwrap: arms open forward and up to stop the twist (QA A7)
+        const double a = arms >= 0 ? arms : p("unwrapFlex");
+        for (int s : {ShoulderL, ShoulderR}) { m.moveDof(s, 0, a, t, 0.12); m.moveDof(s, 1, arms >= 0 ? 0.0 : p("unwrapAbd"), t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12); }
         for (int e : {ElbowL, ElbowR}) m.moveDof(e, 0, 0.0, t, 0.12);
         for (int l : {Lumbar, Thoracic}) m.moveDof(l, 1, 0.0, t, 0.12);
     }
@@ -1104,6 +1207,8 @@ void PassController::footFlatten() {
     tNextFlat_ = t + 0.01;
     const auto k = sim_->kinematics();
     const auto& cps = sim_->body().contacts();
+    const Params& lp = params_[cur_ + (phase_ == Phase::PreContact ? 0 : 1)];
+    const double toeDown = lp.count("toeDown") ? lp.at("toeDown") : 0.0;
     for (int side = 0; side < 2; ++side) {
         const int seg = side == 0 ? FootL : FootR;
         Vec3 heel, toe; int nh = 0, nt = 0;
@@ -1116,8 +1221,78 @@ void PassController::footFlatten() {
         const double horiz = std::hypot(toe.x - heel.x, toe.y - heel.y);
         const double e = std::atan2(toe.z - heel.z, horiz);   // < 0: toes low
         const int j = side == 0 ? AnkleL : AnkleR;
-        sim_->motor().moveDof(j, 0, std::clamp(sim_->jointAngle(j, 0) + e, -0.4, 0.8), t, 0.05);
+        sim_->motor().moveDof(j, 0, std::clamp(sim_->jointAngle(j, 0) + e + toeDown, -0.4, 0.8), t, 0.05);
     }
+}
+
+
+void PassController::installLandingAssist() {
+    // Landing balance assist [APPROXIMATION, chosen 2026-12-20 pending Mads's
+    // decision]. Our joint-level landing control is far cruder than a real
+    // athlete's: touching down at ~2.8 m/s backward it either sits back or
+    // vaults off the mat. The assist stands in for the athlete's fine balance
+    // control. It is an extra horizontal force at the pelvis and a pitch
+    // torque, both bounded by what the feet could transmit: the force by the
+    // friction left over (mu N minus the friction already in use), the torque
+    // by the centre of pressure moving within +-asCop of the feet (N asCop);
+    // see asMu / asMax for the extra caps.
+    // It brings the COM to rest over the middle of the feet and damps the
+    // whole-body rotation; the posture itself still comes from the joints.
+    const double kv = p("asKv"), kp = p("asKp"), kw = p("asKw"), cop = p("asCop"), asMu = p("asMu"), asMax = p("asMax");
+    const double mu = sim_->track().mu;
+    const Body* body = &sim_->body();
+    const double mass = body->totalMass();
+    auto feetN = [body](const Kinematics& k, const std::vector<Vec3>& F, double& N, Vec3& Ft, double& xf, double& yf) {
+        N = 0; Ft = {}; xf = yf = 0; int nf = 0;
+        const auto& cps = body->contacts();
+        for (size_t c = 0; c < cps.size() && c < F.size(); ++c) {
+            if (cps[c].seg != FootL && cps[c].seg != FootR) continue;
+            xf += k.cp[c].x; yf += k.cp[c].y; ++nf;
+            N += F[c].z; Ft += Vec3{F[c].x, F[c].y, 0};
+        }
+        if (nf) { xf /= nf; yf /= nf; }
+    };
+    auto comVel = [body, mass](const Kinematics& k) {
+        Vec3 v{};
+        for (int i = 0; i < kNumSeg; ++i) v += k.segVel[i] * body->segments()[i].mass;
+        return v / mass;
+    };
+    sim_->extForce = [=](const State& st, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
+        double N, xf, yf; Vec3 Ft;
+        feetN(k, F, N, Ft, xf, yf);
+        if (N <= 0) return {};
+        const Vec3 v = comVel(k);
+        const Vec3 want = Vec3{-kv * v.x - kp * (st.com.x - xf), -kv * v.y - kp * (st.com.y - yf), 0} * mass;
+        Vec3 add = want - Ft;
+        // total tangential force within the friction cone
+        const Vec3 tot = Ft + add;
+        const double cap = std::min(mu, asMu) * N, tn = norm(tot);
+        if (tn > cap) add = tot * (cap / tn) - Ft;
+        // and never more than asMax body weights by itself
+        const double an = norm(add), amax = asMax * mass * 9.81;
+        if (an > amax) add = add * (amax / an);
+        return add;
+    };
+    const PassController* self = this;
+    sim_->extTorque = [=](const State& st, const Kinematics& k, const std::vector<Vec3>& F) -> Vec3 {
+        double N, xf, yf; Vec3 Ft;
+        feetN(k, F, N, Ft, xf, yf);
+        if (N <= 0) return {};
+        // heading and sideways tilt: the same friction-limited steering as in
+        // the other foot contacts (stops a leftover twist on the mat)
+        const Vec3 steer = self->steerTorque(k, F, false, 0.0);
+        // whole-body angular momentum about the COM
+        Vec3 L{};
+        const Vec3 v = comVel(k);
+        for (int i = 0; i < kNumSeg; ++i) {
+            const auto& sg = body->segments()[i];
+            const Mat3 Iw = k.R[i] * sg.inertia * k.R[i].transpose();
+            L += cross(k.segCom[i] - st.com, (k.segVel[i] - v) * sg.mass) + Iw * k.segOmega[i];
+        }
+        const double w = L.y / std::max(1.0, k.inertia(1, 1));
+        const double tau = std::clamp(-kw * w * k.inertia(1, 1), -N * cop, N * cop);
+        return steer + Vec3{0, tau, 0};
+    };
 }
 
 void PassController::landingBalance() {
@@ -1140,7 +1315,8 @@ void PassController::landingBalance() {
     const double xi = (st.com.x - xf) + st.vcom.x * std::sqrt(std::max(0.3, st.com.z) / 9.81);
     auto& m = sim_->motor();
     if (!absorbed_) {
-        if (st.vcom.z < -0.1 || t - tLanding_ < 0.03) return;
+        if (absorbT_ > 0 ? (t - tLanding_ < absorbT_ && st.vcom.z < -0.1) || t - tLanding_ < 0.6 * absorbT_
+                         : (st.vcom.z < -0.1 || t - tLanding_ < 0.03)) return;
         // downward speed absorbed: stiffen again and hold the squat from here
         absorbed_ = true;
         sim_->muscles().resetGains();
@@ -1149,6 +1325,16 @@ void PassController::landingBalance() {
         holdHip_ = sim_->jointAngle(HipL, 0);
         holdAnkle_ = sim_->jointAngle(AnkleL, 0);
         holdArms_ = sim_->jointAngle(ShoulderL, 0);
+        standing_ = false;
+    }
+    if (standing_) return;
+    if (p("standUp") > 0 && t - tLanding_ > absorbT_ + p("standDelay") && norm(st.vcom) < 0.5 && std::fabs(xi) < 0.15) {
+        // Stand up and present (arms up), as athletes do after sticking.
+        // [GUESS timing; competition video shows ~0.5-0.8 s from touchdown]
+        standing_ = true;
+        Pose up = makePose(0.0, 2.9, 0.05, 0.05, 0.0, 0.0, 0.25);
+        m.moveTo(up, t, p("standTime"));
+        return;
     }
     const double hip = std::clamp(holdHip_ + p("balHip") * xi, -0.2, 2.3);
     const double sh = std::clamp(holdArms_ + p("balArms") * xi, 0.0, 3.0);
