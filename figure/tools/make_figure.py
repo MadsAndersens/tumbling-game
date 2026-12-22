@@ -316,6 +316,13 @@ def transfer_weights(body, J, W, P, remap=None):
     bc = trimesh.triangles.points_to_barycentric(body.triangles[tri], cp)
     f = body.faces[tri]
     Dp = sum(bc[:, k:k + 1] * D[f[:, k]] for k in range(3))
+    # Interpolating across a triangle can mix a parent and child directly (thorax + upper arm,
+    # up to ~170 deg apart with the arms overhead). Keep the body's rule: a vertex blends only
+    # neighbours in the chain parent - helper - child, so every blended pair is <= ~90 deg apart
+    # (needed for dual-quaternion skinning, and smoother with linear blending too).
+    for k, h in enumerate(HELPERS_META):
+        p_, c_ = h["parent"], h["child"]
+        m = np.minimum(Dp[:, p_], Dp[:, c_]); Dp[:, p_] -= m; Dp[:, c_] -= m; Dp[:, 16 + k] += 2 * m
     Jp = np.argsort(-Dp, 1)[:, :4]
     wp = np.take_along_axis(Dp, Jp, 1); wp[wp < 0.02] = 0; wp /= wp.sum(1, keepdims=True)
     return Jp.astype(np.uint8), wp.astype(np.float32)

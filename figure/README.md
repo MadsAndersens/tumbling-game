@@ -110,8 +110,12 @@ Rig and skinning:
   the fastest physics joint at 60 fps (the arm wrap is fast).
 * Shoulders: the thorax/upper-arm skin blend is spread over ~12 cm along the
   arm (was ~2 cm) to soften the armpit crease with the arms overhead. It is
-  better but still a linear-blend-skinning collapse; dual-quaternion skinning
-  is the real fix. It costs some volume in other poses (standing -4.3%).
+  better but still a linear-blend-skinning collapse. The game now uses
+  dual-quaternion skinning by default, which fixes it. DQS needs two things,
+  both in place: every vertex (clothes included) blends only chain neighbours
+  (parent-helper-child, so no blended pair is more than ~90 deg apart), and the
+  game aligns each bone's quaternion hemisphere with its parent's along that
+  chain once per frame, with no per-vertex sign test. It costs some volume in other poses (standing -4.3%).
 * Skinned volume change from bind (see out/checks.txt for current values): standing -2.0%, arms up -3.1%, tuck
   -11.9%, pike -8.4%, arch -0.1%, twist wrap -2.4%. The tuck and pike losses
   are larger than v1's (3%) because the denser mesh folds more at hip and
