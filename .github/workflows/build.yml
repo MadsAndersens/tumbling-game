@@ -1,0 +1,28 @@
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  game:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libglfw3-dev libgl1-mesa-dev
+      - name: Configure
+        run: cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Simulate the five fixed passes (no window)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb
+          for k in none left shift ctrl+left ctrl+shift; do
+            xvfb-run -a ./build/tumbling_game --live --takeoff $k --fps 0 --shots /tmp/x | grep -v figure | head -1 || true
+          done

@@ -623,6 +623,15 @@ int capture(App& app) {
     std::printf("%s: %s\n", label.c_str(), out.crashed ? ("FALL: " + out.reason).c_str() : (out.stuck ? "stuck" : "landed"));
     if (!tl.s.empty()) std::printf("  final COM x %.2f, mat starts %.2f\n", tl.s.back().com.x, fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl));
     for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f takeoff %.3f flight %.2f vz %.2f %s\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.tTakeoff, e.flight, e.vz, e.timing.c_str());
+    if (const char* pd = std::getenv("TUMBLE_POSE_DUMP")) {   // debug: all segment origins at 120 Hz
+        std::ofstream f(pd);
+        for (double t = tl.t0(); t <= tl.t1(); t += 1.0 / 120) {
+            const Sample q = tl.at(t);
+            f << t;
+            for (auto& o : q.o) f << ' ' << o.x << ' ' << o.y << ' ' << o.z;
+            f << '\n';
+        }
+    }
     if (!app.opt.trackFile.empty()) {
         std::ofstream f(app.opt.trackFile);
         for (double t = tl.t0(); t <= tl.t1(); t += 0.02) {
