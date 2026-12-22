@@ -785,6 +785,76 @@ def add_toes(V, J, W, segs, share, mtp):
     return J, W.astype(np.float32)
 
 SEAT_HOLD = float(os.environ.get("FIG_SEAT_HOLD", 0.6))
+# Armpit hold (Rocketbox): skin under the singlet and its armhole edge keep only ARMPIT_HOLD of
+# the artist's upper-arm/shoulder weight (the rest goes to the thorax). The share ramps back to the
+# artist weight from ARMPIT_RAMP[0] m inside the armhole edge to ARMPIT_RAMP[1] m outside it, so
+# the stretch with the arms overhead happens in the bare armpit skin, not in the fabric.
+ARMPIT_HOLD = float(os.environ.get("FIG_ARMPIT_HOLD", 0.35))
+ARMPIT_RAMP = [float(x) for x in os.environ.get("FIG_ARMPIT_RAMP", "-0.02,0.03").split(",")]
+
+SINGLET_SMOOTH = int(os.environ.get("FIG_SINGLET_SMOOTH", 4))
+SINGLET_HIDE = float(os.environ.get("FIG_SINGLET_HIDE", 0.0))   # skin hidden this far inside the singlet's edge
+
+def smooth_weights(V, F, J, W, iters):
+    """Average each vertex's bone weights with its mesh neighbours' (uniform Laplacian), then keep
+    the chain rule and the top four. Neighbouring fabric vertices with unlike weights pull apart
+    into saw teeth once the arm swings far (arms overhead)."""
+    from scipy import sparse
+    nb = 16 + len(HELPERS_META) + len(TOES)
+    D = np.zeros((len(J), nb)); np.put_along_axis(D, J.astype(int), W.astype(float), 1)
+    E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); E = np.vstack([E, E[:, ::-1]])
+    A = sparse.coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(J), len(J))).tocsr()
+    A.data[:] = 1; deg = np.asarray(A.sum(1)).ravel()
+    for _ in range(iters):
+        D = 0.5 * D + 0.5 * (A @ D) / np.maximum(deg, 1)[:, None]
+    for k, h in enumerate(HELPERS_META):
+        p_, c_ = h["parent"], h["child"]
+        m = np.minimum(D[:, p_], D[:, c_]); D[:, p_] -= m; D[:, c_] -= m; D[:, 16 + k] += 2 * m
+    Jp = np.argsort(-D, 1)[:, :4]
+    wp = np.take_along_axis(D, Jp, 1); wp[wp < 0.02] = 0; wp /= wp.sum(1, keepdims=True)
+    return Jp.astype(np.uint8), wp.astype(np.float32)
+
+def strap_clav(P, Jg, Wg, segs):
+    """QA v9: with the arms overhead the straps were pulled up by the arm into points beside the
+    neck. On top of the shoulder (strap width) skin and fabric ride on the collarbone instead.
+    Applied to the skin so the singlet, which copies the skin's weights, and the skin beside the
+    strap edge move alike (they cut through each other in saw teeth when only the fabric moved)."""
+    names_ = [s_["name"] for s_ in segs]; Jg = Jg.copy(); Wg = Wg.astype(float).copy()
+    for sd in "lr":
+        ua = names_.index("upperarm_" + sd); sh = segs[ua]["o"]
+        hp_ = 16 + next(k_ for k_, h in enumerate(HELPERS_META) if h["child"] == ua)
+        cl = 16 + len(HELPERS_META) + next(k_ for k_, t_ in enumerate(TOES) if t_["name"] == "clav_" + sd)
+        f = np.clip((P[:, 2] - (sh[2] - 0.05)) / 0.04, 0, 1) * np.clip((abs(sh[1]) + 0.01 - np.abs(P[:, 1])) / 0.03, 0, 1) \
+            * ((P[:, 1] * sh[1]) > 0) * STRAP_CLAV
+        arm = np.isin(Jg, [ua, hp_])
+        mv = (Wg * arm).sum(1) * f
+        Wg[arm] *= np.repeat(1 - f[:, None], 4, 1)[arm]
+        has = Jg == cl
+        add_here = np.where(has.any(1), has.argmax(1), -1)
+        for v in np.nonzero(mv > 1e-4)[0]:
+            if add_here[v] >= 0: Wg[v, add_here[v]] += mv[v]
+            else:
+                k_ = int(np.argmin(Wg[v])); lost = Wg[v, k_]; Jg[v, k_] = cl; Wg[v, k_] = mv[v] + lost
+    return Jg, (Wg / Wg.sum(1, keepdims=True)).astype(np.float32)
+
+STRAP_CLAV = float(os.environ.get("FIG_STRAP_CLAV", 1.0))
+
+def armpit_hold(V, J, W, segs, region):
+    names = [s_["name"] for s_ in segs]; th = names.index("thorax")
+    sh = [names.index("upperarm_l"), names.index("upperarm_r")] + \
+         [16 + k for k, h_ in enumerate(HELPERS_META) if names[h_["child"]].startswith("upperarm")]
+    R = region(V)
+    f = (1 - ARMPIT_HOLD) * (1 - np.clip((R - ARMPIT_RAMP[0]) / (ARMPIT_RAMP[1] - ARMPIT_RAMP[0]), 0, 1))
+    J = J.copy(); W = W.astype(float).copy()
+    arm = np.isin(J, sh); mv = (W * arm).sum(1) * f
+    W[arm] *= np.repeat(1 - f[:, None], 4, 1)[arm]
+    has = J == th
+    for v in np.nonzero(mv > 1e-4)[0]:
+        if has[v].any(): W[v, has[v].argmax()] += mv[v]
+        else:
+            k_ = int(np.argmin(W[v])); lost = W[v, k_]; J[v, k_] = th; W[v, k_] = mv[v] + lost
+    print(f"armpit hold: {int((mv > 1e-3).sum())} skin vertices, {mv.sum():.1f} arm weight moved to the thorax")
+    return J, (W / W.sum(1, keepdims=True)).astype(np.float32)
 
 def add_clavicles(V, F, J, W, segs, share, sc):
     """Visual-only collarbones (bones 26, 27: clav_l, clav_r), children of the thorax at the
@@ -1149,6 +1219,11 @@ def main():
     hd = next(i for i, s_ in enumerate(segs) if s_["name"] == "head")
     w_head = (W * (J == hd)).sum(1)
     HEAD_WEIGHT = lambda P: w_head[vtree.query(P, k=8)[1]].mean(1)
+    if a.body == "rocketbox" and RB["kit"] and ARMPIT_HOLD < 1:
+        J, W = armpit_hold(V, J, W, segs, kit_regions(segs)["singlet"][0])
+        if any(t_["name"].startswith("clav") for t_ in TOES):
+            J, W = strap_clav(V, J, W, segs)
+        parts[0]["J"], parts[0]["W"] = J[parts[0]["welded"]], W[parts[0]["welded"]]
     for name, fns in kit_regions(segs).items():
         if name == "hair" and a.body == "rocketbox": continue
         if a.body == "rocketbox" and not RB["kit"]: continue   # Rocketbox heads have their hair in the head texture
@@ -1177,7 +1252,7 @@ def main():
             th_ = [s_["name"] for s_ in segs].index("thorax")
             Rb = fns[0](V)
             keep = 0.25 + 0.75 * np.clip((Rb + 0.05) / 0.04, 0, 1)
-            if a.body == "rocketbox":   # its artist weights move skin and fabric together: no flaps
+            if a.body == "rocketbox":   # skin and fabric share the weights (armpit_hold sets them)
                 keep = np.ones_like(keep)
             arm = np.isin(J, arm_bones)
             Wf = W.astype(float).copy()
@@ -1195,27 +1270,8 @@ def main():
         Jg, Wg = transfer_weights(body_mesh, Jw, Ww, gm.vertices,
                                   remap={i: 16 + k for k, h in enumerate(HELPERS_META) for i in [h["child"]]
                                          if segs[h["child"]]["name"].startswith("upperarm")} if name == "singlet" and a.body == "procedural" else None)
-        if name == "singlet" and a.body == "rocketbox" and any(t_["name"].startswith("clav") for t_ in TOES):
-            # QA v9: with the arms overhead the straps were pulled up by the arm into points
-            # beside the neck. Straps on top of the shoulder ride on the collarbone instead.
-            names_ = [s_["name"] for s_ in segs]; Wg = Wg.astype(float).copy()
-            for sd in "lr":
-                ua = names_.index("upperarm_" + sd); sh = segs[ua]["o"]
-                hp_ = 16 + next(k_ for k_, h in enumerate(HELPERS_META) if h["child"] == ua)
-                cl = 16 + len(HELPERS_META) + next(k_ for k_, t_ in enumerate(TOES) if t_["name"] == "clav_" + sd)
-                P_ = gm.vertices
-                f = np.clip((P_[:, 2] - (sh[2] - 0.05)) / 0.04, 0, 1) * np.clip((abs(sh[1]) + 0.01 - np.abs(P_[:, 1])) / 0.03, 0, 1) \
-                    * ((P_[:, 1] * sh[1]) > 0)
-                arm = np.isin(Jg, [ua, hp_])
-                mv = (Wg * arm).sum(1) * f
-                Wg[arm] *= np.repeat(1 - f[:, None], 4, 1)[arm]
-                has = Jg == cl
-                add_here = np.where(has.any(1), has.argmax(1), -1)
-                for v in np.nonzero(mv > 1e-4)[0]:
-                    if add_here[v] >= 0: Wg[v, add_here[v]] += mv[v]
-                    else:
-                        k_ = int(np.argmin(Wg[v])); lost = Wg[v, k_]; Jg[v, k_] = cl; Wg[v, k_] = mv[v] + lost
-            Wg = (Wg / Wg.sum(1, keepdims=True)).astype(np.float32)
+        if name == "singlet" and a.body == "rocketbox" and SINGLET_SMOOTH > 0:
+            Jg, Wg = smooth_weights(gm.vertices, gm.faces, Jg, Wg, SINGLET_SMOOTH)
         if name == "shorts" and a.body == "rocketbox" and SEAT_HOLD > 0:
             # QA v7/v9: the seat ballooned in the crouch and tuck: the fabric over the buttocks
             # followed the thighs round. Stretch fabric there stays more with the pelvis.
@@ -1269,7 +1325,8 @@ def main():
     regs = kit_regions(segs)
     covered = np.zeros(len(V), bool)
     for nm in (("singlet", "shorts") if (a.body != "rocketbox" or RB["kit"]) else ()):
-        covered |= regs[nm][0](V) < (-0.02 if (nm == "shorts" and a.body == "rocketbox") else -0.004)
+        covered |= regs[nm][0](V) < (-0.02 if (nm == "shorts" and a.body == "rocketbox") else
+                                     SINGLET_HIDE if a.body == "rocketbox" else -0.004)
     hide = covered[Fc].sum(1) >= (1 if a.body == "rocketbox" else 2)   # also the edge rows: they only stretch into strips under the strap edges
     Fb = parts[0]["F"]          # same face order as Fc (split at UV seams for the textured body)
     parts[0]["F"], parts[0]["F_hidden"] = Fb[~hide], Fb[hide]
