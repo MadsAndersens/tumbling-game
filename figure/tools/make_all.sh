@@ -30,13 +30,15 @@ CLIPS="reference_poses=out/reference_poses.json round_off=out/round_off.json bac
 # shoulder correction), which writes out/gymnast.glb and out/shoulder_correction.bin TOGETHER.
 python3 tools/make_figure.py out/skeleton.json out/gymnast_plain.glb $(for c in $CLIPS; do echo --anim $c; done) --report out/figure_report.json
 python3 tools/check_figure.py out/gymnast_plain.glb $CLIPS | tee out/checks.txt
-sha() { sha256sum "$1" | cut -d' ' -f1; }
+inputs() { python3 tools/blender/pair_inputs.py out/gymnast_plain.glb out/skeleton.json; }   # what the pair is made from
 if ${BLENDER_PYTHON:-python3} -c "import bpy" 2> /dev/null; then
   PYTHON=${BLENDER_PYTHON:-python3} tools/blender/build.sh out/gymnast_plain.glb out
-  sha out/gymnast_plain.glb > out/shoulder_correction.src   # which plain glb the pair was built from
-elif [ "$(sha out/gymnast_plain.glb)" != "$(cat out/shoulder_correction.src 2> /dev/null)" ]; then
-  echo "WARNING: out/gymnast.glb + shoulder_correction.bin are STALE: the plain figure changed but no Python" >&2
-  echo "  with bpy was found (set BLENDER_PYTHON, see tools/blender/README.md). They were left as they were." >&2
+  inputs > out/shoulder_correction.src
+elif [ "$(inputs)" != "$(cat out/shoulder_correction.src 2> /dev/null)" ]; then
+  echo "WARNING: out/gymnast.glb + shoulder_correction.bin are STALE: the body, its weights or the kit cut changed" >&2
+  echo "  but no Python with bpy was found (set BLENDER_PYTHON, see tools/blender/README.md). They were left as they were." >&2
+else
+  echo "note: out/gymnast.glb + shoulder_correction.bin are up to date (their embedded preview clips may be older; the game doesn't use them)" >&2
 fi
 if command -v npm > /dev/null; then
   (cd viewer && npm install --silent && npx esbuild main.js --bundle --minify --format=iife --outfile=bundle.js --log-level=warning)
