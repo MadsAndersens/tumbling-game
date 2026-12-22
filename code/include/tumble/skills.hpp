@@ -20,7 +20,9 @@ enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullT
                      // big saltos played from clips; the engine runs them on
                      // the double back's technique (baseSkill) with their own
                      // clip, somersault count and twist
-                     DoubleLayout, FullFullLayout, FullFullTuck, TripleBackTuck, Miller };
+                     DoubleLayout, FullFullLayout, FullFullTuck, TripleBackTuck, Miller,
+                     // clip keys only: a big skill's missed exit (exit_short, exit_over)
+                     ExitShort, ExitOver };
 SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
 double skillSomersaults(SkillId id);  // 1, 2 or 3 (0 for links)
 double skillTwists(SkillId id);
@@ -225,6 +227,8 @@ private:
     StrengthLimits strength_;
     std::vector<SkillId> pass_;      // technique of each element (baseSkill)
     std::vector<SkillId> variant_;   // the element itself (clip, name, somersaults, twists)
+    int exitIdx_ = -1, exitKind_ = 0;   // element whose landing was a missed exit (-1 short, +1 over)
+    int clipPrev(int i) const { return i <= 0 ? -1 : (exitIdx_ == i - 1 && exitKind_ != 0 ? (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver) : (int)real(i - 1)); }
     SkillId real(int i) const { return i >= 0 && i < (int)variant_.size() ? variant_[i] : SkillId::Landing; }
     std::vector<Params> params_;
     std::vector<SkillReport> reports_;
