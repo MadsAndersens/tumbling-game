@@ -786,6 +786,8 @@ void LiveRun::record() {
         double T = pc_.twistTarget();
         if (assist_ && !twistReleased_ && T > 1.0 && std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1) T = std::ceil(T);
         b.twistTarget = float(T);
+        // landing: the count shows the amount done (the measured turn lags the body by ~0.15 s)
+        if (twistReleased_ && T > 0.25 && (!inFlight() || (predictedLead() < 0.08 && std::fabs(T - b.twist) < 0.6))) b.twist = float(T);
     } else if (!everTwisted_ && tookOff() && inFlight()) {
         // the twist picked at Space flies as planned: the counter shows it
         const int cur = pc_.currentSkill();
@@ -802,7 +804,7 @@ void LiveRun::record() {
         }
         if (n > 0) {
             auto& b = tl_.s.back();
-            b.twist = float(std::min(n, twistDone()));
+            b.twist = float(predictedLead() < 0.08 && n - twistDone() < 0.4 ? n : std::min(n, twistDone()));
             b.twistHeld = false;
             b.twistTarget = float(n);
         }

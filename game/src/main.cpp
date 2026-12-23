@@ -148,8 +148,8 @@ struct App {
         twistHeldSeen = s.twistHeld;
         return out;
     }
-    static std::string turnsText(double turns) {
-        const int h = int(std::floor(turns * 2.0 + 1e-3));
+    static std::string turnsText(double turns, double lead = 0.0) {
+        const int h = int(std::floor(turns * 2.0 + 1e-3 + lead));
         if (h <= 0) return "0";
         if (h == 1) return "1/2";
         return std::to_string(h / 2) + (h % 2 ? " 1/2" : "");
@@ -470,7 +470,7 @@ struct App {
         // while Shift holds the arms in, white with the landing amount after
         if (shown.twist >= 0 && state != State::Idle) {
             const float cs = 2.2f * s;
-            std::string txt = "TWIST " + turnsText(shown.twist);
+            std::string txt = "TWIST " + turnsText(shown.twist, 0.4);   // the measured turn lags the body: a half is shown 0.1 turn early
             if (shown.twistTarget > 0.25) txt += "  -> " + turnsText(shown.twistTarget);
             const float cw = std::max(hud.textWidth(txt, cs), hud.textWidth("TWIST 2 1/2  -> 3", cs)), cx = W - cw - 24 * s, cy = 40 * s;   // fixed width: the box doesn't jump as the count grows   // top right, clear of the gymnast
             hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
