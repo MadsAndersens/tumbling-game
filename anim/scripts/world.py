@@ -1,5 +1,10 @@
 import json,numpy as np
 def times(d,n):
+    """Seconds of each frame of a cut of the Worlds broadcast. The frames are not all 0.04 s apart (read from the
+    camera pan): whip, dbt and tb (the triple) repeat 0.06, 0.02, 0.04, 0.04, 0.04; dl (the double layout) has one
+    long step; ff (the straight full-full) and mi (the Miller) are even."""
+    if d in('ff','mi'): return .04*np.arange(n)
+    if d=='dl': return np.r_[0,np.cumsum([.06 if i==8 else .04 for i in range(1,n)])]
     long=4 if d=='whip' else 0; st=[]
     for i in range(1,n):
         st.append(.06 if i%5==long else .02 if i%5==(long+1)%5 else .04)

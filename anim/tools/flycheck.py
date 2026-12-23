@@ -3,7 +3,7 @@
 numbers, next to the filmed clips measured the same way:
 
     flycheck.py GAME_ROOT [--keys left|left+down|up|shift|none] [--holds 0.2,0.25,...] [--clips a,b] [--whips 5]
-                [--body all|0.6,0.65] [--jobs 3] [--keep DIR]
+                [--plan "shift:0-0.9;up:0-0.5,shift:0-0.9"] [--body all|0.6,0.65] [--jobs 3] [--keep DIR]
 
 GAME_ROOT is a built copy of the game with those controls (GAME_ROOT/build/tumbling_game, needs xvfb-run). Each
 run plays round-off, whips, salto by script with the keys going down 0.01 s after the takeoff and up HOLD seconds
@@ -30,6 +30,16 @@ filmed one). Plus = the game is ahead of the film at that point of the flight. T
 each filmed skill, so the same tenth is not the same moment. --keys none (nothing held: the layout) and --keys
 shift (the twists) have no shape to time and print only this table.
 
+--plan: instead of one set of keys held from the takeoff, runs of their own, separated by ";". Each run lists
+keys with the time each goes down and up in seconds after the takeoff: "up:0-0.5,shift:0-0.9" holds Up for the
+first half second and Shift for 0.9 s; a key may come twice ("up:0-0.3,up:0.5-0.7,shift:0-1") and may go down
+before the takeoff ("up:-0.05-0.85": while the feet are still on the floor).
+
+The twist table (whenever a run twists a quarter turn or more, and always with --keys shift or --plan): the turns
+about the long axis at each tenth of the flight (0 = square to the track), when each half turn is round (to within
+7 degrees), and the fastest twisting, read from the line through the shoulders. On top the four filmed twists (the published clips of
+Mads's video) measured the same way: a held Shift that twists like the film passes its half turns at those times.
+
 --body all, or a list of hold times: for those runs a third table, the body at each twentieth of the flight as
 the game minus the clip of the skill he landed: knees and hips (0 = straight), arms (the upper arm from the trunk:
 0 = down along the body, 180 = overhead), elbows, and the spin in somersaults a second. It shows where in the
@@ -52,12 +62,13 @@ sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..'))
 import paths
 from tumble_body import Body, S
 
-ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+([-\d.]+)\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)', re.M)
+ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+([-\d.]+)\s+tw\s+([-\d.]+)\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)', re.M)
 KICK = re.compile(r'^kick-out t=[\d.]+, [\d.]+ s to go: \S+, ([-+][\d.]+) s off,.*? (clean|short|over|a fall)\s*$', re.M)
 FILM = {'left': ['double_back_tuck', 'triple_back_tuck', 'back_tuck'], 'left+down': ['back_pike'], 'up': []}     # keys with a shape to time: the clips on top
 HOLDS = {'left': [0.2, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0],
          'left+down': [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], 'up': [0.2, 0.4, 0.6, 0.7, 0.8, 0.9, 1.0],
          'shift': [0.1, 0.3, 0.55], 'none': [0.0]}
+TWISTS = ['half_twist', 'full_twist', 'one_half_twist', 'double_full']        # the filmed twists, on top of the twist table
 HELD = {'left': 'Left', 'left+down': 'Left+Down', 'up': 'Up', 'shift': 'Shift', 'none': 'nothing'}
 CLIP_OF = {'Back layout': 'back_layout', 'Half twist': 'half_twist', 'Full twist': 'full_twist', 'Double full': 'double_full', 'Back tuck': 'back_tuck', 'Back pike': 'back_pike',
            'Double back tuck': 'double_back_tuck', 'Triple back tuck': 'triple_back_tuck', 'Double layout': 'double_layout'}     # what the game prints: the published clip
@@ -109,6 +120,37 @@ def body(t, o, flight):
     return dict(knees=f(angle(knee - hip, ankle - knee)), hips=f(angle(neck - hip, hip - knee)), arms=f(0.5 * (al + ar)), elbows=f(0.5 * (el + er)), spin=spin)
 
 
+def twist(t, o, flight):
+    """Turns about the long axis from the line through the shoulders: at each tenth of the flight, when each half
+    turn is round to within 7 degrees (s after the takeoff), and the fastest twisting (deg/s)."""
+    hip = 0.5 * (o[:, S['thigh_l']] + o[:, S['thigh_r']]); ax = o[:, S['head']] - hip; ax = ax / np.linalg.norm(ax, axis=1)[:, None]
+    sh = o[:, S['upperarm_l']] - o[:, S['upperarm_r']]
+    e1 = np.array([0.0, 1.0, 0.0]) - ax * ax[:, 1:2]; e1 = e1 / np.linalg.norm(e1, axis=1)[:, None]; e2 = np.cross(ax, e1)     # across the track, seen along the body
+    psi = np.unwrap(np.arctan2(np.sum(sh * e2, 1), np.sum(sh * e1, 1))) / (2 * np.pi)
+    air = (t >= 0) & (t <= flight); tt = t[air]; w = psi[air] - 0.5 * np.round(psi[air][0] / 0.5)      # from square to the track: a filmed twist has begun as he leaves the floor
+    w = w * (np.sign(w[int(np.argmax(abs(w)))]) or 1)
+    halves = []
+    for k in range(1, 12):
+        over = np.nonzero(w >= 0.5 * k - 0.02)[0]
+        if not len(over):
+            break
+        halves.append(tt[over[0]])
+    n = max(1, int(round(0.05 / max(1e-6, np.median(np.diff(tt))))))
+    fastest = 360 * np.max(w[n:] - w[:-n]) / (tt[n] - tt[0]) if len(w) > n else 0.0
+    return np.interp(TENTHS * flight, tt, w), halves, fastest
+
+
+def plan_of(text):
+    """'up:0-0.5,shift:0-0.9' -> [(key, down, up)] in seconds after the takeoff."""
+    out = []
+    for part in text.split(','):
+        m = re.fullmatch(r'\s*(\w+)\s*:\s*(-?[\d.]+)-(-?[\d.]+)\s*', part)          # a time before the takeoff is negative: "up:-0.05-0.85"
+        if not m:
+            sys.exit('--plan: cannot read "%s" (wanted key:down-up, e.g. shift:0-0.9)' % part)
+        out.append((m.group(1), float(m.group(2)), float(m.group(3))))
+    return out
+
+
 def clip_frames(name):
     d = json.load(open(os.path.join(paths.CLIPS, name + '.json'))); ev = d['events']
     t = np.array([f['t'] for f in d['frames']]) - ev['takeoff']
@@ -132,33 +174,34 @@ def play(root, seq, script, dump=None):
 
 
 def run(job):
-    root, seq, keys, takeoff, hold, keep, joint, at = job
-    ks = keys.split('+') if keys != 'none' and hold > 0 else []; dump = os.path.join(keep, '%s_%.2f.txt' % (keys.replace('+', '_'), hold))
-    script = ','.join(['%.3f:%s:1' % (takeoff + 0.01, k) for k in ks] + ['%.3f:%s:0' % (takeoff + 0.01 + hold, k) for k in ks])
-    text = play(root, seq, script, dump); el = [(m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))) for m in ELEMENT.finditer(text)]
+    root, seq, label, plan, takeoff, keep, joint, at = job
+    dump = os.path.join(keep, re.sub(r'[^\w.]+', '_', label) + '.txt')
+    keys = sorted([(takeoff + 0.01 + a, k, 1) for k, a, b in plan] + [(takeoff + 0.01 + b, k, 0) for k, a, b in plan])
+    script = ','.join('%.3f:%s:%d' % x for x in keys)
+    text = play(root, seq, script, dump); el = [(m.group(1), float(m.group(2)), float(m.group(4)), float(m.group(5)), float(m.group(3))) for m in ELEMENT.finditer(text)]
     end = re.search(r'Free play: *(.*)', text)
     if len(el) <= at or not os.path.exists(dump):
-        return hold, None, 'not played', None, None, None
-    name, som, tk, fl = el[at]; m = np.loadtxt(dump); t, o = m[:, 0] - tk, m[:, 1:].reshape(len(m), 16, 3)
+        return label, None, 'not played', None, None, None, None
+    name, som, tk, fl, tw = el[at]; m = np.loadtxt(dump); t, o = m[:, 0] - tk, m[:, 1:].reshape(len(m), 16, 3)
     end = end.group(1).strip() if end else '?'; kick = KICK.findall(text)       # the engine's own word on the kick-out, where it prints one
     if kick:
         end += ' (%s s: %s)' % kick[-1]
-    return hold, (name, som, fl), end, shape(t, o, fl, joint or 'knee'), lean(t, o, fl), body(t, o, fl)
+    return label, (name, som, fl, tw), end, shape(t, o, fl, joint or 'knee'), lean(t, o, fl), body(t, o, fl), twist(t, o, fl)
 
 
-def line(label, what, flight, m, joint):
+def line(label, what, flight, m, joint, W=13, V=44):
     f = lambda x, n=2: ('%.*f' % (n, x)) if x == x else '-'
     if joint is None:
-        return '  %-13s %-44s %s s' % (label, what, f(flight))
-    return '  %-13s %-44s %s s %5s  %6s %5.0f  %6s %5s  %6s %5s  %6s  %6s' % (label, what, f(flight), f(m['som']), f(m['closes']), m['tightest'], f(m['opens']), f(m['som_opens']),
-                                                                             f(m['open']), f(m['som_open']), f(m['spin']), f(m['floats']))
+        return '  %-*s %-*s %s s' % (W, label, V, what, f(flight))
+    return '  %-*s %-*s %s s %5s  %6s %5.0f  %6s %5s  %6s %5s  %6s  %6s' % (W, label, V, what, f(flight), f(m['som']), f(m['closes']), m['tightest'], f(m['opens']), f(m['som_opens']),
+                                                                           f(m['open']), f(m['som_open']), f(m['spin']), f(m['floats']))
 
 
 def main():
     args = sys.argv[1:]
     if not args or args[0].startswith('--'):
         print(__doc__); return 2
-    root = os.path.abspath(args[0]); o = dict(keys='left', holds='', clips='', whips=5, jobs=3, keep=None, body=''); i = 1
+    root = os.path.abspath(args[0]); o = dict(keys='left', holds='', clips='', whips=5, jobs=3, keep=None, body='', plan=''); i = 1
     while i < len(args):
         k = args[i].lstrip('-')
         if k not in o or i + 1 >= len(args):
@@ -167,56 +210,73 @@ def main():
     keys = o['keys']
     if keys not in HOLDS:
         print(__doc__); return 2
-    joint = {'left': 'knee', 'left+down': 'hip'}.get(keys)
+    joint = None if o['plan'] else {'left': 'knee', 'left+down': 'hip'}.get(keys)
     holds = [float(x) for x in o['holds'].split(',')] if o['holds'] else HOLDS[keys]; clips = o['clips'].split(',') if o['clips'] else FILM.get(keys, [])
+    if o['plan']:                                   # runs of their own: (what the tables call the run, its keys)
+        runs = [(x.strip(), plan_of(x)) for x in o['plan'].split(';') if x.strip()]
+    else:
+        runs = [('held %.2f s' % h if h > 0 and keys != 'none' else 'nothing held', [(k, 0.0, h) for k in keys.split('+')] if h > 0 and keys != 'none' else []) for h in holds]
     keep = o['keep'] or tempfile.mkdtemp(prefix='flycheck_'); os.makedirs(keep, exist_ok=True)
     seq = ','.join(['whip'] * o['whips'] + ['salto']); at = o['whips'] + 1
-    el = [(m.group(1), float(m.group(3))) for m in ELEMENT.finditer(play(root, seq, ''))]
+    el = [(m.group(1), float(m.group(4))) for m in ELEMENT.finditer(play(root, seq, ''))]
     if len(el) <= at or [e[0] for e in el[:at]] != ['Round-off'] + ['Whip'] * o['whips']:
         sys.exit('the game did not play round-off, %d whips, salto (is it built with the new controls?): %s' % (o['whips'], [e[0] for e in el]))
     takeoff = el[at][1]
     with ThreadPoolExecutor(o['jobs']) as ex:
-        got = list(ex.map(run, [(root, seq, keys, takeoff, h, keep, joint, at) for h in holds]))
-    label = lambda hold: 'held %.2f s' % hold if hold > 0 and keys != 'none' else 'nothing held'
-    if keys in FILM:
-        part = {'knee': 'knees', 'hip': 'hips', None: ''}[joint]
-        if joint:
-            print('  %-13s %-44s %6s %5s  %6s %5s  %6s %5s  %6s %5s  %6s  %6s' % ('', '', 'flight', 'som', 'closes', 'most', 'opens', 'som', 'open', 'som', 'spin', 'floats'))
-            print('the film (the published clips, %s measured the same way)' % part)
-            for c in clips:
-                fl, m = clip_shape(c, joint); print(line('', c, fl, m, joint))
-    print('the game: Space, then %s held from the takeoff (%d whips before it, takeoff at %.3f s)' % (HELD[keys], o['whips'], takeoff))
-    if keys in FILM:
-        for hold, e, end, m, ln, bd in got:
-            print('  %-13s %s' % (label(hold), end) if e is None else line(label(hold), '%s, %s' % (e[0], end), e[2], m, joint))
+        got = list(ex.map(run, [(root, seq, label, plan, takeoff, keep, joint, at) for label, plan in runs]))
+    W = max([13] + [len(g[0]) for g in got]); shapes = keys in FILM and not o['plan']
+    V = max([44] + [len('%s, %s' % (g[1][0], g[2])) for g in got if g[1]])           # the widest 'what he landed'
+    if shapes and joint:
+        print('  %-*s %-*s %6s %5s  %6s %5s  %6s %5s  %6s %5s  %6s  %6s' % (W, '', V, '', 'flight', 'som', 'closes', 'most', 'opens', 'som', 'open', 'som', 'spin', 'floats'))
+        print('the film (the published clips, %s measured the same way)' % {'knee': 'knees', 'hip': 'hips'}[joint])
+        for c in clips:
+            fl, m = clip_shape(c, joint); print(line('', c, fl, m, joint, W, V))
+    if o['plan']:
+        print('the game: Space, then the keys of each run, in seconds after the takeoff (%d whips before it, takeoff at %.3f s)' % (o['whips'], takeoff))
+    else:
+        print('the game: Space, then %s held from the takeoff (%d whips before it, takeoff at %.3f s)' % (HELD[keys], o['whips'], takeoff))
+    if shapes or o['plan']:
+        for label, e, end, m, ln, bd, tw in got:
+            print('  %-*s %s' % (W, label, end) if e is None else line(label, '%s, %s' % (e[0], end), e[2], m, joint, W, V))
     print("the trunk's lean from the vertical (deg) at each tenth of the flight: the published clip, then the game minus that clip")
-    print('  %-13s %-44s %6s   %s' % ('', '', 'flight', ' '.join('%5.1f' % x for x in TENTHS)))
+    print('  %-*s %-*s %6s   %s' % (W, '', V, '', 'flight', ' '.join('%5.1f' % x for x in TENTHS)))
     shown = None
-    for hold, e, end, m, ln, bd in got:
+    for label, e, end, m, ln, bd, tw in got:
         name = CLIP_OF.get(e[0].split(' - ')[0]) if e else None
         if name is None:
-            print('  %-13s %s' % (label(hold), end if e is None else '%s, %s: no clip to compare with' % (e[0], end))); continue
+            print('  %-*s %s' % (W, label, end if e is None else '%s, %s: no clip to compare with' % (e[0], end))); continue
         ct, co, cfl = clip_frames(name); c = lean(ct, co, cfl)
         if name != shown:
-            print('  %-13s %-44s %4.2f s   %s' % ('the clip', name, cfl, ' '.join('%5d' % round(x) for x in c))); shown = name
-        print('  %-13s %-44s %4.2f s   %s' % (label(hold), '%s, %s' % (e[0], end), e[2], ' '.join('%+5d' % round(x) for x in ln - c)))
-    want = None if o['body'] == 'all' else [float(x) for x in o['body'].split(',')] if o['body'] else []
+            print('  %-*s %-*s %4.2f s   %s' % (W, 'the clip', V, name, cfl, ' '.join('%5d' % round(x) for x in c))); shown = name
+        print('  %-*s %-*s %4.2f s   %s' % (W, label, V, '%s, %s' % (e[0], end), e[2], ' '.join('%+5d' % round(x) for x in ln - c)))
+    if o['plan'] or 'shift' in keys or any(g[6] is not None and g[6][0][-1] >= 0.25 for g in got):
+        print('the twist (turns) at each tenth of the flight; the fastest twisting (deg/s); when each half turn is round (s after the takeoff); the turns the game counts')
+        print('  %-*s %-*s %6s   %s  %7s  %s' % (W, '', V, '', 'flight', ' '.join('%5.1f' % x for x in TENTHS), 'fastest', 'half turns round at'))
+        row = lambda label, what, fl, tw, counted: '  %-*s %-*s %4.2f s   %s  %7d  %s%s' % (W, label, V, what, fl, ' '.join('%5.2f' % x for x in tw[0]), round(tw[2]),
+                                                                                         ' '.join('%.2f' % x for x in tw[1]) or '-', counted)
+        for c in TWISTS:
+            if os.path.exists(os.path.join(paths.CLIPS, c + '.json')):
+                ct, co, cfl = clip_frames(c); print(row('the film', c, cfl, twist(ct, co, cfl), ''))
+        for label, e, end, m, ln, bd, tw in got:
+            print('  %-*s %s' % (W, label, end) if e is None else row(label, '%s, %s' % (e[0], end), e[2], tw, '   (counts %.2f)' % abs(e[3])))
+    want = None if o['body'] == 'all' else [x.strip() for x in o['body'].split(',')] if o['body'] else []
     if want is None or want:
         print('the body at each twentieth of the flight (knees, hips, arms, elbows in deg; spin in somersaults a second): the published clip, then the game minus that clip')
-        print('  %-13s %-26s %-7s %s' % ('', '', '', ' '.join('%5.2f' % x for x in TWENTIETHS)))
+        print('  %-*s %-26s %-7s %s' % (W, '', '', '', ' '.join('%5.2f' % x for x in TWENTIETHS)))
         row = lambda k, v, d: ' '.join((('%+5.1f' if d else '%5.1f') % x) if k == 'spin' else (('%+5d' if d else '%5d') % round(x)) for x in v)
+        asked = lambda label: want is None or any(label == w or label == 'held %.2f s' % float(w) for w in want if w == label or re.fullmatch(r'[\d.]+', w))
         shown = None
-        for hold, e, end, m, ln, bd in got:
+        for label, e, end, m, ln, bd, tw in got:
             name = CLIP_OF.get(e[0].split(' - ')[0]) if e else None
-            if name is None or (want is not None and not any(abs(hold - w) < 1e-6 for w in want)):
+            if name is None or not asked(label):
                 continue
             ct, co, cfl = clip_frames(name); c = body(ct, co, cfl)
             if name != shown:
                 for i, k in enumerate(PARTS):
-                    print('  %-13s %-26s %-7s %s' % ('the clip' if i == 0 else '', name if i == 0 else '', k, row(k, c[k], False)))
+                    print('  %-*s %-26s %-7s %s' % (W, 'the clip' if i == 0 else '', name if i == 0 else '', k, row(k, c[k], False)))
                 shown = name
             for i, k in enumerate(PARTS):
-                print('  %-13s %-26s %-7s %s' % (label(hold) if i == 0 else '', ('%s, %s' % (e[0], end))[:26] if i == 0 else '', k, row(k, bd[k] - c[k], True)))
+                print('  %-*s %-26s %-7s %s' % (W, label if i == 0 else '', ('%s, %s' % (e[0], end))[:26] if i == 0 else '', k, row(k, bd[k] - c[k], True)))
     if not o['keep']:
         shutil.rmtree(keep, ignore_errors=True)
     return 0
