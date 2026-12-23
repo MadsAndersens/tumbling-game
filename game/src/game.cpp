@@ -700,6 +700,7 @@ bool LiveRun::chooseNext(SkillId next) {
     // an off-beat press costs, height for the speed, speed kept after a big
     // skill) and the kick-out tolerances from it (engine thread, 2026-12-23)
     ov["level"] = level();
+    if (next == SkillId::Whip) ov["whipHeight"] = whipHeight();
     if (std::getenv("TUMBLE_PUNCH_LOG")) std::fprintf(stderr, "set %d %s punch %.2f dir %.0f beat %.3f t %.3f\n", idx, displayName(next).c_str(), ov.count("punch") ? ov["punch"] : -1.0, ov.count("punchDir") ? ov["punchDir"] : 0.0, ov.count("beat") ? ov["beat"] : 99.0, sim_.time());
     if (!pc_.setElement(idx, next, ov)) return false;
     const bool same = !wasAuto && int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
@@ -852,6 +853,7 @@ bool LiveRun::flyTwist() {
 #endif
 }
 
+double& LiveRun::whipHeight() { static double h = 1; return h; }
 int& LiveRun::level() {
     static int l = [] { const char* e = std::getenv("TUMBLE_LEVEL"); return e ? std::clamp(std::atoi(e), 0, 2) : 1; }();
     return l;
@@ -926,6 +928,7 @@ void LiveRun::autoFillAfter(int cur) {
     static const bool timed = std::getenv("TUMBLE_TIMED_WHIPS") != nullptr;
     Params ov;
     ov["level"] = level();
+    ov["whipHeight"] = whipHeight();
     if (timed) { ov["punch"] = 0.2; ov["punchDir"] = 1.0; }
     else ov["punch"] = 1.0;
     if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {

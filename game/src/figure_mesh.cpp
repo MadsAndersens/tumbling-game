@@ -3,6 +3,8 @@
 #include <stb_image.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <map>
 
 namespace {
@@ -102,6 +104,7 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
                     part.texORM = loadTexture(pbr.metallic_roughness_texture.texture ? pbr.metallic_roughness_texture
                                                                                       : m->occlusion_texture,
                                               false, path, texCache, texCacheSrgb);
+                    part.texMask = loadTexture(m->emissive_texture, false, path, texCache, texCacheSrgb);
                     if (m->normal_texture.texture) part.normalScale = m->normal_texture.scale;
                     if (m->occlusion_texture.texture) part.aoStrength = m->occlusion_texture.scale;
                 }
@@ -182,6 +185,19 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
                 part.hasHandMorphs = true;
             }
 
+            if (part.name == "body") {
+                skin = {P, N, J, W, UV, T, idx};
+                // faces under the glb's own singlet and shorts are left out of its index list
+                if (const char* x = prim.extras.data ? std::strstr(prim.extras.data, "\"hidden_faces_accessor\"") : nullptr) {
+                    const size_t at = std::strtoul(x + std::strcspn(x, ":") + 1, nullptr, 10);
+                    if (at < data->accessors_count) {
+                        const cgltf_accessor* a = &data->accessors[at];
+                        for (cgltf_size i = 0; i < a->count; ++i)
+                            if (const auto v = cgltf_accessor_read_index(a, i); v < pos->count) skin.faces.push_back(unsigned(v));
+                    }
+                }
+            }
+
             glGenVertexArrays(1, &part.vao);
             glBindVertexArray(part.vao);
             const int nb = part.hasHandMorphs ? 11 : 7;   // without targets, attributes 7-10 read the default (zero delta)
@@ -199,10 +215,27 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
             glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(unsigned), idx.data(), GL_STATIC_DRAW);
             part.count = (GLsizei)idx.size();
             glBindVertexArray(0);
+            part.owned[0] = part.texBase; part.owned[1] = part.texNormal; part.owned[2] = part.texORM; part.owned[3] = part.texMask;
             parts.push_back(part);
         }
     }
+    if (data->asset.extras.data) notes = data->asset.extras.data;
     cgltf_free(data);
     if (parts.empty()) { if (err) *err = "no skinned primitives in " + path; return false; }
     return true;
+}
+
+void FigureMesh::unload() {
+    std::vector<GLuint> tex;
+    for (auto& p : parts) {
+        glDeleteVertexArrays(1, &p.vao);
+        for (GLuint& b : p.vbo) if (b) glDeleteBuffers(1, &b);
+        glDeleteBuffers(1, &p.ebo);
+        for (GLuint t : p.owned) if (t) tex.push_back(t);
+    }
+    std::sort(tex.begin(), tex.end());
+    tex.erase(std::unique(tex.begin(), tex.end()), tex.end());
+    if (!tex.empty()) glDeleteTextures(GLsizei(tex.size()), tex.data());
+    parts.clear();
+    skin = {};
 }

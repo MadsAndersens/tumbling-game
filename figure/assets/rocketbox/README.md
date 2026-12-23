@@ -31,3 +31,14 @@ the GLB conversions on Hugging Face (`engine/` files), both marked MIT with the 
 
 Changes: simplified to two levels of detail, 32 bones, smaller textures, a clothing mask added, clips
 cut into loops and resampled; folded arms, hands on hips and raised arms are our own.
+
+## The player's own tumbler (`figure/out/looks/`)
+
+`sports_female_01.glb` + `sports_female_01/` (the woman's body) and the twelve heads in
+`figure/out/looks/*.glb` come from the same Hugging Face conversion,
+https://huggingface.co/datasets/codepawl/rocketbox-avatars-glb (MIT, notice as above). Which avatar each
+head is from is listed in `tools/make_looks.sh`, which makes the whole folder again.
+
+Changes: `tools/rocketbox_hf.py` turns a file into the layout of this folder; `tools/make_figure.py`
+fits the woman to the physics segments; `tools/make_heads.py` sets each head on the neck of our man or
+woman, blends the skin at the neck and adds a mask that says what is hair.

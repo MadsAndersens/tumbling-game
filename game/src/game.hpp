@@ -169,6 +169,7 @@ public:
     // windows, the punch a miss still gets, the kick-out tolerances passed to
     // the engine per salto (Params "level" too, for the engine's own help),
     // and with the front end the cue and twist rounding. TUMBLE_LEVEL=0/1/2.
+    static double& whipHeight();   // how high his whips go, 0.85 to 1.5, 1 = as usual (his own style)
     static int& level();
     struct LevelTuning { double perfectLead, goodLead, perfectInContact, goodInContact, punchGood, punchMiss, outEarly, outLate, outShort, outOver, openClean, outAngle; };
     static LevelTuning tuning(int level);

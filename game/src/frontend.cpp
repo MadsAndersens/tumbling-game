@@ -90,6 +90,7 @@ void Frontend::open(Screen s) {
         add("Competition", "Two finals against seven others.", [this] { open(Screen::Events); });
         if (items_.front().label != "Learn the controls") add("Learn the controls", learned, learn);
         add("Best passes", data_.best.empty() ? "Your best passes and their replays." : "Your best is " + fixed(data_.best.front().total, 1) + ".", [this] { open(Screen::Best); });
+        add("Your tumbler", "Man or woman, hair, clothes, and a style of your own.", [this] { open(Screen::Tumbler); });
         add("Settings", "Sound, help and full screen.", [this] { open(Screen::Settings); });
         add("Quit", "", [this] { host_.quit(); });
     } else if (s == Screen::Lessons) {
@@ -128,6 +129,9 @@ void Frontend::open(Screen s) {
         set(std::string("Lessons: ") + (data_.lessonSlow ? "slowed down" : "full speed"), "Slowed down gives you time to find the keys.", [this] { data_.lessonSlow = !data_.lessonSlow; });
         set(std::string("List of keys during a pass: ") + (data_.keyHelp ? "shown" : "hidden"), "H shows and hides it too.", [this] { data_.keyHelp = !data_.keyHelp; host_.keyHelp(data_.keyHelp); });
         add("Full screen or window", "F11 does the same.", [this] { host_.fullscreen(); });
+    } else if (s == Screen::Tumbler) {
+        show_.stop();
+        openTumbler();
     } else if (s == Screen::Pause) {
         add("Go on", "", [this] { screen_ = Screen::None; });
         if (mode_ != Mode::Contest) add("Start over", "", [this] { startAgain(); });
@@ -157,11 +161,13 @@ double Frontend::pace(const LiveRun* live) const {
 
 // Slides the camera sideways and down without turning it: he moves to the
 // right and up in the picture.
-Camera Frontend::framed(Camera c) const {
+Camera Frontend::framed(Camera c, const Sample& shown) const {
     float right = 0, up = 0;   // of the height of the picture
+    if (screen_ == Screen::Tumbler) c = cameraTumbler(shown);
     switch (screen_) {
         case Screen::Title: case Screen::Events: case Screen::Settings: case Screen::Best: right = 0.36f; break;
         case Screen::Lessons: right = 0.02f; break;
+        case Screen::Tumbler: right = 0.40f; break;
         case Screen::Result: right = 0.10f; up = 0.20f; break;
         case Screen::Table: right = 0.55f; break;
         case Screen::Replay: up = 0.05f; break;
@@ -171,7 +177,7 @@ Camera Frontend::framed(Camera c) const {
             break;
         default: break;
     }
-    if (screen_ != Screen::None && screen_ != Screen::Replay) c.dof = 2.f;   // the picture behind a menu
+    if (screen_ != Screen::None && screen_ != Screen::Replay) c.dof = screen_ == Screen::Tumbler ? 1.4f : 2.f;   // the picture behind a menu
     if (right == 0 && up == 0) return c;
     const gfx::V3 to = c.at - c.eye;
     const float tall = 2 * gfx::length(to) * std::tan(c.fovy / 2);
@@ -271,6 +277,7 @@ void Frontend::update(double dt, const LiveRun*) {
         if (menu && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun); show_.start(&title_, true); }
     }
     if (screen_ == Screen::Replay && show_.over()) back();
+    if (screen_ == Screen::Tumbler) updateTumbler(dt);
 }
 
 // ---------------------------------------------------------------- input
@@ -325,6 +332,7 @@ bool Frontend::key(int k, bool down) {
         }
         return true;
     }
+    if (screen_ == Screen::Tumbler) return keyTumbler(k);
     const int n = int(items_.size());
     if (k == GLFW_KEY_ESCAPE) {
         if (screen_ == Screen::Pause) screen_ = Screen::None;
@@ -339,6 +347,7 @@ bool Frontend::key(int k, bool down) {
 
 void Frontend::mouseMove(float x, float y) {
     mx_ = x; my_ = y;
+    if (screen_ == Screen::Tumbler) { hoverTumbler(); return; }
     if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
     for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
         const Rect& r = rects_[i];
@@ -347,6 +356,7 @@ void Frontend::mouseMove(float x, float y) {
 }
 
 void Frontend::mouseClick() {
+    if (screen_ == Screen::Tumbler) { clickTumbler(); return; }
     if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
     for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
         const Rect& r = rects_[i];
@@ -726,6 +736,7 @@ void Frontend::draw(Hud& h, const LiveRun* live, const Sample& shown) {
         case Screen::Events: drawMenu(h, "Competition"); break;
         case Screen::Best: drawBest(h); break;
         case Screen::Settings: drawMenu(h, "Settings"); break;
+        case Screen::Tumbler: drawTumbler(h); break;
         case Screen::Pause:
             h.shade(0, 0, W, H, kNight.alpha(0.85f), kNight.alpha(0.35f));
             h.type(90 * u, 190 * u, "Paused", 120 * u, Face::Display, kChalk);
