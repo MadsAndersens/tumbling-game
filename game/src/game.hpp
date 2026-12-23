@@ -267,7 +267,7 @@ std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
 // and farther, so there the round-off starts nearer to its beginning. Any mix of
 // whips and saltos then makes 8 onto the mat (96 passes a level with human
 // errors: 92 of 94, 81 of 84, 53 of 54; with 24.0 for all 50, 73, 49).
-constexpr double kFreeTrackFromHands[3] = {25.4, 24.6, 24.0};
+constexpr double kFreeTrackFromHands[3] = {25.7, 24.9, 24.0};
 double freeTrackFromHands();   // of the level that is set
 double freePlayTrackEnd();
 
