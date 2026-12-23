@@ -3,6 +3,8 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "crowd.hpp"
+#include "env.hpp"
 #include "figure_mesh.hpp"
 #include "shoulder_fix.hpp"
 #include "game.hpp"
@@ -46,8 +48,8 @@ private:
     tumble_figure::BindFrames bind_;
     FigureMesh figure_;
     ShoulderFix shoulderFix_;
-    struct Piece { gfx::Mesh mesh; int material; float roughness; };
-    std::vector<Piece> env_;
+    std::vector<EnvPiece> env_, hall_;   // track and mats (follow the layout); the hall (built once)
+    Crowd crowd_;
     GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, postProg_ = 0, skyProg_ = 0;
     float ambFig_ = std::getenv("TUMBLE_AMB") ? float(std::atof(std::getenv("TUMBLE_AMB"))) : 0.8f;   // figure ambient scale
     gfx::Target hdr_, resolve_, shadow_;
