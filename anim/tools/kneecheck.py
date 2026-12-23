@@ -7,9 +7,9 @@
 GAME_ROOT is a built copy of the game (GAME_ROOT/build/tumbling_game, needs xvfb-run). Each run plays round-off,
 --whips whips and a salto with the keys of one plan held (as flycheck.py --plan: key:down-up in seconds after the
 takeoff, runs separated by ";"; "left+down:0-0.66" holds both keys, "none" holds nothing; without --plan the list
-PLANS below: every skill of the sheets at a hold the engine calls clean on Medium, and the triple at three). After
-six whips the salto is the eighth and last element and lands on the end mat. For the second after its feet land
-the tool reads the game's pose dump (TUMBLE_POSE_DUMP, 120 a second) and prints:
+PLANS below: every skill of the sheets and the Killer at a hold the engine calls clean on Medium, the triple at
+three). After six whips the salto is the eighth and last element and lands on the end mat. For the second after
+its feet land the tool reads the game's pose dump (TUMBLE_POSE_DUMP, 120 a second) and prints:
 
   he lands   the game's name for the salto, how the pass ended (stuck; landed = with a step; FALL) and the
              engine's word on the kick-out (TUMBLE_KIN_DEBUG: seconds off the best moment, then clean, short,
@@ -33,7 +33,8 @@ the game's test player (see flycheck.py). The level comes from TUMBLE_LEVEL (the
 Exit code 1 when a run was not played, or when the knee joints come under --limit in a landing the game does
 not call a fall.
 
-What to expect (game 0292ce0 = engine d319505, six whips, Medium; the same on game 2244f85 = engine 0f36eef):
+What to expect (game 0292ce0 = engine d319505, six whips, Medium; the same on game 2244f85 = engine 0f36eef;
+there the Miller was flown with Up let go at 0.65 s and Shift at 1.30 s, which lands 5.8 degrees over):
 five of the sixteen landings are starred, all of them called clean by the engine and stuck by the game. The
 double back tuck and the double pike land in a deep squat (knee joints 26 cm up, shanks 50 degrees, knees bent
 98 degrees). The triple back tuck held 1.10 / 1.20 s comes down to 6 / 12 cm (shanks 14 / 24 degrees, under
@@ -46,7 +47,10 @@ the engine gives (0.140 m deeper). The starred ones are those whose pelvis is go
 faster than the landing clip's at the touchdown; the others have 0.9 to 1.6, but for the Miller (2.4, lands
 5.8 degrees over) and the half twist. Short kick-outs come lower still (triple held 1.00 s and double layout
 held 0.75 s: 5 cm). On Hard and on Easy the same skills are low by the same amounts (triple held 1.20 s: 8 cm
-on Hard, 13 on Easy). Reported to the engine's owner on 2026-12-24."""
+on Hard, 13 on Easy). On game a16253b (engine ff17b04: the twists of a Miller and a Killer are spread over the
+flight when Up is let go early) the Miller and the Killer of the list, kicked out on time, come down to 10 cm.
+Reported to the engine's owner on 2026-12-24, who confirmed it: the pelvis' extra speed at the touchdown was
+taken out over 0.35 s, and the two landing clips begin more folded than the filmed landings."""
 import os
 import re
 import sys
@@ -62,7 +66,7 @@ import flysnap as fs           # noqa: E402  (joint angles from the segment orig
 
 S = fs.S
 PLANS = ('none;shift:0-0.10;shift:0-0.25;shift:0-0.50;left:0-0.25;left+down:0-0.25;left:0-0.70;left+down:0-0.66;'
-         'left:0-0.70,shift:0-0.25;up:0-0.90;up:0-0.87,shift:0-0.25;up:0-0.82,shift:0-0.82;up:0-0.65,shift:0-1.30;'
+         'left:0-0.70,shift:0-0.25;up:0-0.90;up:0-0.87,shift:0-0.25;up:0-0.82,shift:0-0.82;up:0-0.25,shift:0-0.90;up:0-0.20,shift:0-1.00;'
          'left:0-1.10;left:0-1.20;left:0-1.30')
 LANDING = re.compile(r'landing: ([-\d.]+) deg short,.*?comes down at ([\d.]+) m/s: ([-\d.]+) m deeper')
 KIN = re.compile(r'^kinStart landing .*?A=\(([-\d.]+) ([-\d.]+)\)', re.M)

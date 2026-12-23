@@ -100,10 +100,14 @@ SKILLS = [
          # both let go about 0.82 s after the takeoff; before it (1adf989) Shift was let go at 0.55 to 0.60 s
          fly=('plan', ('Full-full (straight)', 'Full-full'), ['up:0-0.78,shift:0-0.78', 'up:0-0.82,shift:0-0.82', 'up:0-0.86,shift:0-0.86',
                                                               'up:0-0.80,shift:0-0.55', 'up:0-0.85,shift:0-0.55', 'up:0-0.90,shift:0-0.55', 'up:0-0.85,shift:0-0.60', 'up:0-0.90,shift:0-0.60'])),
-    # Mads's way to a Miller: Up and Shift from the takeoff, then let go of Up and keep Shift (he twists faster)
+    # A Miller: Up and Shift from the takeoff, then let go of Up and keep Shift. Since engine ac275ac (2026-12-24) the
+    # twists that are left are then spread evenly over the rest of the flight, so Up let go early gives the filmed
+    # Miller: two of the three twists in the first somersault, the third over the second (first list). Before it he
+    # only twisted fast once Up was let go, late (second list: used when no plan of the first is landed as a Miller).
     dict(key='miller', title='Miller', seq='miller', dir='mi', track='big_mi.json', worlds=('mi', 38), takeoff_t=0.158, land_t=1.355, half=90, mirror=True, src=WORLDS,
          note='The game is mirrored to travel the same way, which turns its twist the other way round.',
-         fly=('plan', 'Miller', ['up:0-0.50,shift:0-1.30', 'up:0-0.55,shift:0-1.30', 'up:0-0.60,shift:0-1.30', 'up:0-0.65,shift:0-1.30', 'up:0-0.70,shift:0-1.30'])),
+         fly=('plan', 'Miller', [['up:0-0.20,shift:0-0.90', 'up:0-0.25,shift:0-0.90', 'up:0-0.30,shift:0-0.90'],
+                                 ['up:0-0.50,shift:0-1.30', 'up:0-0.55,shift:0-1.30', 'up:0-0.60,shift:0-1.30', 'up:0-0.65,shift:0-1.30', 'up:0-0.70,shift:0-1.30']])),
 ]
 UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
 BROADCAST = 'e8a6bcfb-3cee-4da4-ae77-48b2ac35a61b'             # the 2026 Worlds final among the uploads, 25 frames a second
@@ -222,15 +226,18 @@ def find_hold(s, game_root, shots, num, seq, takeoff, at=6):
     (it says so with TUMBLE_KIN_DEBUG set); an engine that does not say goes by how the pass ended, which is the
     salto's own landing only when it is the last element."""
     keys, want, holds = s['fly']; got = []; wants = (want,) if isinstance(want, str) else tuple(want)      # 'plan': the hold times are key plans
-    for h in holds:
-        script = plan_script(plan_of(h), takeoff) if keys == 'plan' else fly_script(keys, takeoff, h)
-        text = play(game_root, seq, shots, num, ['--fps', '0'] + (['--script', script] if script else []), env={'TUMBLE_KIN_DEBUG': '1'})
-        el = elements(text); out = re.search(r'Free play: (\w+)', text); kick = KICK.findall(text)
-        got.append((h, script, text, el, el[at][0] if len(el) > at else '?', out.group(1) if out else '?', kick[-1] if kick else ''))
-    for ok in ([g for g in got if g[4] in wants and g[6] == 'clean'], [g for g in got if g[4] in wants and g[5] == 'stuck'], [g for g in got if g[4] in wants and g[5] in ('stuck', 'landed')]):
-        if ok:
-            g = ok[len(ok) // 2]
-            return g[:4] + ('kick-out %s' % g[6] if g[6] else g[5],)
+    for tier in (holds if isinstance(holds[0], (list, tuple)) else [holds]):       # several lists: the first one with a hold he lands is used
+        mine = []
+        for h in tier:
+            script = plan_script(plan_of(h), takeoff) if keys == 'plan' else fly_script(keys, takeoff, h)
+            text = play(game_root, seq, shots, num, ['--fps', '0'] + (['--script', script] if script else []), env={'TUMBLE_KIN_DEBUG': '1'})
+            el = elements(text); out = re.search(r'Free play: (\w+)', text); kick = KICK.findall(text)
+            mine.append((h, script, text, el, el[at][0] if len(el) > at else '?', out.group(1) if out else '?', kick[-1] if kick else ''))
+        got += mine
+        for ok in ([g for g in mine if g[4] in wants and g[6] == 'clean'], [g for g in mine if g[4] in wants and g[5] == 'stuck'], [g for g in mine if g[4] in wants and g[5] in ('stuck', 'landed')]):
+            if ok:
+                g = ok[len(ok) // 2]
+                return g[:4] + ('kick-out %s' % g[6] if g[6] else g[5],)
     return 'no hold time of %s made the salto a %s that he lands. Got: %s' % (KEYS[keys], wants[0].lower(), '; '.join('%s: %s, %s %s' % (g[0] if keys == 'plan' else '%.2f s' % g[0], g[4], g[5], g[6]) for g in got))
 
 
