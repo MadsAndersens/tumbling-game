@@ -57,12 +57,10 @@ a half twist (he lands facing forward) or a fall also ends it.
 - Run-up, round-off, whips and handsprings from the video clips.
 - Decide at each landing: Space in the air picks the skill that takes off
   from the coming landing (press as the feet come down).
-- Any skill after any skill: all 156 combinations of the 12 main elements
-  (each into each, then a whip and a layout) land in a scripted Perfect run,
-  except a triple, Miller or straight full-full right out of the round-off:
-  those come up short (too little speed, as in real life) and he falls to
-  his knees. 116 more pairs with the pike, full-in, full-out,
-  half and 1 1/2 twist all stick (full-in/out have no key yet).
+- Any skill after any skill: all 272 pairs of the 17 elements (each into
+  each, then a whip and a layout) stick in a scripted Perfect run. Out of the
+  round-off a triple, Miller or straight full-full only sticks when well
+  timed; otherwise he comes up short (too little speed, as in real life).
 - Big skills mid-pass and at the end: double layout, triple back, full-full
   (straight and tuck), Miller, double back, also straight out of the round-off.
 - A fall plays out (hands, then he sits down) before the result shows.

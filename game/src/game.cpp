@@ -624,6 +624,10 @@ bool LiveRun::chooseNext(SkillId next) {
         if (g == "Early") ov["punchDir"] = -1.0;
         else if (g == "Late") ov["punchDir"] = 1.0;
     }
+    // the element out of the round-off is picked during the run (no timing to
+    // grade): a full punch, so the first whip builds speed like the others
+    if (idx == 1 && !noPunch && !ov.count("punch")) ov["punch"] = 1.0;
+    if (std::getenv("TUMBLE_PUNCH_LOG")) std::fprintf(stderr, "set %d %s punch %.2f dir %.0f t %.3f\n", idx, displayName(next).c_str(), ov.count("punch") ? ov["punch"] : -1.0, ov.count("punchDir") ? ov["punchDir"] : 0.0, sim_.time());
     if (!pc_.setElement(idx, next, ov)) return false;
     const bool same = !wasAuto && int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
     autoFill_.resize(std::max<size_t>(autoFill_.size(), idx + 1), 0);
