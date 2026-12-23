@@ -31,6 +31,14 @@ const vec2 kDisc[16] = vec2[16](vec2(-0.942,-0.399),vec2(0.946,-0.769),vec2(-0.0
     vec2(-0.916,0.458),vec2(-0.815,-0.879),vec2(-0.383,0.277),vec2(0.975,0.756),vec2(0.443,-0.975),vec2(0.537,-0.474),
     vec2(-0.265,-0.419),vec2(0.792,0.191),vec2(-0.242,0.997),vec2(-0.814,0.914),vec2(0.200,0.786),vec2(0.143,-0.141));
 
+// Mean over the 2x2 pixel block that the GPU shades together: takes the grain out of soft shadows.
+vec3 quadMean(vec3 v) {
+    vec2 s = mod(floor(gl_FragCoord.xy), 2.0) - 0.5;
+    vec3 m = v - dFdx(v) * s.x;
+    m -= dFdy(m) * s.y;
+    return clamp(m, 0.0, 1.0);
+}
+
 // Soft shadow that is sharp where the body touches and wide where it is high up
 // (percentage-closer soft shadows with a small search).
 float bodyShadow(int k, vec3 P, vec3 N) {
@@ -53,7 +61,10 @@ float bodyShadow(int k, vec3 P, vec3 N) {
     float gap = (p.z - sum / found) * uShadowRange;                       // metres to the caster
     float r = clamp(gap * 0.075, 0.016 + 0.014 * uSkinShade, 0.2);        // arena lights are wide
     // the pattern turns from pixel to pixel only where the shadow is wide and soft
-    float ang = (1.0 - uSkinShade) * smoothstep(0.03, 0.12, r) * 6.2832 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
+    // (a quarter turn between the four pixels of a 2x2 block, so that quadMean() gets four times the taps)
+    float wide = (1.0 - uSkinShade) * smoothstep(0.03, 0.12, r);
+    vec2 in4 = mod(floor(gl_FragCoord.xy), 2.0);
+    float ang = wide * 1.5708 * (in4.x + 2.0 * in4.y);
     mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
     r /= uShadowSpan;
     float s = 0.0;
@@ -304,6 +315,7 @@ void main() {
         sh *= hallShadow(vPos);
         ao = sphereAO(vPos, N);
         vec3 b = vec3(bodyShadow(0, vPos, normalize(vNrm)), bodyShadow(1, vPos, normalize(vNrm)), bodyShadow(2, vPos, normalize(vNrm)));
+        b = quadMean(b);
         sh *= b;
         ao *= mix(0.55, 1.0, dot(b, vec3(0.4, 0.3, 0.3)));     // he also hides part of the hall
     }

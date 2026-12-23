@@ -160,7 +160,7 @@ void main() {
     float r = here.w;
     if (r > 0.8) {
         vec3 acc = c; float wsum = 1.0;
-        float a0 = ign(gl_FragCoord.xy) * 6.2832;
+        float a0 = ign(gl_FragCoord.xy) * 6.2832 * smoothstep(4.0, 9.0, r);   // a small blur needs no scatter: it only made thin rails dotted
         for (int i = 0; i < DOF; ++i) {
             float a = a0 + float(i) * 2.39996, rr = sqrt((float(i) + 0.5) / float(DOF)) * r;
             vec4 q = lit(vUV + vec2(cos(a), sin(a)) * rr * px0);
