@@ -121,7 +121,9 @@ The rule for every clip: draw it on the game figure and look at it next to the r
 | `tools/gridsheet.py` | re-tile a long still sheet |
 | `surface.py clip.json` | lowest point of the skin per frame |
 | `tools/engine_vs_clip.py` | what the engine played against the clip it was given |
-| `tools/twist_hold_test.cpp` | engine harness for Shift held in the air: twist at touchdown and stick or fall per press and release time; can dump the frames the engine played. Needs the engine with clip playback and hold-to-twist (the round-off branch, PR 1, or later); build it against `code/` and run it from there |
+| `tools/twist_hold_test.cpp` | engine harness for Shift held in the air: twist at touchdown and stick or fall per press and release time; plays any pass with each skill picked early or late, as a player does (`PASS`, `PICK_LEAD`); can dump the frames the engine played. Needs the engine with clip playback and hold-to-twist (the round-off branch, PR 1, or later); build it against `code/` and run it from there |
+| `tools/snapcheck.py` | how fast each joint swings in a clip or in such a frame dump, against the fastest swing in the published clips |
+| `tools/snapsweep.py` | plays every pair of skills in the engine with the second one picked early, at the last moment and just after landing, and lists the hand-overs where a joint is moved faster than the clips ever move it |
 
 The renderers draw the figure with the pose tool's web folder (`poser/web`, or `TUMBLE_POSER_WEB`) in headless
 Chromium through Playwright, and need Node, OpenCV for Python and ffmpeg.
