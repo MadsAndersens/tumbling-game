@@ -85,13 +85,17 @@ struct CameraRig {
         // Follow the athlete smoothly; vertical framing follows the COM only
         // partly at whip height and more in a high salto. The aim leads by the
         // way he runs on while the follow catches up.
+        // Coming down, it aims where he will be in a third of a second: the
+        // follow lags, and his feet would be below the picture just when he
+        // lands and the next skill is timed.
         const float high = std::max(0.f, com.z - 1.25f);
-        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f + 0.45f * std::clamp(com.z, 0.6f, 1.25f) + 0.6f * high};
+        const float zNext = std::max(std::min(com.z, 0.85f), com.z + 0.35f * std::min(0.f, float(s.vcom.z)));
+        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f)};
         if (!init) { focus = target; matEndSeen = matEnd; init = true; }
         // horizontal follow is quick; vertical is slow so the camera doesn't
         // nod down at every landing (QA v4 #9), quicker when far off
         const float a = 1.f - std::exp(-float(dt) * 4.0f);
-        const float az = 1.f - std::exp(-float(dt) * (1.2f + 6.f * std::clamp(std::fabs(target.z - focus.z) - 0.12f, 0.f, 0.5f)));
+        const float az = 1.f - std::exp(-float(dt) * (1.5f + 12.f * std::clamp(std::fabs(target.z - focus.z) - 0.12f, 0.f, 0.5f)));
         focus.x += (target.x - focus.x) * a;
         focus.y += (target.y - focus.y) * a;
         focus.z += (target.z - focus.z) * az;
