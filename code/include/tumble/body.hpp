@@ -78,6 +78,8 @@ public:
 
     // Rotation of child relative to parent for joint j given anatomical angles.
     static Mat3 jointRotation(int j, const Vec3& a);
+    // ... and back: the anatomical angles that give R (abduction within +-90 deg).
+    static Vec3 jointAngles(int j, const Mat3& R);
     // Angular velocity of child relative to parent, expressed in PARENT frame,
     // for anatomical angles a and their rates ad.
     static Vec3 jointAngVel(int j, const Vec3& a, const Vec3& ad);

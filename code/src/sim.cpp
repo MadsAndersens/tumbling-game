@@ -388,10 +388,41 @@ Vec3 Simulator::rootSpin(const XState& x, const Vec3& L) const {
     return {dot(r, cross(b, c)) / d, dot(a, cross(r, c)) / d, dot(a, cross(b, r)) / d};
 }
 
+static Vec3 turnBetween(const Quat& a, const Quat& b) {   // a -> b as a rotation vector (world, rad)
+    Quat d = b * Quat{a.w, -a.x, -a.y, -a.z};
+    if (d.w < 0) d = d * -1.0;
+    const Vec3 v{d.x, d.y, d.z};
+    const double sn = norm(v);
+    return sn < 1e-12 ? Vec3{} : v * (2 * std::atan2(sn, d.w) / sn);
+}
+
 void Simulator::stepFlight(double dt, bool contacts, const FlightPlan* plan) {
     const Vec3 L = s_.L, com = s_.com, vcom = s_.vcom;
+    auto fall = [&] {   // the COM on its parabola, the root where that puts it
+        x_.p0 = {}; x_.v0 = {};
+        refresh();
+        x_.p0 = com + vcom * dt + gravity * (0.5 * dt * dt) - s_.com;
+        x_.v0 = vcom + gravity * dt - s_.vcom;
+        if (contacts) contactBookkeeping(); else refresh();
+    };
+    if (plan && plan->given && plan->q.size() > 2 && x_.t + dt >= plan->t0 && x_.t + dt <= plan->t0 + plan->h * (plan->q.size() - 1)) {
+        const double u = (x_.t + dt - plan->t0) / plan->h, last = double(plan->q.size() - 1);
+        auto at = [&](double v) {
+            v = std::clamp(v, 0.0, last);
+            const size_t k = std::min(plan->q.size() - 2, (size_t)v);
+            const Vec3 e = turnBetween(plan->q[k], plan->q[k + 1]);
+            const double an = norm(e) * (v - k);
+            return an > 1e-12 ? Quat::fromAxisAngle(e, an) * plan->q[k] : plan->q[k];
+        };
+        const double a = std::max(0.0, u - 0.5), b = std::min(last, u + 0.5);
+        x_.q = at(u).normalized();
+        x_.w0 = turnBetween(at(a), at(b)) / ((b - a) * plan->h);
+        x_.t += dt;
+        fall();
+        return;
+    }
     XState x0 = x_;
-    if (plan && !plan->q.empty() && x_.t + dt >= plan->t0) {   // from the plan's last sample before the end of this step
+    if (plan && !plan->given && !plan->q.empty() && x_.t + dt >= plan->t0) {   // from the plan's last sample before the end of this step
         const size_t k = std::min(plan->q.size() - 1, (size_t)((x_.t + dt - plan->t0) / plan->h));
         x0.t = plan->t0 + k * plan->h;
         x0.q = plan->q[k];
@@ -403,11 +434,7 @@ void Simulator::stepFlight(double dt, bool contacts, const FlightPlan* plan) {
     x_.q = (x0.q + (k1 + k2 * 2 + k3 * 2 + k4) * (h / 6)).normalized();
     x_.t += dt;
     x_.w0 = rootSpin(x_, L);
-    x_.p0 = {}; x_.v0 = {};
-    refresh();
-    x_.p0 = com + vcom * dt + gravity * (0.5 * dt * dt) - s_.com;
-    x_.v0 = vcom + gravity * dt - s_.vcom;
-    if (contacts) contactBookkeeping(); else refresh();
+    fall();
 }
 
 void Simulator::stepKinematic(double dt, const Vec3& p0, const Vec3& v0, const Quat& q, const Vec3& w0) {

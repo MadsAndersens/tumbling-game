@@ -19,6 +19,8 @@ struct Play {
     double at = -0.06;             // s after the touchdown before it (negative: before)
     double punch = 1.0;            // timing of that press: 1 perfect, 0.6 good, 0.2 early or late
     bool afterLanding = false;     // nothing was picked, so that touchdown is a landing (else a weak whip), as in the game after a salto
+    double shift = -1;             // Shift goes down this long after he takes off for `last` (s; 0: before it; negative: not used)
+    double letGo = 9;              // ... and is let go this long after the takeoff (9: held to the end)
 };
 
 struct Result {
@@ -30,6 +32,7 @@ struct Result {
     double pelvisLow = 9;    // lowest pelvis after the last touchdown (m)
     double under = 0;        // how far a hand, knee, elbow, hip or the head was under the floor by then (m)
     double after = 0;        // s from the last touchdown to the end
+    double back = 0;         // fastest turn against the twist (rad/s)
 };
 
 static Result play(const Play& a) {
@@ -43,12 +46,19 @@ static Result play(const Play& a) {
     if (!a.afterLanding) pc.setElement(at, SkillId::Whip, weak);
     Result r;
     bool pressed = false;
-    double touch = -1, land = -1;
+    double touch = -1, land = -1, off = -1, turned = 0;
+    bool shift = false, letGo = false;
     while (!pc.finished() && sim.state().t < 14) {
         pc.step(4e-4);
         const double t = sim.state().t;
         const int cur = pc.currentSkill();
         if (cur >= at && touch < 0) touch = t;
+        if (a.shift >= 0 && cur == at && pressed) {
+            if (off < 0 && !sim.inContact() && (int)pc.reports().size() > at && pc.reports()[at].tTakeoff > 0) { off = t; turned = pc.twistAngle(); }
+            if (!shift && (a.shift == 0 || (off >= 0 && t - off >= a.shift))) { shift = true; pc.input(Input::TwistHold); }
+            if (shift && !letGo && off >= 0 && t - off >= a.letGo) { letGo = true; pc.input(Input::TwistRelease); }
+            if (off >= 0 && !sim.inContact()) { r.back = std::max(r.back, (turned - pc.twistAngle()) / 4e-4); turned = pc.twistAngle(); }
+        }
         if (!pressed) {
             const auto& st = sim.state();
             const double v = st.vcom.z, toFloor = (v + std::sqrt(std::max(0.0, v * v + 2 * 9.81 * (st.com.z - 0.95)))) / 9.81;
@@ -159,6 +169,36 @@ int main() {
         check(!r[1].taken && r[1].finished, "picked 0.06 s into it is too late: the pass goes on without it");
         check(r[2].taken && !r[2].crashed, "a layout picked 0.07 s after he landed a tuck is done");
         check(!r[3].taken && r[3].stuck, "picked 0.10 s after it is too late: he stays standing");
+    }
+    // Shift held: he twists as long as it is down, and always ends on a half turn
+    {
+        std::vector<Play> jobs;
+        const std::vector<double> held = {0.05, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 9};
+        for (SkillId s : {SkillId::FullTwist, SkillId::BackLayout})
+            for (double down : {0.0, 0.15, 0.3})
+                for (double h : held) jobs.push_back({run, s, -0.06, 1.0, false, down, h > 5 ? h : down + h});
+        const auto res = playAll(jobs);
+        int good = 0, more = 0, turns = 0;
+        double before = 0;
+        for (size_t i = 0; i < res.size(); ++i) {
+            const auto& r = res[i];
+            const double n = std::round(r.twist * 2) / 2;
+            const double yaw = std::fabs(std::remainder(r.yaw - (std::fmod(n, 1.0) != 0 ? 180.0 : 0.0), 360.0));
+            const bool ok = std::fabs(r.twist - n) < 0.05 && yaw < 8 && std::fabs(r.roll) < 8 && r.stuck && std::lround(r.som) == 1 && r.under < 0.03;
+            const bool first = i % held.size() == 0;
+            const double least = jobs[i].last == SkillId::FullTwist ? 1 : 0.5;
+            const bool rising = first ? n == least : n >= before && !(jobs[i].letGo > 5 && std::fmod(n, 1.0) != 0);
+            good += ok; more += rising; turns += r.back < 0.5;
+            if (!ok || !rising || r.back >= 0.5)
+                std::printf("     %s, Shift %.2f s after the takeoff to %.2f: twists %.2f (before %.1f) somersaults %.2f yaw %.1f roll %.1f stuck %d %s, back at %.1f rad/s\n", skillName(jobs[i].last), jobs[i].shift, jobs[i].letGo, r.twist, before, r.som, r.yaw, r.roll, r.stuck, r.why.c_str(), r.back);
+            before = n;
+        }
+        const int n = (int)res.size();
+        check(good == n, "Shift held for any time in a full twist or a layout: ends on a half or whole twist, square and stuck");
+        check(more == n, "... the longer it is held the more he twists; tapped it is the full twist that was picked, or a half out of a layout; held to the end it is whole twists");
+        check(turns == n, "... and he never turns back");
+        const auto late = playAll({{run, SkillId::BackLayout, -0.06, 1.0, false, 0.75, 9}, {run, SkillId::FullTwist, -0.06, 1.0, false, 0.75, 9}});
+        check(late[0].stuck && std::fabs(late[0].twist) < 0.05 && late[1].stuck && std::fabs(late[1].twist - 1) < 0.05, "Shift pressed just before the landing (for the next one) leaves this one as it is");
     }
     // timing: singles get away with a step, a triple or Miller doesn't
     {
