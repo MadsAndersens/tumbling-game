@@ -658,7 +658,7 @@ struct App {
                 const float cs = 1.8f * s, cs2 = 1.3f * s;
                 const bool falls = shown.airLands == -2;
                 const bool tw = shown.twist >= 0;
-                std::string top = "SALTO " + turnsText(a.som, 0.2);
+                std::string top = "SALTO " + turnsText(a.som, 0.4);   // the measured turn lags the body, as the twist count
                 if (tw) top += "   TWIST " + turnsText(shown.twist, 0.4);
                 std::string lands = falls ? std::string("fall") : displayName(SkillId(shown.airLands));
                 if (!falls && !shown.airName.empty()) lands = shown.airName;   // the engine's name (triple full, Killer, ...)
@@ -741,7 +741,8 @@ struct App {
                 hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, (last - first) * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.72f);
                 for (int i = first; i < last; ++i) {
                     const bool done = i < cur, now = i == cur;
-                    std::string nm = std::to_string(i + 1) + " " + (i <= cur ? el[i].name : std::string("-"));
+                    const bool flying = now && t < el[i].tTakeoff + el[i].flight && el[i].somersault > 0.8;   // a salto in the air: named once he lands
+                    std::string nm = std::to_string(i + 1) + " " + (flying ? std::string("Salto") : i <= cur ? el[i].name : std::string("-"));
                     if (i <= cur && !el[i].timing.empty() && el[i].timing != "Auto") nm += "  " + el[i].timing;
                     hud.text(x, y, nm, s * 0.9f, done ? 0.95f : now ? 1.0f : 0.5f, done ? 0.95f : now ? 0.85f : 0.5f, done ? 0.95f : now ? 0.3f : 0.55f);
                     y += 10 * s;
