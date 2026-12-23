@@ -279,6 +279,8 @@ private:
     double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
     double kinTr_ = 0;               // how long the body takes from there onto the clip's path
     double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
+    bool falling_ = false;           // he came down too far short to stand it: the fall on feet, hands and knees
+    bool handsFirst_ = false;        // (so far that his hands touched down before the feet)
     double tFall_ = -1;   // when the fall began (limp after a crash)
     double planTw_ = 0; int planTwIdx_ = -1;   // twist (turns) the flight plan made, and for which element
     std::shared_ptr<Clip> kinClip_;  // the clip it plays
@@ -306,7 +308,10 @@ private:
     Simulator::FlightPlan flyPlan_;   // how he turns in it; empty once an input changes the flight
     struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
     bool landTarget(LandTarget& g) const;
-    void planFlight(bool takeoff);
+    void planFlight(bool takeoff, double lack = 0, int pass = 0);
+    std::shared_ptr<Clip> fallClip() const;
+    bool canFall() const;
+    void armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose) const;
     void startContact(double since);
     bool flyingFree() const;       // in the air, every joint on the program, nothing pulling at him
     std::array<KinFoot, 2> kinFoot_;
