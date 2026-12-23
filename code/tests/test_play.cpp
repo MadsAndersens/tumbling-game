@@ -27,6 +27,7 @@ struct Play {
 struct Result {
     bool taken = false, crashed = false, stuck = false, finished = false;
     std::string why;
+    SkillId id = SkillId::Landing;   // the element it became
     double som = 0, twist = 0, yaw = 0, roll = 0;
     double twistBefore = 0;  // twists of the element before
     int done = 0;            // elements after the round-off
@@ -85,7 +86,7 @@ static Result play(const Play& a) {
     if ((int)pc.reports().size() >= at) r.twistBefore = pc.reports()[at - 1].twist;
     if ((int)pc.reports().size() > at) {
         const auto& rep = pc.reports()[at];
-        r.som = rep.somersault; r.twist = rep.twist; r.yaw = rep.yawLand; r.roll = rep.rollLand;
+        r.id = rep.id; r.som = rep.somersault; r.twist = rep.twist; r.yaw = rep.yawLand; r.roll = rep.rollLand;
     }
     return r;
 }
@@ -104,7 +105,8 @@ struct Salto { SkillId id; int somersaults; double twists; };
 static const std::vector<Salto> kSaltos = {
     {SkillId::BackTuck, 1, 0}, {SkillId::BackPike, 1, 0}, {SkillId::BackLayout, 1, 0}, {SkillId::HalfTwist, 1, 0.5}, {SkillId::FullTwist, 1, 1},
     {SkillId::OneHalfTwist, 1, 1.5}, {SkillId::DoubleFull, 1, 2}, {SkillId::DoubleBackTuck, 2, 0}, {SkillId::FullInTuck, 2, 1}, {SkillId::FullOutTuck, 2, 1},
-    {SkillId::FullFullTuck, 2, 2}, {SkillId::DoubleLayout, 2, 0}, {SkillId::FullFullLayout, 2, 2}, {SkillId::Miller, 2, 3}, {SkillId::TripleBackTuck, 3, 0}};
+    {SkillId::FullFullTuck, 2, 2}, {SkillId::DoubleLayout, 2, 0}, {SkillId::FullFullLayout, 2, 2}, {SkillId::Miller, 2, 3}, {SkillId::TripleBackTuck, 3, 0},
+    {SkillId::FullInLayout, 2, 1}, {SkillId::FullOutLayout, 2, 1}};
 
 int main() {
     int fails = 0;
@@ -136,7 +138,7 @@ int main() {
                 std::printf("     %-45s taken %d somersaults %.2f twists %.2f yaw %.1f roll %.1f stuck %d %s under the floor %.3f m\n", name[i].second.c_str(), r.taken, r.som, r.twist, r.yaw, r.roll, r.stuck, r.why.c_str(), r.under);
         }
         const int n = (int)res.size();
-        check(taken == n, "15 saltos picked at the landing: all taken");
+        check(taken == n, std::to_string(kSaltos.size()) + " saltos picked at the landing: all taken");
         check(count == n, "... as many somersaults and twists as the skill says");
         check(square == n, "... land square to the track");
         check(stuck == n, "... stuck with well-timed presses");
@@ -171,35 +173,39 @@ int main() {
         check(r[2].taken && !r[2].crashed, "a layout picked 0.07 s after he landed a tuck is done");
         check(!r[3].taken && r[3].stuck, "picked 0.10 s after it is too late: he stays standing");
     }
-    // Shift held: he twists as long as it is down, and always ends on a half turn
+    // Shift held: he twists as long as it is down, and always ends on a half turn (in a double on a whole one)
     {
-        std::vector<Play> jobs;
-        const std::vector<double> held = {0.05, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 9};
-        for (SkillId s : {SkillId::FullTwist, SkillId::BackLayout})
+        struct Set { SkillId id; double least; };
+        std::vector<Play> jobs; std::vector<double> least;
+        const std::vector<double> single = {0.05, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 9}, twice = {0.05, 0.2, 0.34, 0.5, 0.68, 9};
+        for (const Set& s : {Set{SkillId::FullTwist, 1}, Set{SkillId::BackLayout, 0.5}, Set{SkillId::DoubleLayout, 1}, Set{SkillId::FullFullLayout, 2}, Set{SkillId::DoubleBackTuck, 1}})
             for (double down : {0.0, 0.15, 0.3})
-                for (double h : held) jobs.push_back({run, s, -0.06, 1.0, false, down, h > 5 ? h : down + h});
+                for (double h : skillSomersaults(s.id) == 1 ? single : twice) { jobs.push_back({run, s.id, -0.06, 1.0, false, down, h > 5 ? h : down + h}); least.push_back(h == 0.05 ? s.least : 0); }
         const auto res = playAll(jobs);
-        int good = 0, more = 0, turns = 0;
+        int good = 0, more = 0, turns = 0, named = 0;
         double before = 0;
         for (size_t i = 0; i < res.size(); ++i) {
             const auto& r = res[i];
-            const double n = std::round(r.twist * 2) / 2;
+            const double saltos = skillSomersaults(jobs[i].last), part = saltos > 1 ? 1 : 2, n = std::round(r.twist * part) / part;
             const double yaw = std::fabs(std::remainder(r.yaw - (std::fmod(n, 1.0) != 0 ? 180.0 : 0.0), 360.0));
-            const bool ok = std::fabs(r.twist - n) < 0.05 && yaw < 8 && std::fabs(r.roll) < 8 && r.stuck && std::lround(r.som) == 1 && r.under < 0.03;
-            const bool first = i % held.size() == 0;
-            const double least = jobs[i].last == SkillId::FullTwist ? 1 : 0.5;
-            const bool rising = first ? n == least : n >= before && !(jobs[i].letGo > 5 && std::fmod(n, 1.0) != 0);
-            good += ok; more += rising; turns += r.back < 0.5;
-            if (!ok || !rising || r.back >= 0.5)
-                std::printf("     %s, Shift %.2f s after the takeoff to %.2f: twists %.2f (before %.1f) somersaults %.2f yaw %.1f roll %.1f stuck %d %s, back at %.1f rad/s\n", skillName(jobs[i].last), jobs[i].shift, jobs[i].letGo, r.twist, before, r.som, r.yaw, r.roll, r.stuck, r.why.c_str(), r.back);
+            const bool ok = std::fabs(r.twist - n) < 0.05 && yaw < 8 && std::fabs(r.roll) < 8 && r.stuck && std::lround(r.som) == saltos && r.under < 0.03;
+            const bool rising = least[i] > 0 ? n == least[i] : n >= before && !(jobs[i].letGo > 5 && std::fmod(n, 1.0) != 0);
+            const bool name = skillTwists(r.id) == n && skillSomersaults(r.id) == saltos;
+            good += ok; more += rising; turns += r.back < 0.5; named += name;
+            if (!ok || !rising || r.back >= 0.5 || !name)
+                std::printf("     %s, Shift %.2f s after the takeoff to %.2f: %s, twists %.2f (before %.1f) somersaults %.2f yaw %.1f roll %.1f stuck %d %s, back at %.1f rad/s\n", skillName(jobs[i].last), jobs[i].shift, jobs[i].letGo, skillName(r.id), r.twist, before, r.som, r.yaw, r.roll, r.stuck, r.why.c_str(), r.back);
             before = n;
         }
         const int n = (int)res.size();
-        check(good == n, "Shift held for any time in a full twist or a layout: ends on a half or whole twist, square and stuck");
-        check(more == n, "... the longer it is held the more he twists; tapped it is the full twist that was picked, or a half out of a layout; held to the end it is whole twists");
+        check(good == n, "Shift held for any time in a layout, a full twist or a double: ends on a half or whole twist (a double on a whole one), square and stuck");
+        check(more == n, "... the longer it is held the more he twists; tapped it is the number that was picked, or the least there is; held to the end it is whole twists");
         check(turns == n, "... and he never turns back");
-        const auto late = playAll({{run, SkillId::BackLayout, -0.06, 1.0, false, 0.75, 9}, {run, SkillId::FullTwist, -0.06, 1.0, false, 0.75, 9}});
-        check(late[0].stuck && std::fabs(late[0].twist) < 0.05 && late[1].stuck && std::fabs(late[1].twist - 1) < 0.05, "Shift pressed just before the landing (for the next one) leaves this one as it is");
+        check(named == n, "... and it counts as the skill he did");
+        const auto late = playAll({{run, SkillId::BackLayout, -0.06, 1.0, false, 0.75, 9}, {run, SkillId::FullTwist, -0.06, 1.0, false, 0.75, 9}, {run, SkillId::DoubleLayout, -0.06, 1.0, false, 0.85, 9},
+                                   {run, SkillId::DoubleLayout, -0.06, 1.0, false, 0.45, 9}, {run, SkillId::DoubleBackTuck, -0.06, 1.0, false, 0.45, 0.6}, {run, SkillId::DoubleLayout, -0.06, 1.0, false, 0.05, 0.1}, {run, SkillId::DoubleBackTuck, -0.06, 1.0, false, 0.05, 0.1}});
+        check(late[0].stuck && std::fabs(late[0].twist) < 0.05 && late[1].stuck && std::fabs(late[1].twist - 1) < 0.05 && late[2].stuck && std::fabs(late[2].twist) < 0.05, "Shift pressed just before the landing (for the next one) leaves this one as it is");
+        check(late[3].id == SkillId::FullOutLayout && late[4].id == SkillId::FullOutTuck, "Shift late in a double: a full-out");
+        check(late[5].id == SkillId::FullInLayout && late[6].id == SkillId::FullInTuck, "... and tapped early: a full-in");
     }
     // timing: singles get away with a step, a triple or Miller doesn't
     {
