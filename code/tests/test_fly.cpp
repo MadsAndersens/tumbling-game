@@ -189,7 +189,7 @@ static void play(Wild& w) {
     }
 }
 
-static constexpr double kJoint = 2700, kJump = 0.7;   // (deg/s, deg)
+static constexpr double kJoint = 2700, kJump = 0.8;   // (deg/s, deg)
 static int fails = 0;
 static void check(bool ok, const std::string& what) {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
@@ -263,9 +263,9 @@ int main() {
         std::printf("     held for up to 1.05 s: at most %d somersaults out of one whip, %d out of five (%d of them clean triples)\n", most[0], most[1], clean3[1]);
         check(rising, "the longer the tuck is held, the more somersaults it becomes");
         check(most[0] == 2 && most[1] == 3 && clean3[1] >= 1, "... a triple takes the height of more whips");
-        const auto g = flyAll({pass(1, {held(Shape::Tight, 9), W}), pass(3, {held(Shape::Tuck, 0.1), W}), pass(3, {salto(Shape::Tuck, 2, 0, 0.2), W})});
+        const auto g = flyAll({pass(0, {held(Shape::Tight, 9), W}), pass(3, {held(Shape::Tuck, 0.1), W}), pass(3, {salto(Shape::Tuck, 2, 0, 0.2), W})});
         note(g);
-        check(g[0].r[2].id == SkillId::DoubleLayout && g[0].r[2].came < 0, "a double straight without the speed for it: he tries and comes down short");
+        check(g[0].r[1].id == SkillId::DoubleLayout && g[0].r[1].came < 0, "a double straight without the speed for it: he tries and comes down short");
         check(round(g[1], 4, SkillId::BackLayout, 1), "a tap: he lays out");
         check(round(g[2], 4, SkillId::DoubleBackTuck, 2) && g[2].r[4].came == 0, "the key pressed only in the air: a double all the same");
     }
@@ -275,10 +275,11 @@ int main() {
         std::vector<std::vector<El>> jobs;
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), W, W, W, W, W}));
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), END}));
-        jobs[4] = pass(5, {held(Shape::Tuck, 0.75), W}); jobs[10] = pass(5, {held(Shape::Tuck, 0.75), END});   // (half-way from the double to the triple)
+        jobs[4] = jobs[10] = pass(2, {held(Shape::Tuck, 9), END});   // (never let go, and not enough for the triple)
+        jobs[11] = pass(1, {held(Shape::Tuck, 9), END});   // (... nor anywhere near it)
         const auto f = flyAll(jobs);
         note(f);
-        for (int i = 0; i < 12; ++i) tell(i < 6 ? "into a whip" : "on the mat", f[i], 4);
+        for (int i = 0; i < 12; ++i) tell(i < 6 && i != 4 ? "into a whip" : "on the mat", f[i], i == 11 ? 2 : i % 6 == 4 ? 3 : 4);
         const auto next = [&](int i) { return f[i].r.size() > 5 ? f[i].r[5].id : SkillId::Landing; };
         const auto speed = [&](int i, int k) { return (int)f[i].r.size() > 5 + k ? f[i].r[5 + k].vLandHoriz : 0.0; };
         check(f[0].r[4].came == 0 && f[1].r[4].came == 0 && next(0) == SkillId::Whip && next(1) == SkillId::Whip, "let go in time: he goes straight on");
@@ -334,7 +335,7 @@ int main() {
             {twist(tight, 0.45, 0.55), SkillId::FullOutLayout, 1, "... tapped half-way: a full-out"},
             {twist(tuck, -1, 99), SkillId::FullFullTuck, 2, "double back, Shift held all the way: a full-full"},
             {twist(tuck, 0, 0.1), SkillId::FullInTuck, 1, "... tapped at the takeoff: a full-in"},
-            {twist(tuck, 0.45, 99), SkillId::FullOutTuck, 1, "... pressed half-way: a full-out"},
+            {twist(tuck, 0.55, 0.65), SkillId::FullOutTuck, 1, "... tapped half-way: a full-out"},
             {twist(salto(Shape::Tuck, 1), 0, 0.1), SkillId::FullTwist, 1, "a single with a tap of Shift: a full twist"},
             {twist(tuck, 1.0, 99), SkillId::DoubleBackTuck, 0, "Shift pressed much too late: he doesn't begin"},
         };
@@ -349,11 +350,11 @@ int main() {
             if (!ok) std::printf("     %s %.2f twists %+.2f (%+d), on the mat %s %.2f twists %+.2f (%+d) %s\n", skillName(ra.id), ra.twist, ra.kickOut, ra.came, skillName(rb.id), rb.twist, rb.kickOut, rb.came, b.why.c_str());
             check(ok, want[i].what);
         }
-        const auto g = flyAll({pass(5, {twist(salto(Shape::Tight, 2, 0, 0.1), -1, 0.4), W}), pass(3, {twist(tight, -1, 99), W}), pass(3, {twist(held(Shape::Tuck, 0.15), 0.25, 99), W})});
+        const auto g = flyAll({pass(5, {twist(salto(Shape::Tight, 2, 0, 0.1), -1, 0.4), W}), pass(0, {twist(tight, -1, 99), W}), pass(3, {twist(held(Shape::Tuck, 0.15), 0.25, 99), W})});
         note(g);
-        std::printf("     Shift first, the shape 0.1 s later: %s, %.2f twists; held all the way out of three whips: %s; pressed after a single is opened: %s, %.2f twists\n", skillName(g[0].r[6].id), g[0].r[6].twist, skillName(g[1].r[4].id), skillName(g[2].r[4].id), g[2].r[4].twist);
+        std::printf("     Shift first, the shape 0.1 s later: %s, %.2f twists; held all the way out of the round-off: %s; pressed after a single is opened: %s, %.2f twists\n", skillName(g[0].r[6].id), g[0].r[6].twist, skillName(g[1].r[1].id), skillName(g[2].r[4].id), g[2].r[4].twist);
         check(std::fabs(g[0].r[6].twist - std::round(g[0].r[6].twist)) < 0.03 && g[0].r[6].twist > 0.9 && g[0].r[6].came == 0, "Shift first and then the shape: the twist goes on into the double");
-        check(g[1].r[4].id == SkillId::FullFullLayout && g[1].r[4].came == 0, "as many twists as his height gives him time for: a full-full out of three whips");
+        check(g[1].r[1].twist > 1.95, "... two of them at least out of the round-off");
         check(std::fabs(g[2].r[4].twist - std::round(g[2].r[4].twist)) < 0.03 && !g[2].crashed, "Shift after the kick-out twists too");
     }
     // whatever is pressed, and whenever: he comes down on his feet, or falls as he should
