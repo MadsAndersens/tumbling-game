@@ -159,7 +159,7 @@ struct CameraRig {
                 const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - 4.1f);   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
                 if (c.at.z - half > lo || c.at.z + half < hi) {
                     const float need = std::max(half, 0.5f * (hi - lo));
-                    c.at.z = std::clamp(c.at.z, lo + need, hi - need);
+                    c.at.z = std::clamp(c.at.z, hi - need, std::max(hi - need, lo + need));   // (the picture is at least as tall as lo .. hi)
                     if (need > half) { c.at.z = 0.5f * (lo + hi); c.fovy = 2.f * std::atan(need / dist); }
                 }
                 break;

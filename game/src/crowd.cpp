@@ -58,15 +58,15 @@ struct PeopleData {
         unsigned nv = 0, ni[2] = {0, 0};
         float grey[2], off[kBones][3], rest[kBones][4];
         Mat34 inv[kBones];
-        const PeopleVertex* v = nullptr;
-        const uint16_t* f[2] = {nullptr, nullptr};
+        std::vector<PeopleVertex> v;
+        std::vector<uint16_t> f[2];
         const unsigned char *jpg = nullptr, *alpha = nullptr, *mask = nullptr;
         unsigned nJpg = 0, nAlpha = 0, nMask = 0;
         std::vector<unsigned char> rgba, m;      // decoded
         int w = 0, h = 0, mw = 0, mh = 0;
         bool female() const { return name.find("female") != std::string::npos; }
     };
-    struct Clip { std::string name; int frames = 0; float fps = 15; const float* t = nullptr; const int16_t* q = nullptr; };
+    struct Clip { std::string name; int frames = 0; float fps = 15; std::vector<float> t; std::vector<int16_t> q; };
     std::vector<char> file;
     int parent[kBones];
     std::vector<Avatar> avatars;
@@ -81,6 +81,13 @@ struct PeopleData {
             if (n > file.size() - o) throw std::runtime_error("people.bin is cut short");
             const char* p = file.data() + o; o += n; return p;
         };
+        // copied out: the numbers in the file don't start on the addresses their types need
+        auto copy = [&](auto& to, size_t n) {
+            const size_t bytes = n * sizeof to[0];
+            const char* p = take(bytes);
+            to.resize(n);
+            if (bytes) std::memcpy(to.data(), p, bytes);
+        };
         auto u32 = [&]() { uint32_t v; std::memcpy(&v, take(4), 4); return v; };
         try {
             if (std::memcmp(take(4), "PPL1", 4) || u32() != kBones) throw std::runtime_error("people.bin has another format");
@@ -93,16 +100,16 @@ struct PeopleData {
                 std::memcpy(a.off, take(sizeof a.off), sizeof a.off);
                 std::memcpy(a.rest, take(sizeof a.rest), sizeof a.rest);
                 std::memcpy(a.inv, take(sizeof a.inv), sizeof a.inv);
-                a.v = reinterpret_cast<const PeopleVertex*>(take(a.nv * sizeof(PeopleVertex)));
-                for (int k = 0; k < 2; ++k) a.f[k] = reinterpret_cast<const uint16_t*>(take(a.ni[k] * 2));
+                copy(a.v, a.nv);
+                for (int k = 0; k < 2; ++k) copy(a.f[k], a.ni[k]);
                 a.jpg = reinterpret_cast<const unsigned char*>(take(a.nJpg));
                 a.alpha = reinterpret_cast<const unsigned char*>(take(a.nAlpha));
                 a.mask = reinterpret_cast<const unsigned char*>(take(a.nMask));
             }
             for (auto& c : clips) {
                 c.name = std::string(take(32)); c.frames = int(u32()); std::memcpy(&c.fps, take(4), 4);
-                c.t = reinterpret_cast<const float*>(take(size_t(c.frames) * 12));
-                c.q = reinterpret_cast<const int16_t*>(take(size_t(c.frames) * kBones * 8));
+                copy(c.t, size_t(c.frames) * 3);
+                copy(c.q, size_t(c.frames) * kBones * 4);
             }
         } catch (const std::exception& e) { if (err) *err = e.what(); return false; }
         return true;
@@ -545,7 +552,7 @@ int Crowd::poseRow(int av, const std::string& clipName, int* frames, float* fps)
     for (int f = 0; f < c.frames; ++f) {
         Mat34 W[kBones];
         for (int b = 0; b < kBones; ++b) {
-            const int16_t* q = c.q + (size_t(f) * kBones + b) * 4;
+            const int16_t* q = c.q.data() + (size_t(f) * kBones + b) * 4;
             const Q r{q[0] / 32767.f, q[1] / 32767.f, q[2] / 32767.f, q[3] / 32767.f};
             const int p = data_->parent[b];
             W[b] = p < 0 ? rigid(r, c.t[f * 3] * legs, c.t[f * 3 + 1] * legs, c.t[f * 3 + 2] * legs) : mul(W[p], rigid(r, a.off[b][0], a.off[b][1], a.off[b][2]));
@@ -1021,7 +1028,7 @@ bool Crowd::init(std::string* err) {
         for (int k = 0; k < 2; ++k) lod_[k].resize(av.size());
         for (size_t i = 0; i < av.size(); ++i) {
             const unsigned base = unsigned(v.size());
-            v.insert(v.end(), av[i].v, av[i].v + av[i].nv);
+            v.insert(v.end(), av[i].v.begin(), av[i].v.end());
             for (int k = 0; k < 2; ++k) {
                 lod_[k][i] = {int(idx.size()), int(av[i].ni[k])};
                 for (unsigned t = 0; t < av[i].ni[k]; ++t) idx.push_back(base + av[i].f[k][t]);
@@ -1079,7 +1086,7 @@ bool Crowd::init(std::string* err) {
         glVertexAttribDivisor(0, 1);
         glBindVertexArray(0);
         // the file is not needed any more, except for the numbers of the avatars
-        for (auto& a : av) { a.rgba = {}; a.m = {}; a.v = nullptr; a.f[0] = a.f[1] = nullptr; a.jpg = a.alpha = a.mask = nullptr; }
+        for (auto& a : av) { a.rgba = {}; a.m = {}; a.v = {}; a.f[0] = a.f[1] = {}; a.jpg = a.alpha = a.mask = nullptr; }
         data_->clips.clear(); data_->file = {}; bones_ = {};
     } catch (const std::exception& e) {
         if (err) *err = std::string("crowd: ") + e.what();
