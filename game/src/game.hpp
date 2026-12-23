@@ -35,6 +35,7 @@ struct Sample {
     float airToBest = 0;               // seconds to the best kick-out
     int airLands = -1;                 // SkillId it lands as if let go now (-2 = he would fall)
     int airCame = 0;                   // ... and how: -1 short, 0 clean, +1 over
+    std::string airName;               // its name (engine saltoName), when the engine gives one
 };
 
 struct Timeline {
@@ -162,8 +163,9 @@ public:
     double time() const { return clock_ < 0 ? clock_ : sim_.time(); }
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
-    static bool flyControls();    // engine has Salto/hold (and not switched off)
-    struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1, came = 0; bool falls = false; };
+    static bool flyControls();
+    static bool flyTwist();   // engine 08431f5: Shift raw, names and twists from the engine    // engine has Salto/hold (and not switched off)
+    struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1, came = 0; bool falls = false, out = false, twisting = false; double twist = 0, twistTo = 0, twistMost = 0; };
     AirView air() const;
     bool passOver() const { return pc_.finished(); }   // landed or fell (a fall may still be playing out)
     bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first

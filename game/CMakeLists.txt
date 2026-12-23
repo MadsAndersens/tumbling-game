@@ -45,6 +45,8 @@ check_cxx_source_compiles("#include \"tumble/skills.hpp\"
 void f(tumble::PassController& pc) { pc.twistSnap = true; (void)pc.twistTarget(); }" TUMBLE_HAS_TWIST_SNAP)
 check_cxx_source_compiles("#include \"tumble/skills.hpp\"
 void f(tumble::PassController& pc) { pc.hold(tumble::Shape::Tight); (void)pc.air(); (void)tumble::SkillId::Salto; }" TUMBLE_HAS_FLY)
+check_cxx_source_compiles("#include \"tumble/skills.hpp\"
+void f(tumble::PassController& pc) { (void)pc.air().twistMost; (void)pc.air().name; (void)pc.pass(); (void)tumble::saltoName(tumble::SkillReport{}); }" TUMBLE_HAS_FLY_TWIST)
 foreach(sk DoubleLayout TripleBackTuck FullFullTuck Miller)
   check_cxx_source_compiles("#include \"tumble/skills.hpp\"
 int f() { return int(tumble::SkillId::${sk}); }" TUMBLE_HAS_SKILL_${sk})
@@ -52,6 +54,9 @@ endforeach()
 unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
 if(TUMBLE_HAS_FLY)
   target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_FLY=1)
+endif()
+if(TUMBLE_HAS_FLY_TWIST)
+  target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_FLY_TWIST=1)
 endif()
 if(TUMBLE_HAS_TWIST_SNAP)
   target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_TWIST_SNAP=1)

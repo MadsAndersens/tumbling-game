@@ -489,7 +489,7 @@ struct App {
             const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
             std::string t = LiveRun::flyControls()
                 ? std::string(hsDown ? "Space = take off into a salto (Space+Down = handspring)." : "Space = take off into a salto (Space+Up = handspring).") +
-                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike; let go = kick out.  Whips run by themselves"
+                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike, Shift = twist (Up+Shift = twists per salto); the last key let go = kick out.  Whips run by themselves"
                 : std::string("Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller");
             return t;
         }();
@@ -660,7 +660,8 @@ struct App {
                 std::string top = "SALTO " + turnsText(a.som, 0.2);
                 if (tw) top += "   TWIST " + turnsText(shown.twist, 0.4);
                 std::string lands = falls ? std::string("fall") : displayName(SkillId(shown.airLands));
-                if (!falls && tw) {
+                if (!falls && !shown.airName.empty()) lands = shown.airName;   // the engine's name (triple full, Killer, ...)
+                else if (!falls && tw) {
                     const double T = shown.twistTarget > 0.25 ? shown.twistTarget : std::round(shown.twist * 2) / 2;
                     const int n = skillSomersaults(SkillId(shown.airLands));
                     lands = std::string(n >= 3 ? "Triple" : n == 2 ? "Double" : "Single") + " salto, " + turnsText(T) + " twist";

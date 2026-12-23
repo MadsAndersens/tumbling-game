@@ -54,7 +54,10 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
 | | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips) |
 | | hold Left + Down | pike (held long: double back pike) |
-| | hold Shift | twist (on a layout: half / full / double by how long; on top of a tuck or tight double: full-in, full-out, full-full, Miller) |
+| | hold Shift | twist, on its own key: Shift alone = a single that keeps twisting (2 twists out of the round-off, 3 after 2-3 whips, 4 after 4); a tap = a full (a half onto the mat) |
+| | Up + Shift | about one twist per somersault: full-full (let go about 0.8 s) |
+| | let go of Up, keep Shift | he twists faster: Up let go at 0.5-0.7 s = Miller; on the mat after 5 whips, Up let go at about 0.4 s = Killer (2 saltos, 4 twists) |
+| | change keys | any shape at any time: tuck a double straight that runs short; pike can't twist (Shift snaps him straight); the last key let go is the kick-out |
 | | KICK OUT cue | a bar closes in from both sides; let go as it closes on the middle line (aim for it, don't wait for it): mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
 | Any time | A | assist Coach / Elite (Elite: no kick-out cue, no twist rounding) |
 | | K | show the keys you hold, lit (checks that your keyboard sends every combination) |

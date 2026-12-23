@@ -761,6 +761,16 @@ void LiveRun::apply(const KeyEvent& e) {
             // (queued until the feet leave if pressed before takeoff) and the
             // arms stay wrapped while it is held. Release sets the amount:
             // Coach finishes on the nearest half turn, Elite unwraps now.
+#ifdef TUMBLE_HAS_FLY_TWIST
+            // fly controls (engine 08431f5): Shift goes to the engine as it is,
+            // like the shape keys; the engine ends the twist on a whole turn
+            if (free_ && flyControls()) {
+                twistHeld_ = e.down;
+                pc_.input(e.down ? Input::TwistHold : Input::TwistRelease);
+                if (e.down) everTwisted_ = true;
+                break;
+            }
+#endif
             if (e.down) {
                 twistHeld_ = true;
                 // INTERIM: the engine drops a planned twist while TwistHold is
@@ -799,6 +809,14 @@ double LiveRun::addRunSteps() {
     return longer;
 }
 
+bool LiveRun::flyTwist() {
+#ifdef TUMBLE_HAS_FLY_TWIST
+    return flyControls();
+#else
+    return false;
+#endif
+}
+
 bool LiveRun::flyControls() {
 #ifdef TUMBLE_HAS_FLY
     static const bool on = std::getenv("TUMBLE_PICK_AT_SPACE") == nullptr;
@@ -825,7 +843,13 @@ LiveRun::AirView LiveRun::air() const {
     if (cur >= int(pass_.size()) || pass_[cur] != SkillId::Salto) return v;
     const auto a = pc_.air();
     v.som = a.som; v.toBest = a.kickOut; v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs); v.came = a.came; v.falls = a.falls;
+#ifdef TUMBLE_HAS_FLY_TWIST
+    // he can close again after a kick-out: the panel stays for the whole salto
+    v.valid = a.salto; v.out = a.out && !a.again; v.twisting = a.twisting; v.twist = a.twist; v.twistTo = a.twistTo; v.twistMost = a.twistMost;
+    if (!a.name.empty()) v.landsAs = a.name;
+#else
     v.valid = a.salto && (!a.out || a.falls);   // too late: the engine opens him itself, keep showing "fall"
+#endif
 #endif
     return v;
 }
@@ -868,8 +892,11 @@ void LiveRun::releaseTwist() {
 void LiveRun::record() {
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
     shiftSample(tl_.s.back(), 0, handX_);
-    if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.toBest); b.airLands = av.falls ? -2 : av.lands; b.airCame = av.came; }
-    if (everTwisted_ && tookOff() && playerElement(pc_.currentSkill())) {
+    if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.out ? 9.0 : av.toBest); b.airLands = av.falls ? -2 : av.lands; b.airCame = av.came; b.airName = av.landsAs;
+        if (flyTwist() && (av.twisting || av.twist > 0.05)) { b.twist = float(av.twist); b.twistHeld = av.twisting; b.twistTarget = float(av.twisting ? av.twistTo : 0.0); } }
+    if (flyTwist()) {
+        // fly controls: the twist counter comes from the engine (above)
+    } else if (everTwisted_ && tookOff() && playerElement(pc_.currentSkill())) {
         auto& b = tl_.s.back();
         b.twist = float(twistDone());
         b.twistHeld = twistHeld_ || deferRelease_;
@@ -949,6 +976,13 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             // on (the end mat stops it).
             autoFillAfter(cur);
         }
+#ifdef TUMBLE_HAS_FLY_TWIST
+        // a forced handspring is taken back when he closes again: follow the engine through the flight
+        if (flyTwist() && cur + 1 < int(pass_.size()) && cur + 1 < int(pc_.pass().size()) && !sim_.inContact()) {
+            const SkillId e = pc_.pass()[cur + 1], g = pass_[cur + 1];
+            if ((e == SkillId::Whip || e == SkillId::BackHandspring) && (g == SkillId::Whip || g == SkillId::BackHandspring)) pass_[cur + 1] = e;
+        }
+#endif
         if (!wasTookOff_ && tookOff()) {
             wasTookOff_ = true;
             // (over-rotated: the whip filled in after it has become a handspring)
@@ -970,9 +1004,9 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             // Shapes held through takeoff start as the feet leave the floor.
             if (tuckHeld_ && !opened_) { if (pikeHeld_) sim_.motor().moveTo(pikePose(), sim_.time(), 0.15); else pc_.input(Input::Tuck); everTucked_ = true; }
             psiTo_ = pc_.twistAngle();
-            if (holdTwist() && twistHeld_ && !opened_ && !everTwisted_) { pc_.input(Input::TwistHold); everTwisted_ = true; }
+            if (holdTwist() && !flyTwist() && twistHeld_ && !opened_ && !everTwisted_) { pc_.input(Input::TwistHold); everTwisted_ = true; }
             // Shift let go before the feet left: the twist still starts, and is released at once (a half)
-            if (everTwisted_ && !twistHeld_ && !twistReleased_) releaseTwist();
+            if (everTwisted_ && !twistHeld_ && !twistReleased_ && !flyTwist()) releaseTwist();
         }
         // A twist ending on an odd half turn (1/2, 1 1/2) lands facing
         // forward: no backward element can follow, so that landing ends the
@@ -1064,6 +1098,9 @@ PassOutcome LiveRun::outcome() const {
         if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
 #ifdef TUMBLE_HAS_FLY
         if (r.shape == tumble::Shape::Pike && r.id == SkillId::DoubleBackTuck && r.somersault > 1.6) e.name = "Double back pike";
+#endif
+#ifdef TUMBLE_HAS_FLY_TWIST
+        if (r.free && r.tTakeoff > 0) e.name = saltoName(r);   // names with no SkillId: triple full, Killer, ...
 #endif
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
