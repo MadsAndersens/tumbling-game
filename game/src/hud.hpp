@@ -37,6 +37,7 @@ public:
     void frame(float x, float y, float w, float h, float radius, float line, Ink c);   // outline only
     void line(float x0, float y0, float x1, float y1, float w, Ink c);                 // round ends
     void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Ink c);
+    void shade(float x, float y, float w, float h, Ink left, Ink right);               // blends from left to right
     // A key as on the keyboard: "Space", "Shift", "Left", "Up", "Down", "Right"
     // or a letter. h = its height, returns its width. down = pressed.
     float keycap(float x, float y, float h, const std::string& key, bool down, float alpha = 1);

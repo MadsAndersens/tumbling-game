@@ -17,11 +17,13 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
 #include "game.hpp"
 #include "hud.hpp"
+#include "frontend.hpp"
 #include "audio.hpp"
 #include "impacts.hpp"
 #include "scene.hpp"
@@ -49,6 +51,9 @@ struct Options {
     std::string clip;                  // capture --clip FILE: show a reference clip (tumble-clip/1 JSON), no simulation
     std::string trackFile;             // capture --track-file FILE: writes "t x y z" of the centre of mass per frame, to build a --cam-file from
     std::string camFile;               // capture --cam-file FILE: camera per time ("t ex ey ez ax ay az fovy" lines), e.g. the broadcast camera of a traced video
+    std::string ui;                    // capture --ui SCRIPT: the whole game with its menus, played by a script (see runUi)
+    double bot = -1;                   // --bot DELAY: plays the lessons by their own cues (see runBot)
+    double uiLen = 10;                 // ... for this many seconds
     bool plan = true;                  // capture --live: use the planned technique (--no-plan: as before planning finishes)
 };
 
@@ -177,7 +182,11 @@ struct App {
     double toastUntil = 0;
     double fade = 0;                 // 1 = black
 
-    bool held(int key) const { return win && glfwGetKey(win, key) == GLFW_PRESS; }
+    std::set<int> scripted;          // --ui: keys the script holds
+    double cpuPerFrame = 0.05;       // s of computing a frame may take before the pass slows down
+    Frontend front;                  // menus, lessons, results, replays
+
+    bool held(int key) const { return scripted.count(key) || (win && glfwGetKey(win, key) == GLFW_PRESS); }
 
     // somersaults chosen by the keys held: 3, 2 (or Ctrl), otherwise 1
     int saltosHeld() const {
@@ -225,6 +234,44 @@ struct App {
         l.trackLen = Layout{}.trackLen + float(extraRun);
         renderer.setLayout(l);
     }
+    void stand() { state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; }
+    // What the menus may do with the game (see frontend.hpp)
+    void startFront() {
+        Frontend::Host h;
+        h.stand = [this] { stand(); if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd()); idleTrackSet = true; } };
+        h.run = [this] { startLive(false, false, false, false, 1); };
+        h.quit = [this] { glfwSetWindowShouldClose(win, 1); };
+        h.fullscreen = [this] { fullscreen(); };
+        h.track = [this](double x, double extra) { setTrackEnd(x, extra); };
+        h.speed = [this](double s) { timeScale = s; };
+        h.muted = [this](bool on) { muted = on; audio::setMuted(on); };
+        h.elite = [this](bool on) { opt.elite = on; };
+        h.keyHelp = [this](bool on) { showHelp = on; };
+        h.running = [this] { return state != State::Idle && state != State::Result; };
+        front.init(std::move(h));
+    }
+    int windowed[4] = {60, 60, 1600, 900};
+    void fullscreen() {
+        if (glfwGetWindowMonitor(win)) { glfwSetWindowMonitor(win, nullptr, windowed[0], windowed[1], windowed[2], windowed[3], 0); return; }
+        glfwGetWindowPos(win, &windowed[0], &windowed[1]);
+        glfwGetWindowSize(win, &windowed[2], &windowed[3]);
+        GLFWmonitor* mon = glfwGetPrimaryMonitor();
+        const GLFWvidmode* v = mon ? glfwGetVideoMode(mon) : nullptr;
+        if (v) glfwSetWindowMonitor(win, mon, 0, 0, v->width, v->height, v->refreshRate);
+    }
+    // One frame: the picture is a replay (also behind the menus), a pause, or the pass.
+    Camera frame(double dt) {
+        front.update(dt, live.get());
+        if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt)); }
+        if (!front.frozen()) shown = update(dt * front.pace(live.get()));
+        return front.framed(cam.update(shown, front.frozen() ? 0.0 : dt));
+    }
+    void drawOverlay() {
+        if (front.gameHud()) drawHud();
+        hud.begin(renderer.width(), renderer.height());
+        front.draw(hud, live.get(), shown);
+        hud.end();
+    }
     void startDemo(int i) {
         const auto pass = parsePass(kDemoKeys[i]);
         demo = std::make_unique<DemoRun>(pass, true, planner ? planner->get(pass) : nullptr);
@@ -238,10 +285,11 @@ struct App {
         (void)mods;
         if (action == GLFW_REPEAT) return;
         const bool down = action == GLFW_PRESS;
+        if (front.key(key, down)) return;   // menus; the keys of a pass go on
         // Live flight keys: stamped with the sim time of the key event.
         if (state == State::Live && live) {
             const double now = glfwGetTime();
-            const double tEv = t + (now - frameWall) * timeScale;
+            const double tEv = t + (now - frameWall) * timeScale * front.pace(live.get());
             auto push = [&](Key k) { pending.push_back({k, down, tEv}); };
             if (key == GLFW_KEY_LEFT) push(Key::Left);
             else if (key == GLFW_KEY_DOWN) push(Key::Down);
@@ -253,7 +301,7 @@ struct App {
             case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(win, 1); break;
             case GLFW_KEY_SPACE:
                 if (state == State::Live && live && live->isFreePlay()) {
-                    const double tEv = t + (glfwGetTime() - frameWall) * timeScale;
+                    const double tEv = t + (glfwGetTime() - frameWall) * timeScale * front.pace(live.get());
                     const SkillId next = chooseFly(held(GLFW_KEY_UP), held(GLFW_KEY_DOWN), held(GLFW_KEY_LEFT),
                                                        held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT), saltosHeld());
                     pending.push_back({Key::Space, true, tEv, int(next)});
@@ -263,7 +311,7 @@ struct App {
                     startLive(held(GLFW_KEY_UP), held(GLFW_KEY_DOWN), held(GLFW_KEY_LEFT),
                               held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT), saltosHeld());
                 break;
-            case GLFW_KEY_R: state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; break;
+            case GLFW_KEY_R: stand(); break;
             case GLFW_KEY_P:
                 if (!lastTimeline.s.empty()) { state = State::Replay; t = lastTimeline.t0(); timeScale = 0.35; say("Replay at 0.35x"); }
                 break;
@@ -318,16 +366,18 @@ struct App {
             case State::Live: {
                 const double target = t + dt * timeScale;
                 std::sort(pending.begin(), pending.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
-                live->advance(target, pending, 0.05);
+                live->advance(target, pending, cpuPerFrame);
                 setTrackEnd(live->trackEnd(), live->extraRun());
                 t = std::min(target, live->time());      // if the engine falls behind, time slows rather than jumps
                 if (live->done()) {
-                    if (resultAt < 0) resultAt = t;
-                    if (t - resultAt > 1.2) {
+                    // (by the clock of the picture: the time of the pass stops here)
+                    resultAt = std::max(0.0, resultAt) + dt;
+                    if (resultAt > (live->outcome().crashed ? 0.5 : 0.8)) {
                         lastTimeline = live->timeline();
                         lastOutcome = live->outcome();
                         judgeFinalPosture(lastTimeline, lastOutcome);
                         state = State::Result;
+                        front.passOver({lastTimeline, lastOutcome, live->trackEnd(), live->extraRun()}, true);
                     }
                 }
                 return live->timeline().at(t);
@@ -348,7 +398,7 @@ struct App {
             case State::DemoPlay:
             case State::Replay: {
                 t += dt * timeScale;
-                if (t > lastTimeline.t1() + 1.0) { state = State::Result; if (state == State::Replay) timeScale = 1.0; }
+                if (t > lastTimeline.t1() + 1.0) { state = State::Result; timeScale = 1.0; front.passOver({lastTimeline, lastOutcome, renderer.layout.trackEnd, 0}, false); }
                 return lastTimeline.at(t);
             }
         }
@@ -650,6 +700,14 @@ struct App {
 
 App* gApp = nullptr;
 void keyCb(GLFWwindow*, int key, int, int action, int mods) { if (gApp) gApp->onKey(key, action, mods); }
+void mouseCb(GLFWwindow* w, double x, double y) {
+    if (!gApp) return;
+    int ww, wh, fw, fh;
+    glfwGetWindowSize(w, &ww, &wh);
+    glfwGetFramebufferSize(w, &fw, &fh);
+    if (ww > 0 && wh > 0) gApp->front.mouseMove(float(x * fw / ww), float(y * fh / wh));
+}
+void clickCb(GLFWwindow*, int button, int action, int) { if (gApp && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) gApp->front.mouseClick(); }
 void sizeCb(GLFWwindow*, int w, int h) { if (gApp && w > 0 && h > 0) gApp->renderer.resize(w, h); }
 
 std::vector<KeyEvent> parseScript(const std::string& s) {
@@ -853,6 +911,108 @@ int capture(App& app) {
     return out.crashed ? 2 : 0;
 }
 
+// Headless run of the whole game, menus included, played by a script:
+//   --ui "1.0:down,1.5:enter,2.0:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.08:left:0,9:p"
+// "time:key[:1 down | :0 up]" (without the last part: pressed and let go). The
+// time is seconds since the start, or with p the time in the pass (0 = hands
+// of the round-off). Frames go to --shots at --fps between --from and --to.
+int runUi(App& app) {
+    static const std::map<std::string, int> names = {
+        {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
+        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"c", GLFW_KEY_C}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}};
+    struct Ev { double t; bool pass; int key, act; bool done = false; };
+    std::vector<Ev> ev;
+    std::istringstream is(app.opt.ui);
+    for (std::string w; std::getline(is, w, ',');) {
+        Ev e{};
+        e.pass = w[0] == 'p';
+        if (e.pass) w = w.substr(1);
+        char k[32] = "";
+        e.act = 2;
+        if (std::sscanf(w.c_str(), "%lf:%31[^:]:%d", &e.t, k, &e.act) < 2 || !names.count(k)) { std::fprintf(stderr, "--ui: cannot read %s\n", w.c_str()); return 1; }
+        e.key = names.at(k);
+        ev.push_back(e);
+    }
+    app.cpuPerFrame = 1e9;
+    const double dt = 1.0 / 120;
+    const int every = std::max(1, int(std::lround(1 / (dt * app.opt.fps))));
+    int n = 0;
+    State before = app.state;
+    for (int i = 0; i * dt < app.opt.uiLen && !glfwWindowShouldClose(app.win); ++i) {
+        app.frameWall = glfwGetTime();
+        for (auto& e : ev) {
+            const bool inPass = app.state == State::Live && app.live;
+            if (e.done || (e.pass ? !inPass || app.t < e.t : i * dt < e.t)) continue;
+            e.done = true;
+            if (e.act != 0) { app.scripted.insert(e.key); app.onKey(e.key, GLFW_PRESS, 0); }
+            if (e.act != 1) { app.scripted.erase(e.key); app.onKey(e.key, GLFW_RELEASE, 0); }
+        }
+        const Camera c = app.frame(dt);
+        if (app.state == State::Result && before != State::Result)
+            std::printf("%.2f s: pass over, %s\n", i * dt, app.lastOutcome.crashed ? app.lastOutcome.reason.c_str() : "landed");
+        before = app.state;
+        if (i % every || i * dt < app.opt.from || i * dt > app.opt.to) continue;
+        app.renderer.draw(app.shown, c);
+        app.drawOverlay();
+        char path[512];
+        std::snprintf(path, sizeof path, "%s/ui_%06.2f.png", app.opt.shotsDir.c_str(), i * dt);
+        app.saveShot(path);
+        ++n;
+    }
+    std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());
+    return 0;
+}
+
+// --bot DELAY: a player who does what the lessons say, DELAY seconds late, plays
+// all of them. Shows that every lesson can be done by following its cues.
+int runBot(App& app) {
+    app.cpuPerFrame = 1e9;
+    const double dt = 1.0 / 120;
+    int failed = 0;
+    auto press = [&](int key, bool down) {
+        if (bool(app.scripted.count(key)) == down) return;
+        if (down) app.scripted.insert(key); else app.scripted.erase(key);
+        app.onKey(key, down ? GLFW_PRESS : GLFW_RELEASE, 0);
+    };
+    static const std::pair<const char*, int> keys[] = {{"Left", GLFW_KEY_LEFT}, {"Up", GLFW_KEY_UP}, {"Shift", GLFW_KEY_LEFT_SHIFT}, {"Space", GLFW_KEY_SPACE}};
+    for (int i = 0; i < int(lessons().size()); ++i) {
+        app.front.startLesson(i);
+        std::vector<std::pair<double, std::set<int>>> plan;   // when, which keys are down
+        std::string log, said;
+        for (double t = 0; t < 40 && app.state != State::Result; t += dt) {
+            app.frameWall = glfwGetTime();
+            if (app.live && app.state == State::Live) {
+                const Cue c = app.front.cue(*app.live, app.shown);
+                if (c.say != said) {
+                    said = c.say;
+                    char b[96];
+                    std::snprintf(b, sizeof b, "    %6.2f  %-32s salto %.2f twist %.2f best in %.2f\n", app.t, said.c_str(), app.shown.airSom, app.shown.twist, app.shown.airToBest);
+                    log += b;
+                }
+                std::set<int> want;
+                if (c.letGo && !plan.empty()) want = plan.back().second;
+                for (const auto& k : keys) {
+                    if (std::find(c.keys.begin(), c.keys.end(), k.first) == c.keys.end()) continue;
+                    if (c.letGo) want.erase(k.second);
+                    else if (k.second != GLFW_KEY_SPACE || c.now) want.insert(k.second);
+                }
+                if (plan.empty() || plan.back().second != want) plan.push_back({t + app.opt.bot, want});
+                for (const auto& p : plan)
+                    if (p.first <= t) for (const auto& k : keys) press(k.second, p.second.count(k.second));
+                while (plan.size() > 1 && plan[1].first <= t) plan.erase(plan.begin());
+            }
+            app.frame(dt);
+        }
+        for (const auto& k : keys) press(k.second, false);
+        std::string why;
+        const bool ok = app.state == State::Result && app.front.lessonOk(why);
+        failed += !ok;
+        std::printf("lesson %d %-32s %s  %s\n", i + 1, lessons()[i].name, ok ? "done  " : "FAILED", why.c_str());
+        if (!ok || std::getenv("TUMBLE_DEBUG")) std::fputs(log.c_str(), stdout);
+    }
+    return failed != 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -879,6 +1039,9 @@ int main(int argc, char** argv) {
         else if (a == "--clip") o.clip = next();
         else if (a == "--cam-file") o.camFile = next();
         else if (a == "--track-file") o.trackFile = next();
+        else if (a == "--ui") o.ui = next();
+        else if (a == "--bot") { o.bot = std::stod(next()); if (o.shotsDir.empty()) o.shotsDir = "."; }
+        else if (a == "--ui-len") o.uiLen = std::stod(next());
         else if (a == "--size") std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height);
         else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 1; }
     }
@@ -903,7 +1066,12 @@ int main(int argc, char** argv) {
     app.cam.mode = o.cam;
 
     if (headless) {
-        const int rc = capture(app);
+        int rc;
+        if (!o.ui.empty() || o.bot >= 0) {
+            app.idle = passStartSample(livePasses().front());
+            app.startFront();
+            rc = o.bot >= 0 ? runBot(app) : runUi(app);
+        } else rc = capture(app);
         glfwTerminate();
         return rc;
     }
@@ -918,7 +1086,10 @@ int main(int argc, char** argv) {
     app.idle = passStartSample(livePasses().front());
     gApp = &app;
     audio::init();
+    app.startFront();
     glfwSetKeyCallback(app.win, keyCb);
+    glfwSetCursorPosCallback(app.win, mouseCb);
+    glfwSetMouseButtonCallback(app.win, clickCb);
     glfwSetFramebufferSizeCallback(app.win, sizeCb);
     double prev = glfwGetTime();
     app.frameWall = prev;
@@ -927,14 +1098,13 @@ int main(int argc, char** argv) {
         const double now = glfwGetTime();
         const double dt = std::min(0.1, now - prev);
         prev = now;
-        const Sample s = app.update(dt);
+        const Camera c = app.frame(dt);
         app.frameWall = now;
-        app.shown = s;
-        for (auto q : app.twistCues(s)) audio::play(q);
-        for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd)) audio::play(h);
-        const Camera c = app.cam.update(s, dt);
+        const Sample& s = app.shown;
+        for (auto q : app.twistCues(s)) if (!app.front.quiet()) audio::play(q);
+        for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd)) if (!app.front.quiet()) audio::play(h);
         app.renderer.draw(s, c);
-        app.drawHud();
+        app.drawOverlay();
         glfwSwapBuffers(app.win);
     }
     audio::shutdown();

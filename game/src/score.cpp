@@ -204,7 +204,10 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
     double worst = 0;
     auto offer = [&](double cost, const std::string& s) { if (cost > worst) { worst = cost; c.advice = s; } };
     for (const auto& e : c.elements)
-        if (!e.faults.empty() && e.faults.front().value >= 0.19) offer(2 * e.faults.front().value, e.name + ": " + e.faults.front().text);
+        if (!e.faults.empty() && e.faults.front().value >= 0.19) {
+            const std::string& t = e.faults.front().text;
+            offer(2 * e.faults.front().value, e.name + ": " + char(std::tolower(t[0])) + t.substr(1));
+        }
     if (done < kElements && !o.crashed) offer(2.0 * (kElements - done), std::to_string(done) + " elements. Eight give the full execution mark.");
     for (const auto& p : c.penalties) offer(p.value, p.text);
     if (c.landing.value >= 0.3) offer(2 * c.landing.value, c.landing.text);

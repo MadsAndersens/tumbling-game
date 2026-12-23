@@ -223,10 +223,16 @@ void Hud::triangle(float x0, float y0, float x1, float y1, float x2, float y2, I
     tri_.insert(tri_.end(), {p(x0, y0), p(x1, y1), p(x2, y2)});
 }
 
+void Hud::shade(float x, float y, float w, float h, Ink l, Ink r) {
+    const V v[4] = {{x, y, l.r, l.g, l.b, l.a, 0, 0, 0, 0, 0, 0, 0}, {x + w, y, r.r, r.g, r.b, r.a, 0, 0, 0, 0, 0, 0, 0},
+                    {x + w, y + h, r.r, r.g, r.b, r.a, 0, 0, 0, 0, 0, 0, 0}, {x, y + h, l.r, l.g, l.b, l.a, 0, 0, 0, 0, 0, 0, 0}};
+    quad(v);
+}
+
 float Hud::keycapWidth(float h, const std::string& key) const {
     if (key == "Space") return h * 3.6f;
     if (key == "Left" || key == "Right" || key == "Up" || key == "Down" || key.size() == 1) return h;
-    return width(key, h * 0.46f, Face::Body) + h * 0.7f;
+    return width(key, h * 0.52f, Face::Body) + h * 0.7f;
 }
 
 float Hud::keycap(float x, float y, float h, const std::string& key, bool down, float al) {
@@ -241,7 +247,7 @@ float Hud::keycap(float x, float y, float h, const std::string& key, bool down, 
     else if (key == "Right") triangle(cx + a, cy, cx - a * 0.7f, cy - a, cx - a * 0.7f, cy + a, ink);
     else if (key == "Up") triangle(cx, cy - a, cx - a, cy + a * 0.7f, cx + a, cy + a * 0.7f, ink);
     else if (key == "Down") triangle(cx, cy + a, cx - a, cy - a * 0.7f, cx + a, cy - a * 0.7f, ink);
-    else type(cx, cy + h * 0.16f, key, h * 0.46f, Face::Body, ink, Align::Center);
+    else type(cx, cy + h * 0.18f, key, h * 0.52f, Face::Body, ink, Align::Center);
     return w;
 }
 
