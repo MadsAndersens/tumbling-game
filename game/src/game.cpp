@@ -522,6 +522,12 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
     r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
     r->trackEnd_ = freePlayTrackEnd();
+#ifdef TUMBLE_HAS_AIM
+    // Mads 17:55: the whips before the eighth skill stretch or shorten a little
+    // (at most 0.4 m each) so it takes off 0.8-2.85 m before the mat (feet);
+    // x is his centre of mass at that touchdown. What can't be hidden shows.
+    if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(7, r->trackEnd_ - 3.3, r->trackEnd_ - 1.25);
+#endif
     return r;
 }
 
@@ -1122,6 +1128,13 @@ PassOutcome LiveRun::outcome() const {
     o.finished = pc_.finished();
     o.crashed = pc_.crashed();
     o.reason = pc_.crashReason();
+#ifdef TUMBLE_HAS_AIM
+    if (std::getenv("TUMBLE_AIM_LOG")) {
+        std::fprintf(stderr, "aim miss %.2f mat %.2f xStart:", pc_.aimMiss(), trackEnd_);
+        for (const auto& r : pc_.reports()) std::fprintf(stderr, " %.2f", r.xStart);
+        std::fprintf(stderr, "\n");
+    }
+#endif
     if (free_ && o.crashed && !pass_.empty()) {
         // a whip or handspring that reaches the end mat can't be landed
         int last = -1;

@@ -38,6 +38,13 @@ body line and the landing decide. A fall costs 2 and the skill. The pass has to
 end with a salto on the mat, more than eight skills cost 2. In training a pass
 without a last salto costs nothing; in a competition it costs 2.
 
+The pass fits itself to the track: the whips before the eighth skill stretch
+or shorten a little (at most 0.4 m each) so the eighth takes off 0.8-2.85 m
+before the mat. A double mid-track let go cleanly keeps its speed and fits; a
+short or late one may not, and then the pass ends where it really ends.
+Takeoff timing decides the height of a salto: Space just as his feet come
+down is Perfect; early = high, short and slow to turn; late = long and low.
+
 Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 `~/.local/share/power-tumbling`).
 
