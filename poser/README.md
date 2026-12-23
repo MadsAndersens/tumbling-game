@@ -35,6 +35,12 @@ absolute joint angles and of the offsets against the original (`tumble::Pose`, r
 the phase durations, and the pelvis for display. The engine owns the root and angular momentum, so apply the offsets
 to the joints. A third argument also writes the edited motion in the shared clip format (`dt, events, frames[{t, p, q, a}]`).
 
+## Personal whip styles
+
+On the Whip tab the player can make named styles: a change of poses plus a whip height, saved in the database
+(`styles/<id>`) and as a file the game reads. The first and last whip of a pass follow by themselves.
+Format, loader, limits and test: [style/README.md](style/README.md).
+
 ## Add a clip traced from video
 
     python3 tools/import_clip.py clips/whip.json web/motions.json "From video, 22 Dec"

@@ -187,6 +187,17 @@ const other = seg => seg.endsWith('_l') ? seg.slice(0, -1) + 'r' : seg.endsWith(
 export const emptyEdit = clip => ({ clip: clip.name, base: clip.id, keys: {}, durations: {} });
 
 /** One skill: the original motion plus everything needed to apply an edit to it. */
+/** The change D at a fractional frame. */
+const poseMix = (fr, x) => { const j = Math.max(0, Math.min(fr.length - 2, Math.floor(x))), u = x - j; return fr[j].D.map((v, k) => v + (fr[j + 1].D[k] - v) * u); };
+/** Reads a style file back: {name, edit}, or throws with a reason. */
+export function readStyle(text) {
+  const L = text.split(/\r?\n/); if (!L[0].startsWith('tumble-style/1 whip')) throw Error('this is not a whip style file');
+  const e = L.find(l => l.startsWith('edit ')); if (!e) throw Error('the file has no poses to edit');
+  const edit = JSON.parse(e.slice(5)), num = v => typeof v === 'number' && Number.isFinite(v);
+  if (typeof edit.base !== 'string' || typeof edit.keys !== 'object' || !edit.keys || !Object.entries(edit.keys).every(([i, D]) => /^\d+$/.test(i) && D && Object.entries(D).every(([k, v]) => +k >= 0 && +k < ND && num(v)))) throw Error('the poses in the file are damaged');
+  return { name: (L.find(l => l.startsWith('name ')) ?? 'name My whip').slice(5).slice(0, 40), edit: { clip: 'whip', base: edit.base, keys: edit.keys, durations: {}, height: num(edit.height) ? edit.height : 0 } };
+}
+
 const THUMB_UP = -80 * RAD;   // kForearmNeutral
 export class Clip {
   constructor(body, data) {
@@ -233,6 +244,45 @@ export class Clip {
     for (const [i, d] of Object.entries(edit.keys)) k.set(+i, d);
     return [...k].sort((a, b) => a[0] - b[0]).map(([i, d]) => ({ i, D: dense(d) }));
   }
+  // ---- personal styles (whips)
+  /** Seconds in the air for a flight whose top is `height` m above (+) or below (-) this motion's own. */
+  airTime(height, n = this.phases.findIndex(p => p[2] === 'air')) {
+    const [a, b] = this.phases[n], T0 = this.t[b] - this.t[a], dz = this.baseCom[b][2] - this.baseCom[a][2];
+    if (!height) return T0;
+    const v0 = dz / T0 + G * T0 / 2, v = Math.sqrt(Math.max(.25, v0 * v0 + 2 * G * height));
+    return (v + Math.sqrt(Math.max(0, v * v - 2 * G * dz))) / G;
+  }
+  /** An edit for this whip that carries the style made on another one. from / to: is the skill before / after it in
+   *  the style too? If not, the style grows over the floor contact or fades out over the second half of the flight.
+   *  Same rule as style/whip_style.hpp in the game. */
+  wear(other, style, from, to) {
+    const fr = other.evaluate({ ...style, durations: {} }), e = { clip: this.name, base: this.id, keys: {}, durations: {} }, S01 = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    this.phases.slice(0, 2).forEach(([a, b], n) => {
+      const [oa, ob] = other.phases[n], steps = n ? 8 : 4;
+      for (let s = 0; s <= steps; s++) {
+        const i = Math.round(a + (b - a) * s / steps), u = (i - a) / (b - a), w = n ? (to ? 1 : 1 - S01(2 * u - 1)) : from ? 1 : S01(u);
+        if (n && s === 0) continue;
+        const D = poseMix(fr, oa + (ob - oa) * u).map(v => v * w); e.keys[i] = sparse(D);
+      }
+    });
+    const n = this.phases.findIndex(p => p[2] === 'air'); if (style.height) e.durations[n] = this.airTime(style.height, n);
+    return e;
+  }
+  /** The style file the game reads (tumble-style/1, see style/README.md). The last line brings it back into this tool. */
+  exportStyle(edit, name, samples = 33) {
+    const fr = this.evaluate({ ...edit, durations: {} }), r = v => String(+v.toFixed(5) + 0), out = ['tumble-style/1 whip', `name ${name.replace(/\s+/g, ' ').trim() || 'My whip'}`, `height ${r(edit.height ?? 0)}`];
+    const change = fr.map((f, i) => {
+      const b = this.baseFrames[i], q = matq(mul(qmat(f.q), tr(qmat(b.q)))), s = q[0] < 0 ? -1 : 1, v = [q[1] * s, q[2] * s, q[3] * s], n = len(v), k = n > 1e-9 ? 2 * Math.atan2(n, q[0] * s) / n : 2;
+      return { D: [...sub(f.p, b.p), ...v.map(x => x * k), ...f.D.slice(6)] };
+    });
+    for (const [a, b, kind] of this.phases) if (b > a) {
+      out.push(`phase ${kind} ${samples}`);
+      for (let s = 0; s < samples; s++) out.push(poseMix(change, a + (b - a) * s / (samples - 1)).map(r).join(' '));
+    }
+    out.push('edit ' + JSON.stringify(edit));
+    return out.join('\n') + '\n';
+  }
+
   /** Start time of every phase after the timing changes. */
   timing(edit) {
     let t = 0;

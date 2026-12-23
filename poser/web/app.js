@@ -1,7 +1,7 @@
 // The page: view, dragging, sliders, timeline, saving. The motion logic is in core.js.
 import * as THREE from './three.module.min.js';
 import { FigureMesh } from './figure.js';
-import { Body, Clip, HANDLES, ND, S, ix, emptyEdit, dense, sparse, difference, compose, add, mv, sub, len, slerp } from './core.js';
+import { Body, Clip, HANDLES, ND, S, ix, emptyEdit, dense, sparse, difference, compose, add, mv, sub, len, slerp, readStyle } from './core.js';
 
 const $ = id => document.getElementById(id), el = (t, o = {}, ...c) => { const e = Object.assign(document.createElement(t), o); e.append(...c); return e; };
 const DEG = 180 / Math.PI, css = v => { const s = getComputedStyle(probe); probe.style.color = `var(${v})`; return s.color; };
@@ -55,29 +55,37 @@ const BONES = [['hd', 'sh'], ['sh', 'hip'], ['hip', 'kn'], ['kn', 'an'], ['an', 
 for (const _ of BONES) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, 1, 8), stickMat); m.renderOrder = 5; stick.add(m); }
 
 // ---- state
-const st = { clip: 0, i: 0, playing: false, speed: .5, part: 'hips', handle: 'hips', edits: {}, notes: {}, pick: {}, undo: [], redo: [], cam: 'side', yaw: -Math.PI / 2, pitch: .06, dist: 5.4 };
+const st = { clip: 0, i: 0, playing: false, speed: .5, part: 'hips', handle: 'hips', edits: {}, notes: {}, pick: {}, styles: {}, style: '', undo: [], redo: [], cam: 'side', yaw: -Math.PI / 2, pitch: .06, dist: 5.4 };
 let chain = null;    // the whole pass while it plays: [{clip, frames, x, t0, t1}]
 let live = null;     // {i, D}: the pose being dragged, before it is stored
 let frames, time = 0;
 // every skill can have several starting motions; edits belong to one of them (its id)
 const skills = [...new Set(clips.map(c => c.name))], versions = n => clips.filter(c => c.name === n), byId = id => clips.find(c => c.id === id);
-const by = n => byId(st.pick[n]) ?? versions(n)[0];
-const clip = () => by(skills[st.clip]), edit = () => st.edits[clip().id] ??= emptyEdit(clip()), editOf = n => st.edits[by(n).id] ?? emptyEdit(by(n));
-const edited = e => !!e && Object.keys(e.keys).length + Object.keys(e.durations).length > 0;
+// a personal style is a named edit of the whip: st.styles[id] = {name, savedAt, dirty}, its edit is st.edits['style:' + id]
+const styleKey = () => st.styles[st.style] ? 'style:' + st.style : '', styled = n => n === 'whip' && !!styleKey();
+const by = n => (styled(n) && byId(st.edits[styleKey()]?.base)) || byId(st.pick[n]) || versions(n)[0], keyOf = c => styled(c.name) ? styleKey() : c.id;
+const clip = () => by(skills[st.clip]), edit = () => st.edits[keyOf(clip())] ??= emptyEdit(clip());
+const editOf = n => {   // as it is in a pass: the first and last whip wear the style too
+  const c = by(n), own = st.edits[keyOf(c)] ?? emptyEdit(c);
+  return styleKey() && (n === 'whip_first' || n === 'whip_last') && !edited(own) ? c.wear(by('whip'), st.edits[styleKey()], n === 'whip_last', n === 'whip_first') : own;
+};
+const edited = e => !!e && Object.keys(e.keys).length + Object.keys(e.durations).length > 0 || !!e?.height;
 const twisty = () => TWISTY.includes(clip().name);
 
-const state = () => ({ v: 2, edits: st.edits, notes: st.notes, clip: skills[st.clip], pick: st.pick });
+const state = () => ({ v: 2, edits: st.edits, notes: st.notes, clip: skills[st.clip], pick: st.pick, styles: st.styles, style: st.style });
 function persist() { try { localStorage.setItem(STORE, JSON.stringify(state())); } catch { } }
 const FIRST8 = ['round_off', 'whip', 'back_handspring', 'back_tuck', 'back_layout', 'full_twist', 'double_full', 'double_back_tuck'];   // older saves kept the skill's number
 function restore(s) {   // edits of motions that are no longer here stay in st.edits, untouched
   if (!s?.edits) return;
-  for (const e of [...Object.values(s.edits), ...Object.values(s.kept ?? {})]) if (e?.base) st.edits[e.base] = { clip: e.clip, base: e.base, keys: e.keys ?? {}, durations: e.durations ?? {} };
+  for (const [k, e] of [...Object.entries(s.edits), ...Object.entries(s.kept ?? {})]) if (e?.base) st.edits[k.startsWith('style:') ? k : e.base] = { clip: e.clip, base: e.base, keys: e.keys ?? {}, durations: e.durations ?? {}, ...(e.height && { height: e.height }) };
+  for (const [id, x] of Object.entries(s.styles ?? {})) if (st.edits['style:' + id]) st.styles[id] = x;
+  st.style = st.styles[s.style] ? s.style : '';
   Object.assign(st.notes, s.notes); Object.assign(st.pick, s.pick); const n = skills.indexOf(typeof s.clip === 'number' ? FIRST8[s.clip] : s.clip); if (n >= 0) st.clip = n;
   if (!s.v) for (const n of skills) { const e = versions(n).find(c => edited(st.edits[c.id])); if (e) st.pick[n] = e.id; }   // open where the work was
 }
-const snap = () => ({ id: clip().id, edit: structuredClone(edit()) });
-function change(fn) { const before = snap(); fn(edit()); if (JSON.stringify(before.edit) === JSON.stringify(edit())) return; st.undo.push(before); if (st.undo.length > 200) st.undo.shift(); st.redo = []; $('saved').textContent = ''; refresh(); persist(); }
-function back(from, to) { const s = from.pop(); if (!s) return; if (s.id !== clip().id) { const c = byId(s.id); st.pick[c.name] = c.id; pick(skills.indexOf(c.name)); } to.push(snap()); st.edits[s.id] = s.edit; refresh(); persist(); }
+const snap = () => ({ id: keyOf(clip()), edit: structuredClone(edit()) });
+function change(fn) { const before = snap(); fn(edit()); if (JSON.stringify(before.edit) === JSON.stringify(edit())) return; st.undo.push(before); if (st.undo.length > 200) st.undo.shift(); st.redo = []; if (styled(clip().name)) st.styles[st.style].dirty = true; $('saved').textContent = ''; refresh(); persist(); }
+function back(from, to) { const s = from.pop(); if (!s) return; if (s.id !== keyOf(clip())) { if (s.id.startsWith('style:')) { st.style = s.id.slice(6); pick(skills.indexOf('whip')); } else { const c = byId(s.id); if (c.name === 'whip') st.style = ''; st.pick[c.name] = c.id; pick(skills.indexOf(c.name)); } } if (styled(clip().name)) st.styles[st.style].dirty = true; to.push(snap()); st.edits[s.id] = s.edit; refresh(); persist(); }
 
 // ---- pose now
 function poseAt(list, x) {
@@ -144,14 +152,15 @@ const AFTER = { round_off: ['whip_first', 'handspring_link'], whip_first: ['whip
   whip: ['whip', 'whip_last', 'back_handspring', ...BIG], back_handspring: ['whip', 'whip_last', ...SALTOS] };
 const before = n => Object.keys(AFTER).filter(k => AFTER[k].includes(n)).sort((a, b) => (b === n) - (a === n));
 const joinPick = {};   // skill -> {prev, next}
-const joins = () => { const n = clip().name, j = joinPick[n] ??= { prev: before(n)[0], next: AFTER[n]?.[0] }; return j; };
-const endPose = n => { const c = by(n); return n === clip().name ? frames.at(-1) : c.evaluate(editOf(n)).at(-1); };
-const startPose = n => n === clip().name ? frames[0] : by(n).evaluate(editOf(n))[0];
+const joins = () => { const n = clip().name; if (styled(n)) return { prev: n, next: n }; const j = joinPick[n] ??= { prev: before(n)[0], next: AFTER[n]?.[0] }; return j; };
+const plain = n => { const c = n === 'whip' && !styled(clip().name) ? byId(st.pick[n]) ?? versions(n)[0] : by(n); return c.evaluate(st.edits[c.id] && n !== clip().name ? st.edits[c.id] : emptyEdit(c)); };   // next to a skill that is not in the style: the standard whip
+const endPose = n => { if (n !== clip().name && styleKey() && /^whip/.test(n)) return plain(n).at(-1); const c = by(n); return n === clip().name ? frames.at(-1) : c.evaluate(editOf(n)).at(-1); };
+const startPose = n => n === clip().name ? frames[0] : styleKey() && /^whip/.test(n) ? plain(n)[0] : by(n).evaluate(editOf(n))[0];
 function joinHere() { const i = Math.round(st.i), j = joins(); return st.join === false ? null : i === 0 && j.prev ? cachedPose('prev') : i === clip().n - 1 && j.next ? cachedPose('next') : null; }
 let poseCache = {}; const cachedPose = k => poseCache[k] ??= k === 'prev' ? endPose(joins().prev) : startPose(joins().next);
 function joinPanel() {
   poseCache = {}; const c = clip(), j = joins(), rows = [];
-  for (const [k, text, i, list] of [['prev', 'Starts where this ends:', 0, before(c.name)], ['next', 'Ends where this starts:', c.n - 1, AFTER[c.name]]]) {
+  for (const [k, text, i, list] of [['prev', 'Starts where this ends:', 0, styled(c.name) ? ['whip'] : before(c.name)], ['next', 'Ends where this starts:', c.n - 1, styled(c.name) ? ['whip'] : AFTER[c.name]]]) {
     if (!list?.length) continue;
     const s = el('select', { id: 'join-' + k, onchange: () => { j[k] = s.value; joinPanel(); draw(); } }, ...list.map(n => el('option', { value: n, textContent: by(n).title, selected: n === j[k] }))); s.ariaLabel = text;
     const d = difference(frames[i], cachedPose(k)), ok = d.deg < 5;
@@ -294,6 +303,7 @@ const setLine = (l, fr) => { l.geometry.dispose(); l.geometry = new THREE.Buffer
 function refresh() {
   const c = clip(), e = edit(); frames = c.evaluate(e); setLine(arc, frames); setLine(arc0, c.cache.base);
   time = c.timeOf(st.i, e); bar(); cursor(); values(); hint(); checks(); joinPanel();
+  heightRow();
   $('undo').disabled = !st.undo.length; $('redo').disabled = !st.redo.length; $('resetall').disabled = !edited(e); $('reset1').disabled = !e.keys[Math.round(st.i)];
   [...$('skills').children].forEach((b, n) => { b.ariaSelected = n === st.clip; b.classList.toggle('edited', versions(skills[n]).some(c => edited(st.edits[c.id]))); }); draw();
 }
@@ -302,6 +312,7 @@ function checks() {
   if (!edited(e)) { $('checks').replaceChildren(li('Unchanged. This is the starting motion.')); return; }
   const k = c.checks(e, frames), out = [];
   for (const a of k.air) {
+    const T = c.timing(e)[a.phase]; if (e.height) a.spin = (1 + a.spin) * T.T / T.T0 - 1;   // a higher whip needs less spin by itself, the game sees to that
     const p = Math.round(Math.abs(a.spin) * 100), which = k.air.length > 1 ? `Flight ${k.air.indexOf(a) + 1}: ` : '';
     if (p >= 8) out.push(li(`${which}needs ${p}% ${a.spin > 0 ? 'more' : 'less'} rotation from the takeoff than now.`, p > 25 ? 'bad' : 'warn'));
     if (a.uneven > .08) out.push(li(`${which}the rotation speeds up or slows down in a way a body in the air can't. The game will even it out, so it will look a bit different.`, a.uneven > .25 ? 'bad' : 'warn'));
@@ -310,12 +321,53 @@ function checks() {
   if (!out.length) out.push(li('Yes. Rotation and floor contact stay close to the current motion.'));
   $('checks').replaceChildren(...out);
 }
+const noteKey = () => styled(clip().name) ? styleKey() : clip().name;
 function pick(n) {
-  stop(); st.clip = n; live = null; st.i = clip().moments[Math.min(2, clip().moments.length - 1)].i; $('mirror').checked = !twisty(); $('note').value = st.notes[clip().name] ?? '';
-  $('version').replaceChildren(...versions(clip().name).map(c => el('option', { value: c.id, textContent: c.version + (edited(st.edits[c.id]) ? ', edited' : ''), selected: c.id === clip().id })));
+  stop(); st.clip = n; live = null; st.i = clip().moments[Math.min(2, clip().moments.length - 1)].i; $('mirror').checked = !twisty(); $('note').value = st.notes[noteKey()] ?? '';
+  $('version').replaceChildren(...versions(clip().name).map(c => el('option', { value: c.id, textContent: c.version + (edited(st.edits[c.id]) ? ', edited' : ''), selected: c.id === clip().id }))); $('version').disabled = styled(clip().name); stylePanel();
   $('real').disabled = !clip().real; $('real').title = clip().real ? 'Traced from the 2026 Worlds video' : 'No traced athlete for this skill yet'; $('saved').textContent = ''; panel(); refresh(); persist();
 }
 $('skills').append(...skills.map((k, n) => { const b = el('button', { textContent: by(k).title, onclick: () => pick(n) }); b.role = 'tab'; return b; }));
+
+// ---- personal whip styles
+function stylePanel() {
+  const whip = clip().name === 'whip', on = styled(clip().name); $('styles').hidden = !whip; $('stylebox').hidden = !on; $('timebox').hidden = on;
+  $('save').textContent = on ? 'Save this style' : 'Save this skill'; $('delstyle').textContent = 'Delete style';
+  $('style').replaceChildren(el('option', { value: '', textContent: 'Standard whip', selected: !on }), ...Object.entries(st.styles).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, x]) => el('option', { value: id, textContent: x.name || 'My whip', selected: id === st.style })));
+  if (on) $('stylename').value = st.styles[st.style].name;
+}
+function heightRow() {
+  if (!styled(clip().name)) return; const h = Math.round((edit().height ?? 0) * 100);
+  $('height').value = h; $('heightout').textContent = h ? `${Math.abs(h)} cm ${h > 0 ? 'higher' : 'lower'}` : 'standard'; $('heightout').className = h ? 'ch' : '';
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function addStyle(name, ed) {
+  const id = newId(), c = byId(ed.base); st.edits['style:' + id] = { clip: 'whip', base: c.id, keys: structuredClone(ed.keys), durations: ed.height ? { 1: c.airTime(ed.height) } : {}, ...(ed.height && { height: ed.height }) };
+  const names = Object.values(st.styles).map(x => x.name); let n = name, k = 2; while (names.includes(n)) n = `${name} ${k++}`;
+  st.styles[id] = { name: n, dirty: true }; st.style = id; pick(skills.indexOf('whip'));
+}
+$('style').onchange = () => { st.style = $('style').value; pick(st.clip); };
+$('newstyle').onclick = () => { const e = edit(); addStyle(styled('whip') ? st.styles[st.style].name.replace(/ \d+$/, '') : 'My whip', { ...e, base: clip().id }); $('stylename').focus(); $('stylename').select(); };
+$('stylename').oninput = () => { const x = st.styles[st.style]; x.name = $('stylename').value; x.dirty = true; $('style').selectedOptions[0].textContent = x.name || 'My whip'; persist(); };
+$('height').oninput = () => { const h = $('height').value / 100; stop(); change(e => { if (h) { e.height = h; e.durations = { 1: clip().airTime(h) }; } else { delete e.height; e.durations = {}; } }); };
+$('delstyle').onclick = async () => {
+  if ($('delstyle').textContent === 'Delete style') { $('delstyle').textContent = 'Delete for good?'; return; }
+  const id = st.style, had = st.styles[id].savedAt; if (had) try { if (!db) throw Error('not connected yet'); await db.doc(`styles/${id}`).delete(); } catch (e) { $('saved').textContent = `Not deleted (${e?.message ?? e}). Try again.`; $('delstyle').textContent = 'Delete style'; return; }
+  delete st.styles[id]; delete st.edits['style:' + id]; delete st.notes['style:' + id]; for (const k of ['undo', 'redo']) st[k] = st[k].filter(s => s.id !== 'style:' + id);
+  if (st.style === id) st.style = ''; pick(st.clip);
+};
+const styleText = () => clip().exportStyle(edit(), st.styles[st.style].name);
+$('stylefile').onclick = async () => {
+  const name = (st.styles[st.style].name || 'My whip').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'My whip';
+  try { await files.save({ filename: `${name}.whip.txt`, data: styleText() }); $('saved').textContent = 'File saved.'; }
+  catch (e) { if (e?.code !== 'declined') $('saved').textContent = `The file was not saved (${e?.message ?? e}).`; }
+};
+$('openstyle').onclick = () => $('stylein').click();
+$('stylein').onchange = async () => {
+  const f = $('stylein').files[0]; $('stylein').value = ''; if (!f) return;
+  try { const s = readStyle(await f.text()); if (byId(s.edit.base)?.name !== 'whip') throw Error('it was made on a whip this version does not have'); addStyle(s.name, s.edit); }
+  catch (e) { $('saved').textContent = `Could not open the file: ${e.message}.`; }
+};
 
 $('version').onchange = () => { st.pick[clip().name] = $('version').value; pick(st.clip); };
 
@@ -324,17 +376,18 @@ function stop() { if (st.playing) { st.playing = false; $('play').textContent = 
 function play() { if (st.playing) { stop(); draw(); return; } live = null; st.playing = true; $('play').textContent = 'Stop'; hint(); }
 $('play').onclick = play; $('pass').onclick = () => { const was = !!chain; stop(); draw(); if (was) return; live = null; chain = buildChain(); time = 0; st.playing = true; $('pass').textContent = 'Stop'; hint(); }; $('prev').onclick = () => jump(-1); $('next').onclick = () => jump(1); $('fb').onclick = () => go(Math.round(st.i) - 1); $('ff').onclick = () => go(Math.round(st.i) + 1);
 $('undo').onclick = () => back(st.undo, st.redo); $('redo').onclick = () => back(st.redo, st.undo);
-$('reset1').onclick = () => change(e => { delete e.keys[Math.round(st.i)]; }); $('resetall').onclick = () => change(e => { e.keys = {}; e.durations = {}; });
+$('reset1').onclick = () => change(e => { delete e.keys[Math.round(st.i)]; }); $('resetall').onclick = () => change(e => { e.keys = {}; e.durations = {}; delete e.height; });
 $('mirror').onchange = () => { panel(); draw(); };
 for (const b of ['ghost', 'real']) $(b).onclick = () => { $(b).ariaPressed = $(b).ariaPressed !== 'true'; draw(); };
 function speeds() { $('speeds').replaceChildren(...[[.1, 'Slowest'], [.25, 'Slow'], [.5, 'Half'], [1, 'Real speed']].map(([v, l]) => { const b = el('button', { textContent: l, onclick: () => { st.speed = v; speeds(); } }); b.ariaPressed = st.speed === v; return b; })); }
 addEventListener('keydown', e => {
-  if (/TEXTAREA/.test(e.target.tagName)) return; const z = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z', range = e.target.type === 'range';
+  if (/TEXTAREA|SELECT/.test(e.target.tagName) || e.target.type === 'text') return; const z = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z', range = e.target.type === 'range';
   if (z) { e.preventDefault(); e.shiftKey ? back(st.redo, st.undo) : back(st.undo, st.redo); }
   else if (e.key === ' ' && e.target.tagName !== 'BUTTON' && e.target.type !== 'checkbox') { e.preventDefault(); play(); }
   else if (!range && e.key.startsWith('Arrow') && /Left|Right/.test(e.key)) { e.preventDefault(); const d = e.key === 'ArrowRight' ? 1 : -1; e.shiftKey ? jump(d) : go(Math.round(st.i) + d); }
 });
 
+let files = null; if (globalThis.claude?.use) claude.use('downloads').then(d => { files = d; $('stylefile').hidden = !d; }).catch(() => { });
 // ---- saving: the edit goes to the page's database, where Claude picks it up
 let db = null; const uses = globalThis.claude?.use ? claude.use('db').catch(() => null) : Promise.resolve(null);
 uses.then(async d => { db = d;
@@ -345,12 +398,28 @@ uses.then(async d => { db = d;
       if (n === skills[st.clip]) { st.pick[n] = c.id; pick(st.clip); } else { st.pick[n] = c.id; refresh(); }
     }
   } catch { }
+  if (d) try {   // styles saved here before, or on another device
+    const s = await d.collection('styles').get(), here = new Set(); let changed = false;
+    for (const x of s.docs) {
+      const v = x.data(), mine = st.styles[x.id]; here.add(x.id);
+      if (!byId(v?.edit?.base) || mine && (mine.dirty || mine.savedAt >= v.savedAt)) continue;
+      st.styles[x.id] = { name: String(v.name), savedAt: v.savedAt }; st.edits['style:' + x.id] = structuredClone(v.edit); st.notes['style:' + x.id] = v.note ?? ''; changed = true;
+    }
+    if (!s.metadata?.fromCache) for (const [id, x] of Object.entries(st.styles)) if (x.savedAt && !x.dirty && !here.has(id)) { delete st.styles[id]; if (st.style === id) st.style = ''; changed = true; }
+    if (changed) { if (clip().name === 'whip') pick(st.clip); persist(); }
+  } catch { }
   if (!d) { $('copy').hidden = false; $('save').disabled = true; $('saved').textContent = 'Saving is not available in this view. Copy the edit and paste it in the chat.'; } });
-$('note').oninput = () => { st.notes[clip().name] = $('note').value; persist(); };
+$('note').oninput = () => { st.notes[noteKey()] = $('note').value; persist(); };
 $('save').onclick = async () => {
   const c = clip(), at = new Date(), doc = { clip: c.name, base: c.id, note: $('note').value.trim(), savedAt: at.toISOString(), edit: structuredClone(edit()) };
   if (!db) { $('saved').textContent = 'Still connecting. Try again in a moment.'; return; }
   $('save').disabled = true; $('saved').textContent = 'Saving…';
+  if (styled(c.name)) {
+    const id = st.style, x = st.styles[id], name = x.name.trim() || 'My whip'; x.dirty = false;
+    try { await db.doc(`styles/${id}`).set({ ...doc, skill: 'whip', name, height: doc.edit.height ?? 0, file: c.exportStyle(doc.edit, name) }); x.savedAt = doc.savedAt; $('saved').textContent = `“${name}” saved. You can pick it again under My whip styles.`; }
+    catch (e) { x.dirty = true; $('saved').textContent = `Not saved (${e?.message ?? e}). Try again.`; }
+    persist(); $('save').disabled = false; return;
+  }
   try { await db.doc(`history/${c.name}-${at.getTime()}`).set(doc); await db.doc(`skills/${c.name}`).set(doc); $('saved').textContent = `${c.title} saved at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Tell Claude in the chat when you want it in the game.`; }
   catch (e) { $('saved').textContent = `Not saved (${e?.message ?? e}). Copy the edit and paste it in the chat instead.`; $('copy').hidden = false; }
   $('save').disabled = false;

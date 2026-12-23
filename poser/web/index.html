@@ -46,7 +46,7 @@ aside section{display:grid;gap:8px}aside section+section{border-top:1px solid va
 .sl{display:grid;grid-template-columns:1fr auto;gap:0 8px;align-items:baseline}.sl output{font-variant-numeric:tabular-nums;font-weight:600}.sl output.ch{color:var(--red)}
 .sl input{grid-column:1/-1;width:100%;margin:0;height:26px;accent-color:var(--red)}.sl small{grid-column:1/-1;display:flex;justify-content:space-between;color:var(--soft);font-size:13px;margin-top:-4px}
 label.ck{display:flex;gap:8px;align-items:center;min-height:32px}label.ck input{width:18px;height:18px;accent-color:var(--red);flex:none}
-p{margin:0}.soft{color:var(--soft)}.step{display:grid;grid-template-columns:1fr 36px 64px 36px;gap:4px;align-items:center;text-align:center}.step span:first-child{text-align:left}.step button{padding:0;font-size:18px}
+p{margin:0}.soft{color:var(--soft)}#stylename{font:inherit;color:inherit;background:var(--fill);border:0;border-radius:6px;height:36px;padding:0 8px;box-sizing:border-box}[hidden]{display:none!important}.step{display:grid;grid-template-columns:1fr 36px 64px 36px;gap:4px;align-items:center;text-align:center}.step span:first-child{text-align:left}.step button{padding:0;font-size:18px}
 #checks{display:grid;gap:6px;margin:0;padding:0;list-style:none}#checks li{padding-left:18px;position:relative}#checks li::before{content:"";position:absolute;left:0;top:5px;width:10px;height:10px;border-radius:50%;background:var(--real)}#checks li.warn::before{background:light-dark(#d98200,#ffb340)}#checks li.bad::before{background:var(--red)}
 select{font:inherit;color:inherit;background:var(--fill);border:0;border-radius:6px;min-height:36px;padding:0 8px}
 .join{display:grid;grid-template-columns:1fr auto auto;gap:4px 6px;align-items:center}.join p{grid-column:1/-1}
@@ -70,11 +70,19 @@ textarea{width:100%;height:46px;min-height:46px;resize:vertical;background:var(-
 </footer>
 <aside>
 <section style="grid-template-columns:auto minmax(0,1fr);align-items:center"><label for="version">Start from</label><select id="version"></select></section>
+<section id="styles"><h2>My whip styles</h2>
+<div class="row"><select id="style" aria-label="Whip style" style="flex:1 1 120px;min-width:0"></select><button id="newstyle">New style</button></div>
+<div id="stylebox" style="display:grid;gap:10px" hidden>
+<label class="sl"><span>Name</span><input type="text" id="stylename" maxlength="40" autocomplete="off"></label>
+<div class="sl"><label for="height">Whip height</label><output id="heightout"></output><input type="range" id="height" min="-3" max="22" step="1"><small><span>low</span><span>high</span></small></div>
+<p class="soft">Shape it with the dots and sliders. The first and last whip of a pass follow by themselves.</p>
+<div class="row"><button id="stylefile" hidden>Save as file for the game</button><button id="delstyle">Delete style</button></div></div>
+<div class="row"><button id="openstyle">Open a style file</button><input type="file" id="stylein" accept=".txt" hidden></div></section>
 <section><div id="parts"></div><label class="ck"><input type="checkbox" id="mirror"> Left and right move together</label><div id="sliders" style="display:grid;gap:10px"></div>
 <label class="ck"><input type="checkbox" id="hold"> Keep the chest still when I drag the hips</label>
 <label class="ck"><input type="checkbox" id="spread"> Slider changes apply to the whole skill</label>
 <div class="row"><button id="reset1">Reset this moment</button><button id="resetall">Reset skill</button></div></section>
-<section><h2>Timing</h2><div id="timing" style="display:grid;gap:6px"></div><p class="soft">More time in the air means a higher jump.</p></section>
+<section id="timebox"><h2>Timing</h2><div id="timing" style="display:grid;gap:6px"></div><p class="soft">More time in the air means a higher jump.</p></section>
 <section><h2>Joins</h2><div id="joins" style="display:grid;gap:10px"></div></section>
 <section><h2>Can the physics follow it?</h2><ul id="checks"></ul></section>
 <section id="send"><textarea id="note" placeholder="What did you change, or what still looks wrong?" aria-label="Note"></textarea>
