@@ -1626,7 +1626,6 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
             if (more > 0.02 && pass < 2) { planFlight(true, lack + more, pass + 1); return; }
         }
     }
-    if (takeoff) { planTw_ = turn.tw / (2 * kPi); planTwIdx_ = cur_; }
     sim_->place(com, qr, vcom, turn.w);
     flyPlan_ = {t, T / (turn.path.size() - 1), turn.path};
     if (!sim_->freeJoints().empty()) flyPlan_.q.clear();
@@ -2052,6 +2051,28 @@ void PassController::updateAngles() {
     psi_ += dot(k.omegaRoot, ax) * 0;  // integrated in step() with dt
 }
 
+// How far the body is turned about its long axis, seen from the plane of the
+// somersault (the side lean of that axis taken out), rad.
+static double turnAboutAxis(const Quat& q) {
+    const Mat3 R = q.toMat();
+    const Vec3 a = R.col(2);
+    const Quat s = Quat::fromAxisAngle({0, 1, 0}, std::atan2(a.x, a.z)) * Quat::fromAxisAngle({1, 0, 0}, -std::asin(std::clamp(a.y, -1.0, 1.0)));
+    const Mat3 S = s.toMat();
+    return std::atan2(dot(S.col(1), R.col(0)), dot(S.col(0), R.col(0)));
+}
+
+void PassController::updateTwist(double dt) {
+    // The turn itself, not the spin about the long axis summed up: that reads
+    // up to 0.4 twists too much on a full-full, where the axis leans. (With the
+    // axis across the track there is no such angle: then the spin.)
+    const auto k = sim_->kinematics();
+    const double now = turnAboutAxis(sim_->xstate().q);
+    if (std::fabs(k.R[Pelvis].col(2).y) < 0.95 && psiOk_) psi_ += wrapPi(now - turn_);
+    else psi_ += dot(k.omegaRoot, normalized(k.origin[Head] - k.origin[Pelvis])) * dt;
+    turn_ = now;
+    psiOk_ = std::fabs(k.R[Pelvis].col(2).y) < 0.95;
+}
+
 void PassController::closeSkillLoads() {
     if (reports_.empty()) return;
     auto& r = reports_.back();
@@ -2066,9 +2087,7 @@ void PassController::beginSkill(int idx) {
     // Down far too short for what was to come next: the pass ends here, with
     // the fall.
     if (idx > 0 && pass_[idx] != SkillId::Landing && clipDrivesFeet(idx) && fallClip()) {
-        const auto c = clipOf(idx);
-        const auto feet = std::find_if(c->phases.begin(), c->phases.end(), [](const ClipPhase& ph) { return ph.kind == "feet"; });
-        if (handsFirst_ || wrapPi(pitchOf(feet->rootQ.front()) - pitchOf(sim_->xstate().q)) > pd("fallShort", 0.6)) {
+        if (handsFirst_ || flyShort_ > pd("fallShort", 0.6)) {   // (not: turned for a landing, and then picked to go on)
             pass_.resize(idx + 1); variant_.resize(idx + 1); params_.resize(idx + 1); overrides_.resize(idx + 1);
             pass_[idx] = variant_[idx] = SkillId::Landing;
             overrides_[idx].clear();
@@ -2569,6 +2588,10 @@ void PassController::input(Input in) {
     const SkillId sk = real(cur_);
     if (in == Input::Tuck && flyToClip_ && (sk == SkillId::BackTuck || sk == SkillId::DoubleBackTuck || sk == SkillId::FullFullTuck || sk == SkillId::TripleBackTuck))
         return;   // he tucks already, as planned
+    if ((in == Input::Twist || in == Input::TwistHold || in == Input::TwistRelease) && flyToClip_ && clipAirPlaying_) {
+        twistTarget_ = skillTwists(sk);   // he twists already (or not at all), as planned
+        return;
+    }
     if (in != Input::Push) { flyPlan_.q.clear(); flyToClip_ = false; }   // from here on he turns as his new shape makes him, and the autopilot opens
     switch (in) {
         case Input::Tuck:
@@ -2917,13 +2940,11 @@ void PassController::onFlightLanded() {
     r.trunkAngleLand = deg(std::atan2(a.x, a.z));
     const Vec3 fwd = k.R[Pelvis].col(0);
     r.facingLand = deg(std::atan2(fwd.y, fwd.x));
-    // Twist as a count: the long-axis turn integrated over a somersault reads
-    // a little high (~0.1-0.4 on a full-full / Miller: the axis is tilted), so
-    // the whole turns come from that and the rest from where he faces now
-    // (he took off facing back down the track).
+    // Twist as a count: the whole turns he made, and the rest from where he
+    // faces now (he took off facing back down the track).
     {
         const double rest = wrapPi((r.facingLand - 180.0) * kPi / 180.0) / (2 * kPi);
-        const double tw = planTwIdx_ == cur_ ? planTw_ : r.twist;   // (the plan's own, where planned: steadier in a tuck)
+        const double tw = r.twist;
         const double sg = tw >= 0 ? 1.0 : -1.0;
         const double frac = sg * rest >= 0 ? sg * rest : sg * (rest + (rest < 0 ? 1.0 : -1.0)) ;
         r.twist = sg * (std::floor(std::fabs(tw) - std::fabs(frac) + 0.5) + std::fabs(frac));
@@ -3014,11 +3035,7 @@ void PassController::step(double dt) {
     else sim_->step(dt);
     loads_.update(*sim_, dt);
     updateAngles();
-    {
-        const auto k = sim_->kinematics();
-        const Vec3 ax = normalized(k.origin[Head] - k.origin[Pelvis]);
-        psi_ += dot(k.omegaRoot, ax) * dt;
-    }
+    updateTwist(dt);
     const double t = sim_->state().t;
     const auto& cps = sim_->body().contacts();
     const auto& cs = sim_->contacts();

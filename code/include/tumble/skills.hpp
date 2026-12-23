@@ -238,6 +238,7 @@ private:
     friend struct GuideBuilder;
     SkillId id() const;
     void updateAngles();
+    void updateTwist(double dt);
     Frame captureFrame() const;
 
     Simulator* sim_;
@@ -256,6 +257,7 @@ private:
     double tPhase_ = 0;          // time phase started
     double tLastContact_ = -1;
     double theta_ = 0, psi_ = 0;
+    double turn_ = 0; bool psiOk_ = false;     // the twist angle at the last step, and whether there was one
     double thetaTakeoff_ = 0, psiTakeoff_ = 0;
     Vec3 prevAxis_;
     bool tucked_ = false, opened_ = false, twisting_ = false, unwrapped_ = false;
@@ -282,7 +284,6 @@ private:
     bool falling_ = false;           // he came down too far short to stand it: the fall on feet, hands and knees
     bool handsFirst_ = false;        // (so far that his hands touched down before the feet)
     double tFall_ = -1;   // when the fall began (limp after a crash)
-    double planTw_ = 0; int planTwIdx_ = -1;   // twist (turns) the flight plan made, and for which element
     std::shared_ptr<Clip> kinClip_;  // the clip it plays
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
     Quat kinD_;                      // direction of the pelvis at the start, against the clip's
