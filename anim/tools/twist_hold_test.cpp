@@ -8,7 +8,9 @@
 // back_layout whip full_twist" for any pass, with REC_FROM=k to record from element k: frames.json then has an event
 // e<index> at each element's touchdown, for looking at the hand-overs; ALL_PUNCH=1 gives every element the grade of
 // a well-timed Space, as in the game's free play; PICK_LEAD=0.06 instead picks each element only that long before
-// the touchdown it takes off from, which is how a player decides as he goes). hold 0: the clip plays. hold 1: Input::TwistHold is given
+// the touchdown it takes off from, which is how a player decides as he goes; GRADE="4:0.2:-1" then gives element 4
+// a badly timed press, punch 0.2, early; AUTO_WHIP=1 sets a weak whip after every element as it begins, which is
+// what a pick replaces in the game). hold 0: the clip plays. hold 1: Input::TwistHold is given
 // press_s after the takeoff (press_s < 0: before the feet leave, as the game does when Shift is already down) and
 // Input::TwistRelease release_s after the takeoff. coach = PassController::twistSnap. Without quiet it prints the
 // motor's shoulder and elbow angles every 1/60 s of the flight; the last line is the result. frames.json: the last
@@ -16,6 +18,7 @@
 // punch (0..1) and punchDir (-1 early, +1 late) give the last element the timing grade of a badly timed Space, as
 // the game does (Perfect 1, Good 0.6, Early or Late 0.2); a fall is played to its end and recorded too.
 // The game itself: tumbling_game --live --free --seq "whip,whip,full" --script "1.40:shift:1,1.90:shift:0" --fps 0 --shots DIR
+#include <map>
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
@@ -63,8 +66,17 @@ int main(int argc, char** argv) {
     if (const char* pl = getenv("PICK_LEAD")) for (const char* c = pl; *c;) { char* e; leads.push_back(strtod(c, &e)); c = *e ? e + 1 : e; }
     const double pickLead = leads.empty() ? -1 : 1;      // >= 0: late picks are on
     auto leadOf = [&](int el) { return leads[std::min((int)leads.size() - 1, el - 2)]; };
+    // GRADE="4:0.2:-1,6:0.6:1": with PICK_LEAD, the timing grade of single elements (index:punch:punchDir), for a
+    // badly timed skill in the middle of a pass (a double that comes down short or over-rotated and goes on).
+    std::map<int, std::pair<double, double>> grades;
+    if (const char* gr = getenv("GRADE")) for (const char* c = gr; *c;) {
+        char* e; const int k = (int)strtol(c, &e, 10); const double q = strtod(e + 1, &e), d = strtod(e + 1, &e);
+        grades[k] = {q, d}; c = *e ? e + 1 : e;
+    }
+    auto graded = [&](int el, Params& g) { auto it = grades.find(el); if (it != grades.end()) { g["punch"] = it->second.first; g["punchDir"] = it->second.second; } };
     double touchT = -1;
-    int picked = 1;
+    int picked = 1, filled = 0;
+    const bool autoWhip = getenv("AUTO_WHIP") && atoi(getenv("AUTO_WHIP"));
     PassController pc(sim, pickLead >= 0 ? std::vector<SkillId>{pass[0], pass[1]} : pass);
     pc.twistSnap = snap;
     pc.reset(6.5);
@@ -121,9 +133,17 @@ int main(int argc, char** argv) {
                        p.q[Lumbar].y * R2D, (pc.twistAngle() - psi0) / (2 * 3.14159265358979), pc.twistTarget());
             }
         }
+        // AUTO_WHIP=1: as the game does it, a weak whip ("Missed": punch 0.2, late) is set after an element as soon as
+        // that element begins, so he goes on by himself; the pick then replaces that whip instead of a last landing.
+        if (autoWhip && pickLead >= 0 && pc.currentSkill() == picked && filled < picked && picked + 1 < (int)pass.size()) {
+            Params w; w["punch"] = 0.2; w["punchDir"] = 1.0;
+            pc.setElement(picked + 1, SkillId::Whip, w);
+            filled = picked;
+        }
         if (pickLead >= 0 && picked + 1 < (int)pass.size() && pc.currentSkill() == picked + 1 && touchT < 0) touchT = sim.state().t;
         if (pickLead >= 0 && picked + 1 < (int)pass.size() && leadOf(picked + 1) < 0 && touchT >= 0 && sim.state().t - touchT >= -leadOf(picked + 1)) {
             Params g; g["punch"] = 1.0;      // after the touchdown: the landing that had begun goes on into this element
+            graded(picked + 1, g);
             if (!pc.canChoose(picked + 1) || !pc.setElement(picked + 1, pass[picked + 1], g)) printf("late pick of element %d refused\n", picked + 1);
             ++picked; touchT = -1;
         }
@@ -134,6 +154,7 @@ int main(int argc, char** argv) {
             if (toFloor <= leadOf(picked + 1)) {
                 Params g; g["punch"] = picked + 1 == idx && punch >= 0 ? punch : 1.0;
                 if (picked + 1 == idx && punch >= 0) g["punchDir"] = punchDir;
+                graded(picked + 1, g);
                 if (!pc.setElement(picked + 1, pass[picked + 1], g)) printf("pick of element %d refused\n", picked + 1);
                 ++picked; touchT = -1;
             }

@@ -3,12 +3,15 @@
 the feet land, and lists the hand-overs where a joint swings faster than the measured clips ever do:
 
     snapsweep.py HARNESS ENGINE_CODE_DIR [--prev a,b] [--next x,y] [--leads 0.3,0.1,0.06,0.02,-0.03,-0.06]
-                 [--whips 3] [--before 0.15] [--after 0.20] [--csv out.csv] [--jobs 4] [--keep DIR]
+                 [--whips 3] [--before 0.15] [--after 0.20] [--default whip|stand] [--csv out.csv] [--jobs 4]
+                 [--keep DIR]
 
 HARNESS is the compiled tools/twist_hold_test.cpp, ENGINE_CODE_DIR the engine's code/ folder (the harness runs
 there). Each run plays round_off, whips, PREV, NEXT, whip with NEXT picked LEAD seconds before PREV's touchdown
 (negative: after it), every press graded Perfect, and looks at the joints from --before to --after around that
-touchdown with tools/snapcheck.py. The first lead is the reference (picked early, nothing to hurry). A hand-over
+touchdown with tools/snapcheck.py. --default says what is planned until the pick comes: whip = a weak whip after
+every element, set as that element begins, which is what the game does (he goes on by himself); stand = nothing,
+so he comes in for a standing landing. The first lead is the reference (picked early, nothing to hurry). A hand-over
 is listed when a joint passes snapcheck's limit and is also more than 1.5 times as fast as in the reference.
 Exit code 1 when any hand-over is listed."""
 import sys, os, json, subprocess, tempfile, shutil
@@ -24,11 +27,11 @@ NEXT = PREV + ENDS
 
 
 def run(job):
-    harness, code, whips, a, b, lead, before, after, keep = job
+    harness, code, whips, a, b, lead, before, after, keep, default = job
     out = os.path.join(keep, '%s__%s__%+.2f.json' % (a, b, lead))
     tail = [] if b in ENDS else ['whip']
     env = dict(os.environ, PASS=' '.join(['round_off'] + ['whip'] * whips + [a, b] + tail), REC_FROM=str(whips),
-               PICK_LEAD='0.3,' * whips + '%g,0.3' % lead)
+               PICK_LEAD='0.3,' * whips + '%g,0.3' % lead, AUTO_WHIP='1' if default == 'whip' else '0')
     try:
         r = subprocess.run([harness, '0', '0', '1', 'whip', '-1', '1', out], cwd=code, env=env,
                            capture_output=True, text=True, timeout=120)
@@ -53,7 +56,7 @@ def main():
         print(__doc__); return 2
     harness, code = os.path.abspath(args[0]), os.path.abspath(args[1])
     o = dict(prev=PREV, next=NEXT, leads=[0.3, 0.1, 0.06, 0.02, -0.03, -0.06], whips=3, before=0.15, after=0.20,
-             csv=None, jobs=4, keep=None)
+             csv=None, jobs=4, keep=None, default='whip')
     i = 2
     while i < len(args):
         k = args[i][2:]; v = args[i + 1]; i += 2
@@ -61,7 +64,7 @@ def main():
                 else int(v) if k in ('whips', 'jobs') else float(v) if k in ('before', 'after') else v)
     keep = o['keep'] or tempfile.mkdtemp(prefix='snapsweep_')
     os.makedirs(keep, exist_ok=True)
-    jobs = [(harness, code, o['whips'], a, b, l, o['before'], o['after'], keep)
+    jobs = [(harness, code, o['whips'], a, b, l, o['before'], o['after'], keep, o['default'])
             for a in o['prev'] for b in o['next'] for l in o['leads']]
     with Pool(o['jobs']) as pool:
         res = pool.map(run, jobs, chunksize=4)
