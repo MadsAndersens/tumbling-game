@@ -595,7 +595,7 @@ struct App {
         if (state == State::Live && live && live->isFreePlay() && t >= 0) {
             double at = -1;
             const double dv = live->speedChange(&at);
-            const bool ending = live->passOver() || (live->currentElement() < int(live->elements().size()) && live->elements()[live->currentElement()] == tumble::SkillId::Landing);
+            const bool ending = live->passOver() || live->currentElement() >= int(live->elements().size()) || live->elements()[live->currentElement()] == tumble::SkillId::Landing;
             if (!ending) drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0, false);
             // end with a salto: a hint while the last whips run towards the mat
             // and nothing big is picked yet (a pass ending in whips costs 2.0)
@@ -690,7 +690,7 @@ struct App {
                 static const bool oldCue = std::getenv("TUMBLE_OLD_KICK_CUE") != nullptr;
                 // Elite: no cue, he is timed from his body (TUMBLE_ELITE_CUE=1 shows it)
                 static const bool eliteCue = std::getenv("TUMBLE_ELITE_CUE") != nullptr;
-                if (!oldCue && front.kickOutBar() && (!opt.elite || eliteCue) && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
+                if (!oldCue && front.kickOutBar() && (!opt.elite || eliteCue) && !shown.twistHeld && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
                     const std::string go = "KICK OUT";
                     const bool now = a.toBest < 0.07;   // inside the clean window
                     const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f, bw = std::max(gw, 160 * s), bx = (W - bw) / 2;
