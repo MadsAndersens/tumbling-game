@@ -5,7 +5,7 @@ pike, double back tuck) and the four big ones traced from the Worlds broadcast (
 straight full-full, Miller).
 
     realvsgame_all.py GAME_ROOT OUT_DIR [--tag TEXT] [--only whip,back_layout,...] [--no-film]
-                      [--before whip|bhs] [--fly] [--whips 5] [--reuse] [--frames DIR] [--uploads DIR] [--work DIR]
+                      [--before whip|bhs] [--fly] [--whips 6] [--reuse] [--frames DIR] [--uploads DIR] [--work DIR]
                       [--jobs 3]
 
 GAME_ROOT   a built copy of the game, with GAME_ROOT/build/tumbling_game (needs xvfb-run)
@@ -17,11 +17,15 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
             were made from, copied from anim/ref_frames in the shared project folder; dl/, tb/, ff/ and mi/ (the
             big skills) are cut from the broadcast file among --uploads.
 --work      scratch folder for the game's pictures and the film's frames (default /tmp/realvsgame)
---whips     how many whips come before the skill (default 5: the skill is then the last element of the pass and
-            lands on the end mat; with 2 to 4 it is a skill mid-track and the game goes on with whips after it)
+--whips     how many whips come before the skill (default 6: round-off, six whips and the skill are the eight
+            elements of a pass, and the skill lands on the end mat. With 5 the skill is the seventh element: it
+            still lands on the mat, but from a lower takeoff, the game counts seven elements, and since the mat
+            moved 30 cm (game 672d761, 2026-12-23) no hold reaches a clean triple from there: the tool then picks
+            a hold the engine calls short, and he comes down on his knees. With 2 to 4 it is a skill mid-track
+            and the game goes on with whips after it)
 --reuse     do not play the game again: use the pictures the last run left in --work (same game, same options),
             to remake the sheets or the film after a change to how they are drawn
---before    bhs: the last of the five whips is a back handspring, so each salto comes out of a handspring, as the
+--before    bhs: the last of the whips is a back handspring, so each salto comes out of a handspring, as the
             layout and the twists do in Mads's videos (the whip itself is still taken from a pass of whips)
 --fly       the game's controls of 2026-12-23 instead of named skills: Space takes off into a salto and the keys held
             in the air shape it. Layout (nothing held), half, full and double twist (Shift held), back tuck,
@@ -33,14 +37,14 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
             by the game itself) and the 1 1/2 twist (held Shift twists in whole turns) are left out, and so is a
             skill no hold time reaches out of that many whips (the triple out of three); the tool says so.
 
-For each skill the pass round-off, five whips, the skill is played by script twice: once without pictures, to
+For each skill the pass round-off, six whips, the skill is played by script twice: once without pictures, to
 read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill (with
 the game's own texts switched off: --no-hud). A game that has --track-file and --cam-file (since 2026-12-23) is
 filmed with the tool's own side camera, which follows his centre of mass at one scale: the sheets then do not
 depend on how a build's own camera frames a high salto (it tilts and widens there), and builds stay comparable;
-that costs one more run without pictures. An older game is filmed with its own side camera. Five
-whips make the skill the last one of the pass, so that it lands as in the videos. The whip itself is taken from a
-pass of six whips. What the game printed is checked against that pass: a build's test player may use its list
+that costs one more run without pictures. An older game is filmed with its own side camera. Six
+whips make the skill the eighth and last one of the pass, so that it lands as in the videos. The whip itself is
+taken from a pass of six whips. What the game printed is checked against that pass: a build's test player may use its list
 differently (the build of 2026-12-23 09:24, b072f91, drops the first entry), and then the list is lengthened or
 shortened until the pass is the wanted one. Sheet: real frame on top, the game below, at the same instants; in
 the air the game's time is stretched by its own flight. Film: real video left, game right, each skill at real
@@ -233,7 +237,7 @@ def find_hold(s, game_root, shots, num, seq, takeoff, at=6):
 def find_pass(s, game_root, shots, num, before='whip', fly=False, n=5):
     """The script that makes this build play the round-off, n whips the player chose (not ones the game filled in
     by itself, which it prints as Missed or Auto), and then the skill (for the whip: one more whip). With five
-    whips the skill is the last element of the pass; with fewer the game goes on with whips after it.
+    whips or more the skill is the last element of the pass; with fewer the game goes on with whips after it.
     before='bhs': the last of the n whips is a back handspring. Returns (script, what the game printed, its
     elements)."""
     text = ''; last = 'whip' if s['key'] == 'whip' else before; at = n + 1
@@ -356,7 +360,7 @@ def film_frames(job):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('game_root'); ap.add_argument('out_dir'); ap.add_argument('--tag', default='game'); ap.add_argument('--only')
-    ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames'); ap.add_argument('--before', default='whip', choices=sorted(BEFORE)); ap.add_argument('--fly', action='store_true'); ap.add_argument('--reuse', action='store_true'); ap.add_argument('--whips', type=int, default=5)
+    ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames'); ap.add_argument('--before', default='whip', choices=sorted(BEFORE)); ap.add_argument('--fly', action='store_true'); ap.add_argument('--reuse', action='store_true'); ap.add_argument('--whips', type=int, default=6)
     ap.add_argument('--uploads', default='/mnt/project-files/uploads/hearth'); ap.add_argument('--work', default='/tmp/realvsgame'); ap.add_argument('--jobs', type=int, default=3)
     a = ap.parse_args()
     skills = [s for s in SKILLS if (not a.only or s['key'] in a.only.split(',')) and (not a.fly or 'fly' in s)]
@@ -372,7 +376,8 @@ def main():
         caps = [json.load(open(k)) for k in kept]
     else:
         with ThreadPoolExecutor(a.jobs) as ex:
-            caps = list(ex.map(capture, [(s, os.path.abspath(a.game_root), a.work, 150 + i, a.before, a.fly, a.whips) for i, s in enumerate(skills)]))
+            # the whip's own pass stays one of six whips: its sheet shows the second to the fourth of them
+            caps = list(ex.map(capture, [(s, os.path.abspath(a.game_root), a.work, 150 + i, a.before, a.fly, min(a.whips, 5) if s['key'] == 'whip' else a.whips) for i, s in enumerate(skills)]))
     for c in caps:
         print('%-18s %s' % (c['key'], 'left out: ' + c['skipped'] if c.get('skipped') else c['info']))
     skills, caps = [s for s, c in zip(skills, caps) if not c.get('skipped')], [c for c in caps if not c.get('skipped')]

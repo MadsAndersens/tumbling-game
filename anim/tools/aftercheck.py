@@ -30,14 +30,15 @@ the game's test player (see flycheck.py). The level comes from TUMBLE_LEVEL (the
 Exit code 1 when a joint is over, a joint jumps, a run was not played, or the engine called the kick-out clean
 and he did not go on into a whip.
 
-What to expect (engine 1ff57c7 in game 672d761, three whips, Medium): a tuck held 0.20 to 0.35 s is a clean
-single and 0.65 to 0.80 s a clean double; after both he goes on into a whip of 0.36 to 0.39 s at 6.0 to 6.2 m/s.
+What to expect (engine d319505 in game 0292ce0, three whips, Medium): a tuck held 0.20 to 0.35 s is a clean
+single and 0.65 to 0.80 s a clean double; after both he goes on into a whip of 0.37 to 0.39 s at 6.0 to 6.2 m/s.
 Held 0.55 or 0.60 s the double is short and the whip after it flies 0.51 s, 1.20 m high, at 4.6 m/s. Held 0.40
 to 0.50 or 0.85 to 0.90 s he is over and goes into a back handspring, then whips from 4.7 m/s. Held 0.95 s he
-falls. Pike, Up (the double layout) and the twisting saltos go on the same way. No joint is over the limit. One
-jump is listed, in every handspring after an over-rotated salto: both elbows bend 15 degrees in one picture 0.29 s
-after the salto's landing, as the hands' contact begins (a handspring the player picks has none). On Hard with
---space -0.03 the windows are narrower and a tuck held 0.50 s falls."""
+falls. Pike, Up (the double layout) and the twisting saltos go on the same way, and nothing is listed: no joint
+is over the limit and none jumps. On Hard with --space -0.03 the windows are narrower and a tuck held 0.50 s
+falls. Up to engine 0a92294 one jump was listed, in every handspring after an over-rotated salto: both elbows
+bent 15 degrees in one picture 0.29 s after the salto's landing, as the hands' contact began (a handspring the
+player picks had none); the engine's owner fixed it in d319505."""
 import os
 import re
 import sys
