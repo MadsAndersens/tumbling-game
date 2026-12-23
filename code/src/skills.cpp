@@ -185,6 +185,8 @@ static const Params* tech(const std::string& k) {
     return i == kTuned.end() ? nullptr : &i->second;
 }
 static bool techCount(const std::string& k) { return tech(k) != nullptr; }
+// a straight full-in or full-out is taken off, and left again, like a double straight
+static std::string rowName(SkillId s) { return skillName(s == SkillId::FullInLayout || s == SkillId::FullOutLayout ? SkillId::DoubleLayout : s); }
 
 Params defaultParams(SkillId id) {
     Params p = defaultTechnique(id);
@@ -328,16 +330,16 @@ Params PassController::buildParams(int i, const Params& overrides) const {
     // big skills: entries under their own names ("whip__double_layout",
     // "double_layout__whip", "double_layout") on top of the double back's
     if (i < (int)variant_.size() && (variant_[i] != pass_[i] || (i > 0 && variant_[i - 1] != pass_[i - 1]))) {
-        if (variant_[i] != pass_[i]) if (auto it = tech(skillName(variant_[i]))) for (auto& kv : (*it)) d[kv.first] = kv.second;
+        if (variant_[i] != pass_[i]) if (auto it = tech(rowName(variant_[i]))) for (auto& kv : (*it)) d[kv.first] = kv.second;
         if (i > 0)
-            if (auto it = tech(std::string(skillName(variant_[i - 1])) + "__" + skillName(variant_[i])))
+            if (auto it = tech(rowName(variant_[i - 1]) + "__" + rowName(variant_[i])))
                 for (auto& kv : (*it)) if (kv.first.rfind("prev.", 0) != 0) d[kv.first] = kv.second;
     }
     if (i > 0 && exitIdx_ == i - 1 && exitKind_ != 0)
-        if (auto it = tech(std::string(skillName(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver)) + "__" + skillName(variant_[i])))
+        if (auto it = tech(std::string(skillName(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver)) + "__" + rowName(variant_[i])))
             for (auto& kv : (*it)) if (kv.first.rfind("prev.", 0) != 0) d[kv.first] = kv.second;
     if (i + 1 < (int)variant_.size() && variant_[i] != pass_[i])
-        if (auto it = tech(std::string(skillName(variant_[i])) + "__" + skillName(variant_[i + 1])))
+        if (auto it = tech(rowName(variant_[i]) + "__" + rowName(variant_[i + 1])))
             for (auto& kv : (*it)) if (kv.first.rfind("prev.", 0) == 0) d[kv.first.substr(5)] = kv.second;
     for (auto& kv : overrides) d[kv.first] = kv.second;
     return d;
@@ -377,6 +379,8 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     pass_[idx] = baseSkill(next);
     variant_[idx] = next;
     overrides_[idx] = overrides;
+    if (idx <= asWhip_) asWhip_ = -1;
+    if (likeOutOfWhip(idx, late)) asWhip_ = idx;
     if (next != SkillId::Landing) {
         pass_.push_back(SkillId::Landing);
         variant_.push_back(SkillId::Landing);
@@ -652,7 +656,7 @@ std::shared_ptr<Clip> PassController::clipOf(int i) const {
         if (auto c = clipTo(clipPrev(i), real(i), (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver))) return c;
     // (the landing on the mat after a missed exit is the usual one: "exit_short__landing" is the fall)
     const int prev = pass_[i] == SkillId::Landing && i > 0 ? (int)real(i - 1) : clipPrev(i);
-    return clipFor2(prev, real(i), i + 1 < (int)variant_.size() ? (int)real(i + 1) : -1);
+    return clipFor2(prev, real(i), i + 1 >= (int)variant_.size() ? -1 : i + 1 == asWhip_ ? kAnySalto : (int)real(i + 1));
 }
 
 void PassController::clipEnter(const char* kind, double duration) {
@@ -735,6 +739,19 @@ Quat joinTurn(const Turned& t) {
     return Quat::fromAxisAngle({0, 1, 0}, t.som) * Quat::fromAxisAngle({1, 0, 0}, t.lean) * Quat::fromAxisAngle({0, 0, 1}, t.twist);
 }
 }  // namespace
+
+// Out of a double he comes down upright for a whip, a tenth of a turn further
+// round than to stand or to go into a salto. With no time left to turn that
+// far, or where the whip only stands in until something is picked (a weak one),
+// he goes into it as out of another whip: that starts about where he is.
+bool PassController::likeOutOfWhip(int idx, bool late) const {
+    if (variant_[idx] != SkillId::Whip || skillSomersaults(variant_[idx - 1]) < 2) return false;
+    const auto punch = overrides_[idx].find("punch");
+    if (late || (punch != overrides_[idx].end() && punch->second < 0.5)) return true;
+    const auto own = clipFor2((int)variant_[idx - 1], SkillId::Whip);
+    if (idx != cur_ + 1 || phase_ != Phase::Flight || !kinAir_ || !own || flyPlan_.q.empty()) return false;
+    return std::fabs(wrapPi(pitchOf(own->phases.front().rootQ.front()) - pitchOf(flyPlan_.q.back()))) > pd("lateSpin", 1.5) * (kinAirEnd_ - sim_->state().t);
+}
 
 // Is he, coming down, about as the fall after a short landing begins?
 bool PassController::canFall() const {
@@ -927,6 +944,11 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
     ph.rootAt(tau, pc, qc);
     const Pose clip = ph.at(tau);
     const Mat3 R0 = q.toMat();
+    // The track goes with the body (the same terms as in kinRoot): the harder
+    // he comes down the more it gives, and leaving slower than in the clip he
+    // is pushed up less. Held at the clip's height his knees would give way.
+    const double Tr = std::max(1e-3, kinTr_), v = std::clamp((t - kinTs_) / Tr, 0.0, 1.0);
+    const double with = id() == SkillId::Landing ? 0.0 : (pd("trackIn", 0.7) * kinA_.z * (((v - 2) * v + 1) * v) + kinB_.z * ((v - 1) * v * v)) * Tr;
     for (int side = 0; side < 2; ++side) {
         const int hip = side ? HipR : HipL, knee = side ? KneeR : KneeL, ank = side ? AnkleR : AnkleL;
         KinFoot& f = kinFoot_[side];
@@ -939,7 +961,7 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
         legFk(side, pc, qc.toMat(), clip, ac, Rc);
         const double ang = norm(f.turn);
         const Mat3 Rt = ang > 1e-9 ? Quat::fromAxisAngle(f.turn, ang * fade).toMat() * Rc : Rc;
-        Vec3 target{f.ball.x, f.ball.y, (ac + Rc * ball).z + f.dz * fade};
+        Vec3 target{f.ball.x, f.ball.y, (ac + Rc * ball).z + f.dz * fade + with};
         if (landStep_ != 0) {
             const double w = std::clamp((t - kinT0_ - kStepAt) / kStepTime - side, 0.0, 1.0);
             target.x += landStep_ * w * w * (3 - 2 * w);
@@ -968,7 +990,7 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
         if (std::getenv("TUMBLE_KIN_DEBUG3") && !inRollout_ && !kinDry_) {
             Vec3 a; Mat3 Rf;
             legFk(side, p0, R0, pose, a, Rf);
-            std::fprintf(stderr, "    ik t=%.4f side %d ball off by %.4f m, corr hip %.2f %.2f %.2f knee %.2f ank %.2f\n", t, side, norm(a + Rf * ball - target),
+            std::fprintf(stderr, "    ik t=%.4f side %d ball off by %.4f m, at %.4f (put down at %.4f), corr hip %.2f %.2f %.2f knee %.2f ank %.2f\n", t, side, norm(a + Rf * ball - target), target.z, f.ball.z,
                          f.corr[0], f.corr[1], f.corr[2], f.corr[3], f.corr[4]);
         }
     }
@@ -1854,11 +1876,19 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
         // where it is far: out of a tuck to twist), and what the next pose
         // differs from the clip's end fades in over the last 0.2 s (less when
         // there is no time for all of it).
-        const double part = std::clamp(T / 0.08, 0.0, 1.0);
+        // Picked just before the landing he has no time for all of it: no joint
+        // goes faster than a gymnast can, and what is left he brings along to
+        // the floor (the contact starts from the pose he has).
         const Pose at0 = clipPose(s0, 0), end = clipPose(1, T);
-        double far = 0;
-        for (int j : {Lumbar, Thoracic, HipL, KneeL, HipR, KneeR}) far = std::max(far, norm(now[j] - at0[j]));
-        const double dt = T / (n - 1), in = std::min(std::clamp(far / 5, 0.1, 0.28), 0.6 * T), out = std::min(0.2, 0.7 * T);
+        double far = 0, farArm = 0, farEnd = 0;
+        for (int j = 1; j < kNumSeg; ++j) {
+            double& f = j >= Neck && j <= WristR ? farArm : far;
+            f = std::max(f, norm(now[j] - at0[j]));
+            farEnd = std::max(farEnd, norm(goal.pose[j] - end[j]));
+        }
+        const double most = takeoff ? 1e9 : pd("lateJoint", 16.0) / 1.5, out = std::min(0.2, 0.7 * T);
+        const double part = std::min(std::clamp(T / 0.08, 0.0, 1.0), out * most / std::max(1e-6, farEnd));
+        const double dt = T / (n - 1), in = std::max(std::min(std::clamp(far / 5, 0.1, 0.28), 0.6 * T), far / most), inArm = std::max(std::min(armBlend_, 0.6 * T), farArm / most);
         const Pose at1 = clipPose(s0 + (1 - s0) / (n - 1), dt);
         std::vector<Pose> q(n);
         for (int i = 0; i < n; ++i) {
@@ -1866,7 +1896,7 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
             const double wo = toFeet ? part * v * v * (3 - 2 * v) : 0.0;
             q[i] = clipPose(s0 + (1 - s0) * i / (n - 1), x);
             for (int j = 1; j < kNumSeg; ++j) {
-                const double over = j >= Neck && j <= WristR ? std::min(armBlend_, 0.6 * T) : in, u = std::min(1.0, x / over);
+                const double over = j >= Neck && j <= WristR ? inArm : in, u = std::min(1.0, x / over);
                 q[i][j] += (now[j] - at0[j]) * (1 - smooth01(u)) + (goal.pose[j] - end[j]) * wo;
                 if (!takeoff) q[i][j] += (nowRate[j] - (at1[j] - at0[j]) / dt) * (over * u * (1 - u) * (1 - u));   // (and he goes over from how the joints are moving)
             }
@@ -1876,7 +1906,7 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
         for (int i = 1; i < n; ++i) {
             r = Pose{};
             const int a = i - 1, b = std::min(i + 1, n - 1);
-            for (int j = 1; j < kNumSeg; ++j) r[j] = i == n - 1 && toFeet && part >= 1 ? goal.rate[j] : (q[b][j] - q[a][j]) / ((b - a) * dt);
+            for (int j = 1; j < kNumSeg; ++j) r[j] = i == n - 1 && toFeet && part >= 1 && std::max(in, inArm) <= T ? goal.rate[j] : (q[b][j] - q[a][j]) / ((b - a) * dt);
             m.moveThrough(q[i], r, t + dt * (i - 1), dt, &joints);
         }
         Pose q1 = q[n - 1];
@@ -2256,6 +2286,7 @@ void PassController::reset(double approachSpeed) {
     cur_ = 0;
     finished_ = crashed_ = falling_ = fallOver_ = handsFirst_ = false;
     crashReason_.clear();
+    exitIdx_ = asWhip_ = -1; exitKind_ = 0;
     for (int sh : {ShoulderL, ShoulderR}) sim_->setJointFree(sh, false);
     tNextBalance_ = tNextFlat_ = tNextSpot_ = 0;
     sim_->muscles().resetGains();
