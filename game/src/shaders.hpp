@@ -7,5 +7,5 @@ extern const char* const kSkinVS;
 extern const char* const kSkinFS;
 extern const char* const kShadowSkinVS;
 extern const char* const kShadowFS;
-extern const char* const kPostVS;
-extern const char* const kPostFS;
+extern const char* const kVelSkinVS;
+extern const char* const kVelFS;

@@ -2,6 +2,7 @@
 #include "hall.hpp"
 #include "shaders.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -26,7 +27,9 @@ bool Renderer::init(std::string* err) {
         litProg_ = compileProgram(kLitVS, std::string(kCommon) + kLitFS);
         skinProg_ = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS);
         shadowSkinProg_ = compileProgram(kShadowSkinVS, kShadowFS);
-        postProg_ = compileProgram(kPostVS, kPostFS);
+        velProg_ = compileProgram(kVelSkinVS, kVelFS);
+        hallDepthProg_ = compileProgram(kLitVS, kShadowFS);
+        post_.init();
     } catch (const std::exception& e) {
         if (err) *err = e.what();
         return false;
@@ -46,25 +49,263 @@ bool Renderer::init(std::string* err) {
         if (!shoulderFix_.load(fix, figure_, &why)) std::fprintf(stderr, "no shoulder correction: %s\n", why.c_str());
     }
     bind_ = tumble_figure::bindFrames(body_);
-    shadow_ = makeShadowTarget(2048);
-    glGenVertexArrays(1, &fsVao_);
+    makeShadowMaps();
+    hallShadow_ = makeShadowTarget(4096);
+    noise_ = makeNoise();
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+    if (const char* q = std::getenv("TUMBLE_QUALITY")) quality_ = std::clamp(std::atoi(q), 0, 2);
     buildEnvironment();
     buildHall(hall_);
     return crowd_.init(err);
 }
 
+namespace {
+// Tiling noise picture for carpets and vinyl: r fibres, g clouds, b weave, a coarse clouds.
+GLuint makeNoiseTexture() {
+    const int N = 512;
+    std::vector<unsigned char> px(size_t(N) * N * 4);
+    auto h = [](int x, int y, int k) {
+        unsigned v = unsigned(x) * 374761393u + unsigned(y) * 668265263u + unsigned(k) * 2147483647u;
+        v = (v ^ (v >> 13)) * 1274126177u;
+        return float((v ^ (v >> 16)) & 0xffff) / 65535.f;
+    };
+    auto noise = [&](float x, float y, int per, int k) {     // value noise, repeats after per cells
+        const int xi = int(std::floor(x)), yi = int(std::floor(y));
+        float fx = x - xi, fy = y - yi;
+        fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+        auto m = [&](int a) { return ((a % per) + per) % per; };
+        const float a = h(m(xi), m(yi), k), b = h(m(xi + 1), m(yi), k), c = h(m(xi), m(yi + 1), k), d = h(m(xi + 1), m(yi + 1), k);
+        return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+    };
+    auto fbm = [&](float u, float v, int per, int oct, int k) {
+        float sum = 0, w = 0.5f, tot = 0;
+        for (int o = 0; o < oct; ++o, per *= 2, w *= 0.5f) { sum += w * noise(u * per, v * per, per, k + o); tot += w; }
+        return sum / tot;
+    };
+    for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+        const float u = float(x) / N, v = float(y) / N;
+        const float c[4] = {0.55f * fbm(u, v, 128, 2, 1) + 0.45f * h(x, y, 9), fbm(u, v, 6, 6, 20),
+                            0.5f + 0.5f * std::sin(u * 6.28318f * 64) * std::sin(v * 6.28318f * 64), fbm(u, v, 5, 3, 40)};
+        for (int k = 0; k < 4; ++k) px[(size_t(y) * N + x) * 4 + k] = (unsigned char)std::clamp(int(c[k] * 255.f + 0.5f), 0, 255);
+    }
+    GLuint t;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, N, N, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameterf(GL_TEXTURE_2D, 0x84FE /* anisotropy */, 8.f);
+    while (glGetError() != GL_NO_ERROR) {}
+    return t;
+}
+constexpr float kShadowSpan = 5.4f, kShadowRange = 15.f;
+constexpr int kShadowUnit = 0, kShadowCmpUnit = 1, kEnvUnit = 2, kNoiseUnit = 3, kTexUnit = 7, kHallShadowUnit = 8;
+}  // namespace
+
+GLuint Renderer::makeNoise() { return makeNoiseTexture(); }
+
+// Shadow maps of the athlete, one layer per light group; read raw (how far off
+// the caster is) and compared through two samplers.
+void Renderer::makeShadowMaps() {
+    if (shadowTex_) { glDeleteTextures(1, &shadowTex_); glDeleteFramebuffers(3, shadowFbo_); }
+    shadowSize_ = quality_ == 0 ? 1024 : 2048;
+    glGenTextures(1, &shadowTex_);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, shadowTex_);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, shadowSize_, shadowSize_, 3, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glGenFramebuffers(3, shadowFbo_);
+    for (int k = 0; k < 3; ++k) {
+        glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_[k]);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTex_, 0, k);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!samplers_[0]) {
+        glGenSamplers(2, samplers_);
+        const float one[4] = {1, 1, 1, 1};
+        for (int k = 0; k < 2; ++k) {
+            glSamplerParameteri(samplers_[k], GL_TEXTURE_MIN_FILTER, k ? GL_LINEAR : GL_NEAREST);
+            glSamplerParameteri(samplers_[k], GL_TEXTURE_MAG_FILTER, k ? GL_LINEAR : GL_NEAREST);
+            glSamplerParameteri(samplers_[k], GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+            glSamplerParameteri(samplers_[k], GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+            glSamplerParameterfv(samplers_[k], GL_TEXTURE_BORDER_COLOR, one);
+        }
+        glSamplerParameteri(samplers_[1], GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glSamplerParameteri(samplers_[1], GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    }
+}
+
 void Renderer::resize(int w, int h) {
     if (w == w_ && h == h_) return;
     w_ = w; h_ = h;
+    resizeScene();
+}
+
+// The scene is drawn at most this high and scaled up: a Retina window has far
+// more pixels than a broadcast picture needs.
+void Renderer::resizeScene() {
+    static const int cap[3] = {810, 1200, 1800};
+    const float k = std::min(1.f, float(cap[quality_]) / h_) * scale_;
+    rw_ = std::max(16, int(w_ * k) & ~1); rh_ = std::max(16, int(h_ * k) & ~1);
     destroy(hdr_);
     destroy(resolve_);
-    hdr_ = makeHdrTarget(w, h, 4);
-    resolve_ = makeHdrTarget(w, h, 1);
+    hdr_ = makeHdrTarget(rw_, rh_, quality_ == 0 ? 2 : 4);
+    resolve_ = makeHdrTarget(rw_, rh_, 1);
+    post_.resize(rw_, rh_);
+    havePrev_ = false;
+}
+
+void Renderer::setQuality(int q) {
+    quality_ = std::clamp(q, 0, 2);
+    scale_ = 1.f; scaleLocked_ = false; slowFrames_ = frames_ = 0;
+    makeShadowMaps();
+    if (w_) resizeScene();
+}
+
+// Too slow for this machine: draw fewer pixels, unless that does not help.
+void Renderer::watchSpeed() {
+    using clock = std::chrono::steady_clock;
+    static clock::time_point last = clock::now();
+    const auto now = clock::now();
+    const double ms = std::chrono::duration<double, std::milli>(now - last).count();
+    last = now;
+    if (!autoScale || scaleLocked_ || ms > 250) return;
+    ++frames_;
+    if (frames_ <= 60) return;                 // start-up, or just resized
+    sumMs_ += ms;
+    if (ms > 20.0) ++slowFrames_;
+    if (frames_ < 180) return;
+    const double mean = sumMs_ / 120;
+    const bool slow = slowFrames_ > 72;
+    if (beforeMs_ > 0 && mean > 0.93 * beforeMs_) { scale_ = std::min(1.f, scale_ / 0.82f); scaleLocked_ = true; resizeScene(); }
+    else if (slow && scale_ > 0.58f) { beforeMs_ = mean; scale_ *= 0.82f; resizeScene(); }
+    else beforeMs_ = 0;
+    frames_ = slowFrames_ = 0; sumMs_ = 0;
+}
+
+// Pieces of the hall and the track with the environment program (depth only
+// with another one).
+void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
+    glCullFace(GL_BACK);
+    for (const auto* list : {&env_, &hall_}) for (const auto& p : *list) {
+        if (depthOnly && !p.castShadow) continue;
+        setV3(prog, "uHallOff", list == &hall_ ? hallOff : V3{});
+        if (!depthOnly) {
+            glActiveTexture(GL_TEXTURE0 + kTexUnit);
+            glBindTexture(GL_TEXTURE_2D, p.tex);
+            setI(prog, "uTex", kTexUnit);
+            setF(prog, "uEmissive", p.emissive);
+            setI(prog, "uMaterial", p.material);
+            setF(prog, "uRough", p.roughness);
+        }
+        setI(prog, "uDeform", depthOnly ? 0 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
+        if (p.twoSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
+        p.mesh.draw();
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
+// The still hall from straight above: soft shade under trampolines, tables and people.
+void Renderer::drawHallShadow(const V3& off) {
+    const V3 mid{off.x - 17.f, 0, 0};
+    hallVP_ = ortho(-34.f, 34.f, -15.f, 15.f, 0.f, 13.f) * lookAt(mid + V3{0.6f, 1.2f, 12.f}, mid, {0, 1, 0});
+    glBindFramebuffer(GL_FRAMEBUFFER, hallShadow_.fbo);
+    glViewport(0, 0, hallShadow_.w, hallShadow_.h);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glUseProgram(hallDepthProg_);
+    setM4(hallDepthProg_, "uVP", hallVP_);
+    drawEnv(hallDepthProg_, off, true);
+    crowd_.drawDepth(hallVP_, off);
+}
+
+// A picture of the hall in all directions from the track: its light on the
+// athlete (soft part as spherical harmonics) and what shiny things mirror.
+void Renderer::drawProbe(const V3& off, const Sample& s) {
+    const int N = 128;
+    GLuint black = 0;
+    if (!envTex_) {
+        glGenTextures(1, &envTex_);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, envTex_);
+        for (int f = 0; f < 6; ++f) glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_RGBA16F, N, N, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    }
+    glGenTextures(1, &black);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, black);
+    const float z4[4] = {0, 0, 0, 1};
+    for (int f = 0; f < 6; ++f) glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_RGBA16F, 1, 1, 0, GL_RGBA, GL_FLOAT, z4);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    for (auto& c : sh_) c = V3{};
+    sh_[0] = V3{0.25f, 0.25f, 0.26f};
+    GLuint fbo, rb;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glGenRenderbuffers(1, &rb);
+    glBindRenderbuffer(GL_RENDERBUFFER, rb);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, N, N);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rb);
+    static const V3 dir[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    static const V3 up[6] = {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
+    Camera c;
+    c.eye = V3{off.x - 12.f, 0.f, 1.3f};
+    const GLuint keep = envTex_;
+    envTex_ = black;
+    for (int f = 0; f < 6; ++f) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, keep, 0);
+        glViewport(0, 0, N, N);
+        glClearColor(0.01f, 0.01f, 0.012f, 1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_DEPTH_TEST);
+        setFrameUniforms(litProg_, s, c, perspective(1.5707963f, 1.f, 0.3f, 200.f) * lookAt(c.eye, c.eye + dir[f], up[f]));
+        setI(litProg_, "uProbe", 1);
+        setI(litProg_, "uNumPress", 0);
+        glUniform4f(glGetUniformLocation(litProg_, "uDish"), 0, 0, 0, 0);
+        drawEnv(litProg_, off, false);
+    }
+    setI(litProg_, "uProbe", 0);
+    envTex_ = keep;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteRenderbuffers(1, &rb);
+    glDeleteTextures(1, &black);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, envTex_);
+    glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+    // spherical harmonics (Ramamoorthi and Hanrahan 2001) from the 16 x 16 pictures
+    const int lod = 3, n = N >> lod;
+    std::vector<float> px(size_t(n) * n * 4);
+    V3 L[9];
+    float total = 0;
+    for (int f = 0; f < 6; ++f) {
+        glGetTexImage(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, lod, GL_RGBA, GL_FLOAT, px.data());
+        const V3 r = cross(dir[f], up[f]);
+        for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
+            const float a = 2 * (x + 0.5f) / n - 1, b = 2 * (y + 0.5f) / n - 1;
+            const V3 d = normalize(dir[f] + r * a + up[f] * b);
+            const float w = 1.f / std::pow(1 + a * a + b * b, 1.5f);
+            const float* q = &px[(size_t(y) * n + x) * 4];
+            const V3 col{std::min(q[0], 6.f), std::min(q[1], 6.f), std::min(q[2], 6.f)};
+            const float Y[9] = {0.282095f, 0.488603f * d.y, 0.488603f * d.z, 0.488603f * d.x, 1.092548f * d.x * d.y, 1.092548f * d.y * d.z,
+                                0.315392f * (3 * d.z * d.z - 1), 1.092548f * d.x * d.z, 0.546274f * (d.x * d.x - d.y * d.y)};
+            for (int k = 0; k < 9; ++k) L[k] += col * (Y[k] * w);
+            total += w;
+        }
+    }
+    static const float K[9] = {0.282095f, 0.488603f, 0.488603f, 0.488603f, 1.092548f, 1.092548f, 0.315392f, 1.092548f, 0.546274f};
+    for (int k = 0; k < 9; ++k) sh_[k] = L[k] * (4 * 3.14159265f / total * 1.5f * K[k] * (k == 0 ? 1.f : k < 4 ? 2.f / 3 : 0.25f));
 }
 
 void Renderer::buildEnvironment() {
     for (auto& p : env_) { glDeleteVertexArrays(1, &p.mesh.vao); glDeleteBuffers(1, &p.mesh.vbo); glDeleteBuffers(1, &p.mesh.ebo); }
     env_.clear();
+    hallDirty_ = true;
     const Layout& L = layout;
     const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
     const float floorZ = -L.platform;
@@ -80,6 +321,7 @@ void Renderer::buildEnvironment() {
         b.gridZ(x0, xs, -rw, rw, 0.0f, int((xs - x0) / 0.05f), 32, srgb(0.80f, 0.27f, 0.14f));
         for (auto& v : b.v) { v.uv[0] = v.p[0] - xs; v.uv[1] = v.p[1]; }
         env_.push_back({b.build(), MatTrack, 0.9f});
+        env_.back().castShadow = false;   // it dips under the feet
     }
     {   // track skirt (sides and start), red fabric; the run-up's in dark blue
         MeshBuilder b;
@@ -101,6 +343,7 @@ void Renderer::buildEnvironment() {
         b.gridZ(x1, xm, -L.matWid / 2, L.matWid / 2, 0.0f, nx, ny, srgb(0.92f, 0.87f, 0.70f));
         for (auto& v : b.v) { v.uv[0] = v.p[0] - x1; v.uv[1] = v.p[1]; }
         env_.push_back({b.build(), MatLanding, 0.55f});
+        env_.back().castShadow = false;
         MeshBuilder s;   // sides: vinyl, slightly rounded look via darker band
         const V3 c = srgb(0.70f, 0.14f, 0.12f);
         const float w = L.matWid / 2;
@@ -127,44 +370,55 @@ void Renderer::buildEnvironment() {
         int k = 0;
         for (float x = x1 - 2.0f; x < xm + 2.0f - 0.01f; x += 1.0f, ++k)
             for (float side : {-1.f, 1.f}) {
-                const V3 c = (k % 2) ? srgb(0.70f, 0.11f, 0.11f) : srgb(0.75f, 0.12f, 0.12f);   // solid red blocks (QA v6)
+                const V3 c = (k % 2) ? srgb(0.58f, 0.155f, 0.145f) : srgb(0.61f, 0.16f, 0.15f);   // solid red blocks (QA v6)
                 const float h = x < x1 ? 0.12f : 0.22f;
                 const float ya = side < 0 ? -w - 1.0f : w, yb = side < 0 ? -w : w + 1.0f;
                 b.box({x + 0.01f, ya + 0.01f, floorZ}, {x + 0.99f, yb - 0.01f, floorZ + h}, c);
             }
         for (float y = -w - 1.0f; y < w + 1.0f - 0.01f; y += 1.0f, ++k) {
-            const V3 c = (k % 2) ? srgb(0.70f, 0.11f, 0.11f) : srgb(0.75f, 0.12f, 0.12f);   // solid red blocks (QA v6)
+            const V3 c = (k % 2) ? srgb(0.58f, 0.155f, 0.145f) : srgb(0.61f, 0.16f, 0.15f);   // solid red blocks (QA v6)
             b.box({xm + 0.01f, y + 0.01f, floorZ}, {xm + 1.2f, y + 0.99f, floorZ + 0.22f}, c);
         }
         env_.push_back({b.build(), MatSafety, 0.7f});
     }
 }
 
-void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, const M4& vp, const M4& lightVP) {
+void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, const M4& vp) {
     glUseProgram(p);
     setM4(p, "uVP", vp);
-    setM4(p, "uLightVP", lightVP);
     setV3(p, "uEye", c.eye);
-    setV3(p, "uKeyDir", keyDir);
-    {
-        static const char* kf = std::getenv("TUMBLE_KEYFIG");   // test: figure key light scale
-        const float k = p == skinProg_ ? (kf ? float(std::atof(kf)) : 0.95f) : 1.f;
-        setV3(p, "uKeyCol", V3{3.4f * k, 3.25f * k, 3.0f * k});
-    }
-    setV3(p, "uFillDir", normalize(V3{-0.3f, 1.0f, 0.3f}));
-    {
-        const float f = p == skinProg_ ? 0.6f : 1.f;   // less fill on the figure: more form (figure thread's light proposal)
-        setV3(p, "uFillCol", V3{0.55f * f, 0.57f * f, 0.62f * f});
-    }
-    setV3(p, "uRimDir", normalize(V3{0.2f, -1.0f, 0.6f}));
-    setV3(p, "uRimCol", V3{1.7f, 1.75f, 1.9f});
-    setV3(p, "uSkyCol", V3{0.34f, 0.35f, 0.38f});
-    setF(p, "uAmbScale", p == skinProg_ ? ambFig_ : 1.f);
-    setV3(p, "uGroundCol", V3{0.10f, 0.11f, 0.15f});
-    setV3(p, "uFogCol", V3{0.09f, 0.095f, 0.11f});
+    // Arena light: a main group a little on the camera's side, two weaker ones
+    // from behind, so that the body has form and soft shadows on several sides.
+    static const V3 col[3] = {{1.62f, 1.56f, 1.46f}, {0.80f, 0.84f, 0.92f}, {0.62f, 0.62f, 0.64f}};
+    const float fig = p == skinProg_ ? 1.25f : 1.f;   // the camera is set for the athlete
+    for (int k = 0; k < 3; ++k) {
+        char n[24];
+        std::snprintf(n, sizeof n, "uLDir[%d]", k); setV3(p, n, lightDir_[k]);
+        std::snprintf(n, sizeof n, "uLCol[%d]", k); setV3(p, n, col[k] * fig);
+        std::snprintf(n, sizeof n, "uLVP[%d]", k); setM4(p, n, lightVP_[k]);
+        }
+    for (int k = 0; k < 9; ++k) { char n[24]; std::snprintf(n, sizeof n, "uSH[%d]", k); setV3(p, n, sh_[k] * fig); }
+    setF(p, "uShadowSpan", kShadowSpan);
+    setF(p, "uShadowRange", kShadowRange);
+    setI(p, "uShadowTaps", quality_ == 0 ? 6 : quality_ == 1 ? 10 : 16);
+    setM4(p, "uHallVP", hallVP_);
+    setV3(p, "uFogCol", V3{0.055f, 0.055f, 0.075f});
+    setF(p, "uFog", 0.0045f);
+    setF(p, "uEnvMips", 6.f);
+    setF(p, "uSkinShade", p == skinProg_ ? 1.f : 0.f);
+    setF(p, "uTrackLen", layout.trackLen);
+    auto tex = [&](int unit, GLenum kind, GLuint t, const char* name, GLuint sampler) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(kind, t);
+        glBindSampler(unit, sampler);
+        setI(p, name, unit);
+    };
+    tex(kShadowUnit, GL_TEXTURE_2D_ARRAY, shadowTex_, "uShadowRaw", samplers_[0]);
+    tex(kShadowCmpUnit, GL_TEXTURE_2D_ARRAY, shadowTex_, "uShadowCmp", samplers_[1]);
+    tex(kEnvUnit, GL_TEXTURE_CUBE_MAP, envTex_, "uEnv", 0);
+    tex(kNoiseUnit, GL_TEXTURE_2D, noise_, "uNoise", 0);
+    tex(kHallShadowUnit, GL_TEXTURE_2D, hallShadow_.depth, "uHallShadow", 0);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, shadow_.depth);
-    setI(p, "uShadow", 0);
     // occluder spheres for contact AO: one per segment at its centre
     float occ[16 * 4];
     for (int i = 0; i < tumble::kNumSeg; ++i) {
@@ -268,12 +522,17 @@ void Renderer::draw(const Sample& s, const Camera& c) {
 
     const float aspect = float(w_) / float(h_);
     const M4 view = lookAt(c.eye, c.at, {0, 0, 1});
-    const M4 proj = perspective(c.fovy, aspect, c.znear, 200.f);
+    const float znear = std::max(c.znear, 0.3f);   // the prints on the floor need the depth precision
+    const M4 proj = perspective(c.fovy, aspect, znear, 200.f);
     const M4 vp = proj * view;
-    // Shadow camera: orthographic box around the athlete along the key light.
+    // Shadow cameras: a box around the athlete along each light.
     const V3 centre = toV3(s.com);
-    const M4 lview = lookAt(centre + keyDir * 8.f, centre, {1, 0, 0});
-    const M4 lightVP = ortho(-2.6f, 2.6f, -2.6f, 2.6f, 1.f, 16.f) * lview;
+    const float side = keyDir.y < 0 ? -1.f : 1.f;
+    lightDir_[0] = keyDir;
+    lightDir_[1] = normalize(V3{-0.55f, -0.62f * side, 1.0f});
+    lightDir_[2] = normalize(V3{0.75f, -0.30f * side, 1.0f});
+    for (int k = 0; k < 3; ++k)
+        lightVP_[k] = ortho(-kShadowSpan / 2, kShadowSpan / 2, -kShadowSpan / 2, kShadowSpan / 2, 1.f, 1.f + kShadowRange) * lookAt(centre + lightDir_[k] * 7.f, centre, {1, 0, 0});
     // hand shapes (figure morph targets): flat and spread as a hand comes
     // down onto the floor and through support, a loose fist in the sprint,
     // relaxed otherwise. Both follow continuous signals, so no easing state.
@@ -289,10 +548,15 @@ void Renderer::draw(const Sample& s, const Camera& c) {
 
     shoulderFix_.apply(s.R[tumble::Thorax], s.R[tumble::UpperArmL], s.R[tumble::UpperArmR]);
 
+    // the hall stands still relative to the start of the run-up
+    const V3 hallOff{layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
+    if (hallDirty_) {
+        drawHallShadow(hallOff);
+        if (!envTex_) drawProbe(hallOff, s);
+        hallDirty_ = false;
+    }
+
     // ---- shadow pass
-    glBindFramebuffer(GL_FRAMEBUFFER, shadow_.fbo);
-    glViewport(0, 0, shadow_.w, shadow_.h);
-    glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glUseProgram(shadowSkinProg_);
@@ -310,21 +574,29 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
     setF(shadowSkinProg_, "uDQMix", 1.f);   // same shape as the body, forearm turn included
-    setM4(shadowSkinProg_, "uLightVP", lightVP);
-    for (const auto& part : figure_.parts) {
-        glBindVertexArray(part.vao);
-        glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
+    auto drawFigure = [&] {
+        for (const auto& part : figure_.parts) {
+            glBindVertexArray(part.vao);
+            glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
+        }
+    };
+    glViewport(0, 0, shadowSize_, shadowSize_);
+    for (int k = 0; k < 3; ++k) {
+        glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_[k]);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        setM4(shadowSkinProg_, "uLightVP", lightVP_[k]);
+        drawFigure();
     }
 
     // ---- main pass (HDR, MSAA)
     glBindFramebuffer(GL_FRAMEBUFFER, hdr_.fbo);
-    glViewport(0, 0, w_, h_);
-    glClearColor(0.4f, 0.4f, 0.42f, 1);
+    glViewport(0, 0, rw_, rh_);
+    glClearColor(0.01f, 0.01f, 0.013f, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
 
     // environment
-    setFrameUniforms(litProg_, s, c, vp, lightVP);
+    setFrameUniforms(litProg_, s, c, vp);
     {
         // contact points pressing into the track / mat
         float press[16 * 4] = {};
@@ -347,35 +619,20 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         }
         glUniform4fv(glGetUniformLocation(litProg_, "uDish"), 1, dish);
     }
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
-    // the hall stands still relative to the start of the run-up
-    const V3 hallOff{layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
-    for (const auto* list : {&env_, &hall_}) for (const auto& p : *list) {
-        setV3(litProg_, "uHallOff", list == &hall_ ? hallOff : V3{});
-        glActiveTexture(GL_TEXTURE7);
-        glBindTexture(GL_TEXTURE_2D, p.tex);
-        glActiveTexture(GL_TEXTURE0);
-        setI(litProg_, "uTex", 7);
-        setF(litProg_, "uEmissive", p.emissive);
-        setI(litProg_, "uMaterial", p.material);
-        setF(litProg_, "uRough", p.roughness);
-        setI(litProg_, "uDeform", p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
-        if (p.twoSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
-        p.mesh.draw();
-    }
+    drawEnv(litProg_, hallOff, false);
 
     // people
     {
         FrameCtx f;
         f.vp = vp; f.eye = c.eye; f.hallOff = hallOff;
-        f.setLighting = [&](GLuint p) { setFrameUniforms(p, s, c, vp, lightVP); };
+        f.time = time >= 0 ? time : s.t + 100.0; f.cheer = cheer; f.quality = quality_;
+        f.setLighting = [&](GLuint p) { setFrameUniforms(p, s, c, vp); };
         crowd_.draw(f);
     }
 
     // figure
     glCullFace(GL_BACK);
-    setFrameUniforms(skinProg_, s, c, vp, lightVP);
+    setFrameUniforms(skinProg_, s, c, vp);
     glUniform4fv(glGetUniformLocation(skinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniform4fv(glGetUniformLocation(skinProg_, "uHand"), 1, hand);
     setTurn(skinProg_);
@@ -417,28 +674,57 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
     }
 
-    // ---- resolve + tonemap
+    for (int u = 0; u < 2; ++u) glBindSampler(u, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, hdr_.fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_.fbo);
-    glBlitFramebuffer(0, 0, w_, h_, 0, 0, w_, h_, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, w_, h_);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glUseProgram(postProg_);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, resolve_.color);
-    setI(postProg_, "uTex", 0);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, resolve_.depth);
-    setI(postProg_, "uDepth", 1);
-    setF(postProg_, "uFocus", length(toV3(s.com) - c.eye));
-    glUniform2f(glGetUniformLocation(postProg_, "uNearFar"), c.znear, 200.f);
-    setF(postProg_, "uMaxCoc", std::getenv("NO_DOF") ? 0.f : h_ / 110.f);
-    static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.9f;
-    setF(postProg_, "uExposure", expo);
-    glBindVertexArray(fsVao_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBlitFramebuffer(0, 0, rw_, rh_, 0, 0, rw_, rh_, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+
+    // ---- movement since the last frame, for motion blur
+    PostSettings ps;
+    const double dt = s.t - prevT_;
+    const float jump = length(c.eye - prevEye_) + length(c.at - prevAt_) * 0.5f;
+    const bool moving = havePrev_ && dt >= 0 && dt < 0.12 && jump < 1.5f && length(centre - prevCom_) < 1.5f;
+    if (quality_ > 0) {
+        glBindFramebuffer(GL_FRAMEBUFFER, post_.velocityFbo());
+        glViewport(0, 0, post_.velW(), post_.velH());
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (moving) {
+            glEnable(GL_DEPTH_TEST);
+            glDisable(GL_CULL_FACE);
+            glUseProgram(velProg_);
+            setM4(velProg_, "uVPNow", vp);
+            setM4(velProg_, "uVPPrev", prevVP_);
+            const int n = tumble_figure::kNumBones * 2;
+            glUniform4fv(glGetUniformLocation(velProg_, "uDQNow"), n, bones);
+            glUniform4fv(glGetUniformLocation(velProg_, "uDQPrev"), n, prevBones_);
+            glUniform4fv(glGetUniformLocation(velProg_, "uTurnNow"), 1, turn);
+            glUniform4fv(glGetUniformLocation(velProg_, "uTurnPrev"), 1, prevTurn_);
+            glUniform4fv(glGetUniformLocation(velProg_, "uHand"), 1, hand);
+            glUniform3fv(glGetUniformLocation(velProg_, "uElbow"), 2, elbow);
+            glUniform3fv(glGetUniformLocation(velProg_, "uForeAxis"), 2, foreAxis);
+            drawFigure();
+        }
+        // the shutter is open for 1/170 s, as on a sports camera
+        ps.reproject = moving ? prevVP_ * inverse(vp) : M4::identity();
+        ps.shutter = moving && motionBlur ? (dt > 1e-6 ? std::min(0.9f, float(0.006 / dt)) : 0.5f) : 0.f;
+    }
+    static_assert(sizeof bones == sizeof prevBones_, "one dual quaternion per bone");
+    std::memcpy(prevBones_, bones, sizeof bones);
+    std::memcpy(prevTurn_, turn, sizeof turn);
+    prevVP_ = vp; prevEye_ = c.eye; prevAt_ = c.at; prevCom_ = centre; prevT_ = s.t; havePrev_ = true;
+
+    // ---- the lens and the picture
+    ps.quality = quality_;
+    ps.focus = length(centre - c.eye);
+    ps.dof = std::getenv("NO_DOF") ? 0.f : c.dof;
+    ps.znear = znear;
+    ps.zfar = 200.f;
+    ps.fovy = c.fovy;
+    static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.52f;
+    ps.exposure = expo;
+    post_.run(resolve_.color, resolve_.depth, ps, w_, h_);
+    watchSpeed();
 }
 
 std::vector<unsigned char> Renderer::readPixels() const {
