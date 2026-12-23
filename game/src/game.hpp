@@ -162,12 +162,12 @@ public:
     double somersault() const { return pc_.somersaultAngle(); }
     // Free-play feedback
     double speed() const { return sim_.state().vcom.x; }     // horizontal speed now (m/s)
-    double timeToTouchdown() const { return predictedLead(); }   // airborne: s to the next touchdown; contact: 1
+    double timeToTouchdown() const { return predictedLead(); }   // s until his feet come down; 1 while he is on them
     // Speed change at the last takeoff: horizontal takeoff speed minus the one
     // before it (whips build speed, big skills spend it). at = takeoff time, -1 none.
     double speedChange(double* at) const;
     bool landsOnMat() const;      // airborne and the next touchdown is on the end mat
-    bool inContactNow() const { return sim_.inContact(); }
+    bool inContactNow() const { return pc_.onFeet(); }   // on his feet (not the hands of a handspring)
     // the last Space press: predicted grade and when (sim time)
     const std::string& lastGrade() const { return lastGrade_; }
     double lastGradeAt() const { return lastGradeAt_; }
@@ -185,7 +185,7 @@ private:
     double addRunSteps();        // two more steps before the round-off; returns the time they take
     void record();
     bool chooseNext(tumble::SkillId next);   // free play; false if not accepted
-    double predictedLead() const;            // seconds to the next touchdown (ballistic)
+    double predictedLead() const;            // seconds until his feet come down (1 while he is on them)
     bool playerElement(int i) const;         // flight keys act on element i
     bool inFlight() const;       // in the flight of a player's element
     bool tookOff() const;        // the current element has left the floor

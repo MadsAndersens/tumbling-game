@@ -517,15 +517,9 @@ const char* timingGrade(double p, double td, double to) {
     return "Early";
 }
 
-double LiveRun::predictedLead() const {
-    if (sim_.inContact()) return 1.0;
-    const auto& st = sim_.state();
-    const double zTd = 0.85, g = 9.81;
-    const double z = st.com.z - zTd, vz = st.vcom.z;
-    const double disc = vz * vz + 2 * g * z;
-    if (disc < 0) return 0.0;
-    return std::max(0.0, (vz + std::sqrt(disc)) / g);
-}
+// (over the hands too: in a round-off or a handspring the landing on the feet
+// is what a press is timed against)
+double LiveRun::predictedLead() const { return pc_.onFeet() ? 1.0 : pc_.timeToLanding(); }
 
 double LiveRun::speedChange(double* at) const {
     const auto& reps = pc_.reports();
@@ -541,13 +535,19 @@ double LiveRun::speedChange(double* at) const {
 bool LiveRun::landsOnMat() const {
     if (!tookOff() || sim_.inContact()) return false;
     const auto& st = sim_.state();
-    return st.com.x + st.vcom.x * predictedLead() + 0.3 >= trackEnd_;
+    // the same answer all through the flight: he may touch down lower than the
+    // height counted to here, and must not change his mind down there
+    const double g = 9.81, vz = st.vcom.z, disc = vz * vz + 2 * g * (st.com.z - 0.85);
+    const double lead = disc > 0 ? (vz + std::sqrt(disc)) / g : 0.0;
+    return st.com.x + st.vcom.x * lead + 0.3 >= trackEnd_;
 }
 
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there
     const int cur = pc_.currentSkill();
+    // (and once his feet are down on it, it is over too)
+    if (pc_.onFeet() && cur < int(pass_.size()) && pass_[cur] == SkillId::Landing && sim_.state().com.x + 0.3 >= trackEnd_) return false;
     // Late choice (engine canChoose): in the air Space picks the element that
     // takes off from the coming landing (cur + 1); in the first ~0.045 s of a
     // contact it still picks the one taking off from it (cur). After that the
@@ -562,7 +562,14 @@ bool LiveRun::chooseNext(SkillId next) {
     };
     bool late = false;
     int idx;
-    if (sim_.inContact() && !tookOff()) {
+    // Over-rotated out of a double he has to do a handspring first: the skill
+    // picked now comes after it.
+    if (pc_.forcedHandspring(pc_.onFeet() ? cur : cur + 1) && next != SkillId::BackHandspring) {
+        carry_ = next; carrying_ = true;
+        flash("Handspring first, then " + displayName(next));
+        return true;
+    }
+    if (pc_.onFeet()) {   // (on the hands of a handspring he is still on his way to the landing)
         if (!pc_.canChoose(cur)) {
             markLate(cur);
             // a different skill pressed too late: say so (the one in progress goes on)
@@ -605,14 +612,14 @@ bool LiveRun::chooseNext(SkillId next) {
     std::string grade;
     static const bool noPunch = std::getenv("TUMBLE_NO_PUNCH") != nullptr;   // test switch
     if (idx >= 2 && !noPunch) {
-        // predicted grade at the press: in contact (before takeoff) = on the
-        // beat; airborne: by the ballistic time to the touchdown
+        // predicted grade at the press: on the feet = on the beat; before
+        // that: by the time until they come down
         const double lead = predictedLead();
         // in contact: by the time since the touchdown (the engine takes a pick
         // up to 0.045 s into a whip contact, 0.08 s into a salto landing)
         const double lateWin = cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045;
         const double sinceTd = cur < int(touchT_.size()) && touchT_[cur] >= 0 ? sim_.time() - touchT_[cur] : 0.0;
-        const std::string g = carried_ ? "Good" : late ? "Late" : sim_.inContact() ? (sinceTd <= 0.4 * lateWin ? "Perfect" : sinceTd <= 0.7 * lateWin ? "Good" : "Late") : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
+        const std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= 0.4 * lateWin ? "Perfect" : sinceTd <= 0.7 * lateWin ? "Good" : "Late") : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
         if (!carried_) flash(g);
         grade = carried_ ? "Late" : g;
         // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
@@ -862,6 +869,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             wasTookOff_ = false;
             opened_ = everTucked_ = everTwisted_ = twistReleased_ = deferRelease_ = false;
             pc_.autopilot = true;
+            if (pc_.forcedHandspring(cur) && !carrying_) flash("Over-rotated: handspring");
             // A whip, handspring or round-off can't be landed: with nothing
             // chosen after it yet, a weak whip is set now ("Missed"). A press
             // replaces it; a late or missing press keeps it, so the pass goes
@@ -870,6 +878,8 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         }
         if (!wasTookOff_ && tookOff()) {
             wasTookOff_ = true;
+            // (over-rotated: the whip filled in after it has become a handspring)
+            if (cur + 1 < int(pass_.size()) && pc_.forcedHandspring(cur + 1) && pass_[cur + 1] == SkillId::Whip) pass_[cur + 1] = SkillId::BackHandspring;
             // a skill pressed too late for this contact: take it at the next one
             // (a fair punch: the player meant it, just a beat late)
             if (carrying_) {

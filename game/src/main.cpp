@@ -462,7 +462,7 @@ struct App {
             hud.panel(cx, cy, float(cw * fill), bh, perfect ? 0.3f : 0.9f, perfect ? 1.0f : 0.8f, perfect ? 0.4f : 0.3f, 0.9f);
             const auto& el = live->elements();
             const int cur = live->currentElement();
-            const bool snap = cur >= 1 && cur < int(el.size()) && el[cur] == tumble::SkillId::Whip;
+            const bool snap = cur >= 1 && cur < int(el.size()) && (el[cur] == tumble::SkillId::Whip || el[cur] == tumble::SkillId::BackHandspring);
             const std::string cue = snap ? "SNAP" : "PUNCH";
             hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s / 2, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
             // instant grade of the last press
