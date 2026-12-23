@@ -279,6 +279,10 @@ private:
     double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
     double kinTr_ = 0;               // how long the body takes from there onto the clip's path
     double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
+    double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
+    double landSlow_ = 1;            // ... and how much longer he takes to stand up
+    Vec3 landFront_{-1, 0, 0};       // ... the way he faces
+    double kinTau(double t) const;   // where in the contact's clip he is at time t (0 .. 1, beyond when it is over)
     bool falling_ = false;           // he came down too far short to stand it: the fall on feet, hands and knees
     bool handsFirst_ = false;        // (so far that his hands touched down before the feet)
     double tFall_ = -1;   // when the fall began (limp after a crash)
