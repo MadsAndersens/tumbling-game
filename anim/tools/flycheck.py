@@ -3,7 +3,7 @@
 numbers, next to the filmed clips measured the same way:
 
     flycheck.py GAME_ROOT [--keys left|left+down|up|shift|none] [--holds 0.2,0.25,...] [--clips a,b] [--whips 5]
-                [--plan "shift:0-0.9;up:0-0.5,shift:0-0.9"] [--body all|0.6,0.65] [--jobs 3] [--keep DIR]
+                [--plan "shift:0-0.9;up:0-0.5,shift:0-0.9"] [--body all|0.6,0.65] [--space -0.03] [--jobs 3] [--keep DIR]
 
 GAME_ROOT is a built copy of the game with those controls (GAME_ROOT/build/tumbling_game, needs xvfb-run). Each
 run plays round-off, whips, salto by script with the keys going down 0.01 s after the takeoff and up HOLD seconds
@@ -45,6 +45,15 @@ the game minus the clip of the skill he landed: knees and hips (0 = straight), a
 0 = down along the body, 180 = overhead), elbows, and the spin in somersaults a second. It shows where in the
 flight the game's shape or turning leaves the film's.
 
+--space BEAT: who presses Space for the salto. Without it the game's own test player does, always 0.06 s before
+the feet land. With it the test player plays the whips only and Space goes down by script BEAT seconds from the
+moment the game expects the last whip's feet (the game's own beat; negative = before, positive = after) and up
+0.05 s later. The engine takes off differently by that moment (tools/beatcheck.py): a press in the last 0.04 s
+before the feet land, where its best beat (-0.03) lies and where a person presses, goes through its late-pick
+path, with a contact of 0.076 s instead of 0.100 s and a flight 10 cm higher than at the test player's press, so
+the holds that stick lie 0.01 to 0.02 s earlier (engine 0f36eef). A key that is down while Space goes down counts
+as the game counts it (Space + Down is a handspring).
+
 What to expect (engine 99b1969, five whips): the filmed double back tuck opens at 0.84 s after 1.42 somersaults
 and is open for the last 0.30 s; the holds that stick (0.50 to 0.65 s) open at 0.61 to 0.75 s after 1.00 to 1.44
 somersaults and are open for 0.52 to 0.36 s. Only the longest hold that still sticks looks like the film; he spins
@@ -63,6 +72,7 @@ import paths
 from tumble_body import Body, S
 
 ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+([-\d.]+)\s+tw\s+([-\d.]+)\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)', re.M)
+PICK = re.compile(r'^set (\d+) .*? beat ([-+\d.]+) t ([\d.]+)', re.M)       # TUMBLE_PUNCH_LOG: element, ..., the press from the touchdown, the time
 KICK = re.compile(r'^kick-out t=[\d.]+, [\d.]+ s to go: \S+, ([-+][\d.]+) s off,.*? (clean|short|over|a fall)\s*$', re.M)
 FILM = {'left': ['double_back_tuck', 'triple_back_tuck', 'back_tuck'], 'left+down': ['back_pike'], 'up': []}     # keys with a shape to time: the clips on top
 HOLDS = {'left': [0.2, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0],
@@ -167,19 +177,44 @@ def play(root, seq, script, dump=None):
     d = tempfile.mkdtemp(prefix='flycheck_')
     cmd = ['xvfb-run', '-a', os.path.join(root, 'build', 'tumbling_game'), '--live', '--free', '--seq', seq, '--fps', '0', '--shots', d] + (['--script', script] if script else [])
     try:
-        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=300, env=dict(os.environ, TUMBLE_KIN_DEBUG='1', **({'TUMBLE_POSE_DUMP': dump} if dump else {})))
+        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=300,
+                           env=dict(os.environ, TUMBLE_KIN_DEBUG='1', TUMBLE_PUNCH_LOG='1', **({'TUMBLE_POSE_DUMP': dump} if dump else {})))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     return r.stdout + r.stderr
 
 
+def approach(root, whips, space=None):
+    """Plays round-off, whips, salto with no key held and returns (seq, presses, takeoff, at): the list for --seq,
+    the presses [(time, key, down)] that go in front of every run's script, the salto's takeoff time and its place
+    in the pass. space None: the game's test player takes off (0.06 s before the feet land). A number: the test
+    player plays the whips only, and Space goes down by script that many seconds from the moment the game expects
+    the last whip's feet."""
+    ok = lambda el: len(el) > at and [e[0] for e in el[:at]] == ['Round-off'] + ['Whip'] * whips
+    seq = ','.join(['whip'] * whips + ['salto']); at = whips + 1
+    text = play(root, seq, ''); el = [(m.group(1), float(m.group(4))) for m in ELEMENT.finditer(text)]
+    if not ok(el):
+        sys.exit('the game did not play round-off, %d whips, salto (is it built with the new controls?): %s' % (whips, [e[0] for e in el]))
+    if space is None:
+        return seq, [], el[at][1], at
+    picks = [(float(m.group(2)), float(m.group(3))) for m in PICK.finditer(text) if int(m.group(1)) == at]
+    if not picks:
+        sys.exit('--space: this game does not print when the salto was picked (TUMBLE_PUNCH_LOG), so the touchdown is not known')
+    down = picks[-1][1] - picks[-1][0] + space          # the game expects the feet at the test player's press minus its beat
+    presses = [(down, 'space', 1), (down + 0.05, 'space', 0)]; seq = ','.join(['whip'] * whips)
+    el = [(m.group(1), float(m.group(4))) for m in ELEMENT.finditer(play(root, seq, ','.join('%.3f:%s:%d' % x for x in presses)))]
+    if not ok(el):
+        sys.exit('Space %+.3f s from the touchdown did not take off for a salto after %d whips: %s' % (space, whips, [e[0] for e in el]))
+    return seq, presses, el[at][1], at
+
+
 def run(job):
-    root, seq, label, plan, takeoff, keep, joint, at = job
+    root, seq, label, plan, takeoff, keep, joint, at, presses = job
     dump = os.path.join(keep, re.sub(r'[^\w.]+', '_', label) + '.txt')
     # keys of one instant come up before others go down, each in the order they are written: with Left+Down, Left is
     # let go first, so the kick-out comes out of the pike (Down let go first leaves Left alone for a moment, and the
     # engine then names the double a tucked one)
-    keys = sorted([(takeoff + 0.01 + a, k, 1) for k, a, b in plan] + [(takeoff + 0.01 + b, k, 0) for k, a, b in plan], key=lambda x: (x[0], x[2]))
+    keys = sorted(presses + [(takeoff + 0.01 + a, k, 1) for k, a, b in plan] + [(takeoff + 0.01 + b, k, 0) for k, a, b in plan], key=lambda x: (x[0], x[2]))
     script = ','.join('%.3f:%s:%d' % x for x in keys)
     text = play(root, seq, script, dump); el = [(m.group(1), float(m.group(2)), float(m.group(4)), float(m.group(5)), float(m.group(3))) for m in ELEMENT.finditer(text)]
     end = re.search(r'Free play: *(.*)', text)
@@ -204,7 +239,7 @@ def main():
     args = sys.argv[1:]
     if not args or args[0].startswith('--'):
         print(__doc__); return 2
-    root = os.path.abspath(args[0]); o = dict(keys='left', holds='', clips='', whips=5, jobs=3, keep=None, body='', plan=''); i = 1
+    root = os.path.abspath(args[0]); o = dict(keys='left', holds='', clips='', whips=5, jobs=3, keep=None, body='', plan='', space=None); i = 1
     while i < len(args):
         k = args[i].lstrip('-')
         if k not in o or i + 1 >= len(args):
@@ -220,13 +255,11 @@ def main():
     else:
         runs = [('held %.2f s' % h if h > 0 and keys != 'none' else 'nothing held', [(k, 0.0, h) for k in keys.split('+')] if h > 0 and keys != 'none' else []) for h in holds]
     keep = o['keep'] or tempfile.mkdtemp(prefix='flycheck_'); os.makedirs(keep, exist_ok=True)
-    seq = ','.join(['whip'] * o['whips'] + ['salto']); at = o['whips'] + 1
-    el = [(m.group(1), float(m.group(4))) for m in ELEMENT.finditer(play(root, seq, ''))]
-    if len(el) <= at or [e[0] for e in el[:at]] != ['Round-off'] + ['Whip'] * o['whips']:
-        sys.exit('the game did not play round-off, %d whips, salto (is it built with the new controls?): %s' % (o['whips'], [e[0] for e in el]))
-    takeoff = el[at][1]
+    space = None if o['space'] is None else float(o['space'])
+    seq, presses, takeoff, at = approach(root, o['whips'], space)
+    by = 'Space' if space is None else 'Space by script %+.3f s from the touchdown' % space
     with ThreadPoolExecutor(o['jobs']) as ex:
-        got = list(ex.map(run, [(root, seq, label, plan, takeoff, keep, joint, at) for label, plan in runs]))
+        got = list(ex.map(run, [(root, seq, label, plan, takeoff, keep, joint, at, presses) for label, plan in runs]))
     W = max([13] + [len(g[0]) for g in got]); shapes = keys in FILM and not o['plan']
     V = max([44] + [len('%s, %s' % (g[1][0], g[2])) for g in got if g[1]])           # the widest 'what he landed'
     if shapes and joint:
@@ -235,9 +268,9 @@ def main():
         for c in clips:
             fl, m = clip_shape(c, joint); print(line('', c, fl, m, joint, W, V))
     if o['plan']:
-        print('the game: Space, then the keys of each run, in seconds after the takeoff (%d whips before it, takeoff at %.3f s)' % (o['whips'], takeoff))
+        print('the game: %s, then the keys of each run, in seconds after the takeoff (%d whips before it, takeoff at %.3f s)' % (by, o['whips'], takeoff))
     else:
-        print('the game: Space, then %s held from the takeoff (%d whips before it, takeoff at %.3f s)' % (HELD[keys], o['whips'], takeoff))
+        print('the game: %s, then %s held from the takeoff (%d whips before it, takeoff at %.3f s)' % (by, HELD[keys], o['whips'], takeoff))
     if shapes or o['plan']:
         for label, e, end, m, ln, bd, tw in got:
             print('  %-*s %s' % (W, label, end) if e is None else line(label, '%s, %s' % (e[0], end), e[2], m, joint, W, V))

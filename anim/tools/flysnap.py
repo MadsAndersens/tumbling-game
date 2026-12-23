@@ -4,7 +4,7 @@ off, the keys held in the air shape it, any shape at any time) flown with many p
 each joint moves in its flight next to the fastest it ever moves in the flight of a published clip:
 
     flysnap.py GAME_ROOT [--plan "left:0-0.9,down:0-0.9,shift:0.25-0.45;up:0-0.4,left:0.4-0.8"] [--random 40]
-               [--seed 20261223] [--whips 5] [--over 1.3] [--jobs 3] [--keep DIR]
+               [--seed 20261223] [--whips 5] [--over 1.3] [--space -0.03] [--jobs 3] [--keep DIR]
 
 GAME_ROOT is a built copy of the game (GAME_ROOT/build/tumbling_game, needs xvfb-run). Each run plays round-off,
 whips, salto by script with the keys of its plan (as flycheck.py --plan: key:down-up in seconds after the
@@ -12,7 +12,8 @@ takeoff, runs separated by ";") and reads the figure from the game's own pose du
 second). Without --plan the tool flies a list of its own: every change from one shape to another at three
 moments of the flight, the twist key pressed and let go inside every shape, and the finger sequences of the
 README (Miller, Killer, a tap of Shift in a pike). --random N adds N plans drawn with --seed: two or three
-shapes one after the other with a twist somewhere, at any times.
+shapes one after the other with a twist somewhere, at any times. --space BEAT: Space for the salto goes down by
+script BEAT seconds from the last whip's touchdown instead of by the game's test player (see flycheck.py).
 
 Measured from the segment origins, so that a twist or a somersault of the whole body does not count: knees,
 hips (thigh against the trunk), shoulders (upper arm against the trunk), elbows, and the bend of the spine
@@ -135,9 +136,9 @@ def random_plans(n, seed):
 
 
 def run(job):
-    root, seq, plan, takeoff, keep, at = job
+    root, seq, plan, takeoff, keep, at, presses = job
     dump = os.path.join(keep, re.sub(r'[^\w.]+', '_', plan) + '.txt')
-    keys = sorted([(takeoff + 0.01 + a, k, 1) for k, a, b in fc.plan_of(plan)] + [(takeoff + 0.01 + b, k, 0) for k, a, b in fc.plan_of(plan)], key=lambda x: (x[0], x[2]))
+    keys = sorted(presses + [(takeoff + 0.01 + a, k, 1) for k, a, b in fc.plan_of(plan)] + [(takeoff + 0.01 + b, k, 0) for k, a, b in fc.plan_of(plan)], key=lambda x: (x[0], x[2]))
     text = fc.play(root, seq, ','.join('%.3f:%s:%d' % x for x in keys), dump)
     el = [(m.group(1), float(m.group(4)), float(m.group(5))) for m in fc.ELEMENT.finditer(text)]; end = re.search(r'Free play: *(.*)', text)
     if len(el) <= at or not os.path.exists(dump):
@@ -150,7 +151,7 @@ def main():
     args = sys.argv[1:]
     if not args or args[0].startswith('--'):
         print(__doc__); return 2
-    root = os.path.abspath(args[0]); o = dict(plan='', random=0, seed=20261223, whips=5, over=1.3, jobs=3, keep=None); i = 1
+    root = os.path.abspath(args[0]); o = dict(plan='', random=0, seed=20261223, whips=5, over=1.3, jobs=3, keep=None, space=None); i = 1
     while i < len(args):
         k = args[i].lstrip('-')
         if k not in o or i + 1 >= len(args):
@@ -159,15 +160,14 @@ def main():
     plans = [words(fc.plan_of(p)) for p in o['plan'].split(';') if p.strip()] if o['plan'] else own_plans()
     plans += random_plans(o['random'], o['seed'])
     keep = o['keep'] or tempfile.mkdtemp(prefix='flysnap_'); os.makedirs(keep, exist_ok=True)
-    seq = ','.join(['whip'] * o['whips'] + ['salto']); at = o['whips'] + 1
-    el = [(m.group(1), float(m.group(4))) for m in fc.ELEMENT.finditer(fc.play(root, seq, ''))]
-    if len(el) <= at or [e[0] for e in el[:at]] != ['Round-off'] + ['Whip'] * o['whips']:
-        sys.exit('the game did not play round-off, %d whips, salto: %s' % (o['whips'], [e[0] for e in el]))
+    space = None if o['space'] is None else float(o['space'])
+    seq, presses, takeoff, at = fc.approach(root, o['whips'], space)
     pace = clip_pace()
     with ThreadPoolExecutor(o['jobs']) as ex:
-        got = list(ex.map(run, [(root, seq, p, el[at][1], keep, at) for p in plans]))
+        got = list(ex.map(run, [(root, seq, p, takeoff, keep, at, presses) for p in plans]))
     W = max(len(p) for p in plans); V = max([20] + [len(g[1]) for g in got if g[1]])
-    print('the fastest each joint moves in the flight (deg/s, and when in s after the takeoff); * = over %.1f times the clips\' fastest' % o['over'])
+    print('the fastest each joint moves in the flight (deg/s, and when in s after the takeoff); * = over %.1f times the clips\' fastest%s'
+          % (o['over'], '' if space is None else '; Space by script %+.3f s from the touchdown' % space))
     print('  %-*s %-*s ' % (W, 'the clips\' fastest', V, '') + ' '.join('%-16s' % ('%s %4.0f' % (j, pace[j][0])) for j in JOINTS))
     print('  %-*s %-*s ' % (W, '', V, '') + ' '.join('%-16s' % ('(%s)' % pace[j][1])[:16] for j in JOINTS))
     listed = 0; not_played = 0
