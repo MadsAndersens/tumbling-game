@@ -4,6 +4,9 @@
 
 A corrective smooth bound to the bind pose relaxes the skinned body round the shoulders; the singlet is laid
 on the relaxed skin. Written to pose_<set>.npz as bind-space offsets of position and normal.
+
+The normal offsets are smoothed over the skin (NORMAL_SMOOTH passes): raw, they are noisy where the skin
+folds (front armpit with the arm down) and the game drew a dark pinched pocket there.
 """
 import os
 import sys
@@ -16,6 +19,13 @@ from relax_np import Relax  # noqa: E402
 from game_skin import BIND_O, S, bind_angles, bones, clip_frames, pose, skin, unrotate, unskin  # noqa: E402
 
 ARMS = [S['upperarm_l'], S['upperarm_r']]
+NORMAL_SMOOTH = int(os.environ.get("NORMAL_SMOOTH", 20))
+
+
+def smooth_field(P, X, passes):
+    for _ in range(passes):
+        X = .5 * (X + P @ X)
+    return X
 
 
 def poses(which):
@@ -44,7 +54,8 @@ def main(glb, work, which):
         N = vertex_normals(Y, d.F)
         Yc = g.on(Y, N)
         offsets.append(np.r_[unskin(*body, b, Y)[d.sel], unskin(*cloth, b, Yc)[d.singlet_sel]])
-        normals.append(np.r_[(unrotate(*body, b, N) - d.N)[d.sel],
+        dn = smooth_field(relax.P, unrotate(*body, b, N) - d.N, NORMAL_SMOOTH)
+        normals.append(np.r_[dn[d.sel],
                              (unrotate(*cloth, b, vertex_normals(Yc, g.F)) - cloth_n)[d.singlet_sel]])
         arms.append([R[2].T @ R[a] for a in ARMS])
     np.savez(os.path.join(work, f"pose_{which.replace(':', '_')}.npz"),

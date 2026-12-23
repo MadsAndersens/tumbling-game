@@ -6,11 +6,25 @@ Bind: S0 = smooth(V0); each vertex's detail d = V0 - S0 is stored in a frame of 
 surface (tangent, bitangent, normal). Pose: S = smooth(X); out = S + d in the same frame of S.
 Smoothing moves vertex i by factor * mask_i towards the length-weighted mean of its neighbours, so
 mask 0 leaves the skin as skinned, and volume-losing artefacts of skinning (pinched or bulging
-shoulders) are relaxed while the surface detail (muscle shape, skin texture relief) is kept."""
+shoulders) are relaxed while the surface detail (muscle shape, skin texture relief) is kept.
+
+Where the result is still squashed (vertex area below UNCRUMPLE_LO of the rest area, as in the front
+armpit fold with the arm down) the re-added detail crumples into a pinched dimple, so those vertices get
+UNCRUMPLE_IT more passes of plain smoothing (no detail), faded in over UNCRUMPLE_SPAN of area ratio."""
 import os
 
 import numpy as np
 from scipy import sparse
+
+
+UNCRUMPLE_LO = float(os.environ.get("UNCRUMPLE_LO", .85))
+UNCRUMPLE_SPAN = float(os.environ.get("UNCRUMPLE_SPAN", .35))
+UNCRUMPLE_IT = int(os.environ.get("UNCRUMPLE_IT", 40))
+
+
+def _vertex_area(V, F):
+    a = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1) / 6
+    return sum(np.bincount(F[:, k], a, len(V)) for k in range(3))
 
 
 def _vertex_normals(V, F):
@@ -33,7 +47,8 @@ class Relax:
         deg = np.asarray(A.sum(1)).ravel()
         self.P = sparse.diags(1 / np.maximum(deg, 1e-12)) @ A  # neighbour mean
         self.a = (factor * np.clip(mask, 0, 1))[:, None]
-        self.F, self.iterations = F, iterations
+        self.F, self.iterations, self.mask = F, iterations, np.clip(mask, 0, 1)
+        self.area0 = _vertex_area(V, F)
         # one fixed neighbour per vertex for the tangent direction
         self.nb = np.full(n, -1); self.nb[E[:, 0]] = E[:, 1]; self.nb[E[:, 1]] = E[:, 0]
         S0 = self._smooth(V)
@@ -53,6 +68,16 @@ class Relax:
         t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
         return np.stack([t, np.cross(N, t), N], 1)
 
+    def _uncrumple(self, X):
+        ratio = _vertex_area(X, self.F) / np.maximum(self.area0, 1e-12)
+        w = np.clip((UNCRUMPLE_LO - ratio) / UNCRUMPLE_SPAN, 0, 1) * self.mask
+        for _ in range(4):                                   # spread a few rings so the edge is soft
+            w = np.maximum(w, .7 * (self.P @ w))
+        w = .5 * w[:, None]
+        for _ in range(UNCRUMPLE_IT):
+            X = X + w * (self.P @ X - X)
+        return X
+
     def __call__(self, X):
         S = self._smooth(np.asarray(X, float))
-        return S + np.einsum('nij,ni->nj', self._frames(S), self.d)
+        return self._uncrumple(S + np.einsum('nij,ni->nj', self._frames(S), self.d))
