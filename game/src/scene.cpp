@@ -299,7 +299,9 @@ void Renderer::drawProbe(const V3& off, const Sample& s) {
         }
     }
     static const float K[9] = {0.282095f, 0.488603f, 0.488603f, 0.488603f, 1.092548f, 1.092548f, 0.315392f, 1.092548f, 0.546274f};
-    for (int k = 0; k < 9; ++k) sh_[k] = L[k] * (4 * 3.14159265f / total * 1.5f * K[k] * (k == 0 ? 1.f : k < 4 ? 2.f / 3 : 0.25f));
+    // the light of the hall is mixed from everywhere: only a third of its colour stays
+    for (auto& c : L) { const float g = (c.x + c.y + c.z) / 3; c = V3{g, g, g} * 0.65f + c * 0.35f; }
+    for (int k = 0; k < 9; ++k) sh_[k] = L[k] * (4 * 3.14159265f / total * K[k] * (k == 0 ? 1.f : k < 4 ? 2.f / 3 : 0.25f));
 }
 
 void Renderer::buildEnvironment() {
@@ -389,7 +391,7 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setV3(p, "uEye", c.eye);
     // Arena light: a main group a little on the camera's side, two weaker ones
     // from behind, so that the body has form and soft shadows on several sides.
-    static const V3 col[3] = {{1.62f, 1.56f, 1.46f}, {0.80f, 0.84f, 0.92f}, {0.62f, 0.62f, 0.64f}};
+    static const V3 col[3] = {{1.95f, 1.88f, 1.77f}, {0.78f, 0.82f, 0.90f}, {0.55f, 0.55f, 0.57f}};
     const float fig = p == skinProg_ ? 1.25f : 1.f;   // the camera is set for the athlete
     for (int k = 0; k < 3; ++k) {
         char n[24];
@@ -397,10 +399,10 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
         std::snprintf(n, sizeof n, "uLCol[%d]", k); setV3(p, n, col[k] * fig);
         std::snprintf(n, sizeof n, "uLVP[%d]", k); setM4(p, n, lightVP_[k]);
         }
-    for (int k = 0; k < 9; ++k) { char n[24]; std::snprintf(n, sizeof n, "uSH[%d]", k); setV3(p, n, sh_[k] * fig); }
+    for (int k = 0; k < 9; ++k) { char n[24]; std::snprintf(n, sizeof n, "uSH[%d]", k); setV3(p, n, sh_[k] * (p == skinProg_ ? 1.8f : 0.95f)); }
     setF(p, "uShadowSpan", kShadowSpan);
     setF(p, "uShadowRange", kShadowRange);
-    setI(p, "uShadowTaps", quality_ == 0 ? 6 : quality_ == 1 ? 10 : 16);
+    setI(p, "uShadowTaps", p == skinProg_ && quality_ > 0 ? 16 : quality_ == 0 ? 6 : quality_ == 1 ? 10 : 16);
     setM4(p, "uHallVP", hallVP_);
     setV3(p, "uFogCol", V3{0.055f, 0.055f, 0.075f});
     setF(p, "uFog", 0.0045f);
@@ -717,13 +719,15 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     // ---- the lens and the picture
     ps.quality = quality_;
     ps.focus = length(centre - c.eye);
-    ps.dof = std::getenv("NO_DOF") ? 0.f : c.dof;
+    ps.dof = std::getenv("NO_DOF") ? 0.f : c.dof * std::min(1.f, 7.f / ps.focus);   // the far end camera sees everything sharp
     ps.znear = znear;
     ps.zfar = 200.f;
     ps.fovy = c.fovy;
-    static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.52f;
+    static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.53f;
     ps.exposure = expo;
     post_.run(resolve_.color, resolve_.depth, ps, w_, h_);
+    static const bool check = std::getenv("TUMBLE_GLCHECK") != nullptr;   // test: report drawing errors
+    if (check) while (const GLenum e = glGetError()) std::fprintf(stderr, "GL error 0x%x\n", e);
     watchSpeed();
 }
 

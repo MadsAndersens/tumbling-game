@@ -37,7 +37,7 @@ float bodyShadow(int k, vec3 P, vec3 N) {
     vec3 p = lp.xyz * 0.5 + 0.5;
     if (p.z > 1.0 || any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
     float bias = 0.012 / uShadowRange;
-    float ang = 6.2832 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
+    float ang = (1.0 - uSkinShade) * 6.2832 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
     mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
     float found = 0.0, sum = 0.0;
     float search = 0.28 / uShadowSpan;
@@ -47,7 +47,7 @@ float bodyShadow(int k, vec3 P, vec3 N) {
     }
     if (found < 0.5) return 1.0;
     float gap = (p.z - sum / found) * uShadowRange;                       // metres to the caster
-    float r = clamp(gap * 0.13, 0.012 + 0.02 * uSkinShade, 0.28) / uShadowSpan;   // arena lights are wide
+    float r = clamp(gap * 0.075, 0.012 + 0.02 * uSkinShade, 0.28) / uShadowSpan;   // arena lights are wide
     float s = 0.0;
     for (int i = 0; i < uShadowTaps; ++i)
         s += texture(uShadowCmp, vec4(p.xy + rot * kDisc[i] * r, float(k), p.z - bias));
@@ -237,7 +237,7 @@ void main() {
             albedo *= 1.0 - 0.30 * line(fract(u / 3.0) * 3.0 - 1.5, 0.005);
         }
         albedo = mix(albedo, white * 1.1, line(u - 0.05, 0.05) * step(abs(y), 0.93));   // start line
-        N = bump(N, p * vec2(0.23, 0.35), 2.2);
+        N = bump(N, p * vec2(0.23, 0.35), 7.0);
         N = bump(N, p * 1.7, 0.6);
         rough = 0.75; f0 = 0.03; sheen = 0.12;
     } else if (uMaterial == 2 && N.z > 0.5) {     // landing mat: soft cream vinyl
@@ -245,7 +245,7 @@ void main() {
         albedo = vec3(0.80, 0.735, 0.50) * (0.95 + 0.08 * wide.g + 0.03 * texture(uNoise, p * 3.0).r);
         vec2 q = vUV;                              // mat-local coordinates (x along, y across)
         albedo *= 1.0 - 0.18 * line(q.x - 3.0, 0.006);
-        N = bump(N, p * vec2(0.29, 0.21), 4.5);    // the cover never lies quite flat
+        N = bump(N, p * vec2(0.29, 0.21), 14.0);    // the cover never lies quite flat
         // Pressed-in cover: shallow creases radiating from the feet, darker in the bowl.
         float dent = clamp(-vDent / 0.04, 0.0, 1.0);
         if (dent > 0.0) {
@@ -269,7 +269,7 @@ void main() {
         albedo = vec3(0.0);
     } else if (uMaterial == 6) {                  // foam mats in vinyl covers
         albedo *= 0.90 + 0.18 * texture(uNoise, p * 0.4 + vPos.z).g;
-        if (N.z > 0.5) N = bump(N, p * vec2(0.37, 0.31), 5.0);
+        if (N.z > 0.5) N = bump(N, p * vec2(0.37, 0.31), 14.0);
         rough = 0.45;
     } else if (uMaterial == 11) {                 // textured (print, screens)
         vec4 t = texture(uTex, vUV);
@@ -285,7 +285,9 @@ void main() {
     if (uProbe == 0) {
         sh *= hallShadow(vPos);
         ao = sphereAO(vPos, N);
-        for (int k = 0; k < 3; ++k) sh[k] *= bodyShadow(k, vPos, normalize(vNrm));
+        vec3 b = vec3(bodyShadow(0, vPos, normalize(vNrm)), bodyShadow(1, vPos, normalize(vNrm)), bodyShadow(2, vPos, normalize(vNrm)));
+        sh *= b;
+        ao *= mix(0.55, 1.0, dot(b, vec3(0.4, 0.3, 0.3)));     // he also hides part of the hall
     }
     vec3 col = shade(vPos, N, albedo, rough, f0, 0.0, vec3(0.0), sh, ao * (0.35 + 0.65 * dim), sheen) + emit;
     fragColor = vec4(uProbe == 0 ? haze(col, vPos) : col, 1.0);
