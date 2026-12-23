@@ -23,6 +23,7 @@ public:
         std::function<void(double, double)> track;       // end of the track (x), extra run-up (m)
         std::function<void(double)> speed;               // of the live pass
         std::function<void(bool)> muted, elite, keyHelp;
+        std::function<void(int)> level;                  // difficulty 0 Easy, 1 Medium, 2 Hard
         std::function<void(int, double)> camera;         // the camera and zoom used last
         std::function<void()> nextCamera;
         std::function<std::string()> cameraName;

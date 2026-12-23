@@ -55,7 +55,9 @@ void Frontend::init(Host h) {
     host_ = std::move(h);
     data_ = save::load();
     host_.muted(data_.muted);
-    host_.elite(data_.elite);
+    if (data_.level < 0 || data_.level > 2) data_.level = data_.elite ? 2 : 1;
+    if (host_.level) host_.level(data_.level);
+    else host_.elite(data_.elite);
     host_.keyHelp(data_.keyHelp);
     host_.camera(data_.camera, data_.zoom);
     seed_ = uint32_t(std::time(nullptr));
@@ -109,7 +111,17 @@ void Frontend::open(Screen s) {
         };
         set(std::string("Sound: ") + (data_.muted ? "off" : "on"), "The track, the mat and the twist ticks.", [this] { data_.muted = !data_.muted; host_.muted(data_.muted); });
         set("Camera: " + host_.cameraName(), "C changes it during a pass, Z and the mouse wheel zoom.", [this] { host_.nextCamera(); });
-        set(std::string("Help with twists: ") + (data_.elite ? "off" : "on"), "On rounds a twist to the whole turn when you let go of Shift.", [this] { data_.elite = !data_.elite; host_.elite(data_.elite); });
+        {
+            static const char* names[] = {"Easy", "Medium", "Hard"};
+            static const char* what[] = {"Wide timing windows: a press near the landing still gives a high takeoff, and a kick-out a bit off still lands. Kick-out cue, twists rounded.",
+                                         "Medium windows. Kick-out cue, twists rounded to the whole turn.",
+                                         "Tight windows as at the Worlds. No kick-out cue: time it from his body. Twists are not rounded."};
+            const int lv = std::clamp(data_.level, 0, 2);
+            set(std::string("Difficulty: ") + names[lv], what[lv], [this] {
+                data_.level = (std::clamp(data_.level, 0, 2) + 1) % 3; data_.elite = data_.level == 2;
+                if (host_.level) host_.level(data_.level); else host_.elite(data_.elite);
+            });
+        }
         set(std::string("Lessons: ") + (data_.lessonSlow ? "slowed down" : "full speed"), "Slowed down gives you time to find the keys.", [this] { data_.lessonSlow = !data_.lessonSlow; });
         set(std::string("List of keys during a pass: ") + (data_.keyHelp ? "shown" : "hidden"), "H shows and hides it too.", [this] { data_.keyHelp = !data_.keyHelp; host_.keyHelp(data_.keyHelp); });
         add("Full screen or window", "F11 does the same.", [this] { host_.fullscreen(); });

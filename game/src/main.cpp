@@ -297,6 +297,7 @@ struct App {
         h.speed = [this](double s) { timeScale = s; };
         h.muted = [this](bool on) { muted = on; audio::setMuted(on); };
         h.elite = [this](bool on) { opt.elite = on; };
+        h.level = [this](int l) { LiveRun::level() = std::clamp(l, 0, 2); opt.elite = LiveRun::level() == 2; };
         h.keyHelp = [this](bool on) { showHelp = on; };
         h.camera = [this](int mode, double zoom) {
             cam.mode = mode >= 0 && mode < CameraRig::kModes ? mode : 0;
@@ -401,8 +402,10 @@ struct App {
             case GLFW_KEY_H: showHelp = !showHelp; break;
             case GLFW_KEY_K: showKeys = !showKeys; say(showKeys ? "Keys shown" : "Keys hidden"); break;
             case GLFW_KEY_A:
-                opt.elite = !opt.elite;
-                say(opt.elite ? "Assist: Elite (no kick-out cue, a released twist is not rounded)" : "Assist: Coach (a released twist is rounded to whole turns)");
+                // A cycles the difficulty (also in Settings); Hard = the old Elite
+                LiveRun::level() = (LiveRun::level() + 1) % 3;
+                opt.elite = LiveRun::level() == 2;
+                say(LiveRun::level() == 0 ? "Difficulty: Easy (wide timing, kick-out cue, twists rounded)" : LiveRun::level() == 1 ? "Difficulty: Medium (kick-out cue, twists rounded)" : "Difficulty: Hard (tight timing, no kick-out cue, twists not rounded)");
                 break;
             case GLFW_KEY_F12: saveShot("screenshot.png"); say("Saved screenshot.png"); break;
             default:
@@ -536,7 +539,7 @@ struct App {
                 if (planner && planner->planned() < planner->total())
                     line2 += "   (planning passes " + std::to_string(planner->planned()) + "/" + std::to_string(planner->total()) + ")";
                 break;
-            case State::Live: title = lastLabel; line2 = live ? live->phaseLabel() + (opt.elite ? "   [Elite]" : "   [Coach]") : ""; break;
+            case State::Live: title = lastLabel; line2 = live ? live->phaseLabel() + (LiveRun::level() == 0 ? "   [Easy]" : LiveRun::level() == 1 ? "   [Medium]" : "   [Hard]") : ""; break;
             case State::Result: title = lastLabel; break;
             case State::DemoWait: title = "Simulating demo..."; line2 = demo ? "simulated " + std::to_string(int(demo->progress() * 1000) / 1000.0).substr(0, 4) + " s" : ""; break;
             case State::DemoPlay: title = lastLabel; break;
@@ -1248,7 +1251,8 @@ int main(int argc, char** argv) {
         else if (a == "--zoom") o.zoom = std::stod(next());
         else if (a == "--slow") o.slow = std::stod(next());
         else if (a == "--no-hud") o.hud = false;
-        else if (a == "--elite") o.elite = true;
+        else if (a == "--elite") { o.elite = true; LiveRun::level() = 2; }
+        else if (a == "--level") { LiveRun::level() = std::clamp(std::stoi(next()), 0, 2); o.elite = LiveRun::level() == 2; }
         else if (a == "--no-plan") o.plan = false;
         else if (a == "--free") o.free = true;
         else if (a == "--clip") o.clip = next();
