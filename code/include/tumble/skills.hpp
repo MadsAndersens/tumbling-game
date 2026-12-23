@@ -24,6 +24,10 @@ enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullT
                      // half and 1 1/2 twists (single layouts on the full's technique):
                      // they land facing forward, so they end the pass
                      HalfTwist, OneHalfTwist,
+                     // tucked doubles with one full twist in the 1st / 2nd salto
+                     FullInTuck, FullOutTuck,
+                     // piked single salto (on the back tuck's technique)
+                     BackPike,
                      // clip keys only: a big skill's missed exit (exit_short, exit_over)
                      ExitShort, ExitOver };
 SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
@@ -174,6 +178,9 @@ public:
     const std::vector<SkillReport>& reports() const { return reports_; }
     const std::vector<Params>& params() const { return params_; }
     bool finished() const { return finished_; }
+    // after a fall: keep calling step() while this is true, he goes limp and
+    // falls (about 1.5 s); finished() is already true then
+    bool settling() const;
     bool crashed() const { return crashed_; }
     std::string crashReason() const { return crashReason_; }
     int currentSkill() const { return cur_; }
@@ -272,6 +279,8 @@ private:
     double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
     double kinTr_ = 0;               // how long the body takes from there onto the clip's path
     double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
+    double tFall_ = -1;   // when the fall began (limp after a crash)
+    double planTw_ = 0; int planTwIdx_ = -1;   // twist (turns) the flight plan made, and for which element
     std::shared_ptr<Clip> kinClip_;  // the clip it plays
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
     Quat kinD_;                      // direction of the pelvis at the start, against the clip's

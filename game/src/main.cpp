@@ -345,7 +345,7 @@ struct App {
     // what the salto keys give in this build (big skills switch on as the engine gets them)
     static const std::string& saltoHelp() {
         static const std::string h = [] {
-            std::string t = "Salto with Space: nothing = straight, Left = tuck, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller";
+            std::string t = "Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller";
             return t;
         }();
         return h;
@@ -675,7 +675,9 @@ int capture(App& app) {
                     {"whip", SkillId::Whip}, {"bhs", SkillId::BackHandspring}, {"layout", SkillId::BackLayout}, {"tuck", SkillId::BackTuck},
                     {"full", SkillId::FullTwist}, {"dfull", SkillId::DoubleFull}, {"db", SkillId::DoubleBackTuck},
                     {"dlayout", SkillId::DoubleLayout}, {"ffl", SkillId::FullFullLayout}, {"fft", SkillId::FullFullTuck},
-                    {"triple", SkillId::TripleBackTuck}, {"miller", SkillId::Miller}};
+                    {"triple", SkillId::TripleBackTuck}, {"miller", SkillId::Miller},
+                    {"pike", SkillId::BackPike}, {"half", SkillId::HalfTwist}, {"onehalf", SkillId::OneHalfTwist},
+                    {"fullin", SkillId::FullInTuck}, {"fullout", SkillId::FullOutTuck}};
                 std::vector<SkillId> seq;
                 std::istringstream ss(app.opt.seq);
                 for (std::string w; std::getline(ss, w, ',');) {

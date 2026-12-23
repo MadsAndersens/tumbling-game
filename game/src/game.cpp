@@ -283,7 +283,8 @@ double entrySpeed(const std::vector<SkillId>& pass) {
     return pass[0] == SkillId::RoundOff ? kRoundOffRunSpeed : defaultParams(pass[0]).at("startSpeed");
 }
 bool isTuckSkill(SkillId id) {
-    return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck || id == SkillId::FullFullTuck || id == SkillId::TripleBackTuck;
+    return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck || id == SkillId::FullFullTuck || id == SkillId::TripleBackTuck ||
+           id == SkillId::FullInTuck || id == SkillId::FullOutTuck;
 }
 }  // namespace
 
@@ -309,6 +310,12 @@ std::string displayName(SkillId id) {
         case SkillId::FullFullTuck: return "Full-full (tuck)";
         case SkillId::TripleBackTuck: return "Triple back tuck";
         case SkillId::Miller: return "Miller";
+        case SkillId::HalfTwist: return "Half twist";
+        case SkillId::OneHalfTwist: return "1 1/2 twist";
+        case SkillId::FullInTuck: return "Full-in (tuck)";
+        case SkillId::FullOutTuck: return "Full-out (tuck)";
+        case SkillId::BackPike: return "Back pike";
+        default: break;
     }
     return "?";
 }
@@ -336,6 +343,7 @@ bool freePlayAvailable() {
 
 SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos) {
     if (up) return SkillId::BackHandspring;
+    if (down && left && saltos == 1) return SkillId::BackPike;   // Mads: Left+Down = pike
     if (down) return SkillId::Whip;
     return chooseTakeoff(false, false, left, shift, saltos);
 }
@@ -370,7 +378,7 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
         if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
         ElementResult e;
         e.technique = skillName(r.id);
-        e.name = classify(r, isTuckSkill(r.id), false);
+        e.name = classify(r, isTuckSkill(r.id), r.id == SkillId::BackPike);
         // big skills are played from their clips: named by the element unless clearly short
         if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
@@ -787,7 +795,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         }
         play(std::min(tEnd, 0.0));
     }
-    while (clock_ >= 0 && sim_.time() < tEnd && !pc_.finished()) {
+    while (clock_ >= 0 && sim_.time() < tEnd && (!pc_.finished() || pc_.settling())) {
         while (ei < events.size() && events[ei].t <= sim_.time()) apply(events[ei++]);
         const bool wasFlight = inFlight();
         pc_.step(kDt);
@@ -906,7 +914,7 @@ PassOutcome LiveRun::outcome() const {
         const bool cur = int(i) == curSeen_;
         const bool tk = cur ? everTucked_ : (i < tuckedEl_.size() && tuckedEl_[i]);
         const bool pk = cur ? (pikeHeld_ && everTucked_) : (i < pikedEl_.size() && pikedEl_[i]);
-        e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), player && pk);
+        e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), (player && pk) || r.id == SkillId::BackPike);
         // big skills are played from their clips: named by the element unless clearly short
         if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;

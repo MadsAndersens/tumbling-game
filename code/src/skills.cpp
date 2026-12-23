@@ -69,6 +69,9 @@ const char* skillName(SkillId id) {
         case SkillId::Miller: return "miller";
         case SkillId::HalfTwist: return "half_twist";
         case SkillId::OneHalfTwist: return "one_half_twist";
+        case SkillId::FullInTuck: return "full_in_tuck";
+        case SkillId::FullOutTuck: return "full_out_tuck";
+        case SkillId::BackPike: return "back_pike";
         case SkillId::ExitShort: return "exit_short";
         case SkillId::ExitOver: return "exit_over";
     }
@@ -86,21 +89,24 @@ SkillId skillFromName(const std::string& n) {
 
 std::vector<SkillId> bigSkills() {
     return {SkillId::DoubleLayout, SkillId::FullFullLayout, SkillId::FullFullTuck, SkillId::TripleBackTuck, SkillId::Miller,
-            SkillId::HalfTwist, SkillId::OneHalfTwist};
+            SkillId::HalfTwist, SkillId::OneHalfTwist, SkillId::FullInTuck, SkillId::FullOutTuck, SkillId::BackPike};
 }
 SkillId baseSkill(SkillId id) {
     switch (id) {
         case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck:
-        case SkillId::TripleBackTuck: case SkillId::Miller: return SkillId::DoubleBackTuck;
+        case SkillId::TripleBackTuck: case SkillId::Miller:
+        case SkillId::FullInTuck: case SkillId::FullOutTuck: return SkillId::DoubleBackTuck;
         case SkillId::HalfTwist: case SkillId::OneHalfTwist: return SkillId::FullTwist;
+        case SkillId::BackPike: return SkillId::BackTuck;
         default: return id;
     }
 }
 double skillSomersaults(SkillId id) {
     switch (id) {
         case SkillId::BackTuck: case SkillId::BackLayout: case SkillId::FullTwist: case SkillId::DoubleFull:
-        case SkillId::HalfTwist: case SkillId::OneHalfTwist: return 1;
-        case SkillId::DoubleBackTuck: case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck: case SkillId::Miller: return 2;
+        case SkillId::HalfTwist: case SkillId::OneHalfTwist: case SkillId::BackPike: return 1;
+        case SkillId::DoubleBackTuck: case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck: case SkillId::Miller:
+        case SkillId::FullInTuck: case SkillId::FullOutTuck: return 2;
         case SkillId::TripleBackTuck: return 3;
         default: return 0;
     }
@@ -108,7 +114,7 @@ double skillSomersaults(SkillId id) {
 double skillTwists(SkillId id) {
     switch (id) {
         case SkillId::HalfTwist: return 0.5;
-        case SkillId::FullTwist: return 1;
+        case SkillId::FullTwist: case SkillId::FullInTuck: case SkillId::FullOutTuck: return 1;
         case SkillId::OneHalfTwist: return 1.5;
         case SkillId::DoubleFull: case SkillId::FullFullLayout: case SkillId::FullFullTuck: return 2;
         case SkillId::Miller: return 3;
@@ -234,6 +240,10 @@ Params defaultTechnique(SkillId id) {
 
 PassController::PassController(Simulator& sim, std::vector<SkillId> pass, std::vector<Params> params)
     : sim_(&sim), loads_(sim.body()), pass_(std::move(pass)), params_(std::move(params)) {
+    // a half or 1 1/2 twist lands facing forward: the pass ends there (Mads)
+    for (size_t i = 0; i < pass_.size(); ++i)
+        if (std::fmod(skillTwists(pass_[i]) + 1e-9, 1.0) > 0.25) { pass_.resize(i + 1); break; }
+    params_.resize(std::min(params_.size(), pass_.size()));
     pass_.push_back(SkillId::Landing);
     variant_ = pass_;
     for (auto& k : pass_) k = baseSkill(k);
@@ -315,6 +325,7 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     // not planned for it.
     if (finished_ || next == SkillId::RoundOff) return false;
     if (idx < cur_ || idx > (int)pass_.size() || idx < 1 || pass_[idx - 1] == SkillId::Landing) return false;
+    if (next != SkillId::Landing && std::fmod(skillTwists(variant_[idx - 1]) + 1e-9, 1.0) > 0.25) return false;   // nothing after a half twist
     const bool late = idx == cur_;   // its contact has just begun
     if (late && (next == SkillId::Landing || !canChoose(idx))) return false;
     // (ending the pass is always allowed: a landing facing forward after a
@@ -1505,11 +1516,14 @@ void PassController::planFlight(bool takeoff) {
         const Vec3 w0 = qr.toMat() * (air->rootQ.front().toMat().transpose() * qAngVel(air->rootQ[0], air->rootQ[1], air->duration / (air->rootQ.size() - 1)));
         turn = solveTurn(shape, qr, w, w0 * (air->duration / T), to);
     }
-    if (!plain && (turn.path.empty() || turn.off > 0.03)) {
+    // (a twist made late, as in a full-out, can also land square with no twist
+    // at all: that counts as a miss too)
+    auto wrongCount = [&](const Turn& u) { return takeoff && std::fabs(u.tw - wantTw) > kPi; };
+    if (!plain && (turn.path.empty() || turn.off > 0.03 || wrongCount(turn))) {
         Vec3 w0 = w;
         if (takeoff && flyTwist_) { const Vec3 ax = qr.toMat().col(2); w0 += ax * (0.6 * wantTw / T - dot(w, ax)); }
         const Turn other = solveTurn(shape, qr, w, w0, to);
-        if (turn.path.empty() || other.off < turn.off) turn = other;
+        if (turn.path.empty() || (wrongCount(turn) && !wrongCount(other)) || (wrongCount(turn) == wrongCount(other) && other.off < turn.off)) turn = other;
     }
     // Too little height comes up short (Mads): he can't take off with more
     // somersault momentum than a tumbler of his size makes (L.y about the
@@ -1537,6 +1551,7 @@ void PassController::planFlight(bool takeoff) {
                 std::fprintf(stderr, "   needs L.y %.0f, has %.0f: %.3f rev short\n", need, most, lack / (2 * kPi));
         }
     }
+    if (takeoff) { planTw_ = turn.tw / (2 * kPi); planTwIdx_ = cur_; }
     sim_->place(com, qr, vcom, turn.w);
     flyPlan_ = {t, T / (turn.path.size() - 1), turn.path};
     if (!sim_->freeJoints().empty()) flyPlan_.q.clear();
@@ -1661,8 +1676,14 @@ void PassController::installGuide(bool hands) {
         double vzEnd = params_[cur_].count("guideVz") ? p("guideVz") : r2->v.back().z;
         double LyEnd = params_[cur_].count("guideLy") ? p("guideLy") : r2->L.back().y;
         if (saltoNow) {
-            const double gz = pd("gradeVz", 0.35), gs = pd("gradeSpeedVz", 2.0);
-            const double fz = std::max(pd("gradeMinVz", 0.80), (1.0 - gz + gz * q) * std::clamp(1.0 + gs * ds / std::max(1.0, vx0ref), 0.8, pd("gradeVzMax", 1.12)));   // floor: still landable (Coach)
+            const double gz = pd("gradeVz", 0.25), gs = pd("gradeSpeedVz", 2.0);
+            // speed carried in sets the height (floored: a slow run-in still
+            // gives a landable salto), and the press timing scales it on top
+            // in every case (Visual QA: early in a pass the floor hid it), so a
+            // badly timed big skill can come up short (the L.y cap)
+            const double speedF = std::max(pd("gradeMinVz", 0.80), std::clamp(1.0 + gs * ds / std::max(1.0, vx0ref), 0.8, pd("gradeVzMax", 1.12)));
+            const double fz = pd("gradeTimingOnTop", 1.0) > 0 ? speedF * (1.0 - gz + gz * q)
+                                                               : std::max(pd("gradeMinVz", 0.80), (1.0 - gz + gz * q) * std::clamp(1.0 + gs * ds / std::max(1.0, vx0ref), 0.8, pd("gradeVzMax", 1.12)));
             vzEnd *= fz;
             // a lower salto has less time: it leaves with a little more
             // somersault momentum, so it is short on rotation (harder to
@@ -2805,6 +2826,17 @@ void PassController::onFlightLanded() {
     r.trunkAngleLand = deg(std::atan2(a.x, a.z));
     const Vec3 fwd = k.R[Pelvis].col(0);
     r.facingLand = deg(std::atan2(fwd.y, fwd.x));
+    // Twist as a count: the long-axis turn integrated over a somersault reads
+    // a little high (~0.1-0.4 on a full-full / Miller: the axis is tilted), so
+    // the whole turns come from that and the rest from where he faces now
+    // (he took off facing back down the track).
+    {
+        const double rest = wrapPi((r.facingLand - 180.0) * kPi / 180.0) / (2 * kPi);
+        const double tw = planTwIdx_ == cur_ ? planTw_ : r.twist;   // (the plan's own, where planned: steadier in a tuck)
+        const double sg = tw >= 0 ? 1.0 : -1.0;
+        const double frac = sg * rest >= 0 ? sg * rest : sg * (rest + (rest < 0 ? 1.0 : -1.0)) ;
+        r.twist = sg * (std::floor(std::fabs(tw) - std::fabs(frac) + 0.5) + std::fabs(frac));
+    }
     r.landedOnFeet = true;
     sim_->extTorque = nullptr;
     beginSkill(cur_ + 1);
@@ -2819,8 +2851,71 @@ bool PassController::flyingFree() const {
     return !sim_->inContact() || t - off < 0.03 || (sim_->state().vcom.z > 0 && t < kinAirEnd_ - 0.03);
 }
 
+bool PassController::settling() const {
+    return crashed_ && pd("fallTime", 1.5) > 0 && (tFall_ < 0 || sim_->state().t - tFall_ < pd("fallTime", 1.5));
+}
+
 void PassController::step(double dt) {
-    if (finished_) return;
+    if (finished_) {
+        // after a fall he goes limp for a while (Visual QA: a crash froze him
+        // in place): the joints give way to a crumpled pose and the body
+        // falls under gravity on its contacts. finished_ stays set for the game.
+        if (!crashed_ || pd("fallTime", 1.5) <= 0) return;
+        const double t = sim_->state().t;
+        if (tFall_ < 0) {
+            tFall_ = t;
+            // (what the report lost when the fall cut the flight short)
+            auto& r = reports_.back();
+            if (r.flightTime <= 0 && r.tTakeoff > 0) {
+                r.flightTime = t - r.tTakeoff;
+                r.somersault = (theta_ - thetaTakeoff_) / (2 * kPi);
+                r.twist = (psi_ - psiTakeoff_) / (2 * kPi);
+            }
+            sim_->extForce = sim_->extTorque = sim_->guideForce = sim_->guideTorque = nullptr;
+            Pose slump = sim_->motor().pose(t);
+            for (int h : {HipL, HipR}) slump[h][0] = std::max(slump[h][0], 1.1);
+            for (int k : {KneeL, KneeR}) slump[k][0] = std::max(slump[k][0], 1.6);
+            slump[Lumbar][0] = 0.35; slump[Neck][0] = 0.3;
+            for (int e : {ElbowL, ElbowR}) slump[e][0] = std::max(slump[e][0], 0.6);
+            sim_->motor().setPose(sim_->motor().pose(t), Pose{}, t);
+            sim_->motor().moveTo(slump, t, 0.45);
+        }
+        if (t - tFall_ < pd("fallTime", 1.5)) {
+            // A rag-doll of sorts: the trunk and head have no contacts in the
+            // model, so the body is moved as one piece under gravity, held
+            // above the floor by its lowest point, and tips over that point;
+            // the joints go to the crumpled pose meanwhile.
+            kin_ = false;
+            const auto& st = sim_->state();
+            Vec3 com = st.com, v = st.vcom, w = sim_->xstate().w0;
+            Quat q = sim_->xstate().q;
+            v.z -= 9.81 * dt;
+            w = w * std::exp(-2.0 * dt);
+            q = (q + q.derivWorld(w) * dt).normalized();
+            com += v * dt;
+            sim_->place(com, q, v, w);
+            sim_->stepKinematic(0.0, sim_->xstate().p0, sim_->xstate().v0, q, w);
+            const auto k = sim_->kinematics();
+            const auto& segs = sim_->body().segments();
+            Vec3 low{0, 0, 1e9};
+            for (int i = 0; i < kNumSeg; ++i)
+                for (const Vec3& pnt : {k.origin[i], k.origin[i] + k.R[i] * segs[i].distal})
+                    if (pnt.z < low.z) low = pnt;
+            if (low.z < 0) {
+                com.z -= low.z;
+                if (v.z < 0) v.z = 0;
+                v.x *= std::exp(-6.0 * dt); v.y *= std::exp(-6.0 * dt);
+                // tip over the point it rests on (a pendulum about it)
+                const Vec3 arm = com - Vec3{low.x, low.y, 0};
+                const double r2 = std::max(0.05, dot(arm, arm));
+                w += cross(arm, Vec3{0, 0, -9.81}) * (dt / r2);
+                w = w * std::exp(-3.0 * dt);
+                sim_->place(com, q, v, w);
+            }
+            sim_->stepKinematic(dt, sim_->xstate().p0, sim_->xstate().v0, sim_->xstate().q, sim_->xstate().w0);
+        }
+        return;
+    }
     if (playing_) { playStep(dt); return; }
     if (kin_) kinStep(dt);
     else if (flyingFree()) sim_->stepFlight(dt, true, &flyPlan_);
@@ -3398,7 +3493,8 @@ void PassController::landingBalance() {
 
 void PassController::run(double tMax, double dt, std::vector<Frame>* frames, double frameDt) {
     double nextFrame = sim_->state().t;
-    while (!finished_ && sim_->state().t < tMax) {
+    // (with frames: on through a fall, so a render shows him going down)
+    while ((!finished_ || (frames && settling())) && sim_->state().t < tMax + (finished_ ? 2.0 : 0.0)) {
         if (frames && sim_->state().t >= nextFrame) {
             frames->push_back(captureFrame());
             nextFrame += frameDt;
