@@ -606,7 +606,11 @@ bool LiveRun::chooseNext(SkillId next) {
         // predicted grade at the press: in contact (before takeoff) = on the
         // beat; airborne: by the ballistic time to the touchdown
         const double lead = predictedLead();
-        const std::string g = carried_ ? "Good" : late ? "Late" : sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
+        // in contact: by the time since the touchdown (the engine takes a pick
+        // up to 0.045 s into a whip contact, 0.08 s into a salto landing)
+        const double lateWin = cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045;
+        const double sinceTd = cur < int(touchT_.size()) && touchT_[cur] >= 0 ? sim_.time() - touchT_[cur] : 0.0;
+        const std::string g = carried_ ? "Good" : late ? "Late" : sim_.inContact() ? (sinceTd <= 0.4 * lateWin ? "Perfect" : sinceTd <= 0.7 * lateWin ? "Good" : "Late") : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
         if (!carried_) flash(g);
         grade = carried_ ? "Late" : g;
         // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
@@ -856,7 +860,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
                 carrying_ = false;
                 if (int(pass_.size()) <= cur + 1 || autoFill_.size() <= size_t(cur + 1) || autoFill_[cur + 1]) {
                     carried_ = true;
-                    chooseNext(carry_);
+                    if (!chooseNext(carry_) && landsOnMat()) flash("No room for " + displayName(carry_) + ": the mat");
                     carried_ = false;
                 }
             }
@@ -885,6 +889,9 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         // is the last one, whatever was chosen after it.
         if (free_ && landsOnMat() && int(pass_.size()) > cur + 1 && pass_[cur + 1] != SkillId::Landing &&
             pc_.setElement(cur + 1, SkillId::Landing)) {
+            // a skill chosen for the mat landing can't be done there: say so
+            if (pass_[cur + 1] != SkillId::Whip && pass_[cur + 1] != SkillId::BackHandspring && cur + 1 < int(autoFill_.size()) && !autoFill_[cur + 1])
+                flash("No room for " + displayName(pass_[cur + 1]) + ": the mat");
             pass_.resize(cur + 1); pass_.push_back(SkillId::Landing);
             pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
         }

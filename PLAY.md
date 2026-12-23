@@ -42,10 +42,12 @@ complains after a pull, delete `build/` and run the three lines again.
 | | F1-F8 | demo passes |
 
 Timing: press Space as the feet come down (Perfect: about 0.08 s before to
-0.07 s after the touchdown). Perfect whips add speed, a late or missed press
+0.02 s after the touchdown; a little later is Good, then Late: a late salto
+over-rotates, with little speed it comes up short). Perfect whips add speed, a late or missed press
 gives a weak whip (shown as Late / Missed) and costs speed. A big skill
 pressed too late is not lost: the weak whip goes first and the skill is
-taken at the next landing ("Late: Double layout next"). Speed in decides
+taken at the next landing ("Late: Double layout next"), unless that
+landing is the mat ("No room for ..."). Speed in decides
 how high the next big skill goes. The pass goes on until the landing mat;
 a half twist (he lands facing forward) or a fall also ends it.
 
