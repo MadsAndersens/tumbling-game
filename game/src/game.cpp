@@ -982,6 +982,8 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             const SkillId e = pc_.pass()[cur + 1], g = pass_[cur + 1];
             if ((e == SkillId::Whip || e == SkillId::BackHandspring) && (g == SkillId::Whip || g == SkillId::BackHandspring)) pass_[cur + 1] = e;
         }
+        // closed again after an over-rotated kick-out: a skill carried to the next landing comes at this one
+        if (flyTwist() && carrying_ && inFlight() && !pc_.forcedHandspring(cur + 1)) { carrying_ = false; chooseNext(carry_); }
 #endif
         if (!wasTookOff_ && tookOff()) {
             wasTookOff_ = true;

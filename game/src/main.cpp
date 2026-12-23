@@ -1301,7 +1301,8 @@ int main(int argc, char** argv) {
     // waits at the start of the run-up.
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // record every transition's guided contact now, so live play never stalls on first use
-    std::thread([] { tumble::PassController::warmGuides(); }).detach();
+    static std::atomic<bool> warmDone{false};
+    std::thread([] { tumble::PassController::warmGuides(); warmDone = true; }).detach();
 #endif
     app.planner = std::make_unique<PassPlanner>(livePasses());
     app.idle = passStartSample(livePasses().front());
@@ -1334,5 +1335,10 @@ int main(int argc, char** argv) {
     }
     audio::shutdown();
     glfwTerminate();
+#ifdef TUMBLE_HAS_CHOOSE_NEXT
+    // quit while the guide warm-up still runs: leave without destroying the
+    // static data it is using (that aborted: "mutex lock failed")
+    if (!warmDone) { std::fflush(nullptr); std::_Exit(0); }
+#endif
     return 0;
 }

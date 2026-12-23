@@ -5042,7 +5042,7 @@ void PassController::step(double dt) {
             }
         }
     }
-    if (autopilot && pass_[cur_ + (phase_ == Phase::PreContact ? 0 : 1)] == SkillId::Landing &&
+    if (const size_t nx = size_t(cur_ + (phase_ == Phase::PreContact ? 0 : 1)); autopilot && nx < pass_.size() && pass_[nx] == SkillId::Landing &&
         (phase_ == Phase::PreContact || (phase_ == Phase::Flight && opened_)) && sim_->state().vcom.z < 0)
         footFlatten();
     switch (phase_) {
