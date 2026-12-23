@@ -1791,12 +1791,12 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
             prev = th;
         }
     }
+    // bad timing: up to gradeRot of the rotation is missing, or too much of it
+    // where a salto was pressed late (punchDir +1)
+    const double missed = params_[cur_].count("punch") > 0 ? 1.0 - std::clamp(p("punch"), 0.0, 1.0) : 0.0;
+    const bool over = real(cur_) != SkillId::Whip && real(cur_) != SkillId::BackHandspring && pd("punchDir", -1.0) > 0;
     if (takeoff) {
-        // bad timing: up to gradeRot of the rotation is missing, or too much
-        // of it where a salto was pressed late (punchDir +1)
-        const double q = params_[cur_].count("punch") > 0 ? std::clamp(p("punch"), 0.0, 1.0) : 1.0;
-        const bool salto = real(cur_) != SkillId::Whip && real(cur_) != SkillId::BackHandspring;
-        flyMiss_ = dTheta * pd("gradeRot", gradeRot(real(cur_))) * (1.0 - q) * (salto && pd("punchDir", -1.0) > 0 ? -1 : 1);
+        flyMiss_ = dTheta * pd("gradeRot", gradeRot(real(cur_))) * missed * (over ? -1 : 1);
         // (a missed exit has it in its clip, or without a clip of its own is short or over by exitRot of a turn)
         if (exitIdx_ == cur_ && exitKind_ != 0)
             flyMiss_ = clipTo(clipPrev(cur_), real(cur_), (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver)) ? 0.0 : -exitKind_ * 2 * kPi * pd("exitRot", 0.04);
@@ -1952,12 +1952,13 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
     // more, he flies the somersault that momentum gives and the plan aims at
     // that: he lands square but short, and the landing decides (a step, a
     // fall, or a short contact into the next element). Never so short that
-    // the feet are not the first to touch down.
+    // the feet are not the first to touch down. (Leaving late, already falling
+    // back, he turns more: a late press is low and over-rotated, not short.)
     if (takeoff && pd("LyMax", 125.0) > 0) {
         const Mat3 R0 = qr.toMat(), Iw = R0 * shape.I[0] * R0.transpose();
         const Vec3 L0 = R0 * shape.L[0];
         auto Ly = [&](const Vec3& w2) { return (Iw * w2).y + L0.y; };
-        const double most = pd("LyMax", 125.0), need = turn.given ? turn.Ly : Ly(turn.w);
+        const double most = pd("LyMax", 125.0) * (over ? 1 + pd("lateTurn", 0.35) * missed : 1.0), need = turn.given ? turn.Ly : Ly(turn.w);
         if (need > most && Iw.m[1][1] > 1e-6) {
             Vec3 wc = turn.w;
             wc.y += (most - need) / Iw.m[1][1];
