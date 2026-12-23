@@ -30,6 +30,7 @@ struct Record { double value = 0; std::string skill; };
 
 struct Data {
     bool muted = false, elite = false, keyHelp = false, lessonSlow = true;
+    int level = -1;   // difficulty 0 Easy, 1 Medium, 2 Hard (-1: not saved yet; an old "elite 1" means Hard)
     int camera = 0;                  // CameraRig mode
     double zoom = 1;
     uint32_t lessonsDone = 0;        // a bit per lesson (Lesson::bit)

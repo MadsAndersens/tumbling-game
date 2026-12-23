@@ -164,6 +164,14 @@ public:
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
     static bool flyControls();
+    // Difficulty (controls thread, Mads 2026-12-23): 0 Easy, 1 Medium, 2 Hard.
+    // Hard = the timing as it was before levels (Elite). Sets the Space grade
+    // windows, the punch a miss still gets, the kick-out tolerances passed to
+    // the engine per salto (Params "level" too, for the engine's own help),
+    // and with the front end the cue and twist rounding. TUMBLE_LEVEL=0/1/2.
+    static int& level();
+    struct LevelTuning { double perfectLead, goodLead, perfectInContact, goodInContact, punchGood, punchMiss, outEarly, outLate, outShort, outOver, openClean, outAngle; };
+    static LevelTuning tuning(int level);
     static bool flyTwist();   // engine 08431f5: Shift raw, names and twists from the engine    // engine has Salto/hold (and not switched off)
     struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1, came = 0; bool falls = false, out = false, twisting = false; double twist = 0, twistTo = 0, twistMost = 0; };
     AirView air() const;

@@ -650,13 +650,14 @@ bool LiveRun::chooseNext(SkillId next) {
         // up to 0.045 s into a whip contact, 0.08 s into a salto landing)
         const double lateWin = cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045;
         const double sinceTd = cur < int(touchT_.size()) && touchT_[cur] >= 0 ? sim_.time() - touchT_[cur] : 0.0;
-        const std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= 0.4 * lateWin ? "Perfect" : sinceTd <= 0.7 * lateWin ? "Good" : "Late") : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
+        const LevelTuning lt = tuning(level());
+        const std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= lt.perfectInContact * lateWin ? "Perfect" : sinceTd <= lt.goodInContact * lateWin ? "Good" : "Late") : lead <= lt.perfectLead ? "Perfect" : lead <= lt.goodLead ? "Good" : "Early";
         if (!carried_) flash(g);
         grade = carried_ ? "Late" : g;
         // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
         // 0.2 - the real grade in both assist levels. A low q keeps the speed
         // but loses height: a long, low final skill.
-        const double pu = g == "Perfect" ? 1.0 : g == "Good" ? 0.6 : 0.2;
+        const double pu = g == "Perfect" ? 1.0 : g == "Good" ? lt.punchGood : lt.punchMiss;
         ov["punch"] = pu;
         // which way a miss goes (engine b6c38bd): early = short, late = over-rotated
         if (g == "Early") ov["punchDir"] = -1.0;
@@ -670,6 +671,10 @@ bool LiveRun::chooseNext(SkillId next) {
     // the element out of the round-off is picked during the run (no timing to
     // grade): a full punch, so the first whip builds speed like the others
     if (idx == 1 && !noPunch && !ov.count("punch")) ov["punch"] = 1.0;
+    // the difficulty, on every element: the engine scales the takeoff (how much
+    // an off-beat press costs, height for the speed, speed kept after a big
+    // skill) and the kick-out tolerances from it (engine thread, 2026-12-23)
+    ov["level"] = level();
     if (std::getenv("TUMBLE_PUNCH_LOG")) std::fprintf(stderr, "set %d %s punch %.2f dir %.0f t %.3f\n", idx, displayName(next).c_str(), ov.count("punch") ? ov["punch"] : -1.0, ov.count("punchDir") ? ov["punchDir"] : 0.0, sim_.time());
     if (!pc_.setElement(idx, next, ov)) return false;
     const bool same = !wasAuto && int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
@@ -822,6 +827,24 @@ bool LiveRun::flyTwist() {
 #endif
 }
 
+int& LiveRun::level() {
+    static int l = [] { const char* e = std::getenv("TUMBLE_LEVEL"); return e ? std::clamp(std::atoi(e), 0, 2) : 1; }();
+    return l;
+}
+
+LiveRun::LevelTuning LiveRun::tuning(int lv) {
+    // perfectLead/goodLead: s before the touchdown that still grade Perfect/Good;
+    // perfectInContact/goodInContact: share of the engine's late-pick time after
+    // the touchdown; punchGood/punchMiss: takeoff quality for Good and for
+    // Early/Late (1 = Perfect); out*: kick-out tolerances, for reference only:
+    // the engine sets them itself from Params "level" (one table, there).
+    switch (std::clamp(lv, 0, 2)) {
+        case 0: return {0.30, 0.50, 1.0, 1.0, 0.90, 0.60, 0.14, 0.16, 0.30, 0.32, 1.2, 0.35};
+        case 1: return {0.15, 0.40, 0.6, 0.85, 0.75, 0.40, 0.10, 0.12, 0.23, 0.25, 0.9, 0.27};
+        default: return {0.10, 0.35, 0.4, 0.7, 0.60, 0.20, 0.07, 0.09, 0.17, 0.19, 0.7, 0.20};
+    }
+}
+
 bool LiveRun::flyControls() {
 #ifdef TUMBLE_HAS_FLY
     static const bool on = std::getenv("TUMBLE_PICK_AT_SPACE") == nullptr;
@@ -877,6 +900,7 @@ void LiveRun::autoFillAfter(int cur) {
     // needed (TUMBLE_TIMED_WHIPS=1: the old rule, no press = a weak, late whip)
     static const bool timed = std::getenv("TUMBLE_TIMED_WHIPS") != nullptr;
     Params ov;
+    ov["level"] = level();
     if (timed) { ov["punch"] = 0.2; ov["punchDir"] = 1.0; }
     else ov["punch"] = 1.0;
     if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
