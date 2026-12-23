@@ -61,7 +61,9 @@ struct Card {
 // seed: the judges' personal rounding (the same pass and seed give the same
 // marks). used: keys of elements shown in an earlier pass of the same
 // competition: they may not be repeated.
-Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t seed = 1, const std::set<std::string>* used = nullptr);
+// training: a pass that ends without a salto is not penalised, only told so.
+// The whips run on by themselves, so while practising it is rarely a choice.
+Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t seed = 1, const std::set<std::string>* used = nullptr, bool training = false);
 
 std::string fixed(double v, int decimals);
 

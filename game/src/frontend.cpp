@@ -216,7 +216,7 @@ void Frontend::passOver(Recording r, bool counts) {
     last_ = std::move(r);
     counts_ = counts;
     const bool contest = counts && mode_ == Mode::Contest && contest_.active();
-    card_ = score::judge(last_.out, last_.tl, last_.trackEnd, last_.seed, contest ? &contest_.used() : nullptr);
+    card_ = score::judge(last_.out, last_.tl, last_.trackEnd, last_.seed, contest ? &contest_.used() : nullptr, mode_ != Mode::Contest);
     news_.clear();
     rank_ = -1;
     looked_ = -1;
@@ -552,7 +552,7 @@ void Frontend::drawResult(Hud& h) {
         for (const auto& f : e.faults) for (auto& l : h.wrap(f.text, 480 * u, 28 * u, Face::Body)) ls.push_back(l);
         if (ls.empty()) ls.push_back("Clean: only the usual small loss.");
         const float pw = 560 * u, ph = (176 + 38 * float(ls.size())) * u, px = W - pw - 60 * u, py = by - ph - 24 * u;
-        h.box(px, py, pw, ph, 12 * u, kNight.alpha(0.92f));
+        h.box(px, py, pw, ph, 12 * u, kNight.alpha(0.97f));
         h.type(px + 36 * u, py + 62 * u, e.name, 48 * u, Face::Display, kChalk);
         float ly = py + 104 * u;
         for (const auto& l : ls) { h.type(px + 36 * u, ly, l, 28 * u, Face::Body, kChalk); ly += 38 * u; }
@@ -560,8 +560,8 @@ void Frontend::drawResult(Hud& h) {
         float jx = px + 36 * u + h.type(px + 36 * u, ly, "Six judges took", 26 * u, Face::Body, kDusk) + 20 * u;
         for (double m : e.marks) jx += h.type(jx, ly, fixed(m, 1), 28 * u, Face::Narrow, kChalk) + 16 * u;
     }
-    // the pass
-    h.box(0, by, W, H - by, 0, kNight.alpha(0.90f));
+    // the pass: nearly solid, his legs are behind it
+    h.box(0, by, W, H - by, 0, kNight.alpha(0.98f));
     drawFlight(h, x, by + 10 * u, W - 2 * x, bh - 14 * u, grown);
     if (tableNext_) hints(h, {{"Enter", "Table"}, {"P", "Replay"}, {"Right", "Marks per skill"}});
     else if (lesson) hints(h, {{"Enter", !lessonOk_ ? "Try again" : lesson_ + 1 < int(lessons().size()) ? "Next lesson" : "Done"}, {"Space", "Once more"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "All lessons"}});

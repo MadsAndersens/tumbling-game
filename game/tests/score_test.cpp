@@ -58,6 +58,8 @@ int main() {
     PassOutcome w = o;
     w.elements.pop_back(); w.elements.pop_back();
     yes("must end with a salto", score::judge(w, tl, 20).P >= 2.0);
+    const score::Card wt = score::judge(w, tl, 20, 1, nullptr, true);
+    yes("in training only told so", wt.P == 0 && !wt.advice.empty());
     yes("on the track, not the mat", std::fabs(score::judge(o, tl, 40).P - 0.4) < 1e-9);
     PassOutcome late = o;
     late.elements[7].came = 1; late.elements[7].kickOut = 0.15;
