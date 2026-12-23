@@ -153,6 +153,9 @@ public:
     double time() const { return clock_ < 0 ? clock_ : sim_.time(); }
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
+    static bool flyControls();    // engine has Salto/hold (and not switched off)
+    struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; };
+    AirView air() const;
     bool passOver() const { return pc_.finished(); }   // landed or fell (a fall may still be playing out)
     bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first
     PassOutcome outcome() const;
@@ -220,6 +223,11 @@ private:
     std::vector<std::string> pressGrade_;   // per element: timing grade at the press (sent as the punch)
     void flash(const std::string& g);
     static bool holdTwist();
+    // Mads's fly controls (engine Salto + hold(Shape)): Space takes off, the
+    // shape held in the air decides the salto
+    bool flyLeft_ = false, flyDown_ = false, flyUp_ = false;
+    int flyShape_ = -1;
+    void flyShapeChanged();
     tumble::SkillId carry_ = tumble::SkillId::Landing;   // a skill pressed too late, taken at the next landing
     bool carrying_ = false, carried_ = false;
     std::string lastGrade_;
@@ -231,6 +239,9 @@ bool freePlayAvailable();
 // The element picked by the keys held at Space in free play: Up = back
 // handspring, Down = whip, otherwise the salto from chooseTakeoff.
 tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos);
+// Fly controls: Space + Up = handspring, Space + Down = whip, else a salto whose
+// shape and count are decided in the air (falls back to chooseElement)
+tumble::SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos);
 std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
 // Free play: distance from the round-off's first hand to the landing mat. An
 // 8-element round-off, 6 whips, double back takes off for the last time 22-24.4 m

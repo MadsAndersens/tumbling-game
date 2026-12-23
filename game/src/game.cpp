@@ -317,6 +317,9 @@ std::string displayName(SkillId id) {
         case SkillId::BackPike: return "Back pike";
         case SkillId::FullInLayout: return "Full-in (straight)";
         case SkillId::FullOutLayout: return "Full-out (straight)";
+#ifdef TUMBLE_HAS_FLY
+        case SkillId::Salto: return "Salto";
+#endif
         default: break;
     }
     return "?";
@@ -341,6 +344,17 @@ bool freePlayAvailable() {
 #else
     return false;
 #endif
+}
+
+SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos) {
+#ifdef TUMBLE_HAS_FLY
+    if (LiveRun::flyControls()) {
+        if (up && !left) return SkillId::BackHandspring;
+        if (down && !left) return SkillId::Whip;
+        return SkillId::Salto;
+    }
+#endif
+    return chooseElement(up, down, left, shift, saltos);
 }
 
 SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos) {
@@ -675,6 +689,11 @@ void LiveRun::apply(const KeyEvent& e) {
     const double t = sim_.time();
     // Free play: the arrows only say which skill Space picks. They go down while
     // he is still in the salto before, and must not bend him there.
+    if (free_ && flyControls() && (e.key == Key::Left || e.key == Key::Down || e.key == Key::Up)) {
+        (e.key == Key::Left ? flyLeft_ : e.key == Key::Down ? flyDown_ : flyUp_) = e.down;
+        flyShapeChanged();
+        return;
+    }
     if (free_ && (e.key == Key::Left || e.key == Key::Down)) return;
     switch (e.key) {
         case Key::Space:
@@ -761,6 +780,36 @@ double LiveRun::addRunSteps() {
     tl_.s = std::move(r.samples);
     record();   // the engine's first moment, now further down the hall
     return longer;
+}
+
+bool LiveRun::flyControls() {
+#ifdef TUMBLE_HAS_FLY
+    static const bool on = std::getenv("TUMBLE_PICK_AT_SPACE") == nullptr;
+    return on;
+#else
+    return false;
+#endif
+}
+
+void LiveRun::flyShapeChanged() {
+#ifdef TUMBLE_HAS_FLY
+    const Shape sh = flyLeft_ && flyDown_ ? Shape::Pike : flyLeft_ ? Shape::Tuck : flyUp_ ? Shape::Tight : Shape::Open;
+    if (int(sh) == flyShape_) return;
+    flyShape_ = int(sh);
+    pc_.hold(sh);
+#endif
+}
+
+LiveRun::AirView LiveRun::air() const {
+    AirView v;
+#ifdef TUMBLE_HAS_FLY
+    if (!flyControls() || !inFlight()) return v;
+    const int cur = pc_.currentSkill();
+    if (cur >= int(pass_.size()) || pass_[cur] != SkillId::Salto) return v;
+    const auto a = pc_.air();
+    v.valid = true; v.som = a.som; v.toBest = a.toBest; v.landsAs = displayName(a.landsAs);
+#endif
+    return v;
 }
 
 bool LiveRun::holdTwist() { static const bool on = std::getenv("TUMBLE_NO_HOLD_TWIST") == nullptr; return on; }   // engine 1545095: hold-to-twist on planned flights

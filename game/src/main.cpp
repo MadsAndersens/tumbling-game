@@ -250,7 +250,7 @@ struct App {
             case GLFW_KEY_SPACE:
                 if (state == State::Live && live && live->isFreePlay()) {
                     const double tEv = t + (glfwGetTime() - frameWall) * timeScale;
-                    const SkillId next = chooseElement(held(GLFW_KEY_UP), held(GLFW_KEY_DOWN), held(GLFW_KEY_LEFT),
+                    const SkillId next = chooseFly(held(GLFW_KEY_UP), held(GLFW_KEY_DOWN), held(GLFW_KEY_LEFT),
                                                        held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT), saltosHeld());
                     pending.push_back({Key::Space, true, tEv, int(next)});
                     break;
@@ -485,6 +485,24 @@ struct App {
             if (shown.twistHeld) hud.text(cx, cy, txt, cs, 1.0f, 0.85f, 0.3f);
             else hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
         }
+        // fly controls: somersaults so far, what letting go now lands, and the
+        // moment to kick out
+        if (state == State::Live && live) {
+            const auto a = live->air();
+            if (a.valid) {
+                const float cs = 2.0f * s;
+                std::string txt = "SALTO " + turnsText(a.som, 0.2) + "  -> " + a.landsAs;
+                const float cw = hud.textWidth(txt, cs), cx = W - cw - 24 * s, cy = 70 * s;
+                hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
+                hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
+                if (a.toBest > -0.04 && a.toBest < 0.10) {
+                    const std::string go = "KICK OUT";
+                    const float gw = hud.textWidth(go, s * 1.8f);
+                    hud.panel((W - gw) / 2 - 8 * s, 90 * s, gw + 16 * s, 28 * s, 0.05f, 0.25f, 0.08f, 0.7f);
+                    hud.text((W - gw) / 2, 96 * s, go, s * 1.8f, 0.5f, 1.0f, 0.5f);
+                }
+            }
+        }
         // videos and replays: the grade flashed at each press
         if ((state == State::DemoPlay || state == State::Replay) && !lastTimeline.flashes.empty()) {
             const std::string* g = nullptr;
@@ -617,7 +635,7 @@ std::vector<KeyEvent> parseScript(const std::string& s) {
         if (ks.rfind("space", 0) == 0 && ks.size() > 5) {
             // free play: "space+ctrl+left" = Space with those keys held
             auto has = [&](const char* m) { return ks.find(m) != std::string::npos; };
-            ev.push_back({Key::Space, d != 0, t, int(chooseElement(has("+up"), has("+down"), has("+left"), has("+shift"), has("+3") ? 3 : (has("+2") || has("+ctrl")) ? 2 : 1))});
+            ev.push_back({Key::Space, d != 0, t, int(chooseFly(has("+up"), has("+down"), has("+left"), has("+shift"), has("+3") ? 3 : (has("+2") || has("+ctrl")) ? 2 : 1))});
         } else if (ks == "space") ev.push_back({Key::Space, d != 0, t, int(chooseElement(false, false, false, false, false))});
         else if (km.count(ks)) ev.push_back({km.at(ks), d != 0, t});
     }
@@ -689,7 +707,11 @@ int capture(App& app) {
                     {"triple", SkillId::TripleBackTuck}, {"miller", SkillId::Miller},
                     {"pike", SkillId::BackPike}, {"half", SkillId::HalfTwist}, {"onehalf", SkillId::OneHalfTwist},
                     {"fullin", SkillId::FullInTuck}, {"fullout", SkillId::FullOutTuck},
-                    {"fil", SkillId::FullInLayout}, {"fol", SkillId::FullOutLayout}};
+                    {"fil", SkillId::FullInLayout}, {"fol", SkillId::FullOutLayout},
+#ifdef TUMBLE_HAS_FLY
+                    {"salto", SkillId::Salto},
+#endif
+                    };
                 std::vector<SkillId> seq;
                 std::istringstream ss(app.opt.seq);
                 for (std::string w; std::getline(ss, w, ',');) {
