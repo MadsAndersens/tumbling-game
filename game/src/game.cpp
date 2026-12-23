@@ -357,6 +357,14 @@ bool freePlayAvailable() {
 SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos) {
 #ifdef TUMBLE_HAS_FLY
     if (LiveRun::flyControls()) {
+        // TUMBLE_HANDSPRING_DOWN=1 (controls thread's proposal, off by
+        // default): Space + Down = handspring and Space + Up = a salto, so Up
+        // held before the takeoff (as players hold Left for a tuck) starts the
+        // tight straight instead of turning the takeoff into a handspring.
+        // Down = the hands go down to the track. Whips need no key: they run
+        // by themselves.
+        static const bool hsDown = std::getenv("TUMBLE_HANDSPRING_DOWN") != nullptr;
+        if (hsDown) return down && !left ? SkillId::BackHandspring : SkillId::Salto;
         if (up && !left) return SkillId::BackHandspring;
         if (down && !left) return SkillId::Whip;
         return SkillId::Salto;

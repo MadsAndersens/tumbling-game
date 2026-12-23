@@ -174,6 +174,7 @@ struct App {
     double timeScale = 1.0;
     double resultAt = -1;
     bool showHelp = true;
+    bool showKeys = std::getenv("TUMBLE_SHOW_KEYS") != nullptr;   // K: the keys held, lit (learning, and to check that the keyboard sends every combination)
     std::vector<KeyEvent> pending;   // live key events, in sim time
     double frameWall = 0;            // wall time at the start of the current frame
     Sample idle = standingSample(0);
@@ -322,6 +323,7 @@ struct App {
                 say(timeScale < 1.0 ? "Slow motion 0.4x" : "Real time");
                 break;
             case GLFW_KEY_H: showHelp = !showHelp; break;
+            case GLFW_KEY_K: showKeys = !showKeys; say(showKeys ? "Keys shown" : "Keys hidden"); break;
             case GLFW_KEY_A:
                 opt.elite = !opt.elite;
                 say(opt.elite ? "Assist: Elite (a released twist is not rounded)" : "Assist: Coach (a released twist is rounded to whole turns)");
@@ -408,9 +410,11 @@ struct App {
     // what the salto keys give in this build (big skills switch on as the engine gets them)
     static const std::string& saltoHelp() {
         static const std::string h = [] {
+            const bool hsDown = std::getenv("TUMBLE_HANDSPRING_DOWN") != nullptr;
             std::string t = LiveRun::flyControls()
-                ? "Space = take off into a salto (Space+Up = handspring).  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike; let go = kick out.  Whips run by themselves"
-                : "Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller";
+                ? std::string(hsDown ? "Space = take off into a salto (Space+Down = handspring)." : "Space = take off into a salto (Space+Up = handspring).") +
+                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike; let go = kick out.  Whips run by themselves"
+                : std::string("Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller");
             return t;
         }();
         return h;
@@ -594,9 +598,33 @@ struct App {
                 else hud.text(cx, cy, top, cs, 0.9f, 0.95f, 1.0f);
                 if (falls) hud.text(cx, cy + 20 * s, bot, cs2, 1.0f, 0.45f, 0.4f);
                 else hud.text(cx, cy + 20 * s, bot, cs2, 0.75f, 0.85f, 0.95f);
-                // a reaction takes ~0.2 s, so the cue comes early: yellow with a
-                // shrinking bar while it counts down, green in the clean window
-                if (a.som > 0.6 && a.toBest > -0.07 && a.toBest < 0.30) {   // not in the first half turn: a single's best release is right after takeoff
+                // Kick-out cue, built to be anticipated (like a rhythm game's
+                // approach marker), not reacted to: a bar shrinks from both
+                // sides and closes exactly at the best moment. Green = the
+                // clean window (engine: 0.07 s early to 0.09 s late), with the
+                // middle tick on the best moment. Measured by scripted play
+                // (controls thread, 2026-12-23): the old cue emptied its bar
+                // 0.09 s early and turned green then, so aiming at the empty
+                // bar came down short and reacting to green (~0.2 s) came over;
+                // both landed clean only a fifth to a third of the time, against
+                // about three quarters when aiming at the real moment.
+                // TUMBLE_OLD_KICK_CUE=1 = the old cue.
+                static const bool oldCue = std::getenv("TUMBLE_OLD_KICK_CUE") != nullptr;
+                if (!oldCue && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
+                    const std::string go = "KICK OUT";
+                    const bool now = a.toBest < 0.07;   // inside the clean window
+                    const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f, bw = std::max(gw, 160 * s), bx = (W - bw) / 2;
+                    hud.panel((W - gw) / 2 - 8 * s, gy - 6 * s, gw + 16 * s, 28 * s, now ? 0.05f : 0.25f, now ? 0.25f : 0.2f, 0.05f, 0.7f);
+                    hud.text((W - gw) / 2, gy, go, s * 1.8f, now ? 0.5f : 1.0f, 1.0f, now ? 0.5f : 0.4f);
+                    const float by = gy + 26 * s, bh = 5 * s;
+                    hud.panel(bx, by, bw, bh, 0.1f, 0.1f, 0.12f, 0.6f);                 // track
+                    hud.panel(W / 2 - 1.5f * s, by - 3 * s, 3 * s, bh + 6 * s, 1, 1, 1, 0.95f);   // the moment
+                    const float half = 0.5f * bw * float(std::clamp(a.toBest / 0.45, 0.0, 1.0));
+                    if (half > 0.5f) {   // closing in from both sides
+                        hud.panel(W / 2 - half - 4 * s, by, 4 * s, bh, 1.0f, 0.9f, 0.4f, 0.95f);
+                        hud.panel(W / 2 + half, by, 4 * s, bh, 1.0f, 0.9f, 0.4f, 0.95f);
+                    }
+                } else if (oldCue && a.som > 0.6 && a.toBest > -0.07 && a.toBest < 0.30) {
                     const std::string go = "KICK OUT";
                     const bool now = a.toBest < 0.09;
                     const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f;
@@ -702,13 +730,31 @@ struct App {
                          last && !lastOutcome.crashed ? 0.6f : (last ? 0.4f : (note ? 0.35f : 1.f)));
             }
         }
+        // K: the keys held right now, lit, in the layout of the hands (left
+        // hand: Shift and Space; right hand: the arrows). Shows what the
+        // keyboard actually reports, so a combination it drops shows at once.
+        if (showKeys) {
+            const float ks = 1.3f * s, kh = 22 * s, gap = 6 * s, y0 = (showHelp ? H - 4 * 11 * s - 18 : float(H)) - 2 * kh - 3 * gap;
+            auto cap = [&](float x, float y, float w, const char* label, bool on) {
+                hud.panel(x, y, w, kh, on ? 0.95f : 0.08f, on ? 0.8f : 0.09f, on ? 0.25f : 0.11f, on ? 0.95f : 0.6f);
+                hud.text(x + (w - hud.textWidth(label, ks)) / 2, y + 4 * s, label, ks, on ? 0.05f : 0.8f, on ? 0.05f : 0.85f, on ? 0.05f : 0.9f);
+            };
+            const float u = 46 * s, x0 = W - (7.8f * u + 6 * gap) - 24 * s;   // bottom right, clear of the cues and the speed meter
+            cap(x0, y0 + kh + gap, 1.6f * u, "Shift", held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT));
+            cap(x0 + 1.6f * u + gap, y0 + kh + gap, 3.2f * u, "Space", held(GLFW_KEY_SPACE));
+            const float ax = x0 + 4.8f * u + 4 * gap;
+            cap(ax + u + gap, y0, u, "Up", held(GLFW_KEY_UP));
+            cap(ax, y0 + kh + gap, u, "Left", held(GLFW_KEY_LEFT));
+            cap(ax + u + gap, y0 + kh + gap, u, "Down", held(GLFW_KEY_DOWN));
+            cap(ax + 2 * (u + gap), y0 + kh + gap, u, "Right", held(GLFW_KEY_RIGHT));
+        }
         if (showHelp) {
             const char* help[] = {
                 freePlayAvailable() ? "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land"
                                     : "Space starts the pass: run-up, round-off, back handspring, salto.",
                 saltoHelp().c_str(),
                 "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  A: assist Coach/Elite",
-                "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   H: hide help   F12: screenshot"};
+                "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   K: show keys   H: hide help   F12: screenshot"};
             float y = H - 4 * 11 * s - 12;
             float wmax = 0;
             for (auto* h : help) wmax = std::max(wmax, hud.textWidth(h, s * 0.9f));
