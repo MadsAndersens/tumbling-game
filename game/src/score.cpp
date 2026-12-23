@@ -82,7 +82,7 @@ double saltoDifficulty(int som, int half, Shape shape) {
     return v;
 }
 
-Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t seed, const std::set<std::string>* used) {
+Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t seed, const std::set<std::string>* used, bool training) {
     Card c;
     Rng rng{seed * 2654435761u | 1u};
     std::array<double, kJudges> strict{};
@@ -189,7 +189,7 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
 
     // ---- penalties
     if (!o.crashed && !c.elements.empty()) {
-        if (o.elements.back().kind != 3) c.penalties.push_back({2.0, "The pass must end with a salto"});
+        if (o.elements.back().kind != 3 && !training) c.penalties.push_back({2.0, "The pass must end with a salto"});
         if (!c.onMat) c.penalties.push_back({0.4, "The last salto has to land on the mat"});
     }
     for (const auto& p : c.penalties) c.P += p.value;
@@ -210,6 +210,8 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
         }
     if (done < kElements && !o.crashed) offer(2.0 * (kElements - done), std::to_string(done) + " elements. Eight give the full execution mark.");
     for (const auto& p : c.penalties) offer(p.value, p.text);
+    if (training && !o.crashed && !o.elements.empty() && o.elements.back().kind != 3)
+        offer(2.0, "Press Space on the last whip and end with a salto. In a competition this costs 2.0.");
     if (c.landing.value >= 0.3) offer(2 * c.landing.value, c.landing.text);
     if (o.crashed && !o.elements.empty()) {
         const ElementResult& e = o.elements.back();

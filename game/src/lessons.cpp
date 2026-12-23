@@ -12,7 +12,7 @@ const std::vector<Lesson>& lessons() {
          {"Let him do two whips.", "Press Space as his feet come down: the next takeoff is a salto.", "Hold nothing. He stretches out and lands."},
          {"Space"}, 3, "", 1, 0, false, false},
         {"Double back", "Land a double back tuck.",
-         {"Take off with Space after three whips.", "Hold Left as he leaves the track: he tucks and spins faster.", "Let go when KICK OUT turns green. That opens him for the landing."},
+         {"Take off with Space after three whips.", "Hold Left as he leaves the track: he tucks and spins faster.", "Let go as the KICK OUT bar closes on the middle line. That opens him for the landing."},
          {"Space", "Left"}, 4, "Left", 2, 0, false, false},
         {"Double straight", "Land a double layout.",
          {"It needs more speed, so wait for four whips.", "Take off with Space and hold Up: straight and tight.", "Let go on KICK OUT."},
@@ -21,7 +21,7 @@ const std::vector<Lesson>& lessons() {
          {"Take off with Space after three whips.", "Hold Shift: he wraps his arms in and twists.", "Let go after half a turn. He finishes the turn he is in. A half twist ends the pass."},
          {"Space", "Shift"}, 4, "", 1, 1, false, false},
         {"Twist in a double", "Land a double with at least one whole twist.",
-         {"Take off with Space after four whips and hold Up.", "Add Shift while you hold Up: the twist comes on top of the double.", "Let go of Shift first, then Up on KICK OUT."},
+         {"Take off with Space after four whips and hold Up.", "Add Shift while you hold Up: the twist comes on top of the double.", "Let go of Shift first, then Up as the KICK OUT bar closes."},
          {"Space", "Up", "Shift"}, 5, "Up", 2, 1, false, false},
         {"Out of a double, into the next", "Go on after a clean double and land another salto.",
          {"Do a double back after two whips.", "Let go in time and he keeps his speed. The whips go on.", "Take off again with Space before the mat."},
@@ -121,7 +121,7 @@ bool lessonPassed(const Lesson& l, const PassOutcome& o, bool onMat, std::string
     if (!near) { why = "No salto yet. Press Space just before his feet come down."; return false; }
     if (first < 0) {
         const std::string key = l.hold;
-        if (o.crashed && std::fabs(near->kickOut) > 0.02) why = near->kickOut > 0 ? "You let go too late. Watch for the green KICK OUT." : "You let go too early. Hold on until KICK OUT turns green.";
+        if (o.crashed && std::fabs(near->kickOut) > 0.02) why = near->kickOut > 0 ? "You let go too late. Let go as the KICK OUT bar closes, not after." : "You let go too early. Hold on until the KICK OUT bar closes.";
         else if (o.crashed) why = "He fell. Try again, and follow the cue at the top.";
         else if (wrongTwist && !wrongCount) why = "The twist was not a whole turn. Hold Shift a little longer.";
         else if (wrongCount && l.somersaults > 1) why = "That was " + std::string(near->somersault < 1.5 ? "a single. Press " + key + " right after the takeoff and hold it longer." : "one salto too many. Let go of " + key + " earlier.");
