@@ -24,6 +24,13 @@ and the engine table of the fall do, in a fresh clone: 30 clips byte for byte; `
 the same numbers, but the builders now write one more meta entry and a `0.0` where the published text has
 `-0.0`. The run takes about a minute.
 
+After a change to a builder, the lines of the clips it touches read `DIFFERENT` with the largest difference of
+any number. Look at those clips (`tools/clipsheet.py`, `tools/snapcheck.py`, the video checks below), copy them
+from `out/` to `clips/` under their published names, and run `rebuild.py` once more: `parts.json` and
+`twist_poses.json` are cut out of the published clips, so they only follow on that second run. The engine holds
+its own copies (`code/clips/*.clip`, made with `code/tools/clip2tab.py --samples 97` and embedded by
+`code/tools/clips2inc.py`), so tell the engine's owner which clips changed.
+
 `paths.py` finds everything relative to this folder (`../clips`, `../figure/out/skeleton.json`, `../poser/web`).
 A scratch copy without those neighbours falls back to the project's shared folder. Single places can be moved
 with `TUMBLE_CLIPS`, `TUMBLE_SKELETON`, `TUMBLE_POSER_WEB`, `TUMBLE_ANIM_DATA`, `TUMBLE_ANIM_OUT`.
@@ -127,6 +134,7 @@ The rule for every clip: draw it on the game figure and look at it next to the r
 | `tools/videocheck.py` | a clip, and the engine's frame dump of it, against the video's 2D track in numbers: lean of trunk and legs, hip and knee bend at every video frame |
 | `tools/clipoverlay.py` | the clip's stick figure drawn over the real frames, fitted on the trunk: shows how far legs, arms and head are from the athlete's |
 | `tools/realvsgame.py` | real frames over the game's own pictures (`tumbling_game --shots`) at the same instants after takeoff |
+| `tools/realvsgame_all.py GAME_ROOT OUT_DIR --tag COMMIT` | the same for all nine skills in one go: plays each in a built copy of the game, reads takeoff and flight from what the game prints, and writes nine sheets and one film (real video left, game right, real speed and four times slower). About eight minutes on four cores; run it after every engine or clip change |
 
 Frame numbers: frame n of a video is the picture file `f_(n+1).png` (ffmpeg counts from 1, the tracks from 0). A
 comparison that reads `f_n.png` shows the athlete one frame early, about 15 degrees of somersault, and makes a
@@ -162,3 +170,7 @@ shared folder under `anim/big/`). If one of them changes, rerun `dbt.py --ends` 
 * Mid-flight the athlete in the twist videos turns 400 degrees per second. With the model's body the clips
   reach 325 to 345: the model's inertia changes less between arms up and arms in than his does.
 * Rights to motion taken from broadcast and instructional footage have not been checked.
+* An arm that is out to the side is kept in front of the body's plane (`pose3d.shoulder_angles`), because the
+  engine's shoulder angles are not defined straight out to the side. Near the horizontal a clip's arm can
+  therefore be up to 15 degrees in front of where the athlete's is. The hold fades out toward the vertical. Until
+  2026-12-23 it was switched off at once, which made the full twist's right arm jump 16 degrees in one frame.

@@ -61,14 +61,21 @@ def shoulder_angles(d, side):
     along -z at (0, 0); flexion lifts it forward, abduction outward: d = (sin f cos A, +-sin A, -cos f cos A).
     Straight out to the side the flexion is not defined, and behind that it would jump. So an arm that is near the
     horizontal is kept a little in front of the body's plane and at most 75 deg out: a raise through the side then
-    runs through flexion 0 -> 90 -> 180 without a jump (and looks like a raise in the shoulder blade's own plane)."""
+    runs through flexion 0 -> 90 -> 180 without a jump (and looks like a raise in the shoulder blade's own plane).
+    The hold is whole at the horizontal and fades out toward 37 deg from the vertical (|z| = 0.8), where an arm
+    behind the body's plane has an ordinary flexion again. It has to fade: switched off at once, an arm that comes
+    down through the side behind the plane jumps by its whole distance from the plane in one frame (the full twist's
+    right arm did, 16 deg, until 2026-12-23)."""
     d = unit(np.array(d, float))
-    lim = 0.26 * np.clip(1 - abs(d[2]) / 0.8, 0, 1) ** 0.5
-    x = 0.5 * (d[0] + lim + np.sqrt((d[0] - lim) ** 2 + 0.05 ** 2)) if lim > 0 else d[0]
+    x = d[0]
+    u = 1 - abs(d[2]) / 0.8
+    if u > 0:
+        lim = 0.26 * u ** 0.5
+        held = 0.5 * (d[0] + lim + np.sqrt((d[0] - lim) ** 2 + 0.05 ** 2))      # soft maximum of d[0] and lim
+        x = d[0] + u * u * (3 - 2 * u) * (held - d[0])
     out = d[1] if side == 'l' else -d[1]
     A = np.arcsin(np.clip(out, -1, 1))
     A = min(A, 75 * D2R)
-    h = np.cos(A)                                   # length of the part in the sagittal plane
     f = np.arctan2(x, -d[2])
     if f < -np.pi / 2:          # arm up and slightly behind: keep it on the 180 deg branch
         f += 2 * np.pi
