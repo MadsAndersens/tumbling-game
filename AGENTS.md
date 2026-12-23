@@ -28,8 +28,8 @@ cmake --build build-code -j
 ctest --test-dir build-code --output-on-failure          # physics, freeplay, play, fly
 
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j --target tumbling_game score_test
-ctest --test-dir build --output-on-failure               # score
+cmake --build build -j --target tumbling_game score_test style_test
+ctest --test-dir build --output-on-failure               # score, style
 ```
 
 Run one test with `ctest --test-dir build-code -R fly --output-on-failure`.
@@ -52,6 +52,7 @@ that a movement looks right.
 | `code/src/round_off_motion.inc`, `game/src/run_up_motion.inc`, `game/src/run_stride_motion.inc` | `code/tools/clip2inc.py`, from a clip in JSON |
 | `code/src/tuned_params.inc` | `code/tools/apply_tuned.py` |
 | `figure/out/gymnast.glb` and `figure/out/shoulder_correction.bin` | `figure/tools/make_all.sh`. The two belong together: always commit both |
+| `figure/out/looks/*` | `figure/tools/make_looks.sh` |
 | `game/assets/hall/*.jpg` | the `make_*_textures.py` scripts in `game/tools/` |
 
 A changed `.clip` file has no effect until `clips2inc.py` has run and the engine is rebuilt.

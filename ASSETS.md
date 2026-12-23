@@ -5,7 +5,7 @@ its own scripts. The parts below come from elsewhere.
 
 | What | Where | Origin | Terms |
 |---|---|---|---|
-| Gymnast body and textures | `figure/assets/rocketbox/`, `figure/out/` | Microsoft Rocketbox avatars, refitted and re-dressed | MIT, [license](figure/assets/rocketbox/LICENSE.md) |
+| Gymnast bodies, heads, hair and textures | `figure/assets/rocketbox/`, `figure/out/` | Microsoft Rocketbox avatars, refitted and re-dressed; [which ones](figure/assets/rocketbox/README.md) | MIT, [license](figure/assets/rocketbox/LICENSE.md) |
 | Coaches, judges, spectators | `figure/out/props/` | Microsoft Rocketbox avatars | MIT, same file |
 | Older body mesh | `figure/assets/makehuman/` | MakeHuman | CC0, [details](figure/assets/makehuman/README.md) |
 | Barlow fonts | `game/fonts/` | The Barlow Project Authors | SIL Open Font License 1.1, [license](game/fonts/OFL.txt) |
