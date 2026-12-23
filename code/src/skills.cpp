@@ -67,6 +67,8 @@ const char* skillName(SkillId id) {
         case SkillId::FullFullTuck: return "full_full_tuck";
         case SkillId::TripleBackTuck: return "triple_back_tuck";
         case SkillId::Miller: return "miller";
+        case SkillId::HalfTwist: return "half_twist";
+        case SkillId::OneHalfTwist: return "one_half_twist";
         case SkillId::ExitShort: return "exit_short";
         case SkillId::ExitOver: return "exit_over";
     }
@@ -83,18 +85,21 @@ SkillId skillFromName(const std::string& n) {
 }
 
 std::vector<SkillId> bigSkills() {
-    return {SkillId::DoubleLayout, SkillId::FullFullLayout, SkillId::FullFullTuck, SkillId::TripleBackTuck, SkillId::Miller};
+    return {SkillId::DoubleLayout, SkillId::FullFullLayout, SkillId::FullFullTuck, SkillId::TripleBackTuck, SkillId::Miller,
+            SkillId::HalfTwist, SkillId::OneHalfTwist};
 }
 SkillId baseSkill(SkillId id) {
     switch (id) {
         case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck:
         case SkillId::TripleBackTuck: case SkillId::Miller: return SkillId::DoubleBackTuck;
+        case SkillId::HalfTwist: case SkillId::OneHalfTwist: return SkillId::FullTwist;
         default: return id;
     }
 }
 double skillSomersaults(SkillId id) {
     switch (id) {
-        case SkillId::BackTuck: case SkillId::BackLayout: case SkillId::FullTwist: case SkillId::DoubleFull: return 1;
+        case SkillId::BackTuck: case SkillId::BackLayout: case SkillId::FullTwist: case SkillId::DoubleFull:
+        case SkillId::HalfTwist: case SkillId::OneHalfTwist: return 1;
         case SkillId::DoubleBackTuck: case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck: case SkillId::Miller: return 2;
         case SkillId::TripleBackTuck: return 3;
         default: return 0;
@@ -102,7 +107,9 @@ double skillSomersaults(SkillId id) {
 }
 double skillTwists(SkillId id) {
     switch (id) {
+        case SkillId::HalfTwist: return 0.5;
         case SkillId::FullTwist: return 1;
+        case SkillId::OneHalfTwist: return 1.5;
         case SkillId::DoubleFull: case SkillId::FullFullLayout: case SkillId::FullFullTuck: return 2;
         case SkillId::Miller: return 3;
         default: return 0;
@@ -1186,6 +1193,8 @@ bool PassController::landTarget(LandTarget& g) const {
         const Pose q1 = ph.at(h / ph.duration);
         for (int j = 1; j < kNumSeg; ++j) g.rate[j] = (q1[j] - g.pose[j]) / h;
         g.q = ph.rootQ.front();
+        // a half or 1 1/2 twist lands facing forward: the next pose turned half about his long axis
+        if (std::fmod(skillTwists(real(cur_)) + 1e-9, 1.0) > 0.25) g.q = g.q * Quat::fromAxisAngle({0, 0, 1}, kPi);
         g.comZ = sampleCom(sim_->body(), ph, 0).z;
         return true;
     }
