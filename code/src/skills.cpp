@@ -1136,10 +1136,12 @@ void PassController::kinFinish() {
     // takeoff comes down short (a higher, wobblier whip follows) or, pressed
     // late, over-rotated (forced into a back handspring that costs speed).
     // punchDir: -1 early, +1 late (game); without it a miss is short.
-    if (real(cur_) != pass_[cur_] && cur_ + 1 < (int)variant_.size() && variant_[cur_ + 1] == SkillId::Whip &&
+    // (doubles and triples; one without exit clips of its own flies its usual
+    // clip, turned short or over by exitRot, into the same next element)
+    if (skillSomersaults(real(cur_)) >= 2 && cur_ + 1 < (int)variant_.size() && variant_[cur_ + 1] == SkillId::Whip &&
         params_[cur_].count("punch") && p("punch") < pd("exitMissQ", 0.5)) {
         const int kind = pd("punchDir", -1.0) > 0 ? 1 : -1;
-        if (clipTo(clipPrev(cur_), real(cur_), (int)(kind < 0 ? SkillId::ExitShort : SkillId::ExitOver))) {
+        {
             exitIdx_ = cur_; exitKind_ = kind;
             if (kind > 0) {   // the next element becomes a handspring
                 pass_[cur_ + 1] = variant_[cur_ + 1] = SkillId::BackHandspring;
@@ -1435,6 +1437,9 @@ void PassController::planFlight(bool takeoff) {
         // bad timing: the rotation misses (under-rotated), up to gradeRot of it
         const double q = params_[cur_].count("punch") > 0 ? std::clamp(p("punch"), 0.0, 1.0) : 1.0;
         flyShort_ = dTheta * pd("gradeRot", 0.03) * (1.0 - q);
+        // a missed exit with no clip of its own: short or over by exitRot of a turn
+        if (exitIdx_ == cur_ && exitKind_ != 0 && !clipTo(clipPrev(cur_), real(cur_), (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver)))
+            flyShort_ = -exitKind_ * 2 * kPi * pd("exitRot", 0.04);
         flyTwist_ = std::fabs(wantTw) > 0.5 * kPi;
     }
     // Somersault to make: the clip's, onto the next pose's angle, less what
