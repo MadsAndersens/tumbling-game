@@ -124,6 +124,19 @@ The rule for every clip: draw it on the game figure and look at it next to the r
 | `tools/twist_hold_test.cpp` | engine harness for Shift held in the air: twist at touchdown and stick or fall per press and release time; plays any pass with each skill picked early or late, as a player does (`PASS`, `PICK_LEAD`); can dump the frames the engine played. Needs the engine with clip playback and hold-to-twist (the round-off branch, PR 1, or later); build it against `code/` and run it from there |
 | `tools/snapcheck.py` | how fast each joint swings in a clip or in such a frame dump, against the fastest swing in the published clips |
 | `tools/snapsweep.py` | plays every pair of skills in the engine with the second one picked early, at the last moment and just after landing, and lists the hand-overs where a joint is moved faster than the clips ever move it |
+| `tools/videocheck.py` | a clip, and the engine's frame dump of it, against the video's 2D track in numbers: lean of trunk and legs, hip and knee bend at every video frame |
+| `tools/clipoverlay.py` | the clip's stick figure drawn over the real frames, fitted on the trunk: shows how far legs, arms and head are from the athlete's |
+| `tools/realvsgame.py` | real frames over the game's own pictures (`tumbling_game --shots`) at the same instants after takeoff |
+
+Frame numbers: frame n of a video is the picture file `f_(n+1).png` (ffmpeg counts from 1, the tracks from 0). A
+comparison that reads `f_n.png` shows the athlete one frame early, about 15 degrees of somersault, and makes a
+good clip look wrong.
+
+What differs from the videos on purpose: the game's tuck and pike are punched out of a whip (Mads's are standing
+saltos); the full and the double twist come down leaning forward like the layout, up to 28 degrees less turned
+than filmed, because that is what stops on a firm floor (the versions as filmed are in `clips/reference`); after
+the touchdown the game squats as the athlete of the tuck video does on the sprung track, while the layouts in the
+videos land on a soft mat and stand tall at once.
 
 The renderers draw the figure with the pose tool's web folder (`poser/web`, or `TUMBLE_POSER_WEB`) in headless
 Chromium through Playwright, and need Node, OpenCV for Python and ffmpeg.
