@@ -365,6 +365,7 @@ private:
     // he flies as any layout does)
     struct Fly {
         bool on = false, out = false;    // a key was held in it; and he is (again) in no shape: open, or straight with the arms in while Shift is held
+        bool last = false;               // he left the floor as for the last one
         Shape shape = Shape::Open;       // the shape he is in, or was in last
         double t0 = 0, s0 = 0;           // since when it goes as planned here, and from where in the shape's clip
         double opened = 0;               // since when he is out of the shape
@@ -416,7 +417,7 @@ private:
         bool half = false;               // just tapped before the mat: a half twist will do
         double t0 = 0, from = 0, r0 = 0; // since when it goes as planned here, from which angle (rad since the takeoff), how fast then
         double in = 0.15, run = 0, out = 0.15, rate = 0, to = 0;   // speeds up to `rate`, keeps it, lets it run out at `to`
-        double since = 0;                // when the arms started to come in for it
+        double since = 0, inBy = 0;      // when the arms started to come in for it, and how far in they were then (0 to 1)
         double with = 0, last = -1;      // the turns (rad) he was going to do as long as Shift and a shape were held together, and when the first of the two was let go ...
         bool all = false;                // ... the other one just after it: that is one kick-out, he does them all
         double end() const { return t0 + in + run + out; }
