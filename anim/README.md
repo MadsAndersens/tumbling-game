@@ -1,0 +1,149 @@
+# Skill clips from video
+
+One animation clip per tumbling skill, traced from video of real athletes, in the format that the engine, the
+game and the pose tool share. This folder holds the code that builds the clips, the measured tracks and 3D
+results the clips are built from, and the tools the clips are checked with. The clips are in `../clips/`.
+
+    anim/                 builders (*.py), rebuild.py, paths.py
+    anim/data/            what the builders read: 2D tracks, 3D results and camera motion per video (see below)
+    anim/tools/           checks: still sheets, films, hand-overs between clips, landings, engine tables
+    anim/render/          a clip on the game figure next to the real frames (own README)
+    anim/twist/           measurements of the twisting saltos
+    anim/scripts/         how the tracks and 3D results in data/ were made
+    anim/out/             builder output (not committed)
+    clips/                the published clips
+
+## Rebuild and check
+
+    pip install numpy scipy matplotlib pillow
+    python3 anim/rebuild.py
+
+runs every builder in the order they need each other, writes the clips to `anim/out/` and compares each with the
+published clip in `clips/`. Every line should read `same file` or `same numbers`. As of 2026-12-23 all 32 clips
+and the engine table of the fall do, in a fresh clone: 30 clips byte for byte; `whip` and `double_back_tuck` hold
+the same numbers, but the builders now write one more meta entry and a `0.0` where the published text has
+`-0.0`. The run takes about a minute.
+
+`paths.py` finds everything relative to this folder (`../clips`, `../figure/out/skeleton.json`, `../poser/web`).
+A scratch copy without those neighbours falls back to the project's shared folder. Single places can be moved
+with `TUMBLE_CLIPS`, `TUMBLE_SKELETON`, `TUMBLE_POSER_WEB`, `TUMBLE_ANIM_DATA`, `TUMBLE_ANIM_OUT`.
+
+Building blocks that other clips are made from (`double_back_tuck`, `whip`, `whip_to_salto`, `round_off` and the
+big skills' exits) are read from `clips/`, not from `out/`. After changing one of them, look at it, copy it to
+`clips/`, then rebuild what depends on it.
+
+## Builders
+
+| Command | Writes to `out/` | Published as | From |
+|---|---|---|---|
+| `whip.py` | `whip_v3.json`, `whip_fits.json` | `whip` | three whips in a row, 2026 Worlds broadcast, 205.9 to 208.3 s |
+| `dbt.py` | `dbt_v3.json` | `double_back_tuck` | the double back tuck of the same pass, 223.6 to 225.5 s |
+| `variants.py` | `whip_from_round_off.json`, `whip_to_salto.json` | same names | the whip, started from the round-off's last pose / ended in the salto takeoff |
+| `build_all.py` | `<clip>_v1.json` | `back_layout`, `half_twist`, `full_twist`, `one_half_twist`, `double_full` | Mads's side videos: round-off, handspring, straight salto with 0, 1/2, 1/1, 1 1/2 and 2/1 twist |
+| `build_all.py --ends` | `<clip>_to_link.json`, `<clip>_to_whip.json` | same names | exits of layout, full twist and double full into the next salto or a whip |
+| `build_all.py --as-filmed` | `<clip>_as_filmed.json` | `reference/` | the four twists with the landing as filmed (soft mat, nearly upright) |
+| `tuck.py`, `tuck.py --ends` | `back_tuck_v1.json`, `back_pike_v1.json`, exits | `back_tuck`, `back_pike` + `_to_link`, `_to_whip` | Mads's video of standing back saltos (tucked, piked) |
+| `dbt.py --ends` | `double_back_tuck_to_link`, `_to_whip`, `_short`, `_over` | same names | the double back tuck going on mid-pass; the last three join the big skills' exits |
+| `parts.py --out out/` | `parts.json`, `twist_poses.json` | same names | cut out of the published clips, nothing drawn by hand |
+| `fall.py` | `fall_over.json`, `exit_over__landing.clip` | same names | over-rotated last landing. Made by hand from keyed curves: there is no video example |
+
+Shared modules: `tumble_body.py` (Python copy of the engine's body model and forward kinematics), `clip.py`
+(frames from feature curves, planted feet, free-fall flight, export, self-checks), `skill.py`, `fit.py`, `sag.py`
+and `pose3d.py` (features from the tracker and the 3D model, robust smooth curves), `salto.py` (the single
+saltos), `surface.py` (the figure's skin as point clouds per segment, for "is anything under the floor"),
+`ratecheck.py` (angular momentum and rotation rate per 0.05 s of flight against the measurement).
+
+How the saltos are built, in short: one robust smooth curve per joint over time from takeoff; the contact is the
+double back tuck's takeoff blended into the measured one, with the feet planted and rolling onto the toes; the
+flight is a free-falling centre of mass with constant angular momentum, so the side lean in a twist follows by
+itself; the bend of hips and spine stays in the plane of the somersault while the body twists inside it.
+
+## Inputs in `data/`
+
+Measured once from the videos, which are not in the repository. All frame numbers are frames of the 25 fps
+source (the Worlds broadcast has uneven frame steps: `scripts/world.py` holds the true times).
+
+| Files | What | Video |
+|---|---|---|
+| `whip.json`, `dbt.json` | 2D tracks | Worlds broadcast: whips, double back tuck |
+| `sf_wd_0..2.json` | 3D results for both | same |
+| `whip_pan.json`, `dbt_pan.json`, `clip_pan.json` | camera motion | same |
+| `p088.json`, `p136.json`, `p198.json` | 2D tracks of three other passes, not used by a builder | same |
+| `sr_0..2.json`, `sam_all.json` | first 3D runs (joints only), kept for the record | same |
+| `laym.json`, `sf_m_A.json` | track and 3D of the plain layout (takeoff at frame 88.5) | "Rondat whip flikflak" |
+| `twm.json`, `twm_p1..4.json`, `sf_p1..4.json` | tracks and 3D of the 1/2, 1/1, 1 1/2, 2/1 twist (takeoffs at frames 64.5, 247.5, 415.5, 579.5) | "Rondat-flik-strakt m. 1/2, 1/1, 1 1/2, 2/1 skrue" |
+| `twist/summary.json`, `twist/pan_*.json`, `twist_measure.json`, `twist_measure.md` | flight times, rates, twist timing, camera motion of those five passes | same two |
+| `tuckm.json`, `tuckm_r1..3.json`, `tuckm_r*_pan.json`, `sf_m_B.json`, `sf_m_C.json`, `sf_Crem.json` | tracks, camera motion and 3D of three standing saltos: tucked (frames 26 to 80), piked (200 to 252), stretched (315 to 368) | "Baglæns salto - Udførelse" |
+| `ref/double_layout__landing.json` | the engine's landing after a double layout, first pose of `fall.py` | engine table of the round-off thread |
+
+Formats: a track is `{frame: {xy: 26 Halpe points in pixels, score, c}}`; a 3D result is
+`{"<video>:<frame>": {k2, k3, sk, cam_t, focal, global_rot, body_pose, ang}}` as returned by the model; camera
+motion is a 2x3 similarity from one frame to the next.
+
+Tracks come from RTMPose-x (Halpe 26 points), each crop tried at several rotations (`scripts/track2.py`). 3D
+results come from SAM 3D Body run on the tracked crops (`scripts/sam_full.py`, about 20 s per frame on CPU).
+Both scripts need the models, which are not in the repository (`TUMBLE_MODELS` points at their folder), and the
+video frames as PNG files. The 3D model shows straight knees and elbows 10 to 30 degrees too bent and gives no
+root position, so angles are corrected against the 2D track and the root comes from physics.
+
+## Clip format
+
+`clips/<skill>.json`, format `tumble-skill-clip/1`:
+
+    name, skill, clip, format, units, dt (1/120 s), meta (how it was built, measured numbers)
+    events   seconds from the first frame: feetDown 0, takeoff, land, end; saltos also shapeIn, shapeOut and,
+             with twist, twistStart, wrapDone, unwrapStart
+    frames   [{t, p[3] pelvis origin in metres (x travel, y left, z up), q[4] pelvis orientation (w, x, y, z),
+               a[16][3] joint angles {flex, abd, rot} in radians in the engine's segment order,
+               floor, tw (single saltos only: twist so far, in turns)}]
+
+The body faces against the direction of travel (backward tumbling). Every salto starts in the first two frames
+of `double_back_tuck` (the takeoff all saltos share). Endings: no suffix = stands as the last skill; `_to_link`
+ends in that takeoff, for the next salto; `_to_whip` ends in the first frame of `whip`; `_short` and `_over` are
+the under- and over-rotated landings of a double mid-pass.
+
+`parts.json` and `twist_poses.json` are described at the top of `parts.py`. The engine reads tables
+(`code/clips/*.clip`, format `tumble-clip/2`); `code/tools/clip2tab.py` converts a clip, `tools/tab2json.py`
+converts a table back so that it can be drawn.
+
+## Checking a clip
+
+The rule for every clip: draw it on the game figure and look at it next to the real frames at the same instants.
+
+| Tool | Use |
+|---|---|
+| `render/compare.py`, `render_range.py` | real frames next to the clip on the figure, as a film and a still sheet |
+| `render/pairsheet.py` | zoomed stills from such a film |
+| `tools/clipsheet.py` | stills of one or more clips, one row each |
+| `tools/joinsheet.py`, `tools/joinfilm.py` | clips played one after the other: stills around the hand-over, or a film with several chains side by side |
+| `tools/joincheck.py` | numbers for a hand-over: jump in angles, joint speeds, centre-of-mass speed |
+| `tools/landcheck.py` | how far the feet are ahead of the centre of mass at an event, lean, leg angles |
+| `tools/gridsheet.py` | re-tile a long still sheet |
+| `surface.py clip.json` | lowest point of the skin per frame |
+| `tools/engine_vs_clip.py` | what the engine played against the clip it was given |
+| `tools/twist_hold_test.cpp` | engine harness for Shift held in the air: twist at touchdown and stick or fall per press and release time; can dump the frames the engine played. Needs the engine with clip playback and hold-to-twist (the round-off branch, PR 1, or later); build it against `code/` and run it from there |
+
+The renderers draw the figure with the pose tool's web folder (`poser/web`, or `TUMBLE_POSER_WEB`) in headless
+Chromium through Playwright, and need Node, OpenCV for Python and ffmpeg.
+
+## Who owns which clip
+
+Built here: `whip`, `whip_from_round_off`, `whip_to_salto`, `double_back_tuck`, `back_layout`, `half_twist`,
+`full_twist`, `one_half_twist`, `double_full`, `back_tuck`, `back_pike`, their exits, `parts`, `twist_poses`,
+`fall_over`.
+
+Read here but built elsewhere, committed as they were published on 2026-12-23 so that a clone can rebuild:
+`round_off`, `back_handspring`, `back_handspring_from_round_off` (round-off work) and `double_layout`,
+`double_layout_to_whip`, `double_layout_short`, `double_layout_over`, `triple_back_tuck`,
+`whip_after_double_layout`, `whip_after_short`, `handspring_after_over` (big skills; their builders are in the
+shared folder under `anim/big/`). If one of them changes, rerun `dbt.py --ends` and `parts.py`.
+
+## Limits to know
+
+* The clips were checked on stills and numbers only. The films of them were made for Mads to judge the motion.
+* `fall_over`, `double_back_tuck_short` and `double_back_tuck_over` have no video example.
+* `back_tuck` and `back_pike` take their shape in the air from standing saltos; their takeoff is the layout's,
+  cut down to the angular momentum a single needs.
+* Mid-flight the athlete in the twist videos turns 400 degrees per second. With the model's body the clips
+  reach 325 to 345: the model's inertia changes less between arms up and arms in than his does.
+* Rights to motion taken from broadcast and instructional footage have not been checked.
