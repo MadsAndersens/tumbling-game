@@ -488,7 +488,7 @@ void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double gr
         if (e.somersaults > 0) h.type(X((e.x0 + e.x1) / 2), Y(e.height) - 14 * u, fixed(e.height, 1) + " m", 24 * u, Face::Narrow, kChalk, Align::Center);
         // marks below
         const float lo = i ? X(e.x0) : x, hi = i + 1 < n ? X(card_.elements[i + 1].x0) : x + w;
-        const float cx = std::clamp(X((e.x0 + e.x1) / 2), lo, hi), room = std::max(90 * u, hi - lo - 8 * u);
+        const float cx = std::clamp(X((e.x0 + e.x1) / 2), lo, hi), room = std::clamp(hi - lo - 8 * u, 90 * u, 210 * u);
         if (on) h.box(cx - room / 2, ground + 18 * u, room, 98 * u, 6 * u, kChalk.alpha(0.14f));
         std::string name = e.name;
         const size_t cut = name.find(" - ");
@@ -550,7 +550,7 @@ void Frontend::drawResult(Hud& h) {
         std::vector<std::string> ls;
         if (!e.notCounted.empty()) ls.push_back(std::string(1, char(std::toupper(e.notCounted[0]))) + e.notCounted.substr(1));
         for (const auto& f : e.faults) for (auto& l : h.wrap(f.text, 480 * u, 28 * u, Face::Body)) ls.push_back(l);
-        if (ls.empty()) ls.push_back("Clean. Only the small loss every element has.");
+        if (ls.empty()) ls.push_back("Clean: only the usual small loss.");
         const float pw = 560 * u, ph = (176 + 38 * float(ls.size())) * u, px = W - pw - 60 * u, py = by - ph - 24 * u;
         h.box(px, py, pw, ph, 12 * u, kNight.alpha(0.92f));
         h.type(px + 36 * u, py + 62 * u, e.name, 48 * u, Face::Display, kChalk);
