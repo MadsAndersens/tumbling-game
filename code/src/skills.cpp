@@ -1791,12 +1791,12 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
             prev = th;
         }
     }
+    // bad timing: up to gradeRot of the rotation is missing, or too much of it
+    // where a salto was pressed late (punchDir +1)
+    const double missed = params_[cur_].count("punch") > 0 ? 1.0 - std::clamp(p("punch"), 0.0, 1.0) : 0.0;
+    const bool over = real(cur_) != SkillId::Whip && real(cur_) != SkillId::BackHandspring && pd("punchDir", -1.0) > 0;
     if (takeoff) {
-        // bad timing: up to gradeRot of the rotation is missing, or too much
-        // of it where a salto was pressed late (punchDir +1)
-        const double q = params_[cur_].count("punch") > 0 ? std::clamp(p("punch"), 0.0, 1.0) : 1.0;
-        const bool salto = real(cur_) != SkillId::Whip && real(cur_) != SkillId::BackHandspring;
-        flyMiss_ = dTheta * pd("gradeRot", gradeRot(real(cur_))) * (1.0 - q) * (salto && pd("punchDir", -1.0) > 0 ? -1 : 1);
+        flyMiss_ = dTheta * pd("gradeRot", gradeRot(real(cur_))) * missed * (over ? -1 : 1);
         // (a missed exit has it in its clip, or without a clip of its own is short or over by exitRot of a turn)
         if (exitIdx_ == cur_ && exitKind_ != 0)
             flyMiss_ = clipTo(clipPrev(cur_), real(cur_), (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver)) ? 0.0 : -exitKind_ * 2 * kPi * pd("exitRot", 0.04);
@@ -1952,12 +1952,13 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
     // more, he flies the somersault that momentum gives and the plan aims at
     // that: he lands square but short, and the landing decides (a step, a
     // fall, or a short contact into the next element). Never so short that
-    // the feet are not the first to touch down.
+    // the feet are not the first to touch down. (Leaving late, already falling
+    // back, he turns more: a late press is low and over-rotated, not short.)
     if (takeoff && pd("LyMax", 125.0) > 0) {
         const Mat3 R0 = qr.toMat(), Iw = R0 * shape.I[0] * R0.transpose();
         const Vec3 L0 = R0 * shape.L[0];
         auto Ly = [&](const Vec3& w2) { return (Iw * w2).y + L0.y; };
-        const double most = pd("LyMax", 125.0), need = turn.given ? turn.Ly : Ly(turn.w);
+        const double most = pd("LyMax", 125.0) * (over ? 1 + pd("lateTurn", 0.35) * missed : 1.0), need = turn.given ? turn.Ly : Ly(turn.w);
         if (need > most && Iw.m[1][1] > 1e-6) {
             Vec3 wc = turn.w;
             wc.y += (most - need) / Iw.m[1][1];
@@ -2102,6 +2103,9 @@ void PassController::installGuide(bool hands) {
             const double fz = pd("gradeTimingOnTop", 1.0) > 0 ? speedF * (1.0 - gz + gz * q)
                                                                : std::max(pd("gradeMinVz", 0.80), (1.0 - gz + gz * q) * std::clamp(1.0 + gs * ds / std::max(1.0, vx0ref), 0.8, pd("gradeVzMax", 1.12)));
             vzEnd *= fz;
+            // top end eased (QA: 6 whips gave a double 1 m above the elite
+            // data): takeoff speed above vzSoft counts only vzSoftK of itself
+            if (vzEnd > pd("vzSoft", 4.9)) vzEnd = pd("vzSoft", 4.9) + (vzEnd - pd("vzSoft", 4.9)) * pd("vzSoftK", 0.5);
             // a lower salto has less time: it leaves with a little more
             // somersault momentum, so it is short on rotation (harder to
             // land) but still landable with the Coach landing
