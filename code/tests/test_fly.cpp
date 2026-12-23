@@ -604,16 +604,20 @@ int main() {
             check(ok, want[i].what);
         }
         // the Killer: four twists in a double straight, by letting go of Up early, or by going into it again
-        const auto g = flyAll({pass(5, {keys("up 0-0.43, shift 0-9"), END}), pass(7, {keys("up 0-0.46, shift 0-9"), END}), pass(5, {keys("up 0-0.25, shift 0-9, up 0.5-0.7"), END}), pass(7, {keys("up 0-0.25, shift 0-9, up 0.6-0.8"), END}),
-                               pass(7, {keys("up 0-0.25, shift 0-9"), END}), pass(7, {keys("up 0-0.25, shift 0-9, up 0.5-0.95"), END}), pass(7, {keys("up 0-0.65, shift 0-9"), END})});
+        const auto g = flyAll({pass(5, {keys("up 0-0.3, shift 0-9"), END}), pass(7, {keys("up 0-0.33, shift 0-9"), END}), pass(5, {keys("up 0-0.25, shift 0-9, up 0.5-0.7"), END}), pass(7, {keys("up 0-0.55, shift 0-9"), END}),
+                               pass(7, {keys("up 0-0.08, shift 0-9"), END}), pass(7, {keys("up 0-0.25, shift 0-9, up 0.5-0.95"), END}), pass(7, {keys("up 0-0.65, shift 0-9"), END}),
+                               pass(5, {keys("up 0-0.2, shift 0-9"), END}), pass(7, {keys("up 0-0.2, shift 0-9"), END}), pass(7, {keys("up 0-0.2, shift 0-0.9"), END})});
         note(g);
         std::vector<std::string> names;
         for (const auto& x : g) names.push_back(saltoName(x.r[x.r.size() - 2]));
-        std::printf("     four twists: %s, %s; pressed again: %s, %s; not again: %s; again for too long: %s; let go too late: %s\n", names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str());
+        std::printf("     four twists: %s, %s; pressed again: %s; later: %s; just tapped: %s; again for too long: %s; let go too late: %s\n", names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str());
         bool four = true;
-        for (int i = 0; i < 4; ++i) four &= names[i] == "Killer" && !g[i].crashed && g[i].r[g[i].r.size() - 2].came == 0;
-        check(four, "the Killer: Up let go early, or let go and pressed again, Shift all along");
-        check(names[4] == "Quad full" && names[5] == "Miller" && names[6] == "Miller", "... let go still earlier it is four twists in a single, later a Miller");
+        for (int i = 0; i < 4; ++i) four &= names[i] == (i < 2 ? "Killer" : "Miller") && !g[i].crashed && g[i].r[g[i].r.size() - 2].came == 0;
+        check(four, "the Killer: Up let go early, Shift all along; let go later, or pressed again on the way, a Miller");
+        check(names[4] == "Quad full" && names[5] == "Miller" && names[6] == "Miller", "... Up just tapped it is four twists in a single, let go later a Miller");
+        bool spread = names[7] == "Killer" && names[8] == "Killer" && names[9] == "Miller";
+        for (int i = 7; i < 10; ++i) { const auto& x = g[i].r[g[i].r.size() - 2]; spread &= !g[i].crashed && x.came == 0 && std::fabs(x.twistFirst - 2) < 0.15; }
+        check(spread, "... Up let go early the twists are spread as on film: two in the first somersault, then two (Killer) or one (Miller)");
     }
     // he may change his shape at any time, as often as he likes; the last key let go is the kick-out
     {
