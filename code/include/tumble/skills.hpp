@@ -323,6 +323,19 @@ private:
     double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
     double landSlow_ = 1;            // ... and how much longer he takes to stand up
     Vec3 landFront_{-1, 0, 0};       // ... the way he faces
+    // Out of a whip or a handspring he doesn't stop dead on the mat: that
+    // landing's clip is a block, a straight jump and the landing of the jump.
+    // Times from the touchdown (s) and speeds as he leaves the floor.
+    struct Rebound {
+        bool on = false;
+        double off0 = 0, down0 = 0;  // off the floor and down on it again in the clip
+        double off = 0, down = 0;    // ... and here: he jumps as high and far as his speed takes him
+        Vec3 v0, v;
+        double far = 0;              // how much further than in the clip he flies (m)
+    } rebound_;
+    static Rebound reboundIn(const Body& body, const ClipPhase& ph);   // is there such a jump in it, and where
+    double landOff(const ClipPhase& first, double* over = nullptr) const;   // how far (rad) from that landing's first pose he comes down
+    Vec3 reboundWay(double t) const;   // where he is on it against the clip
     double kinTau(double t) const;   // where in the contact's clip he is at time t (0 .. 1, beyond when it is over)
     bool falling_ = false;           // he came down too far short to stand it: the fall on feet, hands and knees
     bool fallOver_ = false;          // ... or turned too far: he sits down and rolls back
@@ -362,7 +375,7 @@ private:
     void planFlight(bool takeoff, double lack = 0, int pass = 0, const Quat* down = nullptr);
     std::shared_ptr<Clip> fallClip() const;
     bool canFall() const;
-    void armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose) const;
+    void armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose, double dt) const;
     void startContact(double since);
     bool flyingFree() const;       // in the air, every joint on the program, nothing pulling at him
     std::array<KinFoot, 2> kinFoot_;

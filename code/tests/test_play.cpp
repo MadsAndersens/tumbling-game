@@ -37,6 +37,7 @@ struct Result {
     double pelvisLow = 9;    // lowest pelvis after the last touchdown (m)
     double under = 0;        // how far a hand, knee, elbow, hip or the head was under the floor by then (m)
     double after = 0;        // s from the last touchdown to the end
+    double arms = 0;         // fastest elbow or shoulder after the last touchdown, over 5 ms (deg/s)
     double back = 0;         // fastest turn against the twist (rad/s)
     double spin = 0;         // fastest turn about his long axis after Shift went down with shiftLast (rad/s)
     double hip = 0, knee = 0, shoulder = 0;   // fastest over 5 ms, from 0.15 s before the touchdown before `last` to 0.12 s after it (deg/s)
@@ -59,7 +60,7 @@ static Result play(const Play& a) {
     bool shift = false, letGo = false;
     struct Moving { double t, hip, knee, shoulder; };
     std::vector<Moving> moving;
-    std::deque<Pose> last;
+    std::deque<Pose> last, down;
     while (!pc.finished() && sim.state().t < 14) {
         pc.step(4e-4);
         const double t = sim.state().t;
@@ -105,6 +106,11 @@ static Result play(const Play& a) {
             if (land < 0) land = t;
             const auto k = sim.kinematics();
             r.pelvisLow = std::min(r.pelvisLow, k.origin[0].z);
+            Pose q;
+            for (int j : {ElbowL, ElbowR, ShoulderL, ShoulderR}) q[j] = {sim.jointAngle(j, 0), sim.jointAngle(j, 1), 0};
+            down.push_back(q);
+            if (down.size() > 13) down.pop_front();
+            for (int j : {ElbowL, ElbowR, ShoulderL, ShoulderR}) r.arms = std::max(r.arms, norm(down.back()[j] - down.front()[j]) / 0.0048 * 57.2958);
             for (int s : std::initializer_list<int>{Head, ElbowL, ElbowR, HandL, HandR, KneeL, KneeR, HipL, HipR}) r.under = std::max(r.under, -k.origin[s].z);
         }
     }
@@ -132,6 +138,63 @@ static std::vector<Result> playAll(const std::vector<Play>& jobs) {
     for (unsigned i = 0; i < n; ++i) pool.emplace_back([&] { for (size_t j; (j = next++) < jobs.size();) out[j] = play(jobs[j]); });
     for (auto& t : pool) t.join();
     return out;
+}
+
+// The end of a pass without a salto: a whip or a handspring onto the mat. That it is the last one he learns
+// `lead` s before he lands it.
+struct MatEnd {
+    SkillId last; bool good = true; double lead = 9; std::vector<SkillId> before = {SkillId::Whip, SkillId::Whip};
+    bool taken = false, finished = false, crashed = false, stuck = false;
+    double off = -1, down = -1;   // the jump out of it: feet off the floor and on it again (s after the touchdown)
+    double top = 0;               // height of the COM in it (m)
+    double slide = 0;             // how far a foot moves while it is on the floor (m; not the step after a missed one)
+    double joint = 0;             // fastest joint, over 5 ms (deg/s)
+};
+static void endOnMat(MatEnd& e) {
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good, weak;
+    good["punch"] = 1.0; weak["punch"] = 0.2; weak["punchDir"] = 1.0;
+    int at = 1;
+    for (SkillId id : e.before) pc.setElement(at++, id, good);
+    pc.setElement(at++, e.last, e.good ? good : weak);
+    pc.setElement(at, SkillId::Whip, weak);   // (what the game plans)
+    double t0 = -1;
+    Vec3 put[2];
+    bool down[2] = {false, false};
+    std::deque<Pose> past;
+    const std::vector<int> joints = {Lumbar, Thoracic, HipL, KneeL, AnkleL, HipR, KneeR, AnkleR, ShoulderL, ShoulderR};
+    while (!pc.finished() && sim.state().t < 14) {
+        pc.step(4e-4);
+        const double t = sim.state().t;
+        if (!e.taken && pc.currentSkill() == at - 1 && !pc.onFeet() && pc.timeToLanding() < e.lead) e.taken = pc.setElement(at, SkillId::Landing);
+        if (pc.currentSkill() != at) continue;
+        const auto k = sim.kinematics();
+        if (t0 < 0) t0 = t;
+        double low = 9;
+        Vec3 ball[2];
+        for (size_t i = 0; i < body.contacts().size(); ++i) {
+            const auto& c = body.contacts()[i];
+            low = std::min(low, k.cp[i].z);
+            if (c.name.rfind("ball", 0) == 0) ball[c.seg == FootR] = k.cp[i];
+        }
+        if (e.off < 0 && low > 0.02) e.off = t - t0;
+        if (e.off >= 0 && e.down < 0 && low < 0.0) e.down = t - t0;
+        e.top = std::max(e.top, sim.state().com.z);
+        const double on = e.off < 0 ? t - t0 : e.down < 0 ? -1 : t - t0 - e.down;   // on the floor since
+        for (int i : {0, 1}) {
+            if (on < 0) down[i] = false;
+            else if (!down[i] && ball[i].z < -0.002) { down[i] = true; put[i] = ball[i]; }
+            if (down[i] && ball[i].z < (e.off < 0 ? -0.002 : 0.005) && (e.good || on < 0.18)) e.slide = std::max(e.slide, std::hypot(ball[i].x - put[i].x, ball[i].y - put[i].y));
+        }
+        Pose q;
+        for (int j : joints) q[j] = {sim.jointAngle(j, 0), sim.jointAngle(j, 1), sim.jointAngle(j, 2)};
+        past.push_back(q);
+        if (past.size() > 13) past.pop_front();
+        for (int j : joints) e.joint = std::max(e.joint, norm(past.back()[j] - past.front()[j]) / 0.0048 * 57.2958);
+    }
+    e.finished = pc.finished(); e.crashed = pc.crashed(); e.stuck = !e.crashed && pc.reports().back().stuck;
 }
 
 struct Salto { SkillId id; int somersaults; double twists; };
@@ -394,6 +457,36 @@ int main() {
         check(late[3].id == SkillId::FullOutLayout && late[4].id == SkillId::FullOutTuck, "Shift late in a double: a full-out");
         check(late[5].id == SkillId::FullInLayout && late[6].id == SkillId::FullInTuck, "... and tapped early: a full-in");
     }
+    // the pass ends with a whip or a handspring onto the mat: he jumps out of it
+    {
+        std::vector<MatEnd> ends;
+        for (SkillId last : {SkillId::Whip, SkillId::BackHandspring})
+            for (bool good : {true, false})
+                for (double lead : {9.0, 0.25, 0.1, 0.02}) ends.push_back({last, good, lead});
+        for (bool good : {true, false}) {
+            ends.push_back({SkillId::Whip, good, 9, std::vector<SkillId>(6, SkillId::Whip)});
+            ends.push_back({SkillId::Whip, good, 9, {SkillId::Whip, SkillId::BackTuck}});
+            ends.push_back({SkillId::Whip, good, 9, {SkillId::Whip, SkillId::DoubleLayout}});
+        }
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> pool;
+        for (int i = 0; i < 4; ++i) pool.emplace_back([&] { for (size_t j; (j = next++) < ends.size();) endOnMat(ends[j]); });
+        for (auto& t : pool) t.join();
+        int jumps = 0, graded = 0, clean = 0;
+        double low = 9, high = 0;   // lowest jump out of a good one, highest out of a missed one after the same start
+        for (const auto& e : ends) {
+            const double air = e.down - e.off;
+            const bool ok = e.taken && e.finished && !e.crashed && e.off > 0.1 && e.off < 0.25 && air > 0.45 && air < 0.85 && e.top > 1.3 && e.top < 1.8;
+            jumps += ok; graded += e.stuck == e.good; clean += e.slide < 0.005 && e.joint < 2000;
+            if (e.last == SkillId::Whip && e.before.size() == 2 && e.before[1] == SkillId::Whip) { if (e.good) low = std::min(low, e.top); else high = std::max(high, e.top); }
+            if (!ok || e.stuck != e.good || e.slide >= 0.005 || e.joint >= 2000)
+                std::printf("     %s %s, known %.2f s before, after %zu: taken %d, in the air %.2f to %.2f s, %.2f m high, feet slide %.3f m, fastest joint %.0f deg/s, stuck %d fell %d\n", e.good ? "good" : "missed", skillName(e.last), e.lead, e.before.size(), e.taken, e.off, e.down, e.top, e.slide, e.joint, e.stuck, e.crashed);
+        }
+        const int n = (int)ends.size();
+        check(jumps == n, "a whip or a handspring onto the mat: he jumps straight up out of it and lands on his feet, however late he learns that it is the last");
+        check(graded == n && low > high + 0.05, "... higher and stuck when it was well timed, with a step when it was missed");
+        check(clean == n, "... his feet stay where he puts them down and no joint jerks");
+    }
     // timing: singles get away with a step, a triple or Miller doesn't
     {
         const auto r = playAll({{run, SkillId::BackLayout, -0.06, 0.2}, {run, SkillId::DoubleBackTuck, -0.06, 0.6}, {run, SkillId::TripleBackTuck, -0.06, 0.2}, {run, SkillId::Miller, -0.06, 0.2},
@@ -404,6 +497,8 @@ int main() {
             std::printf("     %s: %s, %.2f s from the touchdown to the end, %.3f m under the floor\n", i == 2 ? "triple" : "Miller", r[i].why.c_str(), r[i].after, r[i].under);
             check(r[i].crashed && r[i].why == "came down short" && r[i].after > 1.5 && r[i].after < 2.3 && r[i].under < 0.03, i == 2 ? "a badly timed triple: down on hands and knees" : "a badly timed Miller: down on hands and knees");
         }
+        std::printf("     arms at most %.0f and %.0f deg/s\n", r[2].arms, r[3].arms);
+        check(r[2].arms < 2000 && r[3].arms < 2000, "... his arms give way, they don't snap");
         std::printf("     lowest hips: %.2f m after a double straight out of five whips, %.2f m after a tuck out of two\n", r[4].pelvisLow, r[5].pelvisLow);
         check(r[4].pelvisLow < r[5].pelvisLow - 0.05, "the harder he comes down, the deeper he goes");
     }
