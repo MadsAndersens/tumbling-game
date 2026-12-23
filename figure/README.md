@@ -222,6 +222,10 @@ not exported.
    physics' FullTwist/DoubleFull change to a chest wrap, drop `twist_clips`.
 6. No self-collision. Female body not done.
 
+## People of the hall
+
+`out/props/people.bin` holds everybody the game shows in the hall (45 Rocketbox avatars with two levels of detail, clothing masks and motion clips), made by `tools/hall_people.py` from the files named in `assets/rocketbox/README.md`; `tools/hall_people.txt` lists them. The static glbs below were used before it.
+
 ## Hall props (static people)
 
 `out/props/*.glb` are six static Microsoft Rocketbox people (MIT, see `assets/rocketbox/LICENSE.md`) for the hall, made by `tools/props.py` from the Rocketbox FBX (assimp → glb). The bind mesh is posed with the avatar's own skin weights and baked, so they have no skin. Each is one primitive: POSITION, NORMAL, TEXCOORD_0, one baseColor texture (1024 atlas; PNG with alpha MASK where there are hair cards, otherwise JPEG). Y-up, feet at y = 0, facing +Z, centred on x/z. 6.7–9k triangles, 2.2 MB total.

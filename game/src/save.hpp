@@ -24,13 +24,17 @@ struct Best {
     double total = 0, D = 0, E = 0;
     long long when = 0;              // seconds since 1970
     uint32_t id = 0;                 // names the replay file
+    int level = -1;                  // difficulty it was done on (-1: before there were levels)
     std::string skills;              // "3 whips, Miller, 2 whips, Triple back tuck"
 };
 struct Record { double value = 0; std::string skill; };
 
 struct Data {
     bool muted = false, elite = false, keyHelp = false, lessonSlow = true;
-    uint32_t lessonsDone = 0;        // bit per lesson
+    int level = -1;   // difficulty 0 Easy, 1 Medium, 2 Hard (-1: not saved yet; an old "elite 1" means Hard)
+    int camera = 0;                  // CameraRig mode
+    double zoom = 1;
+    uint32_t lessonsDone = 0;        // a bit per lesson (Lesson::bit)
     int passes = 0, stuck = 0;
     Record highest, hardest, fastest;   // m, difficulty of one skill, m/s
     int place[kEvents] = {0, 0, 0};     // best place in each competition (0 = not finished yet)

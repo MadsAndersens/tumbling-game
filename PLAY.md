@@ -21,10 +21,10 @@ complains after a pull, delete `build/` and run the three lines again.
 
 The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
 
-- **Learn the controls**: eight short lessons, one key at a time. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
+- **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Free training**: tumble as you like, every pass gets a score.
 - **Competition**: Club cup, National championship or World final. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
-- **Best passes**: your eight best with their replays, and your records.
+- **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 
 After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
@@ -37,6 +37,13 @@ lands, with +1 for each skill worth 4.4 or more after the first. Execution start
 body line and the landing decide. A fall costs 2 and the skill. The pass has to
 end with a salto on the mat, more than eight skills cost 2. In training a pass
 without a last salto costs nothing; in a competition it costs 2.
+
+The pass fits itself to the track: the whips before the eighth skill stretch
+or shorten a little (at most 0.4 m each) so the eighth takes off 0.8-2.85 m
+before the mat. A double mid-track let go cleanly keeps its speed and fits; a
+short or late one may not, and then the pass ends where it really ends.
+Takeoff timing decides the height of a salto: Space just as his feet come
+down is Perfect; early = high, short and slow to turn; late = long and low.
 
 Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 `~/.local/share/power-tumbling`).
@@ -54,11 +61,16 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
 | | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips) |
 | | hold Left + Down | pike (held long: double back pike) |
-| | hold Shift | twist (on a layout: half / full / double by how long; on top of a tuck or tight double: full-in, full-out, full-full, Miller) |
+| | hold Shift | twist, on its own key: Shift alone = a single that keeps twisting (2 twists out of the round-off, 3 after 2-3 whips, 4 after 4); a tap = a full (a half onto the mat) |
+| | Up + Shift | about one twist per somersault: full-full (let go about 0.8 s) |
+| | let go of Up, keep Shift | he twists faster: Up let go at 0.5-0.7 s = Miller; on the mat after 5 whips, Up let go at about 0.4 s = Killer (2 saltos, 4 twists) |
+| | change keys | any shape at any time: tuck a double straight that runs short; pike can't twist (Shift snaps him straight); the last key let go is the kick-out |
 | | KICK OUT cue | a bar closes in from both sides; let go as it closes on the middle line (aim for it, don't wait for it): mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
-| Any time | A | assist Coach / Elite (Elite: no kick-out cue, no twist rounding) |
+| Any time | A | difficulty Easy / Medium / Hard, also in Settings (Hard: tight timing, no KICK OUT bar outside the lessons, no twist rounding) |
 | | K | show the keys you hold, lit (checks that your keyboard sends every combination) |
-| | T / C / M / R / H / Esc | slow motion / camera / sound off and on / back to ready / help / pause |
+| | C | camera: side, follow from behind, straight behind, from ahead, low, judges |
+| | Z or mouse wheel | zoom in and out |
+| | T / G / M / R / H / Esc | slow motion / graphics quality (low, medium, high; starts on medium) / sound off and on / back to ready / help / pause |
 | | F1-F8 | demo passes |
 
 Kick-out: on the beat = clean (best speed after). Too early = short: a high,

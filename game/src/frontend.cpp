@@ -32,6 +32,8 @@ std::string skillList(const PassOutcome& o) {
     return s;
 }
 
+const char* levelName(int l) { return l == 0 ? "Easy" : l == 1 ? "Medium" : "Hard"; }
+
 std::string ordinal(int n) { return std::to_string(n) + (n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th"); }
 
 // The pass behind the title screen, done by the autopilot.
@@ -55,8 +57,12 @@ void Frontend::init(Host h) {
     host_ = std::move(h);
     data_ = save::load();
     host_.muted(data_.muted);
-    host_.elite(data_.elite);
+    if (data_.level < 0 || data_.level > 2) data_.level = data_.elite ? 2 : 1;
+    if (std::getenv("TUMBLE_LEVEL")) data_.level = LiveRun::level();   // tests: this level, not the saved one
+    if (host_.level) host_.level(data_.level);
+    else host_.elite(data_.elite);
     host_.keyHelp(data_.keyHelp);
+    host_.camera(data_.camera, data_.zoom);
     seed_ = uint32_t(std::time(nullptr));
     titleSoon_ = std::async(std::launch::async, titlePass);
     if (const char* s = std::getenv("TUMBLE_SEED")) {   // tests: the same opponents, and the title pass from the first frame
@@ -89,13 +95,13 @@ void Frontend::open(Screen s) {
     } else if (s == Screen::Lessons) {
         const auto& ls = lessons();
         for (int i = 0; i < int(ls.size()); ++i)
-            add(ls[i].name, ls[i].goal, [this, i] { lesson_ = i; ready(Mode::Lesson); }, data_.lessonsDone >> i & 1);
+            add(ls[i].name, ls[i].goal, [this, i] { lesson_ = i; ready(Mode::Lesson); }, data_.lessonsDone >> ls[i].bit & 1);
         while (sel_ + 1 < int(items_.size()) && items_[sel_].done) ++sel_;   // the next one to do
     } else if (s == Screen::Events) {
         const auto& ev = Competition::events();
         for (int i = 0; i < int(ev.size()); ++i) {
             const int p = data_.place[i];
-            add(ev[i].name, std::string(ev[i].about) + (p ? " Your best place: " + ordinal(p) + "." : ""), [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
+            add(ev[i].name, std::string(ev[i].about) + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
         }
     } else if (s == Screen::Best) {
         for (const auto& b : data_.best) {
@@ -107,7 +113,18 @@ void Frontend::open(Screen s) {
             add(std::move(l), std::move(n), [this, f] { const int at = sel_; f(); keep(); open(Screen::Settings); sel_ = at; });
         };
         set(std::string("Sound: ") + (data_.muted ? "off" : "on"), "The track, the mat and the twist ticks.", [this] { data_.muted = !data_.muted; host_.muted(data_.muted); });
-        set(std::string("Help with twists: ") + (data_.elite ? "off" : "on"), "On rounds a twist to the whole turn when you let go of Shift.", [this] { data_.elite = !data_.elite; host_.elite(data_.elite); });
+        set("Camera: " + host_.cameraName(), "C changes it during a pass, Z and the mouse wheel zoom.", [this] { host_.nextCamera(); });
+        {
+            static const char* names[] = {"Easy", "Medium", "Hard"};
+            static const char* what[] = {"Wide timing windows: a press near the landing still gives a high takeoff, and a kick-out a bit off still lands. Kick-out cue, twists rounded.",
+                                         "Medium windows. Kick-out cue, twists rounded to the whole turn.",
+                                         "Tight windows as at the Worlds. No kick-out cue: time it from his body. Twists are not rounded."};
+            const int lv = std::clamp(data_.level, 0, 2);
+            set(std::string("Difficulty: ") + names[lv], what[lv], [this] {
+                data_.level = (std::clamp(data_.level, 0, 2) + 1) % 3; data_.elite = data_.level == 2;
+                if (host_.level) host_.level(data_.level); else host_.elite(data_.elite);
+            });
+        }
         set(std::string("Lessons: ") + (data_.lessonSlow ? "slowed down" : "full speed"), "Slowed down gives you time to find the keys.", [this] { data_.lessonSlow = !data_.lessonSlow; });
         set(std::string("List of keys during a pass: ") + (data_.keyHelp ? "shown" : "hidden"), "H shows and hides it too.", [this] { data_.keyHelp = !data_.keyHelp; host_.keyHelp(data_.keyHelp); });
         add("Full screen or window", "F11 does the same.", [this] { host_.fullscreen(); });
@@ -148,9 +165,13 @@ Camera Frontend::framed(Camera c) const {
         case Screen::Result: right = 0.10f; up = 0.20f; break;
         case Screen::Table: right = 0.55f; break;
         case Screen::Replay: up = 0.05f; break;
-        case Screen::None: if (!host_.running()) right = 0.30f; break;
+        case Screen::None:
+            if (!host_.running()) right = 0.30f;
+            else if (mode_ == Mode::Lesson) up = -0.15f * std::clamp((c.at.z - 1.25f) / 0.6f, 0.f, 1.f);   // high up he must not be behind the cue
+            break;
         default: break;
     }
+    if (screen_ != Screen::None && screen_ != Screen::Replay) c.dof = 2.f;   // the picture behind a menu
     if (right == 0 && up == 0) return c;
     const gfx::V3 to = c.at - c.eye;
     const float tall = 2 * gfx::length(to) * std::tan(c.fovy / 2);
@@ -225,12 +246,13 @@ void Frontend::passOver(Recording r, bool counts) {
         takeRecords(last_);
         if (mode_ == Mode::Lesson) {
             lessonOk_ = lessonPassed(lessons()[lesson_], last_.out, card_.onMat, lessonWhy_);
-            if (lessonOk_) data_.lessonsDone |= 1u << lesson_;
+            if (lessonOk_) data_.lessonsDone |= 1u << lessons()[lesson_].bit;
         } else if (card_.total > 0) {
             save::Best b;
             b.total = card_.total; b.D = card_.D; b.E = card_.E;
             b.when = (long long)std::time(nullptr);
             b.skills = skillList(last_.out);
+            b.level = LiveRun::level();
             rank_ = save::addBest(data_, b, last_);
         }
         if (contest) contest_.finishPass(card_);
@@ -383,7 +405,7 @@ void Frontend::drawLessons(Hud& h) {
     const float u = h.height() / 1080.f, x = 90 * u;
     shade(h);
     h.type(x, 190 * u, "Learn the controls", 120 * u, Face::Display, kChalk);
-    list(h, x + 54 * u, 262 * u, 50 * u, 12 * u, 700 * u);
+    list(h, x + 54 * u, 250 * u, 48 * u, 11 * u, 700 * u);
     for (size_t i = 0; i < rects_.size(); ++i) {   // number, or a tick when done
         const Rect& r = rects_[i];
         const float cx = x + 10 * u, cy = r.y + r.h / 2;
@@ -433,6 +455,7 @@ void Frontend::drawBest(Hud& h) {
         if (const std::tm* tm = std::localtime(&w)) std::strftime(day, sizeof day, "%d %b %Y", tm);
         const float rx = h.width() - 100 * u;
         h.type(rx, base, day, 28 * u, Face::Narrow, kDusk, Align::Right);
+        if (b.level >= 0) h.type(rx - 430 * u, base, levelName(b.level), 28 * u, Face::Narrow, kDusk, Align::Right);
         h.type(rx - 180 * u, base, "D " + fixed(b.D, 1) + "   E " + fixed(b.E, 1), 28 * u, Face::Narrow, kDusk, Align::Right);
     }
     float rx = x;
@@ -638,7 +661,9 @@ void Frontend::drawReplay(Hud& h, const Sample& s) {
 
 void Frontend::drawReady(Hud& h) {
     const float u = h.height() / 1080.f, W = float(h.width()), x = 90 * u;
-    h.shade(0, 0, W * 0.6f, float(h.height()), kNight.alpha(0.82f), kNight.alpha(0.0f));
+    // solid behind the text, then out to the track
+    h.shade(0, 0, W * 0.30f, float(h.height()), kNight.alpha(0.88f), kNight.alpha(0.84f));
+    h.shade(W * 0.30f, 0, W * 0.34f, float(h.height()), kNight.alpha(0.84f), kNight.alpha(0.0f));
     float y = 190 * u;
     auto lines = [&](const std::string& s, Ink c) { for (const auto& l : h.wrap(s, 720 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, c); y += 44 * u; } };
     if (mode_ == Mode::Lesson) {
@@ -659,17 +684,18 @@ void Frontend::drawReady(Hud& h) {
         lines("Space takes off into a salto. What you hold in the air decides what it becomes.", kChalk);
         y += 26 * u;
         const std::pair<std::vector<const char*>, const char*> keys[] = {
-            {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist"}};
+            {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist, for as long as you hold it"},
+            {{"Left", "Shift"}, "Twisting tuck. Let go of Shift early: full-in"}, {{"Up", "Shift"}, "Twisting straight. Hold both: full-full"}};
         for (const auto& k : keys) {
             float kx = x;
             for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, c, false) + 10 * u;
-            h.type(x + 130 * u, y + 34 * u, k.second, 30 * u, Face::Body, kChalk);
+            h.type(x + 175 * u, y + 34 * u, k.second, 30 * u, Face::Body, kChalk);
             y += 68 * u;
         }
         y += 34 * u;
         lines("Let go to open up for the landing.", kChalk);
     }
-    hints(h, {{"Space", "Run"}, {"C", "Camera"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});
+    hints(h, {{"Space", "Run"}, {"C", "Camera"}, {"Z", "Zoom"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});
 }
 
 void Frontend::drawCue(Hud& h, const LiveRun& live, const Sample& shown) {

@@ -7,37 +7,49 @@ const std::vector<Lesson>& lessons() {
     static const std::vector<Lesson> all = {
         {"The run and the round-off", "Get into the whips.",
          {"Press Space to start the run.", "Press Space again when he is up to speed: he goes into the round-off.", "Whips follow by themselves, and each one makes him faster."},
-         {"Space"}, 0, "", 0, 0, false, false},
+         {"Space"}, 0, "", 0, 0, false, false, false, 0},
         {"The first salto", "Land a straight single salto.",
-         {"Let him do two whips.", "Press Space as his feet come down: the next takeoff is a salto.", "Hold nothing. He stretches out and lands."},
-         {"Space"}, 3, "", 1, 0, false, false},
+         {"Let him do two whips.", "Press Space as his feet come down: he takes off into a salto. On the beat he goes highest.", "Hold nothing. He stretches out and lands."},
+         {"Space"}, 3, "", 1, 0, false, false, false, 1},
         {"Double back", "Land a double back tuck.",
          {"Take off with Space after three whips.", "Hold Left as he leaves the track: he tucks and spins faster.", "Let go as the KICK OUT bar closes on the middle line. That opens him for the landing."},
-         {"Space", "Left"}, 4, "Left", 2, 0, false, false},
+         {"Space", "Left"}, 4, "Left", 2, 0, false, false, false, 2},
         {"Double straight", "Land a double layout.",
          {"It needs more speed, so wait for four whips.", "Take off with Space and hold Up: straight and tight.", "Let go on KICK OUT."},
-         {"Space", "Up"}, 5, "Up", 2, 0, false, false},
-        {"The full twist", "Land a single salto with a whole twist.",
-         {"Take off with Space after three whips.", "Hold Shift: he wraps his arms in and twists.", "Let go after half a turn. He finishes the turn he is in. A half twist ends the pass."},
-         {"Space", "Shift"}, 4, "", 1, 1, false, false},
-        {"Twist in a double", "Land a double with at least one whole twist.",
-         {"Take off with Space after four whips and hold Up.", "Add Shift while you hold Up: the twist comes on top of the double.", "Let go of Shift first, then Up as the KICK OUT bar closes."},
-         {"Space", "Up", "Shift"}, 5, "Up", 2, 1, false, false},
+         {"Space", "Up"}, 5, "Up", 2, 0, false, false, false, 3},
+        {"The full twist", "Land a single salto with one whole twist.",
+         {"Take off with Space after three whips.", "Tap Shift: he wraps his arms in and twists.", "Let go, and he finishes the turn he is in."},
+         {"Space", "Shift"}, 4, "", 1, 1, false, false, false, 4},
+        {"Keep twisting", "Land a triple full: one salto, three twists.",
+         {"It needs height, so wait for four whips.", "Take off with Space and hold Shift. He twists as long as you hold it.", "Let go in the third twist. He finishes that one."},
+         {"Space", "Shift"}, 5, "", 1, 3, false, false, false, 8},
+        {"The full-in", "Land a tucked double with a twist in the first salto.",
+         {"Take off with Space after four whips and hold Left and Shift together.", "Let go of Shift at once and keep Left: one twist, then he goes on tucked.", "Let go of Left as the KICK OUT bar closes."},
+         {"Space", "Left", "Shift"}, 5, "Left", 2, 1, false, false, false, 10},
+        {"Twist in a double", "Land a full-full: two saltos, two twists.",
+         {"Take off with Space after four whips.", "Hold Up and Shift together: one twist in each salto.", "Let go of both early in the second salto."},
+         {"Space", "Up", "Shift"}, 5, "Up", 2, 2, false, false, false, 5},
+        {"The Miller", "Land a double with three twists.",
+         {"Wait for five whips, take off with Space and hold Up and Shift.", "Let go of Up half-way and keep Shift: now he twists faster.", "Let go of Shift in the third twist."},
+         {"Space", "Up", "Shift"}, 6, "Up", 2, 3, false, false, true, 9},
         {"Out of a double, into the next", "Go on after a clean double and land another salto.",
          {"Do a double back after two whips.", "Let go in time and he keeps his speed. The whips go on.", "Take off again with Space before the mat."},
-         {"Space", "Left"}, 3, "Left", 2, 0, true, false},
+         {"Space", "Left"}, 3, "Left", 2, 0, true, false, false, 6},
         {"A whole pass", "Eight skills, with a double onto the mat.",
          {"Round-off, six whips, and the double comes eighth.", "Eight skills count in full. The last one has to be a salto and land on the mat.", "No help this time."},
-         {"Space", "Left"}, 7, "Left", 2, 0, false, true},
+         {"Space", "Left"}, 7, "Left", 2, 0, false, true, false, 7},
     };
     return all;
 }
 
 namespace {
+// Somersaults done when Up comes up in the Miller: about 0.5 s after the
+// takeoff, in the middle of the time that works (0.45 to 0.7 s).
+constexpr double kLetGoUp = 0.62;
 bool isLink(SkillId id) { return id == SkillId::RoundOff || id == SkillId::BackHandspring || id == SkillId::Whip || id == SkillId::Landing; }
 }
 
-Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const KeysHeld& held) {
+Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const KeysHeld& held, double lead) {
     if (run.time() < 0) {
         if (run.roundOffAsked()) return {"Round-off is coming", {}, false, false};
         if (run.time() < -2.0) return {"He runs up", {}, false, false};
@@ -65,31 +77,55 @@ Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const Ke
     if (cur == at - 1) {
         const bool picked = at < int(el.size()) && !isLink(el[at]);
         if (!picked) {
-            if (airborne && run.timeToTouchdown() < 0.32) return {"Space!", {"Space"}, true, false};
+            // on the beat = 0.10 s before his feet are down to 0.02 s after: the reaction, and the middle of that
+            if (airborne && run.timeToTouchdown() < lead + 0.04) return {"Space!", {"Space"}, true, false};
             return {"Ready: Space as his feet come down", {"Space"}, false, false};
         }
-        if (l.twists > 0 && hold.empty()) return {"Hold Shift", {"Shift"}, true, false};
+        if (l.twists > 0 && hold.empty()) return {l.twists == 1 ? "Tap Shift" : "Hold Shift", {"Shift"}, true, false};
+        if (l.twists > 0) return {"Hold " + hold + " and Shift", {hold, "Shift"}, true, false};
         if (!hold.empty()) return {"Hold " + hold, {hold}, true, false};
         return {"Hands off", {}, false, false};
     }
     if (cur == at) {
         const bool holds = hold == "Left" ? held.left : hold == "Up" ? held.up : false;
-        const double turned = std::max(0.f, shown.twist);
+        const LiveRun::AirView air = run.air();
         // somersaults he lands if he lets go now (0: he would fall)
         const int lands = shown.airSom < 0 || shown.airLands < 0 ? 0 : int(std::lround(tumble::skillSomersaults(SkillId(shown.airLands))));
-        if (l.twists > 0 && turned < l.twists - 0.45) {
-            std::vector<std::string> k;
-            if (!hold.empty()) k.push_back(hold);
-            k.push_back("Shift");
-            return {held.shift ? "Keep holding" : "Hold Shift", k, !held.shift, false};
+        // he has opened and there is no time to close again: nothing more to hold
+        if (air.valid && air.out) return {"Stretched for the landing", {}, false, false};
+        if (l.twists == 1 && !hold.empty() && (held.shift || (air.twistTo < 0.75 && air.som < 1))) {
+            // the twist first, the shape goes on
+            if (air.valid && holds && air.twistTo > 0.75) return {"Let go of Shift, keep " + hold, {"Shift"}, true, true};
+            if (holds && held.shift) return {"Keep holding both", {hold, "Shift"}, false, false};
+            return {"Hold " + hold + " and Shift", {hold, "Shift"}, true, false};
         }
-        if (l.twists > 0 && held.shift) return {"Let go of Shift", {"Shift"}, true, true};
+        if (l.twists > 1 && !(l.letGoEarly || hold.empty())) {
+            // shape and twist together, both let go on the kick-out
+            const std::vector<std::string> both = {hold, "Shift"};
+            const bool there = air.valid && lands >= l.somersaults && air.twistTo > l.twists - 0.25;
+            if (there && !holds && !held.shift) return {"Stretched for the landing", {}, false, false};
+            if (there && shown.airToBest < lead) return {"Let go!", both, true, true};
+            if (holds && held.shift) return {"Keep holding both", both, false, false};
+            return {"Hold " + hold + " and Shift", both, true, false};
+        }
+        if (l.twists > 1 || (l.twists > 0 && hold.empty())) {
+            if (l.letGoEarly && shown.airSom < kLetGoUp) {
+                if (holds && held.shift) return {"Keep holding both", {hold, "Shift"}, false, false};
+                return {"Hold " + hold + " and Shift", {hold, "Shift"}, true, false};
+            }
+            if (l.letGoEarly && holds) return {"Let go of " + hold + ", keep Shift", {hold}, true, true};
+            // the twists he ends up with if Shift comes up now
+            const bool there = air.valid && air.twistTo > l.twists - 0.25;
+            if (!held.shift) return there ? Cue{"Stretched for the landing", {}, false, false} : Cue{"Hold Shift", {"Shift"}, true, false};
+            return there ? Cue{"Let go of Shift", {"Shift"}, true, true} : Cue{"Keep holding Shift", {"Shift"}, false, false};
+        }
         if (hold.empty()) return {"He stretches out and lands", {}, false, false};
         const bool enough = lands >= l.somersaults || shown.airSom > l.somersaults - 0.4;
         if (!holds) return enough ? Cue{"Stretched for the landing", {}, false, false} : Cue{"Hold " + hold, {hold}, true, false};
-        if (enough && shown.airToBest < 0.10) return {"Let go!", {hold}, true, true};
+        if (enough && shown.airToBest < lead) return {"Let go!", {hold}, true, true};
         return {"Keep holding " + hold, {hold}, false, false};
     }
+    if (cur > at && (cur >= int(el.size()) || el[cur] == SkillId::Landing)) return {};   // that was the last one
     if (cur > at) return {"He goes on by himself", {}, false, false};
     return {};
 }
@@ -121,9 +157,15 @@ bool lessonPassed(const Lesson& l, const PassOutcome& o, bool onMat, std::string
     if (!near) { why = "No salto yet. Press Space just before his feet come down."; return false; }
     if (first < 0) {
         const std::string key = l.hold;
-        if (o.crashed && std::fabs(near->kickOut) > 0.02) why = near->kickOut > 0 ? "You let go too late. Let go as the KICK OUT bar closes, not after." : "You let go too early. Hold on until the KICK OUT bar closes.";
+        if (near->timing == "Early" || near->timing == "Late")
+            why = std::string("Space came too ") + (near->timing == "Early" ? "early, so he turned slowly. Press it just before his feet are down." : "late, so he went long and low. Press it just before his feet are down.");
+        else if (o.crashed && std::fabs(near->kickOut) > 0.02) why = near->kickOut > 0 ? "You let go too late. Let go as the KICK OUT bar closes, not after." : "You let go too early. Hold on until the KICK OUT bar closes.";
         else if (o.crashed) why = "He fell. Try again, and follow the cue at the top.";
-        else if (wrongTwist && !wrongCount) why = "The twist was not a whole turn. Hold Shift a little longer.";
+        else if (wrongTwist && !wrongCount) {
+            const int turns = int(std::lround(std::fabs(near->twist)));
+            if (l.twists == 1) why = "He did not twist a whole turn. Press Shift " + std::string(*l.hold ? "together with " + std::string(l.hold) + "." : "right after the takeoff.");
+            else why = "That was " + std::to_string(turns) + (turns == 1 ? " twist" : " twists") + ", it takes " + std::to_string(l.twists) + (l.letGoEarly ? ". Let go of Up half-way and hold Shift longer." : ". Hold Shift longer.");
+        }
         else if (wrongCount && l.somersaults > 1) why = "That was " + std::string(near->somersault < 1.5 ? "a single. Press " + key + " right after the takeoff and hold it longer." : "one salto too many. Let go of " + key + " earlier.");
         else why = "Not quite. Follow the cue at the top.";
         return false;
@@ -142,6 +184,7 @@ bool lessonPassed(const Lesson& l, const PassOutcome& o, bool onMat, std::string
         why = "Eight skills and a double onto the mat. You are ready for a competition.";
         return true;
     }
+    if (l.letGoEarly && e.came == 0) { why = "A Miller. Let go of Up a little sooner in the last salto onto the mat and it is four twists: a Killer."; return true; }
     why = e.came < 0 ? "Landed, a little short. Let go later and he keeps his speed." : e.came > 0 ? "Landed, but over-rotated. Let go earlier and he keeps his speed." : "Clean landing.";
     return true;
 }

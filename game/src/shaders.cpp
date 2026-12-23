@@ -1,0 +1,592 @@
+// GLSL sources of the renderer (one place, so the hall and crowd share the lighting).
+#include "shaders.hpp"
+
+// ---------------------------------------------------------------- shaders
+extern const char* const kCommon = R"GLSL(
+uniform vec3 uEye;
+// Three groups of arena lights, each with its own soft shadow of the athlete.
+uniform vec3 uLDir[3];     // towards the light
+uniform vec3 uLCol[3];
+uniform mat4 uLVP[3];      // world to the light's shadow map
+uniform sampler2DArray uShadowRaw;         // depths, to find how far off the caster is
+uniform sampler2DArrayShadow uShadowCmp;   // the same maps, compared
+uniform float uShadowSpan; // width of a shadow map (m)
+uniform float uShadowRange;// depth of a shadow map (m)
+uniform int uShadowTaps;
+uniform vec3 uBody;        // centre of mass
+uniform mat4 uHallVP;      // shadow map of the still hall from straight above
+uniform sampler2DShadow uHallShadow;
+uniform vec3 uSH[9];       // light arriving from the hall itself (its boards, stage, floor)
+uniform samplerCube uEnv;  // the hall seen from the track, blurrier in each mip level
+uniform float uEnvMips;
+uniform sampler2D uNoise;  // tiling: r fibres, g clouds, b weave, a coarse clouds
+uniform vec3 uFogCol;
+uniform float uFog;        // haze per metre
+uniform vec4 uOcc[16];     // occluder spheres (centre, radius) for contact shade under the athlete
+uniform int uNumOcc;
+uniform float uSkinShade;  // 1 on the athlete: his own shadow never goes black
+
+const float PI = 3.14159265;
+const vec2 kDisc[16] = vec2[16](vec2(-0.942,-0.399),vec2(0.946,-0.769),vec2(-0.094,-0.929),vec2(0.345,0.294),
+    vec2(-0.916,0.458),vec2(-0.815,-0.879),vec2(-0.383,0.277),vec2(0.975,0.756),vec2(0.443,-0.975),vec2(0.537,-0.474),
+    vec2(-0.265,-0.419),vec2(0.792,0.191),vec2(-0.242,0.997),vec2(-0.814,0.914),vec2(0.200,0.786),vec2(0.143,-0.141));
+
+// Mean over the 2x2 pixel block that the GPU shades together: takes the grain out of soft shadows.
+vec3 quadMean(vec3 v) {
+    vec2 s = mod(floor(gl_FragCoord.xy), 2.0) - 0.5;
+    vec3 m = v - dFdx(v) * s.x;
+    m -= dFdy(m) * s.y;
+    return clamp(m, 0.0, 1.0);
+}
+
+// Soft shadow that is sharp where the body touches and wide where it is high up
+// (percentage-closer soft shadows with a small search).
+float bodyShadow(int k, vec3 P, vec3 N) {
+    // Only near the line from the athlete along the light is there any shadow.
+    vec3 c = P - uBody;
+    vec3 off = c - uLDir[k] * dot(c, uLDir[k]);
+    if (dot(off, off) > 2.6 || dot(N, uLDir[k]) <= 0.0) return 1.0;
+    vec4 lp = uLVP[k] * vec4(P + N * 0.012, 1.0);
+    vec3 p = lp.xyz * 0.5 + 0.5;
+    if (p.z > 1.0 || any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
+    float bias = 0.012 / uShadowRange;
+    // how far off is the caster: a fixed pattern, a tight ring first so that the
+    // touching foot is never missed, then a wide one
+    float found = 0.0, sum = 0.0;
+    for (int i = 0; i < 10; ++i) {
+        float d = texture(uShadowRaw, vec3(p.xy + kDisc[i] * (i < 4 ? 0.035 : 0.22) / uShadowSpan, float(k))).r;
+        if (d < p.z - bias) { sum += d; found += 1.0; }
+    }
+    if (found < 0.5) return 1.0;
+    float gap = (p.z - sum / found) * uShadowRange;                       // metres to the caster
+    float r = clamp(gap * 0.075, 0.016 + 0.014 * uSkinShade, 0.2);        // arena lights are wide
+    // the pattern turns from pixel to pixel only where the shadow is wide and soft
+    // (a quarter turn between the four pixels of a 2x2 block, so that quadMean() gets four times the taps)
+    float wide = (1.0 - uSkinShade) * smoothstep(0.03, 0.12, r);
+    vec2 in4 = mod(floor(gl_FragCoord.xy), 2.0);
+    float ang = wide * 1.5708 * (in4.x + 2.0 * in4.y);
+    mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
+    r /= uShadowSpan;
+    float s = 0.0;
+    for (int i = 0; i < uShadowTaps; ++i)
+        s += texture(uShadowCmp, vec4(p.xy + rot * kDisc[i] * r, float(k), p.z - bias));
+    return s / float(uShadowTaps);
+}
+
+float hallShadow(vec3 P) {
+    vec3 p = (uHallVP * vec4(P, 1.0)).xyz * 0.5 + 0.5;
+    if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
+    vec2 t = 1.0 / vec2(textureSize(uHallShadow, 0));
+    float s = 0.0;
+    for (int i = 0; i < 4; ++i) s += texture(uHallShadow, vec3(p.xy + (vec2(i & 1, i >> 1) - 0.5) * t * 5.0, p.z - 0.0022));
+    return mix(0.35, 1.0, s * 0.25);
+}
+
+float sphereAO(vec3 P, vec3 N) {
+    vec3 c = uOcc[0].xyz - P;
+    if (dot(c, c) > 7.0) return 1.0;
+    float ao = 1.0;
+    for (int i = 0; i < uNumOcc; ++i) {
+        vec3 d = uOcc[i].xyz - P;
+        float l = length(d);
+        float r = uOcc[i].w;
+        float occ = clamp(dot(N, d / l), 0.0, 1.0) * (r * r) / (l * l);
+        ao *= 1.0 - clamp(occ * 1.1, 0.0, 0.85);
+    }
+    return ao;
+}
+
+// The lamps are aimed at the floor of the competition; the stands stay dim.
+float pool(vec3 P) { return mix(0.23, 1.0, 1.0 - smoothstep(9.0, 14.5, abs(P.y))) * mix(0.35, 1.0, 1.0 - smoothstep(3.5, 7.5, P.z)); }
+
+float D_GGX(float NoH, float a) { float a2 = a * a; float d = NoH * NoH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
+float V_SmithGGX(float NoV, float NoL, float a) {
+    float k = a * 0.5;
+    return 0.25 / ((NoV * (1.0 - k) + k) * (NoL * (1.0 - k) + k));
+}
+vec3 hallDiffuse(vec3 n) {
+    return max(uSH[0] + uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x + uSH[4] * (n.x * n.y) + uSH[5] * (n.y * n.z)
+        + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * (n.x * n.z) + uSH[8] * (n.x * n.x - n.y * n.y), vec3(0.0));
+}
+
+// wrap > 0 softens the terminator (skin, cloth); sss tints the wrapped part.
+// sh: how much of each light group arrives.
+vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 sss, vec3 sh, float ao, float sheen) {
+    vec3 V = normalize(uEye - P);
+    float NoV = max(dot(N, V), 1e-3);
+    float a = max(rough * rough, 0.02);
+    vec3 col = vec3(0.0);
+    bool shiny = rough < 0.86;            // carpet and paint have no highlight worth its price
+    float graze = sheen * pow(1.0 - NoV, 4.0);
+    for (int k = 0; k < 3; ++k) {
+        vec3 L = uLDir[k];
+        float nl = dot(N, L), plain = max(nl, 0.0);
+        float wrapped = max((nl + wrap) / (1.0 + wrap), 0.0);
+        float spec = 0.0;
+        if (shiny && plain > 0.0) {
+            vec3 H = normalize(L + V);
+            float NoH = max(dot(N, H), 0.0);
+            float F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+            spec = D_GGX(NoH, a) * V_SmithGGX(NoV, max(plain, 1e-3), a) * F * plain;
+        }
+        // light that goes under the skin comes out red at the edge of a shadow
+        vec3 s = mix(vec3(sh[k]), pow(vec3(sh[k]), vec3(0.75, 1.0, 1.05)), uSkinShade);
+        col += uLCol[k] * s * (albedo * (plain + (wrapped - plain) * sss) + spec * PI + graze * plain * albedo * 2.0);
+    }
+    // light from the hall: soft from everywhere, and mirrored
+    float aoS = clamp(pow(NoV + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
+    col += albedo * hallDiffuse(N) * ao;
+    if (!shiny) return col;
+    vec3 R = reflect(-V, N);
+    vec3 env = textureLod(uEnv, R, sqrt(rough) * uEnvMips).rgb;
+    vec4 kr = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    vec2 ab = vec2(-1.04, 1.04) * (min(kr.x * kr.x, exp2(-9.28 * NoV)) * kr.x + kr.y) + kr.zw;
+    col += env * max(f0 * ab.x + ab.y, 0.0) * aoS;
+    return col;
+}
+
+vec3 haze(vec3 col, vec3 P) { return mix(col, uFogCol, 1.0 - exp(-length(uEye - P) * uFog)); }
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// One call for things in the hall (people, props): all the lights, the hall's
+// shadows and the haze. P in the world, linear albedo, returns HDR colour.
+vec3 hallLight(vec3 P, vec3 N, vec3 albedo, float rough, float ao) {
+    float dim = pool(P);
+    ao *= 0.35 + 0.65 * dim;
+    if (rough > 0.8) {            // cloth, thousands of people: no mirror, that nobody could see
+        vec3 e = hallDiffuse(N) * ao;
+        for (int k = 0; k < 3; ++k) e += uLCol[k] * (dim * max((dot(N, uLDir[k]) + 0.15) / 1.15, 0.0));
+        return haze(albedo * e, P);
+    }
+    return haze(shade(P, N, albedo, rough, 0.04, 0.15, vec3(1.0), vec3(dim), ao, 0.0), P);
+}
+)GLSL";
+
+extern const char* const kLitVS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec3 aCol;
+layout(location = 5) in vec2 aUV;
+uniform mat4 uVP;
+uniform vec3 uHallOff;
+uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam)
+uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
+uniform int uNumPress;
+uniform vec4 uDish;         // landing mat: foam dish under the feet: centre x, y, depth (engine sMat), feet half-spread
+out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec2 vUV;
+out float vDent; out vec2 vDentC;
+
+float depthAt(vec2 p) {
+    float core = uDeform == 1 ? 0.10 : 0.07;     // flat under the sole/hand
+    float rad  = uDeform == 1 ? 0.65 : 0.38;     // rods spread the load; foam dishes locally
+    float d = 0.0;
+    for (int i = 0; i < uNumPress; ++i) {
+        float r = length(p - uPress[i].xy);
+        float f = 1.0 - smoothstep(core, rad, r);
+        d = max(d, uPress[i].z * f);
+    }
+    if (uDeform == 2 && uDish.z > 0.0) {
+        // The foam is a single depressed surface (engine state sMat) dished
+        // around the feet; the vinyl cover spreads it ~0.5 m beyond them.
+        vec2 q = p - uDish.xy;
+        float r = length(vec2(q.x, max(abs(q.y) - uDish.w, 0.0)));
+        float u = clamp(r / 0.55, 0.0, 1.0);
+        d = max(d, uDish.z * (1.0 - u * u) * (1.0 - u * u));
+    }
+    return d;
+}
+
+void main() {
+    vec3 p = aPos;
+    vec3 n = aNrm;
+    if (uDeform > 0 && aNrm.z > 0.5 && abs(aPos.z) < 1e-3) {
+        float e = 0.02;
+        float d0 = depthAt(p.xy);
+        float dx = depthAt(p.xy + vec2(e, 0)) - depthAt(p.xy - vec2(e, 0));
+        float dy = depthAt(p.xy + vec2(0, e)) - depthAt(p.xy - vec2(0, e));
+        p.z -= d0;
+        n = normalize(vec3(dx / (2.0 * e), dy / (2.0 * e), 1.0));
+    }
+    p += uHallOff;
+    vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
+    vDent = (uDeform == 2) ? p.z - aPos.z : 0.0;
+    vDentC = uDish.xy;
+    gl_Position = uVP * vec4(p, 1.0);
+}
+)GLSL";
+
+extern const char* const kLitFS = R"GLSL(
+in vec3 vPos; in vec3 vNrm; in vec3 vCol; in vec2 vUV;
+in float vDent; in vec2 vDentC;
+uniform int uMaterial;
+uniform float uRough;
+uniform sampler2D uTex;
+uniform float uEmissive;
+uniform float uTrackLen;
+uniform int uProbe;          // taking the picture of the hall for its own light: no shadows, no mirror
+out vec4 fragColor;
+// line of half-width w at distance d, antialiased at any size
+float line(float d, float w) { float f = max(fwidth(d), 1e-4); return clamp((w - abs(d)) / f + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / f + 0.3); }
+vec3 bump(vec3 N, vec2 uv, float k) {      // small waves from the noise clouds (flat surfaces, z up)
+    vec2 e = vec2(1.0 / 512.0, 0.0);
+    float h = texture(uNoise, uv).a;
+    vec2 g = vec2(texture(uNoise, uv + e.xy).a - h, texture(uNoise, uv + e.yx).a - h);
+    return normalize(N - vec3(g * k, 0.0));
+}
+void main() {
+    vec3 N = normalize(vNrm);
+    if (!gl_FrontFacing) N = -N;
+    vec3 albedo = vCol;
+    float rough = uRough, f0 = 0.04, sheen = 0.0;
+    vec3 emit = vec3(0.0);
+    vec2 p = vPos.xy;
+    if (uMaterial == 1 && N.z > 0.5) {            // rod floor track, as at the 2025 Worlds
+        float u = vUV.x, y = p.y;                 // u: metres from the start of the track
+        vec4 fine = texture(uNoise, p * vec2(2.3, 2.3)), wide = texture(uNoise, p * vec2(0.11, 0.31));
+        float felt = 0.72 + 0.56 * fine.r, wear = 0.82 + 0.36 * wide.g;
+        vec3 red = vec3(0.60, 0.100, 0.030);
+        vec3 white = vec3(0.80, 0.74, 0.62);
+        if (u < 0.0) {                            // run-up strip: its own blue, so the start of the track is plain to see
+            vec3 blue = mix(vec3(0.075, 0.24, 0.56), vec3(0.03, 0.09, 0.30), smoothstep(-0.004, 0.004, abs(y) - 0.67));
+            albedo = blue * felt * wear;
+        } else {
+            albedo = red * felt * wear;
+            // rubbed paler down the middle, where every pass runs
+            albedo = mix(albedo, albedo * vec3(1.12, 1.35, 1.5), 0.35 * exp(-y * y * 9.0) * wide.g);
+            float edge = smoothstep(-0.004, 0.004, abs(y) - 0.93);
+            albedo = mix(albedo, vec3(0.42, 0.035, 0.028) * felt, edge);
+            float marks = max(line(abs(y) - 0.70, 0.025), line(y, 0.022));
+            // short double bars across the middle line near the mat, as on the real one
+            float e = uTrackLen - u;
+            marks = max(marks, max(line(e - 0.55, 0.02) * step(abs(y), 0.42), line(e - 0.80, 0.02) * step(abs(y), 0.24)));
+            // small cross marks every 5 m
+            marks = max(marks, line(fract(u / 5.0 + 0.5) * 5.0 - 2.5, 0.02) * step(abs(y), 0.12));
+            albedo = mix(albedo, white * (0.85 + 0.2 * fine.r), marks * (0.86 + 0.14 * fine.r));
+            // carpet rolls meet: a thin dark joint every 3 m
+            albedo *= 1.0 - 0.30 * line(fract(u / 3.0) * 3.0 - 1.5, 0.005);
+        }
+        albedo = mix(albedo, white * 1.1, line(u - 0.05, 0.05) * step(abs(y), 0.93));   // start line
+        N = bump(N, p * vec2(0.23, 0.35), 7.0);
+        N = bump(N, p * 1.7, 0.6);
+        rough = 0.75; f0 = 0.03; sheen = 0.12;
+    } else if (uMaterial == 2 && N.z > 0.5) {     // landing mat: soft cream vinyl
+        vec4 wide = texture(uNoise, p * 0.17);
+        albedo = vec3(0.80, 0.735, 0.50) * (0.95 + 0.08 * wide.g + 0.03 * texture(uNoise, p * 3.0).r);
+        vec2 q = vUV;                              // mat-local coordinates (x along, y across)
+        albedo *= 1.0 - 0.18 * line(q.x - 3.0, 0.006);
+        N = bump(N, p * vec2(0.29, 0.21), 14.0);    // the cover never lies quite flat
+        // Pressed-in cover: shallow creases radiating from the feet, darker in the bowl.
+        float dent = clamp(-vDent / 0.04, 0.0, 1.0);
+        if (dent > 0.0) {
+            vec2 rq = p - vDentC;
+            float a = atan(rq.y, rq.x);
+            float w = sin(a * 9.0 + 5.0 * texture(uNoise, rq * 0.35).g) * 0.5 + 0.5;
+            float ring = smoothstep(0.06, 0.2, length(rq)) * (1.0 - smoothstep(0.45, 0.95, length(rq)));
+            albedo *= 1.0 - 0.10 * dent - 0.10 * smoothstep(0.55, 0.95, w) * dent * ring;
+            N = normalize(N + vec3(vec2(-sin(a), cos(a)) * (w - 0.5) * 0.45 * dent * ring, 0.0));
+        }
+        rough = 0.42;
+    } else if (uMaterial == 3) {                  // arena floor: competition carpet
+        vec4 fine = texture(uNoise, p * 1.9), wide = texture(uNoise, p * 0.045);
+        albedo *= 0.70 * (0.70 + 0.60 * fine.r) * (0.84 + 0.32 * wide.g);
+        rough = 0.95; sheen = 0.15;
+    } else if (uMaterial == 4) {                  // walls: painted panels
+        albedo *= 0.9 + 0.15 * texture(uNoise, vUV * 0.2).g;
+        rough = 0.9;
+    } else if (uMaterial == 5) {                  // light panels / windows
+        emit = vCol * 9.0;
+        albedo = vec3(0.0);
+    } else if (uMaterial == 6) {                  // foam mats in vinyl covers
+        albedo *= 0.90 + 0.18 * texture(uNoise, p * 0.4 + vPos.z).g;
+        if (N.z > 0.5) N = bump(N, p * vec2(0.37, 0.31), 14.0);
+        rough = 0.45;
+    } else if (uMaterial == 11) {                 // textured (print, screens)
+        vec4 t = texture(uTex, vUV);
+        albedo = t.rgb * vCol * (1.0 - uEmissive);
+        emit = t.rgb * vCol * uEmissive;
+    } else if (uMaterial == 7) {                  // track side skirt (fabric)
+        albedo *= 0.8 + 0.3 * texture(uNoise, vec2(vUV.x * 0.9, vUV.y * 0.3)).g;
+        rough = 0.8; sheen = 0.2;
+    }
+    float dim = pool(vPos), ao = 1.0;
+    vec3 sh = vec3(dim);
+    if (uProbe == 0) {
+        sh *= hallShadow(vPos);
+        ao = sphereAO(vPos, N);
+        vec3 b = vec3(bodyShadow(0, vPos, normalize(vNrm)), bodyShadow(1, vPos, normalize(vNrm)), bodyShadow(2, vPos, normalize(vNrm)));
+        b = quadMean(b);
+        sh *= b;
+        ao *= mix(0.55, 1.0, dot(b, vec3(0.4, 0.3, 0.3)));     // he also hides part of the hall
+    }
+    vec3 col = shade(vPos, N, albedo, rough, f0, 0.0, vec3(0.0), sh, ao * (0.35 + 0.65 * dim), sheen) + emit;
+    fragColor = vec4(uProbe == 0 ? haze(col, vPos) : col, 1.0);
+}
+)GLSL";
+
+extern const char* const kSkinVS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec3 aCol;
+layout(location = 3) in vec4 aJoints;
+layout(location = 4) in vec4 aWeights;
+layout(location = 5) in vec2 aUV;
+layout(location = 6) in vec4 aTan;
+layout(location = 7) in vec4 aFlat;   // hand morph deltas (bind pose), w = side (+1 left)
+layout(location = 8) in vec3 aFist;
+layout(location = 9) in vec3 aFlatN;
+layout(location = 10) in vec3 aFistN;
+uniform vec4 uHand;          // flat L, flat R, fist L, fist R weights
+uniform mat4 uVP;
+uniform float uInflate;     // push clothes out along the normal (m)
+out vec3 vPos; out vec3 vNrm; out vec3 vCol;
+out vec2 vUV; out vec4 vTan;
+
+uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
+uniform vec4 uTurn;         // forearm turn left, right (rad), 1 / forearm length
+uniform vec3 uElbow[2];     // elbows in the bind pose
+uniform vec3 uForeAxis[2];  // forearm axis in the bind pose, wrist to elbow
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
+// The forearm bone comes without its turn (palm up / palm down). On a real arm
+// the skin follows the two forearm bones: no turn at the elbow, all of it at
+// the wrist. Adds the share that belongs at bind-pose point P.
+void turnForearm(int side, vec3 P, inout vec4 r, inout vec4 d) {
+    float u = clamp(dot(uElbow[side] - P, uForeAxis[side]) * uTurn.z, 0.0, 1.0);
+    float h = 0.5 * uTurn[side] * u;
+    vec4 q = vec4(uForeAxis[side] * sin(h), cos(h));
+    vec3 t = uElbow[side] - qrot(q, uElbow[side]);
+    vec4 e = 0.5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz));
+    d = qmul(r, e) + qmul(d, q);
+    r = qmul(r, q);
+}
+// Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
+// volume loss of linear blend skinning (shoulders with arms overhead, tucks).
+void dqBlend(vec4 j, vec4 w, vec3 P, out vec4 r, out vec4 d) {
+    ivec4 b = ivec4(j);
+    // Hemispheres are made consistent per bone on the CPU (each bone agrees
+    // with its parent along the helper chain), so no per-vertex sign test.
+    r = vec4(0.0); d = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
+        if (b[k] == 5) turnForearm(0, P, rk, dk);         // forearm_l
+        else if (b[k] == 8) turnForearm(1, P, rk, dk);    // forearm_r
+        float wk = w[k];
+        r += wk * rk; d += wk * dk;
+    }
+    float n = length(r);
+    r /= n; d /= n;
+}
+uniform mat4 uBones[32];
+uniform float uDQMix;       // 0 = linear blend skinning, 1 = dual quaternion
+void main() {
+    vec4 r, d;
+    dqBlend(aJoints, aWeights, aPos, r, d);
+    mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
+           + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
+    bool left = aFlat.w > 0.0;
+    float wf = left ? uHand.x : uHand.y, wk = left ? uHand.z : uHand.w;
+    vec3 P0 = aPos + wf * aFlat.xyz + wk * aFist;
+    vec3 N0 = normalize(aNrm + wf * aFlatN + wk * aFistN + 1e-6);
+    vec3 n = normalize(mix(mat3(S) * N0, qrot(r, N0), uDQMix));
+    vec3 p = mix((S * vec4(P0, 1.0)).xyz, qrot(r, P0) + dqTrans(r, d), uDQMix) + n * uInflate;
+    vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
+    vTan = vec4(normalize(mix(mat3(S) * aTan.xyz, qrot(r, aTan.xyz), uDQMix) + 1e-6), aTan.w);
+    gl_Position = uVP * vec4(p, 1.0);
+}
+)GLSL";
+
+extern const char* const kSkinFS = R"GLSL(
+in vec3 vPos; in vec3 vNrm; in vec3 vCol;
+in vec2 vUV; in vec4 vTan;
+uniform vec3 uBase;
+uniform float uRough;
+uniform int uKind;          // 0 skin, 1 singlet (lycra), 2 shorts, 3 hair, 4 eyes
+// glTF textures; a flag is 0 when the file has none and the factors are used
+uniform sampler2D uTexBase, uTexNormal, uTexORM;
+uniform int uHasBase, uHasNormal, uHasORM;
+uniform float uNormalScale, uAOStrength, uAlphaCutoff;
+out vec4 fragColor;
+void main() {
+    vec3 Ng = normalize(vNrm);
+    if (!gl_FrontFacing) Ng = -Ng;
+    vec4 tb = uHasBase != 0 ? texture(uTexBase, vUV) : vec4(1.0);
+#ifdef CUTOUT
+    if (uAlphaCutoff >= 0.0 && tb.a < uAlphaCutoff) discard;      // hairline (alphaMode MASK)
+#endif
+    vec3 N = Ng;
+    if (uHasNormal != 0) {
+        vec3 T = normalize(vTan.xyz - Ng * dot(Ng, vTan.xyz));
+        vec3 B = (gl_FrontFacing ? 1.0 : -1.0) * vTan.w * cross(Ng, T);
+        vec3 tn = texture(uTexNormal, vUV).xyz * 2.0 - 1.0;
+        tn.xy *= uNormalScale;
+        N = normalize(T * tn.x + B * tn.y + Ng * max(tn.z, 1e-3));
+    }
+    vec3 albedo = uBase * (uHasBase != 0 ? tb.rgb : vCol);
+    float rough = uRough, ao = 1.0;
+    if (uHasORM != 0) {
+        vec3 orm = texture(uTexORM, vUV).rgb;
+        rough = clamp(uRough * orm.g, 0.05, 1.0);
+        ao = mix(1.0, orm.r, uAOStrength);
+    }
+    float wrap = 0.0, sheen = 0.0, f0 = 0.04;
+    vec3 sss = vec3(0.0);
+    float thin = 0.0;
+    if (uKind == 0) {
+        // skin: wrapped diffuse tinted red where light scatters under the skin;
+        // the body texture's alpha says how thin it is (ears, nose, fingers)
+        thin = uHasBase != 0 ? tb.a : 0.5;
+        wrap = 0.18 + 0.3 * thin; sss = vec3(1.0, 0.42, 0.28) * (0.5 + 0.5 * thin); f0 = 0.028;
+    }
+    else if (uKind == 1) { wrap = 0.15; sheen = 0.6; f0 = 0.05; }
+    else if (uKind == 2) { wrap = 0.2; sheen = 0.5; }
+    else if (uKind == 3) {
+        wrap = 0.3; sheen = 0.25;
+        if (uHasBase == 0) albedo *= 0.85 + 0.3 * texture(uNoise, vec2(vPos.z * 9.0, (vPos.x + vPos.y) * 1.3)).r;
+    }
+    else if (uKind == 4) { f0 = 0.06; rough = min(rough, 0.15); }   // wet cornea
+    vec3 sh = vec3(bodyShadow(0, vPos, Ng), bodyShadow(1, vPos, Ng), bodyShadow(2, vPos, Ng));
+    if (uKind == 0 || uKind == 4) sh = mix(vec3(0.22), vec3(1.0), sh);   // skin passes light on into its shadows
+    ao *= 0.85 + 0.15 * clamp(N.z * 0.5 + 0.5, 0.0, 1.0);   // a little sky occlusion under the body
+    vec3 col = shade(vPos, N, albedo, rough, f0, wrap, sss, sh, ao, sheen);
+    if (uKind == 0 && thin > 0.0) {
+        // light through thin parts (ears, fingers) when lit from behind
+        vec3 V = normalize(uEye - vPos);
+        for (int k = 0; k < 3; ++k) {
+            float back = pow(max(dot(V, -uLDir[k]), 0.0), 3.0) * max(dot(-Ng, uLDir[k]), 0.0);
+            col += uLCol[k] * back * sh[k] * vec3(1.0, 0.3, 0.18) * albedo * thin * thin;
+        }
+    }
+    fragColor = vec4(haze(col, vPos), 1.0);
+}
+)GLSL";
+
+extern const char* const kShadowSkinVS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 3) in vec4 aJoints;
+layout(location = 4) in vec4 aWeights;
+layout(location = 7) in vec4 aFlat;
+layout(location = 8) in vec3 aFist;
+uniform vec4 uHand;
+uniform mat4 uLightVP;
+
+uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
+uniform vec4 uTurn;         // forearm turn left, right (rad), 1 / forearm length
+uniform vec3 uElbow[2];     // elbows in the bind pose
+uniform vec3 uForeAxis[2];  // forearm axis in the bind pose, wrist to elbow
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
+// The forearm bone comes without its turn (palm up / palm down). On a real arm
+// the skin follows the two forearm bones: no turn at the elbow, all of it at
+// the wrist. Adds the share that belongs at bind-pose point P.
+void turnForearm(int side, vec3 P, inout vec4 r, inout vec4 d) {
+    float u = clamp(dot(uElbow[side] - P, uForeAxis[side]) * uTurn.z, 0.0, 1.0);
+    float h = 0.5 * uTurn[side] * u;
+    vec4 q = vec4(uForeAxis[side] * sin(h), cos(h));
+    vec3 t = uElbow[side] - qrot(q, uElbow[side]);
+    vec4 e = 0.5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz));
+    d = qmul(r, e) + qmul(d, q);
+    r = qmul(r, q);
+}
+// Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
+// volume loss of linear blend skinning (shoulders with arms overhead, tucks).
+void dqBlend(vec4 j, vec4 w, vec3 P, out vec4 r, out vec4 d) {
+    ivec4 b = ivec4(j);
+    // Hemispheres are made consistent per bone on the CPU (each bone agrees
+    // with its parent along the helper chain), so no per-vertex sign test.
+    r = vec4(0.0); d = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
+        if (b[k] == 5) turnForearm(0, P, rk, dk);         // forearm_l
+        else if (b[k] == 8) turnForearm(1, P, rk, dk);    // forearm_r
+        float wk = w[k];
+        r += wk * rk; d += wk * dk;
+    }
+    float n = length(r);
+    r /= n; d /= n;
+}
+uniform mat4 uBones[32];
+uniform float uDQMix;
+void main() {
+    vec4 r, d;
+    dqBlend(aJoints, aWeights, aPos, r, d);
+    mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
+           + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
+    bool left = aFlat.w > 0.0;
+    vec3 P0 = aPos + (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
+    gl_Position = uLightVP * vec4(mix((S * vec4(P0, 1.0)).xyz, qrot(r, P0) + dqTrans(r, d), uDQMix), 1.0);
+}
+)GLSL";
+extern const char* const kShadowFS = R"GLSL(
+void main() {}
+)GLSL";
+
+// The athlete's own movement on the screen since the last frame (for motion blur).
+extern const char* const kVelSkinVS = R"GLSL(
+layout(location = 0) in vec3 aPos;
+layout(location = 3) in vec4 aJoints;
+layout(location = 4) in vec4 aWeights;
+layout(location = 7) in vec4 aFlat;
+layout(location = 8) in vec3 aFist;
+uniform vec4 uHand;
+uniform mat4 uVPNow, uVPPrev;
+uniform vec4 uDQNow[64], uDQPrev[64];
+uniform vec4 uTurnNow, uTurnPrev;
+out vec4 vNow; out vec4 vPrev;
+
+uniform vec3 uElbow[2];     // elbows in the bind pose
+uniform vec3 uForeAxis[2];  // forearm axis in the bind pose, wrist to elbow
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
+// The forearm bone comes without its turn (palm up / palm down). On a real arm
+// the skin follows the two forearm bones: no turn at the elbow, all of it at
+// the wrist. Adds the share that belongs at bind-pose point P.
+vec4 gTurn; int gPrev;
+vec4 bone(int i) { return gPrev == 1 ? uDQPrev[i] : uDQNow[i]; }
+void turnForearm(int side, vec3 P, inout vec4 r, inout vec4 d) {
+    float u = clamp(dot(uElbow[side] - P, uForeAxis[side]) * gTurn.z, 0.0, 1.0);
+    float h = 0.5 * gTurn[side] * u;
+    vec4 q = vec4(uForeAxis[side] * sin(h), cos(h));
+    vec3 t = uElbow[side] - qrot(q, uElbow[side]);
+    vec4 e = 0.5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz));
+    d = qmul(r, e) + qmul(d, q);
+    r = qmul(r, q);
+}
+// Dual-quaternion skinning (Kavan et al. 2007): blends rotations without the
+// volume loss of linear blend skinning (shoulders with arms overhead, tucks).
+void dqBlend(vec4 j, vec4 w, vec3 P, out vec4 r, out vec4 d) {
+    ivec4 b = ivec4(j);
+    // Hemispheres are made consistent per bone on the CPU (each bone agrees
+    // with its parent along the helper chain), so no per-vertex sign test.
+    r = vec4(0.0); d = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        vec4 rk = bone(b[k] * 2), dk = bone(b[k] * 2 + 1);
+        if (b[k] == 5) turnForearm(0, P, rk, dk);         // forearm_l
+        else if (b[k] == 8) turnForearm(1, P, rk, dk);    // forearm_r
+        float wk = w[k];
+        r += wk * rk; d += wk * dk;
+    }
+    float n = length(r);
+    r /= n; d /= n;
+}
+vec3 posed(vec3 P0) {
+    vec4 r, d;
+    dqBlend(aJoints, aWeights, aPos, r, d);
+    return qrot(r, P0) + dqTrans(r, d);
+}
+void main() {
+    bool left = aFlat.w > 0.0;
+    vec3 P0 = aPos + (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
+    gPrev = 1; gTurn = uTurnPrev; vPrev = uVPPrev * vec4(posed(P0), 1.0);
+    gPrev = 0; gTurn = uTurnNow; vNow = uVPNow * vec4(posed(P0), 1.0);
+    gl_Position = vNow;
+}
+)GLSL";
+extern const char* const kVelFS = R"GLSL(
+in vec4 vNow; in vec4 vPrev;
+out vec4 o;
+void main() { o = vec4((vNow.xy / vNow.w - vPrev.xy / vPrev.w) * 0.5, gl_FragCoord.z, 1.0); }
+)GLSL";

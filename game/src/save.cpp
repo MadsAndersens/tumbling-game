@@ -80,8 +80,10 @@ Data load() {
         auto record = [&](Record& r) { is >> r.value >> std::ws; std::getline(is, r.skill); };
         if (k == "muted") is >> d.muted;
         else if (k == "elite") is >> d.elite;
+        else if (k == "level") is >> d.level;
         else if (k == "key_help") is >> d.keyHelp;
         else if (k == "lesson_slow") is >> d.lessonSlow;
+        else if (k == "camera") is >> d.camera >> d.zoom;
         else if (k == "lessons") is >> d.lessonsDone;
         else if (k == "passes") is >> d.passes;
         else if (k == "stuck") is >> d.stuck;
@@ -89,12 +91,18 @@ Data load() {
         else if (k == "highest") record(d.highest);
         else if (k == "hardest") record(d.hardest);
         else if (k == "fastest") record(d.fastest);
-        else if (k == "best") {
+        else if (k == "best_level") {   // on a line of its own: older versions still read the list
+            uint32_t id = 0;
+            int lv = -1;
+            is >> id >> lv;
+            for (auto& b : d.best) if (b.id == id && lv >= 0 && lv <= 2) b.level = lv;
+        } else if (k == "best") {
             Best b;
             is >> b.total >> b.D >> b.E >> b.when >> b.id >> std::ws;
             if (is && std::isfinite(b.total)) { std::getline(is, b.skills); d.best.push_back(b); }
         }
     }
+    if (d.level < 0 || d.level > 2) d.level = d.elite ? 2 : 1;
     std::stable_sort(d.best.begin(), d.best.end(), [](const Best& a, const Best& b) { return a.total > b.total; });
     if (d.best.size() > kBest) d.best.resize(kBest);
     return d;
@@ -103,13 +111,14 @@ Data load() {
 bool store(const Data& d) {
     std::ostringstream o;
     o.precision(10);
-    o << "muted " << d.muted << "\nelite " << d.elite << "\nkey_help " << d.keyHelp << "\nlesson_slow " << d.lessonSlow
-      << "\nlessons " << d.lessonsDone << "\npasses " << d.passes << "\nstuck " << d.stuck << "\nplaces";
+    o << "muted " << d.muted << "\nelite " << d.elite << "\nlevel " << d.level << "\nkey_help " << d.keyHelp << "\nlesson_slow " << d.lessonSlow
+      << "\ncamera " << d.camera << ' ' << d.zoom << "\nlessons " << d.lessonsDone << "\npasses " << d.passes << "\nstuck " << d.stuck << "\nplaces";
     for (int p : d.place) o << ' ' << p;
     o << '\n';
     auto record = [&](const char* k, const Record& r) { if (r.value > 0) o << k << ' ' << r.value << ' ' << r.skill << '\n'; };
     record("highest", d.highest); record("hardest", d.hardest); record("fastest", d.fastest);
     for (const auto& b : d.best) o << "best " << b.total << ' ' << b.D << ' ' << b.E << ' ' << b.when << ' ' << b.id << ' ' << b.skills << '\n';
+    for (const auto& b : d.best) if (b.level >= 0) o << "best_level " << b.id << ' ' << b.level << '\n';
     return replaceFile(fs::path(directory()) / "progress.txt", o.str());
 }
 

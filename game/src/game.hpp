@@ -35,6 +35,7 @@ struct Sample {
     float airToBest = 0;               // seconds to the best kick-out
     int airLands = -1;                 // SkillId it lands as if let go now (-2 = he would fall)
     int airCame = 0;                   // ... and how: -1 short, 0 clean, +1 over
+    std::string airName;               // its name (engine saltoName), when the engine gives one
 };
 
 struct Timeline {
@@ -162,8 +163,17 @@ public:
     double time() const { return clock_ < 0 ? clock_ : sim_.time(); }
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
-    static bool flyControls();    // engine has Salto/hold (and not switched off)
-    struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1, came = 0; bool falls = false; };
+    static bool flyControls();
+    // Difficulty (controls thread, Mads 2026-12-23): 0 Easy, 1 Medium, 2 Hard.
+    // Hard = the timing as it was before levels (Elite). Sets the Space grade
+    // windows, the punch a miss still gets, the kick-out tolerances passed to
+    // the engine per salto (Params "level" too, for the engine's own help),
+    // and with the front end the cue and twist rounding. TUMBLE_LEVEL=0/1/2.
+    static int& level();
+    struct LevelTuning { double perfectLead, goodLead, perfectInContact, goodInContact, punchGood, punchMiss, outEarly, outLate, outShort, outOver, openClean, outAngle; };
+    static LevelTuning tuning(int level);
+    static bool flyTwist();   // engine 08431f5: Shift raw, names and twists from the engine    // engine has Salto/hold (and not switched off)
+    struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1, came = 0; bool falls = false, out = false, twisting = false; double twist = 0, twistTo = 0, twistMost = 0; };
     AirView air() const;
     bool passOver() const { return pc_.finished(); }   // landed or fell (a fall may still be playing out)
     bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first
@@ -252,11 +262,13 @@ tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, int sal
 // shape and count are decided in the air (falls back to chooseElement)
 tumble::SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos);
 std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
-// Free play: distance from the round-off's first hand to the landing mat. An
-// 8-element round-off, 6 whips, double back takes off for the last time 22-24.4 m
-// from the hands and lands 1-3 m into the mat (engine a0d0d45, presses up to
-// 0.09 s early or late).
-constexpr double kFreeTrackFromHands = 24.5;
+// Free play: distance from the round-off's first hand to the landing mat, by
+// level (Easy, Medium, Hard). The track is 26 m; the easier levels fly higher
+// and farther, so there the round-off starts nearer to its beginning. Any mix of
+// whips and saltos then makes 8 onto the mat (96 passes a level with human
+// errors: 92 of 94, 81 of 84, 53 of 54; with 24.0 for all 50, 73, 49).
+constexpr double kFreeTrackFromHands[3] = {25.4, 24.6, 24.0};
+double freeTrackFromHands();   // of the level that is set
 double freePlayTrackEnd();
 
 // Background computation of a full autopilot pass (demo and validation).

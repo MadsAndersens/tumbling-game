@@ -43,7 +43,8 @@ struct Options {
     std::string takeoff = "none";      // keys held at Space in --live capture
     std::string seq;                   // --free test: elements chosen at each landing, e.g. "whip,whip,layout,whip,db"
     std::string script;                // "t:key:down,..." (t in sim seconds)
-    int cam = 0;
+    int cam = -1;                      // -1: the one used last (0 in captures)
+    double zoom = 0;                   // 0: as used last
     double slow = 1.0;                 // capture playback speed (0.5 = half speed)
     bool hud = true;
     bool elite = false;
@@ -82,11 +83,24 @@ struct CameraRig {
     float matEnd = 6.4f;              // far end of the landing mat (x)
     float wide = 0;                   // extra angle of view in a high salto (rad)
     float matEndSeen = 6.4f;          // the same, eased: the mat moves when the run takes extra steps
-    static constexpr int kModes = 5;
+    float back = 0;                   // follow cameras: 0 close (run-up) .. 1 drawn back (tumbling)
+    float zoom = 1;                   // distance of the follow cameras, width of the picture of the others
+    float topSeen = 1.8f;             // highest body point, eased (side camera keeps track and body in the picture)
+    static constexpr int kModes = 6;
+    static constexpr float kNear = 0.75f, kFar = 1.6f;
     const char* name() const {
-        static const char* n[] = {"Broadcast", "Three-quarter", "Low", "Down the track", "Judges (behind the mat)"};
+        static const char* n[] = {"Side", "Follow, from ahead", "Low", "Follow, straight behind", "Judges (behind the mat)", "Follow, from behind"};
         return n[mode];
     }
+    // The order of the C key: round him from the side, then the special ones.
+    // (The numbers stay as they are: --cam and saved settings use them.)
+    void next() {
+        static const int after[] = {5, 2, 4, 1, 0, 3};
+        mode = after[mode];
+    }
+    const char* zoomName() const { return zoom < 0.9f ? "close" : zoom < 1.2f ? "normal" : "wide"; }
+    void nextZoom() { zoom = zoom < 0.9f ? 1.f : zoom < 1.2f ? 1.4f : 0.85f; }
+    void zoomBy(float steps) { zoom = std::clamp(zoom * std::exp(0.08f * steps), kNear, kFar); }
     Camera update(const Sample& s, double dt) {
         const gfx::V3 com{float(s.com.x), float(s.com.y), float(s.com.z)};
         // Follow the athlete smoothly; vertical framing follows the COM only
@@ -112,18 +126,54 @@ struct CameraRig {
         focus.z += (target.z - focus.z) * az;
         matEndSeen += (matEnd - matEndSeen) * a;
         wide += (0.05f * high + 0.1f * over - wide) * az;
+        {   // rising: at once and a little ahead (he must not leave the top); coming down: eased
+            const float want = top + 0.12f * std::max(0.f, float(s.vcom.z));
+            topSeen = want > topSeen ? want : topSeen + (want - topSeen) * (1.f - std::exp(-float(dt) * 3.f));
+        }
+        // The follow cameras stay close in the run-up and draw back as the
+        // round-off comes, so that whole saltos fit.
+        const float hands = matEndSeen - 6.f - float(freeTrackFromHands());       // where the round-off starts in free play
+        const float backTo = com.x > hands - 3.f ? 1.f : 0.f;
+        back += (backTo - back) * (1.f - std::exp(-float(dt) * 1.6f));
         Camera c;
+        // Runs along with him: angle from straight behind (0) to straight
+        // ahead (180 degrees), distance on the ground and height, both for
+        // the run-up and for the tumbling.
+        auto follow = [&](float degrees, float nearBy, float away, float lowUp, float highUp) {
+            const float a = degrees * 3.14159265f / 180.f;
+            const float d = (nearBy + (away - nearBy) * back) * zoom;
+            const float side = std::min(d * std::sin(a), 7.4f);         // the stands begin behind that
+            const float up = (lowUp + (highUp - lowUp) * back) * (0.4f + 0.6f * zoom);
+            c.eye = {focus.x - d * std::cos(a), side, up + 0.4f * (focus.z - 1.1f)};
+            c.at = {focus.x, 0.f, focus.z - 0.15f};
+            c.fovy = 0.60f + 0.5f * wide;
+            c.znear = 0.5f * d;                                         // the people behind the start don't stand in the way
+        };
+        const auto lens = [&](float fovy) { return 2.f * std::atan(std::tan(fovy / 2.f) * zoom); };
         switch (mode) {
-            case 0: c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = 0.46f + wide; break;
-            case 1: c.eye = {focus.x + 5.2f, 4.6f, 2.1f}; c.at = {focus.x - 0.3f, 0, focus.z}; c.fovy = 0.62f; break;
-            case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = 0.75f; break;
-            case 3: c.eye = {focus.x - 8.5f, 1.3f, 2.3f}; c.at = {focus.x + 0.5f, 0, focus.z}; c.fovy = 0.5f; break;
+            case 0: {
+                c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = lens(0.46f + wide);
+                // high saltos: keep the track (where he lands) and his highest
+                // point both in the picture, tilting and widening as needed
+                const float dist = 6.2f, half = dist * std::tan(c.fovy / 2.f);
+                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - 4.1f);   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
+                if (c.at.z - half > lo || c.at.z + half < hi) {
+                    const float need = std::max(half, 0.5f * (hi - lo));
+                    c.at.z = std::clamp(c.at.z, hi - need, std::max(hi - need, lo + need));   // (the picture is at least as tall as lo .. hi)
+                    if (need > half) { c.at.z = 0.5f * (lo + hi); c.fovy = 2.f * std::atan(need / dist); }
+                }
+                break;
+            }
+            case 1: follow(138.f, 5.8f, 6.6f, 2.3f, 2.7f); break;
+            case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = lens(0.75f); break;
+            case 3: follow(0.f, 5.4f, 6.8f, 2.0f, 2.6f); break;
+            case 5: follow(38.f, 5.6f, 6.6f, 2.2f, 2.7f); break;
             default: {  // end-on judging view from behind the landing mat: a fixed
                         // tripod (no pan, tilt or zoom), framing the last part of the
                         // track and the mat (QA v5)
                 c.eye = {matEndSeen + 6.0f, 0.0f, 2.9f};    // ~3 m up, like the Worlds end-on shot; room below for long finals
                 c.at = {matEndSeen - 11.0f, 0, 0.6f};
-                c.fovy = 0.46f;
+                c.fovy = lens(0.46f);
                 break;
             }
         }
@@ -179,6 +229,7 @@ struct App {
     double frameWall = 0;            // wall time at the start of the current frame
     Sample idle = standingSample(0);
     bool idleTrackSet = false;
+    int idleTrackLevel = -1;   // the mat depends on the level: set again after a change
     std::string toast;
     double toastUntil = 0;
     double fade = 0;                 // 1 = black
@@ -247,7 +298,14 @@ struct App {
         h.speed = [this](double s) { timeScale = s; };
         h.muted = [this](bool on) { muted = on; audio::setMuted(on); };
         h.elite = [this](bool on) { opt.elite = on; };
+        h.level = [this](int l) { LiveRun::level() = std::clamp(l, 0, 2); opt.elite = LiveRun::level() == 2; };
         h.keyHelp = [this](bool on) { showHelp = on; };
+        h.camera = [this](int mode, double zoom) {
+            cam.mode = mode >= 0 && mode < CameraRig::kModes ? mode : 0;
+            cam.zoom = std::clamp(float(zoom), CameraRig::kNear, CameraRig::kFar);
+        };
+        h.nextCamera = [this] { cam.next(); front.keepCamera(cam.mode, cam.zoom); };
+        h.cameraName = [this] { return std::string(cam.name()); };
         h.running = [this] { return state != State::Idle && state != State::Result; };
         front.init(std::move(h));
     }
@@ -261,6 +319,19 @@ struct App {
         if (v) glfwSetWindowMonitor(win, mon, 0, 0, v->width, v->height, v->refreshRate);
     }
     // One frame: the picture is a replay (also behind the menus), a pause, or the pass.
+    // How loud the hall is: a murmur, more for a big salto, up on their feet
+    // when he lands on the mat, a groan when he falls.
+    double cheerNow = 0, landedFor = 0;
+    void feelHall(const Sample& s, double dt, bool crashed) {
+        const bool onMat = s.com.x > renderer.layout.trackEnd && (s.sMat > 0.01f || s.com.z < 1.15);
+        landedFor = onMat ? landedFor + dt : 0;
+        double want = 0.03;
+        if (onMat && landedFor > 0.15) want = crashed ? 0.10 : 0.95 * std::exp(-std::max(0.0, landedFor - 3.0) / 5.0);
+        else if (s.com.z > 1.9) want = 0.35;
+        cheerNow += (want - cheerNow) * (1.0 - std::exp(-dt * (want > cheerNow ? 2.2 : 0.8)));
+        renderer.cheer = float(cheerNow);
+        renderer.time = (renderer.time < 0 ? 0 : renderer.time) + dt;
+    }
     Camera frame(double dt) {
         front.update(dt, live.get());
         if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt)); }
@@ -316,8 +387,15 @@ struct App {
             case GLFW_KEY_P:
                 if (!lastTimeline.s.empty()) { state = State::Replay; t = lastTimeline.t0(); timeScale = 0.35; say("Replay at 0.35x"); }
                 break;
+            case GLFW_KEY_G: {
+                static const char* q[] = {"Graphics: low", "Graphics: medium", "Graphics: high"};
+                renderer.setQuality((renderer.quality() + 1) % 3);
+                say(q[renderer.quality()]);
+                break;
+            }
             case GLFW_KEY_M: muted = !muted; audio::setMuted(muted); say(muted ? "Sound off" : "Sound on"); break;
-            case GLFW_KEY_C: cam.mode = (cam.mode + 1) % CameraRig::kModes; say(std::string("Camera: ") + cam.name()); break;
+            case GLFW_KEY_C: cam.next(); say(std::string("Camera: ") + cam.name()); front.keepCamera(cam.mode, cam.zoom); break;
+            case GLFW_KEY_Z: cam.nextZoom(); say(std::string("Zoom: ") + cam.zoomName()); front.keepCamera(cam.mode, cam.zoom); break;
             case GLFW_KEY_T:
                 timeScale = timeScale < 1.0 ? 1.0 : 0.4;
                 say(timeScale < 1.0 ? "Slow motion 0.4x" : "Real time");
@@ -325,8 +403,11 @@ struct App {
             case GLFW_KEY_H: showHelp = !showHelp; break;
             case GLFW_KEY_K: showKeys = !showKeys; say(showKeys ? "Keys shown" : "Keys hidden"); break;
             case GLFW_KEY_A:
-                opt.elite = !opt.elite;
-                say(opt.elite ? "Assist: Elite (no kick-out cue, a released twist is not rounded)" : "Assist: Coach (a released twist is rounded to whole turns)");
+                // A cycles the difficulty (also in Settings); Hard = the old Elite
+                LiveRun::level() = (LiveRun::level() + 1) % 3;
+                opt.elite = LiveRun::level() == 2;
+                front.keepLevel(LiveRun::level());
+                say(LiveRun::level() == 0 ? "Difficulty: Easy (wide timing, kick-out cue, twists rounded)" : LiveRun::level() == 1 ? "Difficulty: Medium (kick-out cue, twists rounded)" : "Difficulty: Hard (tight timing, no kick-out cue, twists not rounded)");
                 break;
             case GLFW_KEY_F12: saveShot("screenshot.png"); say("Saved screenshot.png"); break;
             default:
@@ -360,6 +441,7 @@ struct App {
         switch (state) {
             case State::Idle:
                 // the mat where the most common pass needs it, once planned
+                if (idleTrackLevel != LiveRun::level()) { idleTrackSet = false; idleTrackLevel = LiveRun::level(); }
                 if (!idleTrackSet && planner) {
                     if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd()); idleTrackSet = true; }
                     else if (auto p = planner->get(livePasses().front())) { setTrackEnd(p->trackEnd); idleTrackSet = true; }
@@ -413,7 +495,7 @@ struct App {
             const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
             std::string t = LiveRun::flyControls()
                 ? std::string(hsDown ? "Space = take off into a salto (Space+Down = handspring)." : "Space = take off into a salto (Space+Up = handspring).") +
-                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike; let go = kick out.  Whips run by themselves"
+                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike, Shift = twist, add it to a shape (Left+Shift = twisting tuck, Up+Shift = twisting straight); the last key let go = kick out.  Whips run by themselves"
                 : std::string("Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller");
             return t;
         }();
@@ -460,7 +542,7 @@ struct App {
                 if (planner && planner->planned() < planner->total())
                     line2 += "   (planning passes " + std::to_string(planner->planned()) + "/" + std::to_string(planner->total()) + ")";
                 break;
-            case State::Live: title = lastLabel; line2 = live ? live->phaseLabel() + (opt.elite ? "   [Elite]" : "   [Coach]") : ""; break;
+            case State::Live: title = lastLabel; line2 = live ? live->phaseLabel() + (LiveRun::level() == 0 ? "   [Easy]" : LiveRun::level() == 1 ? "   [Medium]" : "   [Hard]") : ""; break;
             case State::Result: title = lastLabel; break;
             case State::DemoWait: title = "Simulating demo..."; line2 = demo ? "simulated " + std::to_string(int(demo->progress() * 1000) / 1000.0).substr(0, 4) + " s" : ""; break;
             case State::DemoPlay: title = lastLabel; break;
@@ -493,7 +575,7 @@ struct App {
             };
             float sw = 0;
             for (int i = first; i < first + slots; ++i) sw = std::max(sw, hud.textWidth("8 " + nameOf(i) + "  Perfect", s * 0.9f));
-            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.72f);
             for (int i = first; i < first + slots; ++i) {
                 std::string nm = nameOf(i);
                 if (i < int(lo.elements.size()) && !lo.elements[i].timing.empty() && lo.elements[i].timing != "Auto") nm += "  " + lo.elements[i].timing;
@@ -519,11 +601,12 @@ struct App {
         if (state == State::Live && live && live->isFreePlay() && t >= 0) {
             double at = -1;
             const double dv = live->speedChange(&at);
-            const bool ending = live->passOver() || (live->currentElement() < int(live->elements().size()) && live->elements()[live->currentElement()] == tumble::SkillId::Landing);
+            const bool ending = live->passOver() || live->currentElement() >= int(live->elements().size()) || live->elements()[live->currentElement()] == tumble::SkillId::Landing;
             if (!ending) drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0, false);
             // end with a salto: a hint while the last whips run towards the mat
             // and nothing big is picked yet (a pass ending in whips costs 2.0)
-            if (live->isFreePlay() && !live->passOver()) {
+            // (a lesson has its own cues)
+            if (live->isFreePlay() && !live->passOver() && !front.inLesson()) {
                 const auto& pe = live->elements();
                 const int c = live->currentElement();
                 const double toMat = renderer.layout.trackEnd - shown.com.x;
@@ -581,10 +664,11 @@ struct App {
                 const float cs = 1.8f * s, cs2 = 1.3f * s;
                 const bool falls = shown.airLands == -2;
                 const bool tw = shown.twist >= 0;
-                std::string top = "SALTO " + turnsText(a.som, 0.2);
+                std::string top = "SALTO " + turnsText(a.som, 0.4);   // the measured turn lags the body, as the twist count
                 if (tw) top += "   TWIST " + turnsText(shown.twist, 0.4);
                 std::string lands = falls ? std::string("fall") : displayName(SkillId(shown.airLands));
-                if (!falls && tw) {
+                if (!falls && !shown.airName.empty()) lands = shown.airName;   // the engine's name (triple full, Killer, ...)
+                else if (!falls && tw) {
                     const double T = shown.twistTarget > 0.25 ? shown.twistTarget : std::round(shown.twist * 2) / 2;
                     const int n = skillSomersaults(SkillId(shown.airLands));
                     lands = std::string(n >= 3 ? "Triple" : n == 2 ? "Double" : "Single") + " salto, " + turnsText(T) + " twist";
@@ -612,7 +696,7 @@ struct App {
                 static const bool oldCue = std::getenv("TUMBLE_OLD_KICK_CUE") != nullptr;
                 // Elite: no cue, he is timed from his body (TUMBLE_ELITE_CUE=1 shows it)
                 static const bool eliteCue = std::getenv("TUMBLE_ELITE_CUE") != nullptr;
-                if (!oldCue && (!opt.elite || eliteCue) && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
+                if (!oldCue && front.kickOutBar() && (!opt.elite || eliteCue || front.showsBar()) && !shown.twistHeld && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
                     const std::string go = "KICK OUT";
                     const bool now = a.toBest < 0.07;   // inside the clean window
                     const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f, bw = std::max(gw, 160 * s), bx = (W - bw) / 2;
@@ -660,10 +744,11 @@ struct App {
             float sw = 0;
             for (int i = first; i < last; ++i) sw = std::max(sw, hud.textWidth("88 " + el[i].name + "  Perfect", s * 0.9f));
             if (t < lastTimeline.t1() - 0.6) {
-                hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, (last - first) * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+                hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, (last - first) * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.72f);
                 for (int i = first; i < last; ++i) {
                     const bool done = i < cur, now = i == cur;
-                    std::string nm = std::to_string(i + 1) + " " + (i <= cur ? el[i].name : std::string("-"));
+                    const bool flying = now && t < el[i].tTakeoff + el[i].flight && el[i].somersault > 0.8;   // a salto in the air: named once he lands
+                    std::string nm = std::to_string(i + 1) + " " + (flying ? std::string("Salto") : i <= cur ? el[i].name : std::string("-"));
                     if (i <= cur && !el[i].timing.empty() && el[i].timing != "Auto") nm += "  " + el[i].timing;
                     hud.text(x, y, nm, s * 0.9f, done ? 0.95f : now ? 1.0f : 0.5f, done ? 0.95f : now ? 0.85f : 0.5f, done ? 0.95f : now ? 0.3f : 0.55f);
                     y += 10 * s;
@@ -785,6 +870,11 @@ void mouseCb(GLFWwindow* w, double x, double y) {
     if (ww > 0 && wh > 0) gApp->front.mouseMove(float(x * fw / ww), float(y * fh / wh));
 }
 void clickCb(GLFWwindow*, int button, int action, int) { if (gApp && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) gApp->front.mouseClick(); }
+void scrollCb(GLFWwindow*, double, double dy) {
+    if (!gApp || gApp->front.showing()) return;
+    gApp->cam.zoomBy(-float(dy));
+    gApp->front.keepCamera(gApp->cam.mode, gApp->cam.zoom, false);
+}
 void sizeCb(GLFWwindow*, int w, int h) { if (gApp && w > 0 && h > 0) gApp->renderer.resize(w, h); }
 
 std::vector<KeyEvent> parseScript(const std::string& s) {
@@ -959,20 +1049,73 @@ int capture(App& app) {
     // The follow camera has a memory. Run it up from the start of the pass, so
     // that a pass rendered in pieces (--from, --to) fits together without a jump.
     const int lead = int((t0 - tl.t0()) / step);
-    for (int i = lead; i > 0; --i) app.cam.update(sampleAt(t0 - i * step), i == lead ? 10.0 : step);
+    for (int i = lead; i > 0; --i) {
+        const Sample q = sampleAt(t0 - i * step);
+        app.cam.update(q, i == lead ? 10.0 : step);
+        app.feelHall(q, step, out.crashed);
+    }
+    if (std::getenv("TUMBLE_FRAMING")) {   // test: does the camera keep the whole body in the picture? No drawing.
+        const float aspect = float(app.renderer.width()) / float(app.renderer.height());
+        float low = 1, high = -1, wide = 0;   // -1 .. 1 = bottom .. top, 0 .. 1 = middle .. side
+        double tLow = 0, tHigh = 0, tWide = 0;
+        int cut = 0;
+        for (; t0 + n * step <= t1 + 1e-9; ++n) {
+            const double t = t0 + n * step;
+            const Sample s = sampleAt(t);
+            const Camera c = app.cam.update(s, n == 0 && lead == 0 ? 10.0 : step);
+            const gfx::V3 to = gfx::normalize(c.at - c.eye), right = gfx::normalize(gfx::cross(to, {0, 0, 1})), up = gfx::cross(right, to);
+            const float half = std::tan(c.fovy / 2);
+            bool out = false;
+            for (const auto& o : s.o) {
+                const gfx::V3 p = gfx::V3{float(o.x), float(o.y), float(o.z)} - c.eye;
+                const float d = gfx::dot(p, to), room = 0.15f;   // the joints stand for flesh, hands and feet round them
+                const float lo = (gfx::dot(p, up) - room) / (d * half), hi = (gfx::dot(p, up) + room) / (d * half), w = (std::fabs(gfx::dot(p, right)) + room) / (d * half * aspect);
+                if (lo < low) { low = lo; tLow = t; }
+                if (hi > high) { high = hi; tHigh = t; }
+                if (w > wide) { wide = w; tWide = t; }
+                out = out || lo < -1 || hi > 1 || w > 1 || d < 0.5f;
+            }
+            cut += out;
+        }
+        std::printf("framing, %s, zoom %.2f: lowest %.2f at %.2f s, highest %.2f at %.2f s, widest %.2f at %.2f s, cut off in %d of %d frames\n",
+                    app.cam.name(), app.cam.zoom, low, tLow, high, tHigh, wide, tWide, cut, n);
+        return cut ? 2 : 0;
+    }
+    const bool bench = std::getenv("TUMBLE_BENCH") != nullptr;   // time the drawing, write no pictures
+    std::vector<double> drawMs;
     for (; t0 + n * step <= t1 + 1e-9; ++n) {
         const double t = t0 + n * step;
         const Sample s = sampleAt(t);
         app.t = t;
         Camera c = app.cam.update(s, n == 0 && lead == 0 ? 10.0 : step);
         if (!camPath.empty()) c = cameraAt(camPath, t);
+        app.feelHall(s, n || lead ? step : 0.0, out.crashed);
+        const auto w0 = std::chrono::steady_clock::now();
         app.renderer.draw(s, c);
+        if (bench) {
+            glFinish();
+            drawMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count());
+            app.shown = s;
+            continue;
+        }
         app.shown = s;
         for (auto q : app.twistCues(s)) cues.push_back({t - t0, q});
         if (app.opt.hud) app.drawHud();
         char path[512];
         std::snprintf(path, sizeof path, "%s/frame_%04d.png", app.opt.shotsDir.c_str(), n);
         app.saveShot(path);
+    }
+    if (bench && drawMs.size() > 2) {
+        std::printf("first frame %.0f ms\n", drawMs.front());
+        drawMs.erase(drawMs.begin());
+        std::sort(drawMs.begin(), drawMs.end());
+        std::printf("%s, %dx%d, quality %d: median %.1f ms, 95%% %.1f ms, worst %.1f ms (%zu frames)\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
+                    app.renderer.width(), app.renderer.height(), app.renderer.quality(), drawMs[drawMs.size() / 2], drawMs[drawMs.size() * 95 / 100], drawMs.back(), drawMs.size());
+        for (auto& e : app.renderer.stageMs) {
+            std::sort(e.second.begin(), e.second.end());
+            std::printf("  %-22s %.1f ms\n", e.first.c_str(), e.second[e.second.size() / 2]);
+        }
+        return 0;
     }
     std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());
     // sound track in video time (slow motion stretches it)
@@ -996,7 +1139,7 @@ int capture(App& app) {
 int runUi(App& app) {
     static const std::map<std::string, int> names = {
         {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
-        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"c", GLFW_KEY_C}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}};
+        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}};
     struct Ev { double t; bool pass; int key, act; bool done = false; };
     std::vector<Ev> ev;
     std::istringstream is(app.opt.ui);
@@ -1107,10 +1250,12 @@ int main(int argc, char** argv) {
         else if (a == "--takeoff") o.takeoff = next();
         else if (a == "--seq") o.seq = next();
         else if (a == "--script") o.script = next();
-        else if (a == "--cam") o.cam = std::stoi(next());
+        else if (a == "--cam") o.cam = std::clamp(std::stoi(next()), 0, CameraRig::kModes - 1);
+        else if (a == "--zoom") o.zoom = std::stod(next());
         else if (a == "--slow") o.slow = std::stod(next());
         else if (a == "--no-hud") o.hud = false;
-        else if (a == "--elite") o.elite = true;
+        else if (a == "--elite") { o.elite = true; LiveRun::level() = 2; setenv("TUMBLE_LEVEL", "2", 1); }
+        else if (a == "--level") { LiveRun::level() = std::clamp(std::stoi(next()), 0, 2); setenv("TUMBLE_LEVEL", std::to_string(LiveRun::level()).c_str(), 1); o.elite = LiveRun::level() == 2; }
         else if (a == "--no-plan") o.plan = false;
         else if (a == "--free") o.free = true;
         else if (a == "--clip") o.clip = next();
@@ -1140,13 +1285,19 @@ int main(int argc, char** argv) {
     int fbw, fbh;
     glfwGetFramebufferSize(app.win, &fbw, &fbh);
     app.renderer.resize(fbw, fbh);
-    app.cam.mode = o.cam;
+    // the camera asked for, over the one used last (startFront brings that back)
+    auto askedCamera = [&] {
+        if (o.cam >= 0) app.cam.mode = o.cam;
+        if (o.zoom > 0) app.cam.zoom = std::clamp(float(o.zoom), CameraRig::kNear, CameraRig::kFar);
+    };
+    askedCamera();
 
     if (headless) {
         int rc;
         if (!o.ui.empty() || o.bot >= 0) {
             app.idle = passStartSample(livePasses().front());
             app.startFront();
+            askedCamera();
             rc = o.bot >= 0 ? runBot(app) : runUi(app);
         } else rc = capture(app);
         glfwTerminate();
@@ -1157,14 +1308,18 @@ int main(int argc, char** argv) {
     // waits at the start of the run-up.
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // record every transition's guided contact now, so live play never stalls on first use
-    std::thread([] { tumble::PassController::warmGuides(); }).detach();
+    static std::atomic<bool> warmDone{false};
+    std::thread([] { tumble::PassController::warmGuides(); warmDone = true; }).detach();
 #endif
     app.planner = std::make_unique<PassPlanner>(livePasses());
     app.idle = passStartSample(livePasses().front());
     gApp = &app;
+    app.renderer.autoScale = true;
     audio::init();
     app.startFront();
+    askedCamera();
     glfwSetKeyCallback(app.win, keyCb);
+    glfwSetScrollCallback(app.win, scrollCb);
     glfwSetCursorPosCallback(app.win, mouseCb);
     glfwSetMouseButtonCallback(app.win, clickCb);
     glfwSetFramebufferSizeCallback(app.win, sizeCb);
@@ -1180,11 +1335,17 @@ int main(int argc, char** argv) {
         const Sample& s = app.shown;
         for (auto q : app.twistCues(s)) if (!app.front.quiet()) audio::play(q);
         for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd)) if (!app.front.quiet()) audio::play(h);
+        app.feelHall(s, dt, app.live && app.live->outcome().crashed);
         app.renderer.draw(s, c);
         app.drawOverlay();
         glfwSwapBuffers(app.win);
     }
     audio::shutdown();
     glfwTerminate();
+#ifdef TUMBLE_HAS_CHOOSE_NEXT
+    // quit while the guide warm-up still runs: leave without destroying the
+    // static data it is using (that aborted: "mutex lock failed")
+    if (!warmDone) { std::fflush(nullptr); std::_Exit(0); }
+#endif
     return 0;
 }

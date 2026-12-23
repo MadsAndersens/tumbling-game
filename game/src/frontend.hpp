@@ -23,6 +23,10 @@ public:
         std::function<void(double, double)> track;       // end of the track (x), extra run-up (m)
         std::function<void(double)> speed;               // of the live pass
         std::function<void(bool)> muted, elite, keyHelp;
+        std::function<void(int)> level;                  // difficulty 0 Easy, 1 Medium, 2 Hard
+        std::function<void(int, double)> camera;         // the camera and zoom used last
+        std::function<void()> nextCamera;
+        std::function<std::string()> cameraName;
         std::function<bool()> running;                   // a pass is going on
     };
     void init(Host h);
@@ -47,8 +51,15 @@ public:
     void passOver(Recording r, bool counts);             // counts: played by hand (not a demo)
     // For a scripted player: the cue of the lesson going on, and how it ended.
     void startLesson(int i) { lesson_ = i; startAgainAs(Mode::Lesson); }
-    Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_); }
+    Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_, 0.21 * pace(&live)); }   // 0.21 s = a normal reaction
+    // Lessons explain the kick-out by its bar, so they show it on Hard too (not in the last one: no help there).
+    bool showsBar() const { return inLesson() && !lessons()[lesson_].whole; }
+    void keepLevel(int l) { data_.level = l; data_.elite = l == 2; keep(); }
+    bool inLesson() const { return mode_ == Mode::Lesson; }
+    // Not in the lessons where Shift is let go by the twists, not by the bar.
+    bool kickOutBar() const { return !inLesson() || lessons()[lesson_].twists == 0 || (*lessons()[lesson_].hold && !lessons()[lesson_].letGoEarly); }
     bool lessonOk(std::string& why) const { why = lessonWhy_; return lessonOk_; }
+    void keepCamera(int mode, double zoom, bool write = true) { data_.camera = mode; data_.zoom = zoom; if (write) keep(); }   // (the wheel turns too often to write each time)
     const save::Data& data() const { return data_; }
 
 private:

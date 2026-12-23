@@ -104,10 +104,11 @@ twist or on a fall. The grade shows in the element strip and the result
 
 | Key | |
 |---|---|
-| A | assist: **Coach** (default; the autopilot times the opening and the landing) / **Elite** (you time the opening) |
+| A | difficulty: **Easy** / **Medium** (default) / **Hard** (tight timing, no KICK OUT bar outside the lessons, twists not rounded); `--level 0-2` or `TUMBLE_LEVEL` for one run |
 | F1-F8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
 | T | slow motion 0.4x for live play |
-| C | camera: broadcast side, three-quarter, low, down the track, judges (end-on from behind the landing mat) |
+| C | camera: side, follow from behind (angled), follow straight behind, follow from ahead (angled), low, judges (end-on from behind the landing mat) |
+| Z, mouse wheel | zoom: Z steps normal, wide, close |
 | R | reset, H help, F12 screenshot, Esc pause |
 
 Key presses are applied at their exact time inside the 0.4 ms physics step,
@@ -146,8 +147,9 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 ./build/tumbling_game --live --free --takeoff up --script "0.6:space+left:1" --shots out/
 # a Space before 0 asks for the round-off ("-1.5:space:1"); at -0.86 or later it
 # comes after two extra steps. Without one the script gets the shortest run.
-# options: --cam 0-4 (4 = judges end-on), --slow 0.35, --from/--to t, --no-hud, --elite,
+# options: --cam 0-5 (0 side, 1 follow from ahead, 2 low, 3 follow straight behind, 4 judges end-on, 5 follow from behind), --zoom 0.75-1.6, --slow 0.35, --from/--to t, --no-hud, --elite,
 #          --no-plan (live pass without the planned technique), --fps 0 = simulate only
+#          TUMBLE_FRAMING=1 in front: no pictures, reports whether the whole body stays in view
 #          --clip FILE (show a tumble-clip/1 JSON, no simulation)
 #          --cam-file FILE (camera per time, lines "t ex ey ez ax ay az fovy")
 #          --track-file FILE (write "t x y z" of the centre of mass, to build a --cam-file from)
@@ -186,7 +188,9 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 * **Standing**: before and after a pass the athlete breathes (deeper after
   the pass), the head drifts, and after the salute the arms come down to the
   sides. Upper body only; feet stay put. `TUMBLE_NO_LIFE=1` turns it off.
-* **Cameras**: height follows slowly so views don't nod on landings; the
+* **Cameras** (`CameraRig` in main.cpp): the three follow cameras run along with him,
+  closer in the run-up, and draw back at the round-off so that whole saltos fit. Camera and
+  zoom are remembered. In all views the height follows slowly so views don't nod on landings; the
   judges view is a fixed tripod with a slow zoom. Recorded at 240 Hz and drawn
   with slerped segment rotations, so playback at any speed is smooth.
 * **Shoulder correction** (`src/shoulder_fix.cpp`): if `shoulder_correction.bin` lies next to
@@ -259,3 +263,18 @@ src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the phy
 src/hud.*            2D overlay (stb_easy_font)
 src/gfx.*            math and GL helpers
 ```
+
+## Rendering
+
+- `scene.cpp` draws a frame, `shaders.cpp` holds the GLSL (`kCommon` = the light every surface shares),
+  `post.cpp` the lens and the picture, `hall.cpp` the arena, `crowd.cpp` the people, `env.hpp` what they share.
+- Light: three groups of arena lights, each with its own soft shadow of the athlete (sharp where he touches,
+  wide from high up), and the hall's own light from a picture taken of it once at the first frame.
+- Picture: contact shade, motion blur (shutter 1/170 s), mild depth of field, bloom, tone curve, sharpening.
+  The HUD is drawn after it. `Camera::dof` sets the depth of field per shot (0 sharp, 1 live, 2-3 replay).
+- **G** switches low / medium / high. The scene is drawn at most 810 / 1200 / 1800 lines high and scaled to the
+  window; in live play it steps down by itself when the machine cannot keep up.
+- Tests: `TUMBLE_QUALITY=0..2`, `NO_DOF=1`, `NO_BLUR=1`, `TUMBLE_EXPOSURE`, `TUMBLE_GLCHECK=1` (reports GL errors),
+  `CROWD_QUICK=1` (faster start of captures), `CROWD_CHEER=0..1`.
+- Speed: `TUMBLE_BENCH=1 ./build/tumbling_game --demo "back_tuck" --size 2560x1600 --shots /tmp` prints the time per frame. `TUMBLE_BENCH=2` also prints the time per stage (hall, crowd, athlete, picture); it waits for the GPU between stages, so the total is a little higher.
+- Hall textures: `tools/make_hall_textures.py`. People: `figure/tools/hall_people.py` (Microsoft Rocketbox, MIT).
