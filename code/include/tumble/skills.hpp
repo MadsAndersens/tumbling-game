@@ -477,6 +477,8 @@ private:
     Aim aim_;                        // where the pass is to end (see aimAt)
     double aimMiss_ = 0;
     double whipUp(double vx, double vz);   // how fast a whip leaves the floor upwards to come down where it should ...
+    void whipStyle(double& vx, double& vz);   // ... and in a personal style ("whipHeight")
+    double styleVx_ = 1;                   // a high whip as a personal style: how fast along against a usual one
     double whipQuick_ = 1;                 // ... and how much quicker than usual he turns over in it, when it is a short one
     double handsKeep_ = 0;           // what he kept of it over the hands in the last back handspring (0: no clip)
     int clipPhase_ = -1;
