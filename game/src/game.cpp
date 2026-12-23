@@ -763,6 +763,10 @@ void LiveRun::flash(const std::string& g) {
 void LiveRun::autoFillAfter(int cur) {
     if (!free_ || cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) return;
     if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
+    // (a salto that he goes on from takes off flatter than a last one. It goes
+    // about 3.8 m for a double and 2.6 m for a single; a whip he can go on from
+    // needs another 3 m)
+    if (isSalto(pass_[cur]) && sim_.state().com.x + (skillSomersaults(pass_[cur]) >= 2 ? 3.8 : 2.6) + 3.0 >= trackEnd_) return;
     Params ov; ov["punch"] = 0.2; ov["punchDir"] = 1.0;   // no press in time = late
     if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
         pass_.push_back(SkillId::Whip);
