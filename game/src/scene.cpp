@@ -63,9 +63,25 @@ bool Renderer::init(std::string* err) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     if (const char* q = std::getenv("TUMBLE_QUALITY")) quality_ = std::clamp(std::atoi(q), 0, 2);
-    buildEnvironment();
-    buildHall(hall_);
-    return crowd_.init(err);
+    return crowd_.init(err);      // then setVenue()
+}
+
+void Renderer::setVenue(int v) {
+    v = std::clamp(v, 0, kVenues - 1);
+    if (v == venue_) return;
+    if (venue_ < kVenues) { rooms_[venue_].envTex = envTex_; std::copy(sh_, sh_ + 9, rooms_[venue_].sh); }
+    venue_ = v;
+    Room& r = rooms_[v];
+    if (r.pieces.empty()) {
+        const auto t0 = std::chrono::steady_clock::now();
+        buildVenue(v, r.pieces);
+        if (std::getenv("TUMBLE_HALL_INFO")) std::fprintf(stderr, "%s built in %.0f ms\n", venueLook(v).name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
+    envTex_ = r.envTex;           // 0: drawProbe() makes it with the next frame
+    std::copy(r.sh, r.sh + 9, sh_);
+    crowd_.setVenue(v);
+    buildEnvironment();           // its colours; the hall's shadows are drawn again
+    havePrev_ = false;
 }
 
 namespace {
@@ -212,9 +228,10 @@ void Renderer::watchSpeed() {
 // with another one).
 void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
     glCullFace(GL_BACK);
-    for (const auto* list : {&env_, &hall_}) for (const auto& p : *list) {
+    const std::vector<EnvPiece>&track = env_, &hall = rooms_[venue_].pieces;
+    for (const auto* list : {&track, &hall}) for (const auto& p : *list) {
         if (depthOnly && !p.castShadow) continue;
-        setV3(prog, "uHallOff", list == &hall_ ? hallOff : V3{});
+        setV3(prog, "uHallOff", list == &hall ? hallOff : V3{});
         if (!depthOnly) {
             glActiveTexture(GL_TEXTURE0 + kTexUnit);
             glBindTexture(GL_TEXTURE_2D, p.tex ? p.tex : white_);
@@ -331,6 +348,7 @@ void Renderer::buildEnvironment() {
     env_.clear();
     hallDirty_ = true;
     const Layout& L = layout;
+    const VenueLook& look = venueLook(venue_);
     const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
     const float floorZ = -L.platform;
     const float hallX0 = x0 - 12, hallX1 = xm + 16, hallY = 22, hallH = 14;
@@ -369,17 +387,17 @@ void Renderer::buildEnvironment() {
         env_.push_back({b.build(), MatLanding, 0.55f});
         env_.back().castShadow = false;
         MeshBuilder s;   // sides: vinyl, slightly rounded look via darker band
-        const V3 c = srgb(0.70f, 0.14f, 0.12f);
+        const V3 c = look.matSides;
         const float w = L.matWid / 2;
         s.quad({x1, -w, floorZ}, {xm, -w, floorZ}, {xm, -w, 0}, {x1, -w, 0}, c);
         s.quad({xm, w, floorZ}, {x1, w, floorZ}, {x1, w, 0}, {xm, w, 0}, c);
         s.quad({xm, -w, floorZ}, {xm, w, floorZ}, {xm, w, 0}, {xm, -w, 0}, c);
         env_.push_back({s.build(), MatPlain, 0.45f});
     }
-    // Safety mats beside the track (FIG safety zone): light grey, 5 cm on the floor.
+    // Safety mats beside the track (FIG safety zone), 5 cm on the floor.
     {
         MeshBuilder b;
-        const V3 c = srgb(0.55f, 0.55f, 0.58f);
+        const V3 c = look.safetyMats;
         for (float side : {-1.f, 1.f}) {
             const float ya = side < 0 ? -3.0f : 1.0f, yb = side < 0 ? -1.0f : 3.0f;
             for (float x = x0 + 4; x < x1 - 0.1f; x += 2.0f)
@@ -387,20 +405,20 @@ void Renderer::buildEnvironment() {
         }
         env_.push_back({b.build(), MatSafety, 0.7f});
     }
-    // Surround mats round the landing mat: red and white blocks.
+    // Surround mats round the landing mat, in blocks.
     {
         MeshBuilder b;
         const float w = L.matWid / 2;
         int k = 0;
         for (float x = x1 - 2.0f; x < xm + 2.0f - 0.01f; x += 1.0f, ++k)
             for (float side : {-1.f, 1.f}) {
-                const V3 c = (k % 2) ? srgb(0.58f, 0.155f, 0.145f) : srgb(0.61f, 0.16f, 0.15f);   // solid red blocks (QA v6)
+                const V3 c = look.matBlocks * (k % 2 ? 0.945f : 1.055f);   // nearly one colour (QA v6)
                 const float h = x < x1 ? 0.12f : 0.22f;
                 const float ya = side < 0 ? -w - 1.0f : w, yb = side < 0 ? -w : w + 1.0f;
                 b.box({x + 0.01f, ya + 0.01f, floorZ}, {x + 0.99f, yb - 0.01f, floorZ + h}, c);
             }
         for (float y = -w - 1.0f; y < w + 1.0f - 0.01f; y += 1.0f, ++k) {
-            const V3 c = (k % 2) ? srgb(0.58f, 0.155f, 0.145f) : srgb(0.61f, 0.16f, 0.15f);   // solid red blocks (QA v6)
+            const V3 c = look.matBlocks * (k % 2 ? 0.945f : 1.055f);   // nearly one colour (QA v6)
             b.box({xm + 0.01f, y + 0.01f, floorZ}, {xm + 1.2f, y + 0.99f, floorZ + 0.22f}, c);
         }
         env_.push_back({b.build(), MatSafety, 0.7f});
@@ -413,22 +431,24 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setV3(p, "uEye", c.eye);
     // Arena light: a main group a little on the camera's side, two weaker ones
     // from behind, so that the body has form and soft shadows on several sides.
-    static const V3 col[3] = {{1.95f, 1.88f, 1.77f}, {0.78f, 0.82f, 0.90f}, {0.55f, 0.55f, 0.57f}};
+    const VenueLook& look = venueLook(venue_);
     const float fig = p == skinProg_ ? 1.25f : 1.f;   // the camera is set for the athlete
     for (int k = 0; k < 3; ++k) {
         char n[24];
         std::snprintf(n, sizeof n, "uLDir[%d]", k); setV3(p, n, lightDir_[k]);
-        std::snprintf(n, sizeof n, "uLCol[%d]", k); setV3(p, n, col[k] * fig);
+        std::snprintf(n, sizeof n, "uLCol[%d]", k); setV3(p, n, look.light[k] * fig);
         std::snprintf(n, sizeof n, "uLVP[%d]", k); setM4(p, n, lightVP_[k]);
         }
-    for (int k = 0; k < 9; ++k) { char n[24]; std::snprintf(n, sizeof n, "uSH[%d]", k); setV3(p, n, sh_[k] * (p == skinProg_ ? 1.8f : 0.95f)); }
+    for (int k = 0; k < 9; ++k) { char n[24]; std::snprintf(n, sizeof n, "uSH[%d]", k); setV3(p, n, sh_[k] * (p == skinProg_ ? look.bodyLight : look.hallLight)); }
     setV3(p, "uBody", toV3(s.com));
     setF(p, "uShadowSpan", kShadowSpan);
     setF(p, "uShadowRange", kShadowRange);
     setI(p, "uShadowTaps", p == skinProg_ && quality_ > 0 ? 16 : quality_ == 0 ? 6 : quality_ == 1 ? 12 : 16);
     setM4(p, "uHallVP", hallVP_);
-    setV3(p, "uFogCol", V3{0.055f, 0.055f, 0.075f});
-    setF(p, "uFog", 0.0045f);
+    setV3(p, "uFogCol", look.haze);
+    setF(p, "uFog", look.hazePerMetre);
+    setV3(p, "uPoolSide", {look.y0, look.y1, look.yMin});
+    setV3(p, "uPoolUp", {look.z0, look.z1, look.zMin});
     setF(p, "uEnvMips", 6.f);
     setF(p, "uSkinShade", p == skinProg_ ? 1.f : 0.f);
     setF(p, "uTrackLen", layout.trackLen);
@@ -748,8 +768,8 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     ps.znear = znear;
     ps.zfar = 200.f;
     ps.fovy = c.fovy;
-    static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.53f;
-    ps.exposure = expo;
+    static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.f;   // test
+    ps.exposure = expo > 0 ? expo : venueLook(venue_).exposure;
     post_.run(resolve_.color, resolve_.depth, ps, w_, h_);
     stage("picture");
     static const bool check = std::getenv("TUMBLE_GLCHECK") != nullptr;   // test: report drawing errors

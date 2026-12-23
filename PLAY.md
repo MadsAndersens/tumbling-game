@@ -22,8 +22,8 @@ complains after a pull, delete `build/` and run the three lines again.
 The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
 
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
-- **Free training**: tumble as you like, every pass gets a score.
-- **Competition**: Club cup, National championship or World final. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+- **Free training**: tumble as you like in your local gym, every pass gets a score.
+- **Competition**: Club cup, National championship or World final. Each has its own hall: the town sports hall, the national arena and the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 
 After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.

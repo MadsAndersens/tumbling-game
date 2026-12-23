@@ -97,7 +97,10 @@ float sphereAO(vec3 P, vec3 N) {
 }
 
 // The lamps are aimed at the floor of the competition; the stands stay dim.
-float pool(vec3 P) { return mix(0.23, 1.0, 1.0 - smoothstep(9.0, 14.5, abs(P.y))) * mix(0.35, 1.0, 1.0 - smoothstep(3.5, 7.5, P.z)); }
+// (x, y: where the full light ends and where it is down to z)
+uniform vec3 uPoolSide;    // across the hall
+uniform vec3 uPoolUp;      // upwards
+float pool(vec3 P) { return mix(uPoolSide.z, 1.0, 1.0 - smoothstep(uPoolSide.x, uPoolSide.y, abs(P.y))) * mix(uPoolUp.z, 1.0, 1.0 - smoothstep(uPoolUp.x, uPoolUp.y, P.z)); }
 
 float D_GGX(float NoH, float a) { float a2 = a * a; float d = NoH * NoH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 float V_SmithGGX(float NoV, float NoL, float a) {

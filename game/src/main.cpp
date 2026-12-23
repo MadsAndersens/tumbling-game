@@ -49,6 +49,7 @@ struct Options {
     bool hud = true;
     bool elite = false;
     bool free = false;                 // capture --live --free: free play (engine chooseNext)
+    int venue = -1;                    // --venue N (venue.hpp): shows this one whatever the menus say; captures: the big arena
     std::string clip;                  // capture --clip FILE: show a reference clip (tumble-clip/1 JSON), no simulation
     std::string trackFile;             // capture --track-file FILE: writes "t x y z" of the centre of mass per frame, to build a --cam-file from
     std::string camFile;               // capture --cam-file FILE: camera per time ("t ex ey ez ax ay az fovy" lines), e.g. the broadcast camera of a traced video
@@ -334,6 +335,7 @@ struct App {
     }
     Camera frame(double dt) {
         front.update(dt, live.get());
+        if (opt.venue < 0) renderer.setVenue(front.venue());
         if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt)); }
         if (!front.frozen()) shown = update(dt * front.pace(live.get()));
         return front.framed(cam.update(shown, front.frozen() ? 0.0 : dt));
@@ -1251,6 +1253,7 @@ int main(int argc, char** argv) {
         else if (a == "--seq") o.seq = next();
         else if (a == "--script") o.script = next();
         else if (a == "--cam") o.cam = std::clamp(std::stoi(next()), 0, CameraRig::kModes - 1);
+        else if (a == "--venue") o.venue = std::clamp(std::stoi(next()), 0, int(kVenues) - 1);
         else if (a == "--zoom") o.zoom = std::stod(next());
         else if (a == "--slow") o.slow = std::stod(next());
         else if (a == "--no-hud") o.hud = false;
@@ -1285,6 +1288,7 @@ int main(int argc, char** argv) {
     int fbw, fbh;
     glfwGetFramebufferSize(app.win, &fbw, &fbh);
     app.renderer.resize(fbw, fbh);
+    app.renderer.setVenue(o.venue >= 0 ? o.venue : int(kWorlds));
     // the camera asked for, over the one used last (startFront brings that back)
     auto askedCamera = [&] {
         if (o.cam >= 0) app.cam.mode = o.cam;

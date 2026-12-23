@@ -588,10 +588,120 @@ V3 mixV(V3 a, V3 b, float t) { return lerp(a, b, t); }
 const V3 kRed = srgb(0.68f, 0.09f, 0.11f), kRoyal = srgb(0.13f, 0.26f, 0.60f), kNavy = srgb(0.07f, 0.10f, 0.24f), kWhite = srgb(0.88f, 0.88f, 0.88f),
          kBlack = srgb(0.09f, 0.09f, 0.10f), kGreen = srgb(0.03f, 0.40f, 0.22f), kSky = srgb(0.35f, 0.60f, 0.85f), kYellow = srgb(0.92f, 0.76f, 0.10f), kGreyC = srgb(0.45f, 0.46f, 0.48f);
 void setCol(float* o, V3 c, float amount) { o[0] = c.x; o[1] = c.y; o[2] = c.z; o[3] = amount; }
+
+const char* const kTrackSuit[] = {"male-adult-10", "male-adult-17", "female-adult-12", "male-adult-04", "male-adult-20", "female-adult-14", "male-adult-18", "male-adult-06", "male-adult-12", "male-adult-02"};
+const char* const kAthlete[] = {"sports-male-04", "sports-female-02", "sports-male-02", "sports-male-03"};
+const char* const kWaits[] = {"idle1", "look", "hips", "idle2", "fold", "talk1", "listen", "wait1", "clap1"};
+
+// The people of a smaller venue. add(who, what he does, x, y, z, yaw, clothes, how much of their colour above and below).
+// An evening at the club: one coach by the track and one at the mat, the group waiting for its turn.
+template <class Add, class Cheers> void gymPeople(Add add, Cheers cheers) {
+    const float fz = kFloorZ, up = kPi / 2;
+    static const Kit coach{kRoyal, kBlack}, shirt[] = {{srgb(0.90f, 0.70f, 0.16f), kBlack}, {kRoyal, kNavy}, {kWhite, kBlack}, {kRed, kBlack}, {kGreyC, kNavy}};
+    cheers(add("male-adult-17", "hips", -8.3f, -3.75f, fz, up + 0.25f, &coach, 0.95f, 0.9f), "clap2", 0.2f);
+    cheers(add("female-adult-12", "fold", 3.9f, -3.9f, fz, up + 0.7f, &coach, 0.95f, 0.9f), "up1", 0.3f);
+    // the queue behind the start
+    cheers(add("sports-male-03", "idle1", -41.6f, -2.3f, fz, 0.10f, &shirt[1], 0.95f, 0.8f), "clap1", 0.25f);
+    cheers(add("sports-female-02", "look", -42.4f, -2.9f, fz, 0.25f, &shirt[0], 0.95f, 0.8f), "clap2", 0.15f);
+    add("sports-male-02", "talk1", -43.4f, -2.2f, fz, -0.5f, &shirt[2], 0.95f, 0.8f);
+    add("male-adult-16", "listen", -43.0f, -3.3f, fz, 1.2f, &shirt[4], 0.95f, 0.8f);
+    // on the bench
+    static const char* sit[] = {"sit1", "sit3", "sitfold", "sit2"};
+    static const char* who[] = {"sports-male-04", "female-adult-13", "male-adult-20", "female-adult-17"};
+    for (int i = 0; i < 4; ++i) cheers(add(who[i], sit[i], -14.0f + 0.95f * float(i) + 0.12f * float(i % 2), -4.42f, fz, up - 0.12f + 0.1f * float(i), &shirt[(i + 2) % 5], 0.95f, i ? 0.8f : 0.f), "sitclap", 0.2f + 0.1f * float(i));
+    // two talk over the next exercise on the sprung floor, one looks at the board
+    add("male-adult-18", "talk2", -11.6f, -8.3f, fz + 0.10f, 0.3f, &shirt[3], 0.95f, 0.8f);
+    add("sports-female-02", "listen", -10.7f, -8.0f, fz + 0.10f, kPi + 0.3f, &shirt[1], 0.95f, 0.8f);
+    add("male-adult-06", "fold", 4.6f, -10.2f, fz, -2.2f, &shirt[4], 0.9f, 0.7f);
+    // near side: someone changing, someone watching
+    add("male-adult-12", "sit1", -30.8f, 8.68f, fz, -up + 0.2f, &shirt[2], 0.95f, 0.8f);
+    cheers(add("female-adult-14", "look", -27.8f, 8.3f, fz, -up + 0.3f, &shirt[0], 0.95f, 0.8f), "clap1", 0.2f);
+}
+
+template <class Add> void judgesPeople(Add add, int venue, float z, Rng& r) {
+    static const char* judge[] = {"business-female-04", "business-male-03", "business-female-01", "business-male-05", "business-male-02"};
+    const JudgesRow j = judgesRow(venue);
+    for (int i = 0; i < j.n; ++i) {
+        auto& p = add(judge[i % 5], i % 2 ? "table2" : "table1", j.x0 + j.step * float(i), j.y - 0.02f, z, kPi / 2 + r.in(-0.12f, 0.12f), nullptr, 0, 0);
+        p.shadow = false; p.scale = 1;
+    }
+}
+
+// Groups in their club's colours: x, y, how many, colours, the way they look.
+struct Group { float x, y; int n; Kit kit; float yaw; };
+template <class Add, class Cheers> void groups(Add add, Cheers cheers, Rng& r, const std::vector<Group>& gs, const char* const* moves, int nMoves) {
+    int n = 0;
+    std::vector<V3> taken;
+    for (const Group& g : gs) for (int i = 0; i < g.n; ++i, ++n) {
+        float x = g.x, y = g.y;
+        for (int t = 0; t < 40; ++t) {
+            const float a = r() * 2 * kPi, q = std::sqrt(r()) * (0.35f + 0.17f * float(g.n));
+            x = g.x + 1.2f * q * std::cos(a); y = g.y + 0.8f * q * std::sin(a);
+            bool ok = true;
+            for (const V3& o : taken) ok = ok && (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) > 0.34f;
+            if (ok) break;
+        }
+        taken.push_back({x, y, 0});
+        const bool athlete = r() < 0.45f;
+        const char* what = moves[n % nMoves];
+        const bool chat = std::strcmp(what, "talk1") == 0 || std::strcmp(what, "listen") == 0;
+        const float yaw = chat && g.n > 1 ? std::atan2(g.y - y, g.x - x) : g.yaw + r.in(-0.35f, 0.35f);
+        auto& p = add(athlete ? kAthlete[n % 4] : kTrackSuit[(n * 3 + 1) % 10], what, x, y, kFloorZ, yaw, &g.kit, 0.95f, athlete ? 0.6f : 0.9f);
+        if (r() < 0.75f) cheers(p, r() < 0.4f ? "up1" : r() < 0.5f ? "clap1" : "clap2", r.in(0.1f, 0.7f));
+    }
+}
+
+// The club cup: helpers, parents with their telephones, four clubs.
+template <class Add, class Cheers> void townPeople(Add add, Cheers cheers, Rng& r) {
+    const float fz = kFloorZ, up = kPi / 2;
+    const Kit a{kRoyal, kNavy}, b{kRed, kBlack}, c{srgb(0.90f, 0.70f, 0.16f), kBlack}, d{kGreen, kBlack}, helper{srgb(0.90f, 0.42f, 0.12f), kNavy};
+    judgesPeople(add, kTownHall, fz, r);
+    groups(add, cheers, r, {{-43.6f, -4.6f, 4, a, 0.35f}, {-38.2f, -5.3f, 4, c, 0.9f}, {-31.0f, -5.8f, 3, b, 1.2f}, {-22.5f, -6.0f, 3, d, 1.5f}, {-44.4f, 5.4f, 3, b, -0.3f}, {13.6f, -3.4f, 2, a, 2.7f}, {11.6f, 7.6f, 3, c, -2.5f}}, kWaits, 9);
+    cheers(add("male-adult-17", "hips", 3.2f, -4.4f, fz, up + 0.6f, &a, 0.95f, 0.9f), "up1", 0.2f);
+    cheers(add("female-adult-12", "clap1", 4.1f, -4.8f, fz, up + 0.7f, &a, 0.95f, 0.9f), "clap2", 0.1f);
+    add("male-adult-08", "note", -8.6f, -5.6f, fz, up, &helper, 0.95f, 0.f);
+    add("female-adult-14", "fold", -13.8f, -5.5f, fz, up - 0.2f, &helper, 0.95f, 0.8f);
+    add("female-adult-08", "photo", -17.0f, -5.7f, fz, up - 0.2f, nullptr, 0, 0);
+    add("male-adult-11", "photo", 7.4f, -4.9f, fz, up + 0.7f, nullptr, 0, 0);
+    static const char* sit[] = {"sit1", "sitfold", "sit3", "sit2"};
+    for (int i = 0; i < 4; ++i) add(kAthlete[i], sit[i], 8.4f + 0.62f * float(i + (i > 1)), -6.2f, fz, up + 0.3f, i % 2 ? &c : &b, 0.95f, 0.7f);
+    for (int i = 0; i < 3; ++i) add(kTrackSuit[i + 3], sit[3 - i], -43.9f + 1.2f * float(i), -6.66f, fz, up - 0.5f, &d, 0.95f, 0.8f);
+    // coffee and cake
+    add("female-adult-13", "listen", -15.9f, 12.6f, fz, -up, nullptr, 0, 0);
+    add("male-adult-02", "talk1", -15.2f, 10.5f, fz, up + 0.2f, nullptr, 0, 0);
+    add("business-male-07", "wait1", -14.2f, 10.3f, fz, up - 0.2f, nullptr, 0, 0);
+    add("female-adult-17", "look", -26.f, 10.8f, fz, -up, nullptr, 0, 0);
+}
+
+template <class Add, class Cheers> void nationalPeople(Add add, Cheers cheers, Rng& r, MeshBuilder& mesh) {
+    const float fz = kFloorZ, up = kPi / 2;
+    const Kit a{kRed, kWhite}, b{kNavy, kNavy}, c{kWhite, kRed}, d{srgb(0.90f, 0.64f, 0.12f), kBlack}, e{kGreen, kNavy}, vest{srgb(0.05f, 0.05f, 0.06f), srgb(0.12f, 0.12f, 0.14f)};
+    judgesPeople(add, kNational, fz + 0.16f, r);
+    groups(add, cheers, r, {{-43.0f, -4.6f, 4, a, 0.2f}, {-43.6f, 4.2f, 5, b, -0.2f}, {-42.8f, 8.8f, 4, d, -0.3f}, {-37.f, -5.4f, 3, c, 1.2f}, {-27.f, -5.5f, 3, e, 1.4f}, {-12.6f, -5.6f, 2, b, 1.5f}, {13.2f, 7.6f, 3, a, -2.6f}, {-43.4f, -9.4f, 4, e, 0.5f}}, kWaits, 9);
+    // warming up on the other track, a queue at its start
+    add("sports-male-04", "look", -39.4f, -7.4f, fz + 0.22f, 0.f, &d, 0.95f, 0.f);
+    add("sports-male-02", "hips", -40.8f, -7.8f, fz, 0.1f, &a, 0.95f, 0.f);
+    add("male-adult-20", "note", -20.4f, -9.3f, fz, up - 0.4f, &b, 0.95f, 0.9f);
+    cheers(add("male-adult-17", "hips", 3.4f, -5.2f, fz, up + 0.6f, &a, 0.95f, 0.9f), "up1", 0.2f);
+    cheers(add("female-adult-12", "clap1", 4.3f, -5.7f, fz, up + 0.7f, &a, 0.95f, 0.9f), "clap2", 0.1f);
+    static const char* sit[] = {"sit1", "sitfold", "sit3", "sit2"};
+    for (int i = 0; i < 4; ++i) add(kAthlete[i], sit[i], 6.6f + 0.62f * float(i + (i > 1)), -9.6f, fz, up + 0.3f, i % 2 ? &d : &c, 0.95f, 0.7f);
+    for (int i = 0; i < 5; ++i) cheers(add(kTrackSuit[i + 2], sit[i % 4], -38.6f + 1.05f * float(i) + (i > 2 ? 4.5f : 0.f), -10.27f, fz, up - 0.3f, i < 3 ? &c : &e, 0.95f, 0.9f), "sitclap", 0.3f);
+    add("business-male-02", "fold", -12.8f, -9.4f, fz, up, nullptr, 0, 0);
+    add("business-female-01", "talk2", -11.9f, -9.6f, fz, up + 0.7f, nullptr, 0, 0);
+    add("business-male-06", "wait1", 4.6f, -8.2f, fz, up + 0.4f, nullptr, 0, 0);
+    // television
+    auto operates = [&](float x, float y, float yaw, const char* who) { add(who, "note", x - std::cos(yaw) * 0.72f, y - std::sin(yaw) * 0.72f, fz, yaw, &vest, 0.9f, 0.7f); };
+    operates(14.2f, -2.4f, kPi, "male-adult-04"); operates(-20.f, 10.4f, -up, "male-adult-11"); operates(-43.2f, 6.2f, -0.15f, "male-adult-18");
+    const float yaw = 2.2f;
+    addTvCamera(mesh, {9.6f, -7.2f, fz}, {std::cos(yaw), std::sin(yaw), 0});
+    operates(9.6f, -7.2f, yaw, "male-adult-16");
+}
 }  // namespace
 
-void Crowd::placeFloor() {
-    Rng r(20251109u);
+void Crowd::placeFloor(int venue) {
+    at_ = &places_[venue];
+    Rng r(20251109u + 977u * unsigned(kWorlds - venue));
     const float fz = kFloorZ;
     const auto& d = *data_;
     auto add = [&](const std::string& who, const std::string& clip, float x, float y, float z, float yaw, const Kit* kit, float amountU, float amountL) -> Person& {
@@ -602,10 +712,18 @@ void Crowd::placeFloor() {
         p.fps *= r.in(0.9f, 1.08f);
         p.x = x; p.y = y; p.z = z; p.yaw = yaw; p.scale = r.in(0.955f, 1.03f);
         if (kit) { setCol(p.upper, kit->upper, amountU); setCol(p.lower, kit->lower, amountL); }
-        people_.push_back(p);
-        return people_.back();
+        at_->people.push_back(p);
+        return at_->people.back();
     };
     auto cheers = [&](Person& p, const char* clip, float at) { p.cheerRow = poseRow(p.avatar, clip, &p.cheerFrames, &p.cheerFps); p.cheerAt = at; };
+    if (venue == kGym) { gymPeople(add, cheers); return; }
+    if (venue == kTownHall) { townPeople(add, cheers, r); return; }
+    if (venue == kNational) {
+        MeshBuilder b;
+        nationalPeople(add, cheers, r, b);
+        at_->pieces.push_back({b.build(), MatPlain, 0.5f});
+        return;
+    }
     // The mixed zone in front of the stage wall: teams stand in clumps, everybody watches the
     // track, some talk. A clump is a country: one tracksuit colour, a coach or two among them.
     static const Kit teams[] = {{kRed, kBlack}, {kRoyal, kRoyal}, {kNavy, kNavy}, {kWhite, kRoyal}, {kBlack, kBlack}, {kRed, kWhite}, {kGreen, kBlack}, {kRoyal, kBlack}, {kWhite, kNavy}, {kNavy, kGreyC}};
@@ -708,7 +826,7 @@ void Crowd::placeFloor() {
         Person& p = add(judge[i], i % 2 ? "table2" : "table1", kJudgeX[i], kJudgeY - 0.02f, kDaisZ, kPi / 2 + r.in(-0.12f, 0.12f), nullptr, 0, 0);
         p.shadow = false; p.scale = 1;
     }
-    pieces_.push_back({b.build(), MatPlain, 0.5f});
+    at_->pieces.push_back({b.build(), MatPlain, 0.5f});
 }
 
 namespace {
@@ -716,8 +834,34 @@ struct StandInst { float pos[4], who[4], upper[4], lower[4], misc[4]; };
 struct FlagInst { float pos[4], who[4], a[4], b[4], c[4]; };
 }
 
-void Crowd::placeStands() {
-    Rng r(77u);
+// The strip a spectator is drawn on and the cloth of a flag: the same in every venue.
+void Crowd::makeStandShapes() {
+    glBindVertexArray(0);
+    std::vector<float> q;                         // strip of four pieces, so that the body can bend
+    for (int i = 0; i <= 4; ++i) for (int s = 0; s < 2; ++s) { q.push_back(float(s)); q.push_back(i / 4.f); }
+    glGenBuffers(1, &standQuad_);
+    glBindBuffer(GL_ARRAY_BUFFER, standQuad_);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(q.size() * 4), q.data(), GL_STATIC_DRAW);
+    std::vector<float> g;
+    std::vector<uint16_t> gi;
+    const int nx = 12, ny = 4;
+    for (int y = 0; y <= ny; ++y) for (int x = 0; x <= nx; ++x) { g.push_back(float(x) / nx); g.push_back(float(y) / ny); g.push_back(0); }
+    for (int y = 0; y < ny; ++y) for (int x = 0; x < nx; ++x) { const int a = y * (nx + 1) + x; for (int k : {a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1}) gi.push_back(uint16_t(k)); }
+    const uint16_t pb = uint16_t(g.size() / 3);
+    for (int y = 0; y < 2; ++y) for (int x = 0; x < 2; ++x) { g.push_back(float(x)); g.push_back(float(y)); g.push_back(1); }
+    for (int k : {0, 1, 3, 0, 3, 2}) gi.push_back(uint16_t(pb + k));
+    glGenBuffers(1, &flagGrid_);
+    glBindBuffer(GL_ARRAY_BUFFER, flagGrid_);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(g.size() * 4), g.data(), GL_STATIC_DRAW);
+    glGenBuffers(1, &flagEbo_);
+    glBindBuffer(GL_ARRAY_BUFFER, flagEbo_);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(gi.size() * 2), gi.data(), GL_STATIC_DRAW);
+    flagIndices_ = int(gi.size());
+}
+
+void Crowd::placeStands(int venue) {
+    at_ = &places_[venue];
+    Rng r(77u + 131u * unsigned(kWorlds - venue));
     const auto& d = *data_;
     std::vector<StandInst> v;
     std::vector<FlagInst> fl;
@@ -746,34 +890,53 @@ void Crowd::placeStands() {
         {-1, -4.5f, 5.0f, 1, 5, kRed, W, 2, kRed, W, W}, {-1, -17.0f, 4.5f, 3, 6, kRoyal, W, 0, kRoyal, W, kRed}, {-1, -28.0f, 4.5f, 2, 5, kGreen, W, 0, kGreen, W, kRed},
         {-1, -40.0f, 4.0f, 4, 6, kRed, kYellow, 1, kRed, kYellow, kRed}, {-1, 8.0f, 4.0f, 2, 6, W, kRed, 3, W, kRed, W}, {-1, -12.5f, 3.0f, 8, 5, kSky, kYellow, 1, kRoyal, kYellow, kYellow},
         {1, -6.0f, 5.0f, 2, 6, kRed, W, 1, kRed, W, kRoyal}, {1, -19.0f, 5.0f, 1, 5, kNavy, W, 0, kNavy, W, kRed}, {1, -30.0f, 4.5f, 3, 6, kRed, W, 2, kRed, W, W}, {1, 8.0f, 4.0f, 3, 5, kGreen, kYellow, 1, kGreen, kYellow, kRoyal}};
+    // the rows of seats, far ones first: drawn back to front
+    struct Row { int side, row; float y, z; std::vector<std::pair<int, float>> seats; };   // number along the row, x
+    std::vector<Row> rows;
+    const bool arena = venue == kWorlds;
+    if (arena) {
+        for (int side : {-1, 1}) for (int row = kStandRows - 1; row >= 0; --row) {
+            Row q{side, row, seatY(side, row), standRowZ(row), {}};
+            int col = 0;
+            for (int k = 0; k <= kStandAisles; ++k) for (int i = 0; i < seatsIn(k); ++i, ++col) if (!seatFree(k, i, row)) q.seats.push_back({col, seatX(k, i)});
+            rows.push_back(std::move(q));
+        }
+    } else for (const Bleacher& b : bleachers(venue)) for (int row = b.rows - 1; row >= 0; --row) {
+        Row q{b.side, row, b.rowY(row) + float(b.side) * kSeatBack, b.rowZ(row), {}};
+        const auto x = b.places();
+        for (size_t i = 0; i < x.size(); ++i) q.seats.push_back({int(i), x[i]});
+        rows.push_back(std::move(q));
+    }
+    at_->flashes = arena ? 48 : venue == kNational ? 20 : 0;
     std::vector<int> prev(size_t(kStandRows) * 200, -1);
     const int nCast = int(castStand_.size());
-    for (int side : {-1, 1}) for (int row = kStandRows - 1; row >= 0; --row) {      // far rows first: drawn back to front
-        int lastWho = -1, last2 = -1, col = 0, party = 0;
+    for (const Row& rw : rows) {
+        const int side = rw.side, row = rw.row;
+        int lastWho = -1, last2 = -1, party = 0;
         float partyThr = 0;
-        for (int k = 0; k <= kStandAisles; ++k) for (int i = 0; i < seatsIn(k); ++i, ++col) {
-            if (seatFree(k, i, row)) continue;
-            const float x = seatX(k, i);
+        for (const auto& seat : rw.seats) {
+            const int col = seat.first;
+            const float x = seat.second;
             // fuller low and in the middle, thin at the ends of the top rows; families leave gaps
-            float full = 0.95f - 0.012f * row - 0.15f * std::max(0.f, (std::fabs(x + 14.f) - 18.f) / 14.f);
+            float full = (arena ? 0.95f : bleachers(venue)[side < 0 || bleachers(venue).size() < 2 ? 0 : 1].full) - 0.012f * row - 0.15f * std::max(0.f, (std::fabs(x + 14.f) - 18.f) / 14.f);
             full -= 0.25f * (std::sin(x * 0.9f + row * 1.7f) * std::sin(x * 0.37f - row * 0.8f) > 0.62f);
             if (r() > full) continue;
             int who = 0;
             for (int t = 0; t < 12; ++t) {
                 who = r.pick(nCast);
                 const std::string& nm = d.avatars[castStand_[who]].name;
-                if (r() < (nm == "female-adult-06" ? 0.8f : nm.find("child") != std::string::npos ? 0.5f : 0.f)) continue;   // easy to recognise: rarer
+                if (r() < (nm == "female-adult-06" ? 0.8f : nm.find("child") != std::string::npos ? (arena ? 0.5f : 0.f) : 0.f)) continue;   // easy to recognise: rarer
                 if (who != lastWho && who != last2 && prev[row * 200 + col] != who && (row + 1 >= kStandRows || (prev[(row + 1) * 200 + col] != who && (col == 0 || prev[(row + 1) * 200 + col - 1] != who) && prev[(row + 1) * 200 + col + 1] != who))) break;
             }
             prev[row * 200 + col] = who; last2 = lastWho; lastWho = who;
             const auto& a = d.avatars[castStand_[who]];
             StandInst s{};
             const float toTrack = std::atan2(-float(side) * 18.f, std::clamp(-8.f - x, -14.f, 14.f) * 0.55f);   // they look at the track's middle
-            s.pos[0] = x + r.in(-0.05f, 0.05f); s.pos[1] = seatY(side, row) + r.in(-0.05f, 0.05f); s.pos[2] = standRowZ(row);
+            s.pos[0] = x + r.in(-0.05f, 0.05f); s.pos[1] = rw.y + r.in(-0.05f, 0.05f); s.pos[2] = rw.z;
             s.pos[3] = toTrack + r.in(-0.35f, 0.35f) + (r() < 0.08f ? r.in(-0.7f, 0.7f) : 0.f);
             s.who[0] = float(who); s.who[1] = r.in(0.93f, 1.05f); s.who[2] = r() * 100.f; s.who[3] = r() < 0.5f ? 1.f : 0.f;
             const Block* bl = nullptr;
-            for (const Block& b : blocks)
+            if (arena) for (const Block& b : blocks)
                 if (b.side == side && row >= b.row && row < b.row + b.rows && std::fabs(x - b.x) < b.w * (0.75f + 0.35f * std::sin(row * 2.1f + b.x)) && r() < 0.78f) bl = &b;
             if (bl) { const V3 c = r() < 0.72f ? bl->a : bl->b; const float g = dot(c, V3{0.21f, 0.72f, 0.07f}); setCol(s.upper, mixV(c, V3{g, g, g}, r.in(0.05f, 0.35f)) * r.in(0.45f, 1.0f), 0.92f); setCol(s.lower, trousers(), r() < 0.5f ? 0.8f : 0.f); }
             else {
@@ -785,7 +948,7 @@ void Crowd::placeStands() {
             s.misc[2] = std::clamp(partyThr + r.in(-0.08f, 0.08f) - (bl ? 0.2f : 0.f), 0.05f, 1.2f);
             s.misc[3] = r.in(0.80f, 1.08f);
             v.push_back(s);
-            seats_.push_back({s.pos[0], s.pos[1], s.pos[2] + 1.05f});
+            at_->seats.push_back({s.pos[0], s.pos[1], s.pos[2] + 1.05f});
             if (bl && r() < 0.055f) {
                 FlagInst f{};
                 f.pos[0] = s.pos[0] + 0.2f; f.pos[1] = s.pos[1] - side * 0.25f; f.pos[2] = s.pos[2] + 0.85f; f.pos[3] = (side < 0 ? kPi : 0.f) + (r() < 0.5f ? kPi : 0.f) + r.in(-0.4f, 0.4f);
@@ -795,44 +958,28 @@ void Crowd::placeStands() {
             }
         }
     }
-    spectators_ = int(v.size()); flags_ = int(fl.size());
-    glGenVertexArrays(1, &standVao_);
-    glBindVertexArray(standVao_);
-    glGenBuffers(1, &standVbo_);
-    glBindBuffer(GL_ARRAY_BUFFER, standVbo_);
+    at_->spectators = int(v.size()); at_->flags = int(fl.size());
+    glGenVertexArrays(1, &at_->standVao);
+    glBindVertexArray(at_->standVao);
+    GLuint places, held;
+    glGenBuffers(1, &places);
+    glBindBuffer(GL_ARRAY_BUFFER, places);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(v.size() * sizeof(StandInst)), v.data(), GL_STATIC_DRAW);
     for (GLuint i = 0; i < 5; ++i) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, 4, GL_FLOAT, GL_FALSE, sizeof(StandInst), reinterpret_cast<void*>(size_t(i) * 16)); glVertexAttribDivisor(i, 1); }
-    std::vector<float> q;                         // strip of four pieces, so that the body can bend
-    for (int i = 0; i <= 4; ++i) for (int s = 0; s < 2; ++s) { q.push_back(float(s)); q.push_back(i / 4.f); }
-    glGenBuffers(1, &standQuad_);
     glBindBuffer(GL_ARRAY_BUFFER, standQuad_);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(q.size() * 4), q.data(), GL_STATIC_DRAW);
     glEnableVertexAttribArray(5);
     glVertexAttribPointer(5, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     // flags
-    glGenVertexArrays(1, &flagVao_);
-    glBindVertexArray(flagVao_);
-    glGenBuffers(1, &flagVbo_);
-    glBindBuffer(GL_ARRAY_BUFFER, flagVbo_);
+    glGenVertexArrays(1, &at_->flagVao);
+    glBindVertexArray(at_->flagVao);
+    glGenBuffers(1, &held);
+    glBindBuffer(GL_ARRAY_BUFFER, held);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(fl.size() * sizeof(FlagInst)), fl.data(), GL_STATIC_DRAW);
     for (GLuint i = 0; i < 5; ++i) { glEnableVertexAttribArray(i); glVertexAttribPointer(i, 4, GL_FLOAT, GL_FALSE, sizeof(FlagInst), reinterpret_cast<void*>(size_t(i) * 16)); glVertexAttribDivisor(i, 1); }
-    std::vector<float> g;
-    std::vector<uint16_t> gi;
-    const int nx = 12, ny = 4;
-    for (int y = 0; y <= ny; ++y) for (int x = 0; x <= nx; ++x) { g.push_back(float(x) / nx); g.push_back(float(y) / ny); g.push_back(0); }
-    for (int y = 0; y < ny; ++y) for (int x = 0; x < nx; ++x) { const int a = y * (nx + 1) + x; for (int k : {a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1}) gi.push_back(uint16_t(k)); }
-    const uint16_t pb = uint16_t(g.size() / 3);
-    for (int y = 0; y < 2; ++y) for (int x = 0; x < 2; ++x) { g.push_back(float(x)); g.push_back(float(y)); g.push_back(1); }
-    for (int k : {0, 1, 3, 0, 3, 2}) gi.push_back(uint16_t(pb + k));
-    glGenBuffers(1, &flagGrid_);
     glBindBuffer(GL_ARRAY_BUFFER, flagGrid_);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(g.size() * 4), g.data(), GL_STATIC_DRAW);
     glEnableVertexAttribArray(5);
     glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
-    glGenBuffers(1, &flagEbo_);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, flagEbo_);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(gi.size() * 2), gi.data(), GL_STATIC_DRAW);
-    flagIndices_ = int(gi.size());
     glBindVertexArray(0);
 }
 
@@ -1056,7 +1203,7 @@ bool Crowd::init(std::string* err) {
         glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &maxLayers);
         if (int(castStand_.size()) * kPoses * kViews > maxLayers) castStand_.resize(size_t(maxLayers / (kPoses * kViews)));
 
-        placeFloor();
+        for (int v = 0; v < kVenues; ++v) placeFloor(v);
         static const char* poses[] = {"sit1", "sit2", "sitfold", "think", "sitfilm", "sitclap", "clap1", "clap2", "up1", "up2"};
         for (size_t c = 0; c < castStand_.size(); ++c) for (const char* p : poses) poseRow(castStand_[c], p, nullptr, nullptr);
         {   // one row that moves nothing
@@ -1072,7 +1219,9 @@ bool Crowd::init(std::string* err) {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, kBonesTexW, h, 0, GL_RGBA, GL_FLOAT, bones_.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        placeStands();
+        makeStandShapes();
+        for (int v = 0; v < kVenues; ++v) placeStands(v);
+        at_ = &places_[kWorlds];
         lap("everybody placed");
         bakeImpostors();
         lap("spectators photographed");
@@ -1105,7 +1254,7 @@ void Crowd::drawFloor(const FrameCtx* f, const M4& vp, const V3& off, bool depth
     std::vector<FloorInst> shadows;
     struct Seen { float dist; int avatar; FloorInst inst; };
     std::vector<Seen> seen;
-    for (const Person& p : people_) {
+    for (const Person& p : at_->people) {
         const V3 c = V3{p.x, p.y, p.z + 0.9f} + off;
         float dist = 0;
         if (!depthOnly) {
@@ -1189,7 +1338,7 @@ void Crowd::draw(const FrameCtx& ctx) {
     glUseProgram(propProg_);
     f.setLighting(propProg_);
     setM4(propProg_, "uVP", f.vp); setV3(propProg_, "uHallOff", f.hallOff);
-    for (const auto& p : pieces_) { p.mesh.draw(); ++drawCalls; triangles += p.mesh.count / 3; }
+    for (const auto& p : at_->pieces) { p.mesh.draw(); ++drawCalls; triangles += p.mesh.count / 3; }
     // spectators, far rows first, edges blended
     glUseProgram(standProg_);
     f.setLighting(standProg_);
@@ -1199,32 +1348,32 @@ void Crowd::draw(const FrameCtx& ctx) {
     bindAt(kUnitB, GL_TEXTURE_2D_ARRAY, impNrm_, standProg_, "uNrm");
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glBindVertexArray(standVao_);
+    glBindVertexArray(at_->standVao);
     // colour from the far rows to the near ones without depth, so that soft edges never cut a
     // neighbour; then their depth, for what the picture still gets (haze, depth of field)
     setI(standProg_, "uDepthOnly", 0);
     glDepthMask(GL_FALSE);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 10, spectators_);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 10, at_->spectators);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     setI(standProg_, "uDepthOnly", 1);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 10, spectators_);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 10, at_->spectators);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    drawCalls += 2; triangles += 16 * spectators_;
-    if (flags_) {
+    drawCalls += 2; triangles += 16 * at_->spectators;
+    if (at_->flags) {
         glUseProgram(flagProg_);
         f.setLighting(flagProg_);
         setM4(flagProg_, "uVP", f.vp); setV3(flagProg_, "uHallOff", f.hallOff); setF(flagProg_, "uTime", t); setF(flagProg_, "uCheer", f.cheer);
-        glBindVertexArray(flagVao_);
-        glDrawElementsInstanced(GL_TRIANGLES, flagIndices_, GL_UNSIGNED_SHORT, nullptr, flags_);
-        ++drawCalls; triangles += flagIndices_ / 3 * flags_;
+        glBindVertexArray(at_->flagVao);
+        glDrawElementsInstanced(GL_TRIANGLES, flagIndices_, GL_UNSIGNED_SHORT, nullptr, at_->flags);
+        ++drawCalls; triangles += flagIndices_ / 3 * at_->flags;
     }
     drawFloor(&f, f.vp, f.hallOff, false);
     // flashes: each of 48 cameras fires at most once in its own period
     float fl[48 * 4];
     int n = 0;
-    for (int k = 0; k < 48 && !seats_.empty(); ++k) {
+    for (int k = 0; k < at_->flashes && !at_->seats.empty(); ++k) {
         Rng r(unsigned(k) * 7919u + 13u); r.u(); r.u();
         const float period = r.in(1.1f, 2.3f), ph = t / period + r();
         const unsigned epoch = unsigned(ph);
@@ -1232,7 +1381,7 @@ void Crowd::draw(const FrameCtx& ctx) {
         if (q() > 0.012f + 0.55f * f.cheer) continue;
         const float s = (ph - float(epoch)) * period - q() * (period - 0.15f);
         if (s < 0 || s > 0.13f) continue;
-        const V3& p = seats_[q.u() % seats_.size()];
+        const V3& p = at_->seats[q.u() % at_->seats.size()];
         fl[n * 4] = p.x; fl[n * 4 + 1] = p.y; fl[n * 4 + 2] = p.z + 0.15f; fl[n * 4 + 3] = std::exp(-s * 26.f) * q.in(0.6f, 1.2f);
         ++n;
     }
@@ -1251,7 +1400,7 @@ void Crowd::draw(const FrameCtx& ctx) {
     }
     glBindVertexArray(0);
     if (stats) if (const GLenum e = glGetError()) std::fprintf(stderr, "crowd: GL error 0x%x\n", e);
-    if (stats) std::fprintf(stderr, "crowd: %d triangles, %d draw calls, %d spectators, %zu on the floor, hall at x %.2f\n", triangles, drawCalls, spectators_, people_.size(), f.hallOff.x);
+    if (stats) std::fprintf(stderr, "crowd: %d triangles, %d draw calls, %d spectators, %zu on the floor, hall at x %.2f\n", triangles, drawCalls, at_->spectators, at_->people.size(), f.hallOff.x);
 }
 
 void Crowd::drawDepth(const M4& vp, const V3& hallOff) {
@@ -1259,7 +1408,7 @@ void Crowd::drawDepth(const M4& vp, const V3& hallOff) {
     glDisable(GL_CULL_FACE);
     glUseProgram(propDepthProg_);
     setM4(propDepthProg_, "uVP", vp); setV3(propDepthProg_, "uHallOff", hallOff);
-    for (const auto& p : pieces_) p.mesh.draw();
+    for (const auto& p : at_->pieces) p.mesh.draw();
     drawFloor(nullptr, vp, hallOff, true);
     glBindVertexArray(0);
 }

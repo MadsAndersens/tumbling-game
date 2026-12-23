@@ -149,6 +149,7 @@ bool writeReplay(uint32_t id, const Recording& r) {
         o.put(uint16_t(q->cp.size()));
         for (size_t j = 0; j < q->cp.size(); ++j) { o.num(q->cp[j].x); o.num(q->cp[j].y); o.num(q->cp[j].z); o.num(j < q->cpForce.size() ? q->cpForce[j] : 0); }
     }
+    o.put(uint8_t(r.venue));   // last, so that older versions still read the file
     return replaceFile(replayPath(id), o.b);
 }
 
@@ -189,6 +190,7 @@ bool readReplay(uint32_t id, Recording& r) {
         q.tl.s.push_back(std::move(s));
     }
     if (!in.ok || q.tl.s.size() < 2) return false;
+    if (const int v = in.get<uint8_t>(); in.ok && v < kVenues) q.venue = v;   // (older files end here)
     r = std::move(q);
     return true;
 }
