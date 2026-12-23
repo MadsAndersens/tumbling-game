@@ -123,9 +123,10 @@ public:
     // chosen until its touchdown: the rest of the flight is aimed at its first
     // pose. For kLateChoice s after that touchdown it is currentSkill(), and can
     // still be replaced: the contact goes on into the new element from the pose
-    // he is in.
+    // he is in. A landing gives him longer (kLateLanding): a pass that seemed to
+    // end there goes on.
     bool canChoose(int idx) const;
-    static constexpr double kLateChoice = 0.045;
+    static constexpr double kLateChoice = 0.045, kLateLanding = 0.08;
     SkillId nextSkill() const { return cur_ + 1 < (int)variant_.size() ? variant_[cur_ + 1] : SkillId::Landing; }
     const std::vector<SkillId>& pass() const { return variant_; }
     bool autopilot = true;          // issue inputs automatically
@@ -270,7 +271,9 @@ private:
     double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
     std::shared_ptr<Clip> kinClip_;  // the clip it plays
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
-    Quat kinD_;
+    Quat kinD_;                      // direction of the pelvis at the start, against the clip's
+    Vec3 kinDw_;                     // and its turning speed against the clip's
+    double kinKeep_ = 0;             // part of kinD_ that he still has at the takeoff
     // foot IK in kinematic contact: the ball of each foot stays where it was
     // put down (x, y), its height and the foot's direction are the clip's;
     // legs solved for it each step. In a handspring's hand contact the same
