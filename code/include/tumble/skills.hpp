@@ -68,6 +68,7 @@ enum class Input { Tuck, Open, Twist, Push, TwistHold, TwistRelease, Unwrap };
 struct SkillReport {
     SkillId id;
     double tStart = 0;           // touchdown that started the skill (feet, or lunge foot)
+    double xStart = 0;           // where the COM was then, along the track (m)
     double tTakeoff = 0;         // last foot/hand leaving the floor before final flight
     double contactTime = 0;      // final takeoff contact duration
     double preHandFlight = 0;    // handsprings: flight from feet takeoff to hand contact
@@ -195,6 +196,20 @@ public:
     static constexpr double kLateChoice = 0.08, kLateLanding = 0.08;
     // He stands on his feet (the contact of an element, or the landing).
     bool onFeet() const { return phase_ == Phase::FeetContact; }
+    // Where the pass is to end: element n (counted from 0, the round-off) is to
+    // take off from between x0 and x1 (his centre of mass at the touchdown, m along
+    // the track; his feet come down 0.45 m further on). When the whips up to there
+    // would bring him short of that or past it, every one of them flies a little
+    // longer or shorter: as much as it takes, at most `most` metres each. Planned
+    // anew at every whip, so whatever he does on the way counts. n < 0: no aim.
+    void aimAt(int n, double x0, double x1, double most = 0.4) { aim_ = {n, x0, x1, most}; aimMiss_ = 0; }
+    // How far off that he will take off all the same (m, - short of x0, + past x1),
+    // as it looked at his last touchdown for a whip.
+    double aimMiss() const { return aimMiss_; }
+    // How far a whip goes by itself, from its touchdown to the next one (m), leaving
+    // the floor at vx along the track and vz up; into a salto it comes down lower.
+    // (An override "reach" of a whip sets how far it is to go: at most 0.45 m off that.)
+    static double whipReach(double vx, double vz = 1.82, bool intoSalto = false);
     // Seconds until his feet come down, where the next element starts: what a
     // press is timed against. 0 on the feet; over the hands and down from them
     // in a round-off or a back handspring.
@@ -435,7 +450,7 @@ private:
     double momentumAt(double since) const;
     double momentumOut(double L, int k, double since) const;
     double killTo(double L) const;
-    double pull() const, pulled(double since) const;
+    double tighter(double since) const, pulled(double since) const;
     Pose heldPose(double since, double wrap) const;
     Pose openPose(double since, double T, double wrap) const;
     double fallTime(const LandTarget& goal, const Quat& q) const;
@@ -457,6 +472,11 @@ private:
     double peakGrf_ = 0;
     double tContactStart_ = 0;
     double vxArrive_ = 0;            // speed down the track at the last touchdown of the feet
+    struct Aim { int n = -1; double x0 = 0, x1 = 0, most = 0.4; };
+    Aim aim_;                        // where the pass is to end (see aimAt)
+    double aimMiss_ = 0;
+    double whipUp(double vx, double vz);   // how fast a whip leaves the floor upwards to come down where it should ...
+    double whipQuick_ = 1;                 // ... and how much quicker than usual he turns over in it, when it is a short one
     double handsKeep_ = 0;           // what he kept of it over the hands in the last back handspring (0: no clip)
     int clipPhase_ = -1;
     bool legsPrescribed_ = false;            // phase of the skill's clip being followed (-1: none)
