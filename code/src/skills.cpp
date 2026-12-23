@@ -1434,6 +1434,32 @@ void PassController::planFlight(bool takeoff) {
         const Turn other = solveTurn(shape, qr, w, w0, to);
         if (turn.path.empty() || other.off < turn.off) turn = other;
     }
+    // Too little height comes up short (Mads): he can't take off with more
+    // somersault momentum than a tumbler of his size makes (L.y about the
+    // COM, ~125 kg m2/s; a triple's tuck takeoff less). Where the plan needs
+    // more, he flies the somersault that momentum gives and the plan aims at
+    // that: he lands square but short, and the landing decides (a step, a
+    // fall, or a short contact into the next element).
+    if (takeoff && pd("LyMax", 125.0) > 0) {
+        const Mat3 R0 = qr.toMat(), Iw = R0 * shape.I[0] * R0.transpose();
+        const Vec3 L0 = R0 * shape.L[0];
+        auto Ly = [&](const Vec3& w2) { return (Iw * w2).y + L0.y; };
+        const double most = pd("LyMax", 125.0), need = Ly(turn.w);
+        if (need > most && Iw.m[1][1] > 1e-6) {
+            Vec3 wc = turn.w;
+            wc.y += (most - need) / Iw.m[1][1];
+            const Turn got = flyTurn(shape, qr, wc);
+            const double lack = std::max(0.0, to.som - got.som);
+            to.som -= lack;
+            to.q = Quat::fromAxisAngle({0, 1, 0}, -lack) * to.q;
+            to.most = std::min(to.most > 0 ? to.most : 1e9, wc.y + 1e-3);
+            Turn cut = solveTurn(shape, qr, w, wc, to);
+            if (!cut.path.empty()) turn = cut;
+            flyShort_ += lack;
+            if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
+                std::fprintf(stderr, "   needs L.y %.0f, has %.0f: %.3f rev short\n", need, most, lack / (2 * kPi));
+        }
+    }
     sim_->place(com, qr, vcom, turn.w);
     flyPlan_ = {t, T / (turn.path.size() - 1), turn.path};
     if (!sim_->freeJoints().empty()) flyPlan_.q.clear();
