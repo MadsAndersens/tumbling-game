@@ -1,0 +1,724 @@
+#include "frontend.hpp"
+#include <GLFW/glfw3.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <ctime>
+
+using score::fixed;
+using Face = Hud::Face;
+using Align = Hud::Align;
+
+namespace {
+constexpr Ink kNight{0.085f, 0.065f, 0.19f, 1}, kChalk{0.98f, 0.97f, 1.0f, 1}, kDusk{0.74f, 0.71f, 0.87f, 1};
+constexpr Ink kSun{1.0f, 0.74f, 0.18f, 1}, kRed{1.0f, 0.45f, 0.40f, 1}, kMint{0.38f, 0.92f, 0.76f, 1};
+
+double ease(double x) { x = std::clamp(x, 0.0, 1.0); return 1 - std::pow(1 - x, 3); }
+
+// "3 whips, Miller, 2 whips, Triple back tuck"
+std::string skillList(const PassOutcome& o) {
+    std::string s;
+    for (size_t i = 0; i < o.elements.size();) {
+        const auto& e = o.elements[i];
+        size_t n = 1;
+        while (i + n < o.elements.size() && o.elements[i + n].name == e.name) ++n;
+        if (e.kind != 0) {
+            std::string w = e.name;
+            if (n > 1) w = std::to_string(n) + (e.kind == 2 ? " whips" : e.kind == 1 ? " handsprings" : " " + e.name);
+            s += (s.empty() ? "" : ", ") + w;
+        }
+        i += n;
+    }
+    return s;
+}
+
+std::string ordinal(int n) { return std::to_string(n) + (n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th"); }
+
+// The pass behind the title screen, done by the autopilot.
+Recording titlePass() {
+    using tumble::SkillId;
+    auto run = LiveRun::freePlay(SkillId::Whip, true);
+    run->setAutoSequence({SkillId::Whip, SkillId::DoubleLayout, SkillId::Whip, SkillId::Whip, SkillId::Whip, SkillId::TripleBackTuck});
+    run->goAtOnce();
+    std::vector<KeyEvent> none;
+    while (!run->done() && run->time() < 15) run->advance(run->time() + 0.1, none, 1e9);
+    Recording r;
+    r.tl = run->timeline();
+    r.out = run->outcome();
+    r.trackEnd = run->trackEnd();
+    r.extraRun = run->extraRun();
+    return r;
+}
+}  // namespace
+
+void Frontend::init(Host h) {
+    host_ = std::move(h);
+    data_ = save::load();
+    host_.muted(data_.muted);
+    host_.elite(data_.elite);
+    host_.keyHelp(data_.keyHelp);
+    seed_ = uint32_t(std::time(nullptr));
+    titleSoon_ = std::async(std::launch::async, titlePass);
+    if (const char* s = std::getenv("TUMBLE_SEED")) {   // tests: the same opponents, and the title pass from the first frame
+        seed_ = uint32_t(std::atoi(s));
+        titleSoon_.wait();
+    }
+    open(Screen::Title);
+}
+
+// ---------------------------------------------------------------- flow
+void Frontend::open(Screen s) {
+    screen_ = s;
+    since_ = 0;
+    sel_ = 0;
+    items_.clear();
+    rects_.clear();
+    auto add = [&](std::string l, std::string n, std::function<void()> f, bool done = false) { items_.push_back({std::move(l), std::move(n), std::move(f), done}); };
+    if (s == Screen::Title) {
+        contest_.stop();
+        const int n = int(lessons().size()), done = __builtin_popcount(data_.lessonsDone & ((1u << n) - 1));
+        auto learn = [this] { open(Screen::Lessons); };
+        const std::string learned = done == 0 ? "One key at a time, in " + std::to_string(n) + " short lessons." : std::to_string(done) + " of " + std::to_string(n) + " lessons done.";
+        if (done == 0 && data_.passes == 0) add("Learn the controls", learned, learn);   // first on the first visit
+        add("Free training", "Tumble as you like. Every pass gets a score.", [this] { ready(Mode::Training); });
+        add("Competition", "Two finals against seven others.", [this] { open(Screen::Events); });
+        if (items_.front().label != "Learn the controls") add("Learn the controls", learned, learn);
+        add("Best passes", data_.best.empty() ? "Your best passes and their replays." : "Your best is " + fixed(data_.best.front().total, 1) + ".", [this] { open(Screen::Best); });
+        add("Settings", "Sound, help and full screen.", [this] { open(Screen::Settings); });
+        add("Quit", "", [this] { host_.quit(); });
+    } else if (s == Screen::Lessons) {
+        const auto& ls = lessons();
+        for (int i = 0; i < int(ls.size()); ++i)
+            add(ls[i].name, ls[i].goal, [this, i] { lesson_ = i; ready(Mode::Lesson); }, data_.lessonsDone >> i & 1);
+        while (sel_ + 1 < int(items_.size()) && items_[sel_].done) ++sel_;   // the next one to do
+    } else if (s == Screen::Events) {
+        const auto& ev = Competition::events();
+        for (int i = 0; i < int(ev.size()); ++i) {
+            const int p = data_.place[i];
+            add(ev[i].name, std::string(ev[i].about) + (p ? " Your best place: " + ordinal(p) + "." : ""), [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
+        }
+    } else if (s == Screen::Best) {
+        for (const auto& b : data_.best) {
+            const uint32_t id = b.id;
+            add(fixed(b.total, 1), b.skills, [this, id] { if (save::readReplay(id, stored_)) watch(&stored_, Screen::Best); });
+        }
+    } else if (s == Screen::Settings) {
+        auto set = [&](std::string l, std::string n, std::function<void()> f) {
+            add(std::move(l), std::move(n), [this, f] { const int at = sel_; f(); keep(); open(Screen::Settings); sel_ = at; });
+        };
+        set(std::string("Sound: ") + (data_.muted ? "off" : "on"), "The track, the mat and the twist ticks.", [this] { data_.muted = !data_.muted; host_.muted(data_.muted); });
+        set(std::string("Help with twists: ") + (data_.elite ? "off" : "on"), "On rounds a twist to the whole turn when you let go of Shift.", [this] { data_.elite = !data_.elite; host_.elite(data_.elite); });
+        set(std::string("Lessons: ") + (data_.lessonSlow ? "slowed down" : "full speed"), "Slowed down gives you time to find the keys.", [this] { data_.lessonSlow = !data_.lessonSlow; });
+        set(std::string("List of keys during a pass: ") + (data_.keyHelp ? "shown" : "hidden"), "H shows and hides it too.", [this] { data_.keyHelp = !data_.keyHelp; host_.keyHelp(data_.keyHelp); });
+        add("Full screen or window", "F11 does the same.", [this] { host_.fullscreen(); });
+    } else if (s == Screen::Pause) {
+        add("Go on", "", [this] { screen_ = Screen::None; });
+        if (mode_ != Mode::Contest) add("Start over", "", [this] { startAgain(); });
+        add(mode_ == Mode::Contest ? "Leave the competition" : "Back to the menu", mode_ == Mode::Contest ? "It counts as not finished." : "", [this] { back(); });
+    }
+    if (s == Screen::Title || s == Screen::Lessons || s == Screen::Events || s == Screen::Best || s == Screen::Settings) {
+        if (!show_.running() && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun); show_.start(&title_, true); }
+    } else if (s != Screen::Replay) show_.stop();
+}
+
+void Frontend::ready(Mode m) {
+    mode_ = m;
+    show_.stop();
+    screen_ = Screen::None;
+    since_ = 0;
+    held_ = {};
+    host_.stand();
+    host_.speed(1.0);
+}
+
+double Frontend::pace(const LiveRun* live) const {
+    if (!live || screen_ != Screen::None || mode_ != Mode::Lesson || !data_.lessonSlow || lessons()[lesson_].whole) return 1;
+    const Lesson& l = lessons()[lesson_];
+    if (live->passOver() || (!l.second && l.at > 0 && live->currentElement() > l.at)) return 1;   // the lesson is over
+    return 1 - 0.45 * std::clamp((live->time() + 0.6) / 0.5, 0.0, 1.0);
+}
+
+// Slides the camera sideways and down without turning it: he moves to the
+// right and up in the picture.
+Camera Frontend::framed(Camera c) const {
+    float right = 0, up = 0;   // of the height of the picture
+    switch (screen_) {
+        case Screen::Title: case Screen::Events: case Screen::Settings: case Screen::Best: right = 0.36f; break;
+        case Screen::Lessons: right = 0.02f; break;
+        case Screen::Result: right = 0.10f; up = 0.20f; break;
+        case Screen::Table: right = 0.55f; break;
+        case Screen::Replay: up = 0.05f; break;
+        case Screen::None: if (!host_.running()) right = 0.30f; break;
+        default: break;
+    }
+    if (right == 0 && up == 0) return c;
+    const gfx::V3 to = c.at - c.eye;
+    const float tall = 2 * gfx::length(to) * std::tan(c.fovy / 2);
+    const gfx::V3 r = gfx::normalize(gfx::cross(to, {0, 0, 1})), by = r * (-right * tall) + gfx::V3{0, 0, -up * tall};
+    c.at += by;
+    c.eye += gfx::V3{by.x, by.y, 0};   // (not down: the track must not come between)
+    c.at.z = std::max(c.at.z, 0.f);
+    return c;
+}
+
+void Frontend::back() {
+    switch (screen_) {
+        case Screen::Pause: case Screen::Result: case Screen::None: {
+            const Mode m = mode_;
+            host_.stand();
+            host_.speed(1.0);
+            contest_.stop();
+            open(m == Mode::Lesson ? Screen::Lessons : Screen::Title);
+            break;
+        }
+        case Screen::Replay: {
+            const Screen to = replayFrom_;
+            show_.stop();
+            if (to == Screen::Result) { host_.track(last_.trackEnd, last_.extraRun); screen_ = to; since_ = 99; }   // no second reveal
+            else open(to);
+            break;
+        }
+        default: open(Screen::Title);
+    }
+}
+
+void Frontend::watch(const Recording* r, Screen from) {
+    replayFrom_ = from;
+    host_.track(r->trackEnd, r->extraRun);
+    show_.start(r, false);
+    screen_ = Screen::Replay;
+    since_ = 0;
+}
+
+void Frontend::takeRecords(const Recording& r) {
+    ++data_.passes;
+    data_.stuck += r.out.stuck && !r.out.crashed;
+    auto better = [&](save::Record& have, double v, const std::string& skill, const std::string& text) {
+        if (v <= have.value + 0.005) return;
+        if (have.value > 0) news_.push_back(text);
+        have = {v, skill};
+    };
+    save::Record high = data_.highest, hard = data_.hardest, fast = data_.fastest;
+    for (size_t i = 0; i < card_.elements.size(); ++i) {
+        const auto& e = card_.elements[i];
+        if (!e.notCounted.empty()) continue;
+        if (e.somersaults > 0 && e.height > high.value) high = {e.height, e.name};
+        if (e.somersaults > 0 && e.worth > hard.value) hard = {e.worth, e.name};
+    }
+    for (const auto& e : r.out.elements) if (e.vx > fast.value) fast = {e.vx, e.name};
+    better(data_.hardest, hard.value, hard.skill, "Your hardest skill so far: " + hard.skill + ", " + fixed(hard.value, 1));
+    better(data_.highest, high.value, high.skill, "Your highest salto so far: " + fixed(high.value, 2) + " m");
+    better(data_.fastest, fast.value, fast.skill, "Your fastest pass so far: " + fixed(fast.value, 1) + " m/s");
+}
+
+void Frontend::passOver(Recording r, bool counts) {
+    r.seed = seed_++;
+    last_ = std::move(r);
+    counts_ = counts;
+    const bool contest = counts && mode_ == Mode::Contest && contest_.active();
+    card_ = score::judge(last_.out, last_.tl, last_.trackEnd, last_.seed, contest ? &contest_.used() : nullptr);
+    news_.clear();
+    rank_ = -1;
+    looked_ = -1;
+    tableNext_ = contest;
+    if (counts) {
+        takeRecords(last_);
+        if (mode_ == Mode::Lesson) {
+            lessonOk_ = lessonPassed(lessons()[lesson_], last_.out, card_.onMat, lessonWhy_);
+            if (lessonOk_) data_.lessonsDone |= 1u << lesson_;
+        } else if (card_.total > 0) {
+            save::Best b;
+            b.total = card_.total; b.D = card_.D; b.E = card_.E;
+            b.when = (long long)std::time(nullptr);
+            b.skills = skillList(last_.out);
+            rank_ = save::addBest(data_, b, last_);
+        }
+        if (contest) contest_.finishPass(card_);
+        keep();
+    }
+    host_.speed(1.0);
+    open(Screen::Result);
+}
+
+void Frontend::update(double dt, const LiveRun*) {
+    clock_ += dt;
+    since_ += dt;
+    if (titleSoon_.valid() && titleSoon_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        title_ = titleSoon_.get();
+        const bool menu = screen_ == Screen::Title || screen_ == Screen::Lessons || screen_ == Screen::Events || screen_ == Screen::Best || screen_ == Screen::Settings;
+        if (menu && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun); show_.start(&title_, true); }
+    }
+    if (screen_ == Screen::Replay && show_.over()) back();
+}
+
+// ---------------------------------------------------------------- input
+bool Frontend::key(int k, bool down) {
+    if (k == GLFW_KEY_LEFT) held_.left = down;
+    if (k == GLFW_KEY_UP) held_.up = down;
+    if (k == GLFW_KEY_DOWN) held_.down = down;
+    if (k == GLFW_KEY_LEFT_SHIFT || k == GLFW_KEY_RIGHT_SHIFT) held_.shift = down;
+    if (k == GLFW_KEY_F11) { if (down) host_.fullscreen(); return true; }
+    if (screen_ == Screen::None) {
+        if (k != GLFW_KEY_ESCAPE || !down) return false;
+        if (host_.running()) open(Screen::Pause);
+        else back();
+        return true;
+    }
+    if (!down) return true;
+    const bool enter = k == GLFW_KEY_ENTER || k == GLFW_KEY_KP_ENTER;
+    if (screen_ == Screen::Replay) {
+        if (k == GLFW_KEY_SPACE) show_.pause();
+        else if (k == GLFW_KEY_LEFT) show_.wind(-0.5);
+        else if (k == GLFW_KEY_RIGHT) show_.wind(0.5);
+        else if (k == GLFW_KEY_UP) show_.faster(1);
+        else if (k == GLFW_KEY_DOWN) show_.faster(-1);
+        else if (k == GLFW_KEY_C) show_.nextView();
+        else if (k == GLFW_KEY_ESCAPE || enter || k == GLFW_KEY_P) back();
+        return true;
+    }
+    if (screen_ == Screen::Result) {
+        const int n = int(card_.elements.size());
+        if (k == GLFW_KEY_P) watch(&last_, Screen::Result);
+        else if (k == GLFW_KEY_LEFT) looked_ = looked_ < 0 ? n - 1 : std::max(0, looked_ - 1);
+        else if (k == GLFW_KEY_RIGHT) looked_ = looked_ < 0 ? 0 : std::min(n - 1, looked_ + 1);
+        else if (tableNext_) { if (enter || k == GLFW_KEY_SPACE) { open(Screen::Table); tableNext_ = false; } }
+        else if (k == GLFW_KEY_ESCAPE) back();
+        else if (counts_ && mode_ == Mode::Lesson && enter) {
+            if (lessonOk_ && lesson_ + 1 < int(lessons().size())) { ++lesson_; open(Screen::Lessons); sel_ = lesson_; }
+            else if (lessonOk_) back();
+            else startAgain();
+        } else if (k == GLFW_KEY_SPACE) startAgain();
+        else if (enter || k == GLFW_KEY_R) ready(mode_);
+        return true;
+    }
+    if (screen_ == Screen::Table) {
+        if (enter || k == GLFW_KEY_SPACE || k == GLFW_KEY_ESCAPE) {
+            const int ev = contest_.event(), place = contest_.place();
+            if (contest_.goOn()) { ready(Mode::Contest); return true; }
+            // the first final gives places too: fifth to eighth
+            if (data_.place[ev] == 0 || place < data_.place[ev]) data_.place[ev] = place;
+            keep();
+            host_.stand();
+            open(Screen::Events);
+        }
+        return true;
+    }
+    const int n = int(items_.size());
+    if (k == GLFW_KEY_ESCAPE) {
+        if (screen_ == Screen::Pause) screen_ = Screen::None;
+        else if (screen_ != Screen::Title) back();
+    } else if (n == 0) {
+        return true;
+    } else if (k == GLFW_KEY_DOWN) sel_ = (sel_ + 1) % n;
+    else if (k == GLFW_KEY_UP) sel_ = (sel_ + n - 1) % n;
+    else if (enter || k == GLFW_KEY_SPACE) { const auto go = items_[sel_].go; go(); }
+    return true;
+}
+
+void Frontend::mouseMove(float x, float y) {
+    mx_ = x; my_ = y;
+    if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
+    for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
+        const Rect& r = rects_[i];
+        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) sel_ = int(i);
+    }
+}
+
+void Frontend::mouseClick() {
+    if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
+    for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
+        const Rect& r = rects_[i];
+        if (mx_ >= r.x && mx_ < r.x + r.w && my_ >= r.y && my_ < r.y + r.h) { const auto go = items_[i].go; go(); return; }
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+// Everything is laid out on a picture 1080 high; u = one of those pixels.
+void Frontend::shade(Hud& h) const {
+    const float W = float(h.width()), H = float(h.height());
+    h.shade(0, 0, W * 0.75f, H, kNight.alpha(0.93f), kNight.alpha(0.0f));
+}
+
+void Frontend::list(Hud& h, float x, float y, float size, float gap, float width) {
+    rects_.clear();
+    for (int i = 0; i < int(items_.size()); ++i) {
+        const bool on = i == sel_;
+        const float hh = size * 1.12f;
+        rects_.push_back({x - size * 0.3f, y, width, hh});
+        if (on) h.box(x - size * 0.3f, y, h.width(items_[i].label, size, Face::Display) + size * 0.65f, hh, size * 0.08f, kChalk);
+        h.type(x, y + hh * 0.78f, items_[i].label, size, Face::Display, on ? kNight : kChalk.alpha(0.88f));
+        y += hh + gap;
+    }
+}
+
+void Frontend::hints(Hud& h, const std::vector<std::pair<std::string, std::string>>& keys) const {
+    const float u = h.height() / 1080.f, kh = 34 * u;
+    float x = 90 * u;
+    const float y = h.height() - 62 * u;
+    for (const auto& k : keys) {
+        x += h.keycap(x, y, kh, k.first, false) + 12 * u;
+        x += h.type(x, y + kh * 0.72f, k.second, 24 * u, Face::Body, kChalk) + 34 * u;
+    }
+}
+
+void Frontend::drawTitle(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u;
+    shade(h);
+    h.type(x, 214 * u, "Power", 190 * u, Face::Display, kChalk);
+    h.type(x, 368 * u, "Tumbling", 190 * u, Face::Display, kChalk);
+    list(h, x, 446 * u, 58 * u, 9 * u, 620 * u);
+    if (sel_ < int(items_.size())) h.type(x, h.height() - 80 * u, items_[sel_].note, 28 * u, Face::Body, kDusk);
+}
+
+void Frontend::drawMenu(Hud& h, const std::string& title) {
+    const float u = h.height() / 1080.f, x = 90 * u;
+    shade(h);
+    h.type(x, 190 * u, title, 120 * u, Face::Display, kChalk);
+    list(h, x, 270 * u, 58 * u, 12 * u, 900 * u);
+    if (sel_ < int(items_.size())) h.type(x, h.height() - 110 * u, items_[sel_].note, 28 * u, Face::Body, kDusk);
+    hints(h, {{"Enter", "Choose"}, {"Esc", "Back"}});
+}
+
+void Frontend::drawLessons(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u;
+    shade(h);
+    h.type(x, 190 * u, "Learn the controls", 120 * u, Face::Display, kChalk);
+    list(h, x + 54 * u, 262 * u, 50 * u, 12 * u, 700 * u);
+    for (size_t i = 0; i < rects_.size(); ++i) {   // number, or a tick when done
+        const Rect& r = rects_[i];
+        const float cx = x + 10 * u, cy = r.y + r.h / 2;
+        if (items_[i].done) {
+            h.line(cx - 9 * u, cy, cx - 2 * u, cy + 8 * u, 5 * u, kMint);
+            h.line(cx - 2 * u, cy + 8 * u, cx + 12 * u, cy - 10 * u, 5 * u, kMint);
+        } else h.type(cx, cy + 11 * u, std::to_string(i + 1), 34 * u, Face::Display, kDusk, Align::Center);
+    }
+    // the chosen lesson, on the right
+    const Lesson& l = lessons()[sel_];
+    const float px = h.width() - 800 * u, pw = 710 * u, py = 262 * u;
+    std::vector<std::vector<std::string>> steps;
+    float ph = 190 * u;
+    for (const char* s : l.how) { steps.push_back(h.wrap(s, pw - 130 * u, 28 * u, Face::Body)); ph += steps.back().size() * 37 * u + 14 * u; }
+    ph += 80 * u;
+    h.box(px, py, pw, ph, 14 * u, kNight.alpha(0.90f));
+    h.type(px + 40 * u, py + 76 * u, l.name, 60 * u, Face::Display, kChalk);
+    h.type(px + 40 * u, py + 120 * u, l.goal, 28 * u, Face::Body, kSun);
+    float y = py + 186 * u;
+    for (size_t i = 0; i < steps.size(); ++i) {
+        h.type(px + 40 * u, y, std::to_string(i + 1), 34 * u, Face::Display, kDusk);
+        for (const auto& ln : steps[i]) { h.type(px + 86 * u, y, ln, 28 * u, Face::Body, kChalk); y += 37 * u; }
+        y += 14 * u;
+    }
+    float kx = px + 40 * u;
+    for (const char* k : l.keys) kx += h.keycap(kx, y - 4 * u, 50 * u, k, false) + 16 * u;
+    hints(h, {{"Enter", "Start the lesson"}, {"Esc", "Back"}});
+}
+
+void Frontend::drawBest(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u;
+    h.shade(0, 0, float(h.width()), float(h.height()), kNight.alpha(0.94f), kNight.alpha(0.70f));
+    h.type(x, 190 * u, "Best passes", 120 * u, Face::Display, kChalk);
+    if (items_.empty()) {
+        h.type(x, 300 * u, "No passes yet. Finish one in free training and it is kept here with its replay.", 32 * u, Face::Body, kChalk);
+        hints(h, {{"Esc", "Back"}});
+        return;
+    }
+    list(h, x, 262 * u, 54 * u, 14 * u, h.width() - 180 * u);
+    for (size_t i = 0; i < rects_.size() && i < data_.best.size(); ++i) {
+        const auto& b = data_.best[i];
+        const Rect& r = rects_[i];
+        const float base = r.y + r.h * 0.72f;
+        h.type(x + 170 * u, base, b.skills, 30 * u, Face::Body, int(i) == sel_ ? kChalk : kDusk);
+        char day[32] = "";
+        const std::time_t w = std::time_t(b.when);
+        if (const std::tm* tm = std::localtime(&w)) std::strftime(day, sizeof day, "%d %b %Y", tm);
+        const float rx = h.width() - 100 * u;
+        h.type(rx, base, day, 28 * u, Face::Narrow, kDusk, Align::Right);
+        h.type(rx - 180 * u, base, "D " + fixed(b.D, 1) + "   E " + fixed(b.E, 1), 28 * u, Face::Narrow, kDusk, Align::Right);
+    }
+    float rx = x;
+    const float ry = h.height() - 122 * u;
+    auto rec = [&](const char* what, const save::Record& r, int dec, const char* unit, bool skill) {
+        if (r.value <= 0) return;
+        rx += h.type(rx, ry, what, 26 * u, Face::Body, kDusk) + 10 * u;
+        rx += h.type(rx, ry, fixed(r.value, dec) + unit + (skill ? " " + r.skill : ""), 26 * u, Face::Body, kChalk) + 44 * u;
+    };
+    rec("Highest", data_.highest, 2, " m", true);
+    rec("Hardest", data_.hardest, 1, "", true);
+    rec("Fastest", data_.fastest, 1, " m/s", false);
+    hints(h, {{"Enter", "Watch the replay"}, {"Esc", "Back"}});
+}
+
+// The pass as it was flown: the way of his centre of mass along the track, in
+// true proportion, with every element's marks under its own arc.
+void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double grown) {
+    const float u = h.height() / 1080.f;
+    const Timeline& tl = last_.tl;
+    if (card_.elements.empty() || tl.s.empty()) return;
+    const double xa = card_.elements.front().x0 - 1.4, xb = std::max(last_.trackEnd + 4.0, tl.s.back().com.x + 0.6);
+    const float m = w / float(xb - xa);                  // pixels per metre, both ways
+    const float ground = y + ht - 118 * u;
+    auto X = [&](double v) { return x + float(v - xa) * m; };
+    auto Y = [&](double z) { return ground - float(std::max(0.0, z)) * m * 0.92f; };
+    // track and mat
+    h.line(X(xa), ground + 3 * u, X(last_.trackEnd), ground + 3 * u, 6 * u, Ink{0.96f, 0.52f, 0.20f, 1});
+    h.box(X(last_.trackEnd), ground - 3 * u, X(xb) - X(last_.trackEnd), 14 * u, 2 * u, kChalk.alpha(0.9f));
+    const double upTo = card_.elements.front().takeoff + (tl.t1() - card_.elements.front().takeoff) * grown;
+    const int n = int(card_.elements.size());
+    auto tone = [&](int i) {
+        const auto& e = card_.elements[i];
+        if (!e.notCounted.empty()) return kRed;
+        double worst = 0;
+        for (const auto& f : e.faults) worst += f.value;
+        return worst >= 0.19 ? kRed : worst >= 0.05 ? kSun : kMint;
+    };
+    for (int i = 0; i < n; ++i) {
+        const auto& e = card_.elements[i];
+        const double t1 = i + 1 < n ? card_.elements[i + 1].takeoff : std::min(tl.t1(), e.land + 0.5);
+        const bool on = i == looked_;
+        const Ink c = tone(i);
+        double px = 0, pz = 0;
+        for (int k = 0; k <= 28; ++k) {
+            const double t = e.takeoff + (t1 - e.takeoff) * k / 28;
+            if (t > upTo) break;
+            const Sample s = tl.at(t);
+            if (k) h.line(X(px), Y(pz), X(s.com.x), Y(s.com.z), (on ? 8 : 5) * u, c);
+            px = s.com.x; pz = s.com.z;
+        }
+        if (e.land > upTo) continue;
+        if (e.somersaults > 0) h.type(X((e.x0 + e.x1) / 2), Y(e.height) - 14 * u, fixed(e.height, 1) + " m", 24 * u, Face::Narrow, kChalk, Align::Center);
+        // marks below
+        const float lo = i ? X(e.x0) : x, hi = i + 1 < n ? X(card_.elements[i + 1].x0) : x + w;
+        const float cx = std::clamp(X((e.x0 + e.x1) / 2), lo, hi), room = std::clamp(hi - lo - 8 * u, 90 * u, 210 * u);
+        if (on) h.box(cx - room / 2, ground + 18 * u, room, 98 * u, 6 * u, kChalk.alpha(0.14f));
+        std::string name = e.name;
+        const size_t cut = name.find(" - ");
+        if (cut != std::string::npos) name = name.substr(0, cut);
+        const auto lines = h.wrap(name, room, 23 * u, Face::Narrow);
+        float ly = ground + 41 * u;
+        for (size_t k = 0; k < lines.size() && k < 2; ++k) { h.type(cx, ly, lines[k], 23 * u, Face::Narrow, kChalk, Align::Center); ly += 23 * u; }
+        ly = ground + 105 * u;
+        if (e.notCounted.empty()) {
+            const std::string d = fixed(e.difficulty + e.bonus, 1), x2 = "-" + fixed(e.deduction, 1);
+            const float wd = h.width(d, 27 * u, Face::Narrow), wx = h.width(x2, 27 * u, Face::Narrow);
+            const float sx = cx - (wd + wx + 12 * u) / 2;
+            h.type(sx, ly, d, 27 * u, Face::Narrow, kChalk);
+            h.type(sx + wd + 12 * u, ly, x2, 27 * u, Face::Narrow, c);
+        } else h.type(cx, ly, "0", 27 * u, Face::Narrow, kRed, Align::Center);
+    }
+}
+
+void Frontend::drawResult(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u, W = float(h.width()), H = float(h.height());
+    const double grown = ease((since_ - 0.2) / 1.6), shown = ease((since_ - 0.4) / 1.5);
+    const bool lesson = counts_ && mode_ == Mode::Lesson;
+    h.shade(0, 0, W * 0.62f, H, kNight.alpha(0.86f), kNight.alpha(0.0f));
+    // the score
+    float y = 200 * u;
+    if (lesson) {
+        h.type(x, 116 * u, lessons()[lesson_].name, 44 * u, Face::Display, kDusk);
+        h.type(x, 212 * u, lessonOk_ ? "Lesson done" : "Not yet", 104 * u, Face::Display, lessonOk_ ? kMint : kChalk);
+        y = 268 * u;
+        for (const auto& l : h.wrap(lessonWhy_, 760 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, kChalk); y += 42 * u; }
+        y += 14 * u;
+        h.type(x, y, "Score " + fixed(card_.total, 1), 28 * u, Face::Body, kDusk);
+    } else {
+        const float big = 210 * u;
+        const float w = h.type(x, 238 * u, fixed(card_.total * shown, 1), big, Face::Display, kChalk);
+        if (counts_ && since_ > 1.7) {
+            const std::string place = rank_ == 0 ? "Your best pass" : rank_ > 0 ? ordinal(rank_ + 1) + " on your list" : "";
+            if (!place.empty()) h.type(x + w + 34 * u, 236 * u, place, 44 * u, Face::Display, kSun);
+        }
+        auto part = [&](float px, const std::string& a, const std::string& b, Ink c) {
+            px += h.type(px, 300 * u, a, 30 * u, Face::Body, kDusk) + 12 * u;
+            return px + h.type(px, 300 * u, b, 30 * u, Face::Body, c) + 34 * u;
+        };
+        float px = part(x, "Difficulty", fixed(card_.D, 1), kChalk);
+        px = part(px, "Execution", fixed(card_.E, 1) + " of " + fixed(card_.maxE, 0), kChalk);
+        if (card_.P > 0) part(px, "Penalty", "-" + fixed(card_.P, 1), kRed);
+        y = 356 * u;
+        const std::string head = card_.fell ? "Fall" : card_.landing.value <= 0 ? "Landing stuck" : card_.landing.text;
+        h.type(x, y, head + (card_.landingDeduction > 0 ? ", -" + fixed(card_.landingDeduction, 1) : ""), 30 * u, Face::Body, card_.landing.value <= 0 && !card_.fell ? kMint : kRed);
+        y += 42 * u;
+        if (!card_.advice.empty() && card_.advice != card_.landing.text)
+            for (const auto& l : h.wrap(card_.advice, 760 * u, 30 * u, Face::Body)) { h.type(x, y, l, 30 * u, Face::Body, kChalk); y += 40 * u; }
+        for (const auto& s : news_) { h.type(x, y, s, 30 * u, Face::Body, kSun); y += 40 * u; }
+    }
+    // the element looked at: its faults and the six marks
+    const float bh = 400 * u, by = H - bh - 86 * u;
+    if (looked_ >= 0 && looked_ < int(card_.elements.size())) {
+        const auto& e = card_.elements[looked_];
+        std::vector<std::string> ls;
+        if (!e.notCounted.empty()) ls.push_back(std::string(1, char(std::toupper(e.notCounted[0]))) + e.notCounted.substr(1));
+        for (const auto& f : e.faults) for (auto& l : h.wrap(f.text, 480 * u, 28 * u, Face::Body)) ls.push_back(l);
+        if (ls.empty()) ls.push_back("Clean: only the usual small loss.");
+        const float pw = 560 * u, ph = (176 + 38 * float(ls.size())) * u, px = W - pw - 60 * u, py = by - ph - 24 * u;
+        h.box(px, py, pw, ph, 12 * u, kNight.alpha(0.92f));
+        h.type(px + 36 * u, py + 62 * u, e.name, 48 * u, Face::Display, kChalk);
+        float ly = py + 104 * u;
+        for (const auto& l : ls) { h.type(px + 36 * u, ly, l, 28 * u, Face::Body, kChalk); ly += 38 * u; }
+        ly += 24 * u;
+        float jx = px + 36 * u + h.type(px + 36 * u, ly, "Six judges took", 26 * u, Face::Body, kDusk) + 20 * u;
+        for (double m : e.marks) jx += h.type(jx, ly, fixed(m, 1), 28 * u, Face::Narrow, kChalk) + 16 * u;
+    }
+    // the pass
+    h.box(0, by, W, H - by, 0, kNight.alpha(0.90f));
+    drawFlight(h, x, by + 10 * u, W - 2 * x, bh - 14 * u, grown);
+    if (tableNext_) hints(h, {{"Enter", "Table"}, {"P", "Replay"}, {"Right", "Marks per skill"}});
+    else if (lesson) hints(h, {{"Enter", !lessonOk_ ? "Try again" : lesson_ + 1 < int(lessons().size()) ? "Next lesson" : "Done"}, {"Space", "Once more"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "All lessons"}});
+    else hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "Menu"}});
+}
+
+void Frontend::drawTable(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u, W = float(h.width());
+    h.shade(0, 0, W, float(h.height()), kNight.alpha(0.95f), kNight.alpha(0.55f));
+    const auto& t = contest_.table();
+    const int place = contest_.place();
+    const bool first = contest_.round() == 0;
+    std::string head;
+    if (first) head = place <= 4 ? "Through to the medal final" : ordinal(place) + " place";
+    else head = place == 1 ? "Gold" : place == 2 ? "Silver" : place == 3 ? "Bronze" : "Fourth";
+    h.type(x, 110 * u, std::string(Competition::events()[contest_.event()].name) + (first ? ", first final" : ", medal final"), 34 * u, Face::Body, kDusk);
+    h.type(x, 214 * u, head, 120 * u, Face::Display, place == 1 && !first ? kSun : kChalk);
+    float y = 300 * u;
+    const float cD = x + 820 * u, cE = cD + 160 * u, cT = cE + 200 * u;
+    h.type(cD, y, "Difficulty", 24 * u, Face::Body, kDusk, Align::Right);
+    h.type(cE, y, "Execution", 24 * u, Face::Body, kDusk, Align::Right);
+    h.type(cT, y, "Total", 24 * u, Face::Body, kDusk, Align::Right);
+    y += 26 * u;
+    for (size_t i = 0; i < t.size(); ++i) {
+        const auto& r = t[i];
+        const float rh = 62 * u;
+        if (r.you) h.box(x - 24 * u, y, cT - x + 48 * u, rh, 6 * u, kChalk);
+        const Ink a = r.you ? kNight : kChalk, b = r.you ? kNight.alpha(0.75f) : kDusk;
+        const float base = y + rh * 0.69f;
+        h.type(x, base, std::to_string(i + 1), 40 * u, Face::Display, a);
+        h.type(x + 60 * u, base, r.name, 36 * u, Face::Body, a);
+        h.type(x + 480 * u, base, r.country, 28 * u, Face::Narrow, b);
+        if (r.fell) h.type(x + 560 * u, base, "Fall", 28 * u, Face::Narrow, r.you ? kNight : kRed);
+        h.type(cD, base, fixed(r.D, 1), 34 * u, Face::Narrow, b, Align::Right);
+        h.type(cE, base, fixed(r.E, 1), 34 * u, Face::Narrow, b, Align::Right);
+        h.type(cT, base, fixed(r.total, 1), 40 * u, Face::Display, a, Align::Right);
+        y += rh + 4 * u;
+        if (first && i == 3) { h.line(x - 24 * u, y + 4 * u, cT + 24 * u, y + 4 * u, 3 * u, kSun); y += 12 * u; }   // the first four go on
+    }
+    if (first && place <= 4) h.type(x, y + 44 * u, "The medal final starts from zero. Saltos you have shown do not count again.", 28 * u, Face::Body, kChalk);
+    hints(h, {{"Enter", first && place <= 4 ? "Medal final" : "Finish"}});
+}
+
+void Frontend::drawReplay(Hud& h, const Sample& s) {
+    const float u = h.height() / 1080.f, W = float(h.width()), H = float(h.height()), x = 90 * u;
+    const Recording& r = replayFrom_ == Screen::Result ? last_ : stored_;
+    const double t = show_.time();
+    // the skill in the air
+    const ElementResult* e = nullptr;
+    for (const auto& q : r.out.elements) if (q.tTakeoff > 0 && t >= q.tTakeoff - 0.05 && t < q.tTakeoff + std::max(0.5, q.flight) + 0.25) e = &q;
+    if (e && e->kind == 3) {
+        const std::string facts = fixed(e->peakCom, 2) + " m high, " + fixed(e->flight, 2) + " s in the air";
+        const float w = std::max(h.width(e->name, 64 * u, Face::Display), h.width(facts, 27 * u, Face::Body)) + 60 * u;
+        h.box(x - 30 * u, H - 330 * u, w, 142 * u, 10 * u, kNight.alpha(0.86f));
+        h.type(x, H - 262 * u, e->name, 64 * u, Face::Display, kChalk);
+        h.type(x, H - 214 * u, facts, 27 * u, Face::Body, kDusk);
+    }
+    h.box(0, H - 150 * u, W, 150 * u, 0, kNight.alpha(0.86f));
+    // the bar, with a mark for each skill
+    const float bx = x, bw = W - 2 * x, by = H - 112 * u;
+    auto X = [&](double v) { return bx + bw * float(std::clamp((v - show_.from()) / (show_.to() - show_.from()), 0.0, 1.0)); };
+    h.line(bx, by, bx + bw, by, 6 * u, kDusk.alpha(0.35f));
+    for (const auto& q : r.out.elements)
+        if (q.kind == 3 && q.tTakeoff > 0) h.line(X(q.tTakeoff), by, X(q.tTakeoff + q.flight), by, 10 * u, kSun);
+    h.line(bx, by, X(t), by, 6 * u, kChalk.alpha(0.9f));
+    h.box(X(t) - 10 * u, by - 10 * u, 20 * u, 20 * u, 10 * u, kChalk);
+    std::string sp = fixed(show_.speed(), 2);
+    while (sp.back() == '0') sp.pop_back();
+    if (sp.back() == '.') sp.pop_back();
+    h.type(W - x, H - 38 * u, std::string(ReplayShow::viewName(show_.view())) + ", " + (show_.paused() ? "paused" : sp + "x"), 26 * u, Face::Body, kChalk, Align::Right);
+    hints(h, {{"Space", show_.paused() ? "Play" : "Pause"}, {"Left", ""}, {"Right", "Wind"}, {"Up", ""}, {"Down", "Speed"}, {"C", "Camera"}, {"Esc", "Back"}});
+    (void)s;
+}
+
+void Frontend::drawReady(Hud& h) {
+    const float u = h.height() / 1080.f, W = float(h.width()), x = 90 * u;
+    h.shade(0, 0, W * 0.6f, float(h.height()), kNight.alpha(0.82f), kNight.alpha(0.0f));
+    float y = 190 * u;
+    auto lines = [&](const std::string& s, Ink c) { for (const auto& l : h.wrap(s, 720 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, c); y += 44 * u; } };
+    if (mode_ == Mode::Lesson) {
+        const Lesson& l = lessons()[lesson_];
+        h.type(x, y, l.name, 104 * u, Face::Display, kChalk);
+        y += 66 * u;
+        for (const char* s : l.how) { lines(s, kChalk); y += 8 * u; }
+    } else if (mode_ == Mode::Contest && contest_.active()) {
+        h.type(x, y, contest_.round() == 0 ? "First final" : "Medal final", 120 * u, Face::Display, kChalk);
+        y += 66 * u;
+        lines(contest_.round() == 0 ? "You go last. The best four go on." : "You go last again. This one is for the medals.", kChalk);
+        h.type(x, y + 118 * u, fixed(contest_.target(), 1), 130 * u, Face::Display, kSun);
+        y += 164 * u;
+        lines(contest_.round() == 0 ? "is the score to reach" : "leads", kDusk);
+    } else {
+        h.type(x, y, "Free training", 120 * u, Face::Display, kChalk);
+        y += 66 * u;
+        lines("Space takes off into a salto. What you hold in the air decides what it becomes.", kChalk);
+        y += 26 * u;
+        const std::pair<std::vector<const char*>, const char*> keys[] = {
+            {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist"}};
+        for (const auto& k : keys) {
+            float kx = x;
+            for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, c, false) + 10 * u;
+            h.type(x + 130 * u, y + 34 * u, k.second, 30 * u, Face::Body, kChalk);
+            y += 68 * u;
+        }
+        y += 34 * u;
+        lines("Let go to open up for the landing.", kChalk);
+    }
+    hints(h, {{"Space", "Run"}, {"C", "Camera"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});
+}
+
+void Frontend::drawCue(Hud& h, const LiveRun& live, const Sample& shown) {
+    if (lessons()[lesson_].whole && live.time() >= 0) return;   // the last lesson: no help
+    const Cue c = cue(live, shown);
+    if (c.say.empty()) return;
+    const float u = h.height() / 1080.f, W = float(h.width()), kh = 60 * u, pad = 30 * u;
+    const float tw = h.width(c.say, 50 * u, Face::Display);
+    float kw = 0;
+    for (const auto& k : c.keys) kw += h.keycapWidth(kh, k) + 14 * u;
+    const float w = tw + kw + 2 * pad + (kw > 0 ? 14 * u : 0), x = (W - w) / 2, y = 34 * u, ht = 104 * u;
+    h.box(x, y, w, ht, 12 * u, kNight.alpha(0.92f));
+    if (c.now) h.frame(x, y, w, ht, 12 * u, 5 * u, kSun);
+    float kx = x + pad;
+    for (const auto& k : c.keys) {
+        const bool down = k == "Left" ? held_.left : k == "Up" ? held_.up : k == "Shift" ? held_.shift : false;
+        kx += h.keycap(kx, y + (ht - kh) / 2 - 3 * u, kh, k, down || (c.now && !c.letGo && std::fmod(clock_, 0.3) < 0.15)) + 14 * u;
+    }
+    if (kw > 0) kx += 14 * u;
+    h.type(kx, y + 69 * u, c.say, 50 * u, Face::Display, c.now ? kSun : kChalk);
+}
+
+void Frontend::draw(Hud& h, const LiveRun* live, const Sample& shown) {
+    const float u = h.height() / 1080.f, W = float(h.width()), H = float(h.height());
+    switch (screen_) {
+        case Screen::Title: drawTitle(h); break;
+        case Screen::Lessons: drawLessons(h); break;
+        case Screen::Events: drawMenu(h, "Competition"); break;
+        case Screen::Best: drawBest(h); break;
+        case Screen::Settings: drawMenu(h, "Settings"); break;
+        case Screen::Pause:
+            h.shade(0, 0, W, H, kNight.alpha(0.85f), kNight.alpha(0.35f));
+            h.type(90 * u, 190 * u, "Paused", 120 * u, Face::Display, kChalk);
+            list(h, 90 * u, 270 * u, 58 * u, 12 * u, 900 * u);
+            if (sel_ < int(items_.size())) h.type(90 * u, H - 110 * u, items_[sel_].note, 28 * u, Face::Body, kDusk);
+            hints(h, {{"Enter", "Choose"}, {"Esc", "Go on"}});
+            break;
+        case Screen::Result: drawResult(h); break;
+        case Screen::Table: drawTable(h); break;
+        case Screen::Replay: drawReplay(h, shown); break;
+        case Screen::None:
+            if (!host_.running()) drawReady(h);
+            else if (mode_ == Mode::Lesson && live) drawCue(h, *live, shown);
+            else if (mode_ == Mode::Contest && contest_.active()) {
+                const std::string s = (contest_.round() == 0 ? "To go on: " : "To win: ") + fixed(contest_.target(), 1);
+                const float w = h.width(s, 40 * u, Face::Display) + 48 * u;
+                h.box((W - w) / 2, 28 * u, w, 62 * u, 8 * u, kNight.alpha(0.85f));
+                h.type(W / 2, 73 * u, s, 40 * u, Face::Display, kChalk, Align::Center);
+            }
+            break;
+    }
+}

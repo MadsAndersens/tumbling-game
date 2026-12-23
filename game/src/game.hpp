@@ -62,6 +62,11 @@ struct ElementResult {
     // touchdown of the element before it; < 0 = not the player) and its grade.
     double lead = -1;
     std::string timing;        // "Perfect", "Good", "Early", or empty
+    // For the judges (score.*): how the salto was flown and how it came down
+    int kind = 3;              // 0 round-off, 1 back handspring, 2 whip, 3 salto
+    tumble::Shape shape = tumble::Shape::Open;   // Open and Tight = straight
+    int came = 0;              // -1 short, 0 clean, +1 over-rotated
+    double kickOut = 0;        // s he let go too late (+) or too early (-); 0 if nothing was held
 };
 
 struct PassOutcome {

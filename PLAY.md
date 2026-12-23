@@ -17,7 +17,30 @@ cmake --build build -j
 After a later `git pull` the last two build lines are enough. If CMake
 complains after a pull, delete `build/` and run the three lines again.
 
-## Keys
+## The menus
+
+The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
+
+- **Learn the controls**: eight short lessons, one key at a time. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
+- **Free training**: tumble as you like, every pass gets a score.
+- **Competition**: Club cup, National championship or World final. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+- **Best passes**: your eight best with their replays, and your records.
+
+After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.
+In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
+Esc in a pass = pause. F11 = full screen.
+
+How a pass is scored (FIG Code of Points 2025-2028): difficulty adds up what he
+lands, with +1 for each skill worth 4.4 or more after the first. Execution starts from
+20 for eight skills (two less for each one missing); six judges take off up to
+0.5 per skill and the two middle marks count. The kick-out, the height, the
+body line and the landing decide. A fall costs 2 and the skill. The pass has to
+end with a salto on the mat, more than eight skills cost 2.
+
+Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
+`~/.local/share/power-tumbling`).
+
+## Keys in a pass
 
 | When | Keys | What happens |
 |---|---|---|
@@ -33,7 +56,7 @@ complains after a pull, delete `build/` and run the three lines again.
 | | hold Shift | twist (on a layout: half / full / double by how long; on top of a tuck or tight double: full-in, full-out, full-full, Miller) |
 | | KICK OUT cue | let go then: mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
 | Any time | A | assist Coach / Elite (twist rounding) |
-| | P / T / C / M / R / H / Esc | replay at 0.35x / slow motion / camera / sound off and on / back to ready / help / quit |
+| | T / C / M / R / H / Esc | slow motion / camera / sound off and on / back to ready / help / pause |
 | | F1-F8 | demo passes |
 
 Kick-out: on the beat = clean (best speed after). Too early = short: a high,

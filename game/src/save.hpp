@@ -1,0 +1,49 @@
+// What stays between sessions: settings, lessons done, best passes with their
+// replays, records. Plain files in the user's own data folder
+// (TUMBLE_SAVE_DIR overrides it, for tests).
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+#include "game.hpp"
+
+// A finished pass with everything needed to show and judge it again.
+struct Recording {
+    Timeline tl;
+    PassOutcome out;
+    double trackEnd = 0, extraRun = 0;
+    uint32_t seed = 1;               // the judges' rounding (score::judge)
+};
+
+namespace save {
+
+constexpr int kBest = 8;             // passes kept in the list, each with its replay
+constexpr int kEvents = 3;
+
+struct Best {
+    double total = 0, D = 0, E = 0;
+    long long when = 0;              // seconds since 1970
+    uint32_t id = 0;                 // names the replay file
+    std::string skills;              // "3 whips, Miller, 2 whips, Triple back tuck"
+};
+struct Record { double value = 0; std::string skill; };
+
+struct Data {
+    bool muted = false, elite = false, keyHelp = false, lessonSlow = true;
+    uint32_t lessonsDone = 0;        // bit per lesson
+    int passes = 0, stuck = 0;
+    Record highest, hardest, fastest;   // m, difficulty of one skill, m/s
+    int place[kEvents] = {0, 0, 0};     // best place in each competition (0 = not finished yet)
+    std::vector<Best> best;          // best first
+};
+
+std::string directory();
+Data load();
+bool store(const Data& d);
+bool writeReplay(uint32_t id, const Recording& r);
+bool readReplay(uint32_t id, Recording& r);
+// Puts a pass into the list if it is good enough (and its replay on disk).
+// Returns its place from 0, or -1.
+int addBest(Data& d, Best b, const Recording& r);
+
+}  // namespace save

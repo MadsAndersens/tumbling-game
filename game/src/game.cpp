@@ -287,6 +287,13 @@ bool isTuckSkill(SkillId id) {
     return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck || id == SkillId::FullFullTuck || id == SkillId::TripleBackTuck ||
            id == SkillId::FullInTuck || id == SkillId::FullOutTuck;
 }
+// What the judges need to know of an element (score.*)
+void judgeFields(const SkillReport& r, ElementResult& e) {
+    e.kind = r.id == SkillId::RoundOff ? 0 : r.id == SkillId::BackHandspring ? 1 : r.id == SkillId::Whip ? 2 : 3;
+    e.shape = r.free ? r.shape : r.id == SkillId::BackPike ? Shape::Pike : isTuckSkill(r.id) ? Shape::Tuck : Shape::Tight;
+    e.came = r.came;
+    e.kickOut = r.kickOut;
+}
 }  // namespace
 
 std::string passLabel(const std::vector<SkillId>& pass) {
@@ -400,6 +407,7 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
         if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
+        judgeFields(r, e);
         o.elements.push_back(e);
     }
     judgeFinalPosture(tl, o);
@@ -808,7 +816,8 @@ LiveRun::AirView LiveRun::air() const {
     if (!flyControls() || !inFlight()) return v;
     if (cur >= int(pass_.size()) || pass_[cur] != SkillId::Salto) return v;
     const auto a = pc_.air();
-    v.valid = true; v.som = a.som; v.toBest = a.kickOut; v.valid = a.salto && !a.out; v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs); v.came = a.came; v.falls = a.falls;
+    v.som = a.som; v.toBest = a.kickOut; v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs); v.came = a.came; v.falls = a.falls;
+    v.valid = a.salto && (!a.out || a.falls);   // too late: the engine opens him itself, keep showing "fall"
 #endif
     return v;
 }
@@ -1051,6 +1060,7 @@ PassOutcome LiveRun::outcome() const {
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
         e.vx = r.vTakeoff.x;
+        judgeFields(r, e);
         // a salto that came down short (a fall before its touchdown was counted):
         // named by what was tried, with the time it was in the air
         if (r.tTakeoff > 0 && r.flightTime <= 0 && isSaltoId(r.id) && !tl_.s.empty()) {

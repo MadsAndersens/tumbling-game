@@ -106,14 +106,33 @@ twist or on a fall. The grade shows in the element strip and the result
 |---|---|
 | A | assist: **Coach** (default; the autopilot times the opening and the landing) / **Elite** (you time the opening) |
 | F1-F8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
-| P | replay the last attempt at 0.35x |
 | T | slow motion 0.4x for live play |
 | C | camera: broadcast side, three-quarter, low, down the track, judges (end-on from behind the landing mat) |
-| R | reset, H help, F12 screenshot, Esc quit |
+| R | reset, H help, F12 screenshot, Esc pause |
 
 Key presses are applied at their exact time inside the 0.4 ms physics step,
 not at the next frame. If the physics can't keep up (slow CPU), time slows
 down instead of jumping.
+
+## Menus, lessons, scoring, replays
+
+`frontend.*` holds every screen outside the pass and is told by `main.cpp` when
+a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
+`compete.*` the opponents, `replay.*` the cuts and cameras, `save.*` the files.
+Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
+
+Checks:
+
+```bash
+cmake --build build --target score_test && build/score_test    # difficulty against the published table
+build/tumbling_game --bot 0.15       # plays all lessons by following their cues, 0.15 s late: each must read "done"
+build/tumbling_game --ui "0.5:down,0.7:enter,2:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.12:left:0,16:p" \
+    --ui-len 30 --fps 1 --shots out/ # the whole game by script, pictures into out/ (see runUi in main.cpp)
+```
+
+Under Linux without a screen put `xvfb-run -a` in front. `TUMBLE_SAVE_DIR` keeps
+such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
+`--bot` after every change of the engine or the controls.
 
 ## Headless capture (visual checks)
 
