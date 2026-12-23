@@ -107,7 +107,8 @@ twist or on a fall. The grade shows in the element strip and the result
 | A | assist: **Coach** (default; the autopilot times the opening and the landing) / **Elite** (you time the opening) |
 | F1-F8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
 | T | slow motion 0.4x for live play |
-| C | camera: broadcast side, three-quarter, low, down the track, judges (end-on from behind the landing mat) |
+| C | camera: side, follow from behind (angled), follow straight behind, follow from ahead (angled), low, judges (end-on from behind the landing mat) |
+| Z, mouse wheel | zoom: Z steps normal, wide, close |
 | R | reset, H help, F12 screenshot, Esc pause |
 
 Key presses are applied at their exact time inside the 0.4 ms physics step,
@@ -146,8 +147,9 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 ./build/tumbling_game --live --free --takeoff up --script "0.6:space+left:1" --shots out/
 # a Space before 0 asks for the round-off ("-1.5:space:1"); at -0.86 or later it
 # comes after two extra steps. Without one the script gets the shortest run.
-# options: --cam 0-4 (4 = judges end-on), --slow 0.35, --from/--to t, --no-hud, --elite,
+# options: --cam 0-5 (0 side, 1 follow from ahead, 2 low, 3 follow straight behind, 4 judges end-on, 5 follow from behind), --zoom 0.75-1.6, --slow 0.35, --from/--to t, --no-hud, --elite,
 #          --no-plan (live pass without the planned technique), --fps 0 = simulate only
+#          TUMBLE_FRAMING=1 in front: no pictures, reports whether the whole body stays in view
 #          --clip FILE (show a tumble-clip/1 JSON, no simulation)
 #          --cam-file FILE (camera per time, lines "t ex ey ez ax ay az fovy")
 #          --track-file FILE (write "t x y z" of the centre of mass, to build a --cam-file from)
@@ -186,7 +188,9 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 * **Standing**: before and after a pass the athlete breathes (deeper after
   the pass), the head drifts, and after the salute the arms come down to the
   sides. Upper body only; feet stay put. `TUMBLE_NO_LIFE=1` turns it off.
-* **Cameras**: height follows slowly so views don't nod on landings; the
+* **Cameras** (`CameraRig` in main.cpp): the three follow cameras run along with him,
+  closer in the run-up, and draw back at the round-off so that whole saltos fit. Camera and
+  zoom are remembered. In all views the height follows slowly so views don't nod on landings; the
   judges view is a fixed tripod with a slow zoom. Recorded at 240 Hz and drawn
   with slerped segment rotations, so playback at any speed is smooth.
 * **Shoulder correction** (`src/shoulder_fix.cpp`): if `shoulder_correction.bin` lies next to

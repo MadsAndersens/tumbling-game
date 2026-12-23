@@ -57,6 +57,7 @@ void Frontend::init(Host h) {
     host_.muted(data_.muted);
     host_.elite(data_.elite);
     host_.keyHelp(data_.keyHelp);
+    host_.camera(data_.camera, data_.zoom);
     seed_ = uint32_t(std::time(nullptr));
     titleSoon_ = std::async(std::launch::async, titlePass);
     if (const char* s = std::getenv("TUMBLE_SEED")) {   // tests: the same opponents, and the title pass from the first frame
@@ -107,6 +108,7 @@ void Frontend::open(Screen s) {
             add(std::move(l), std::move(n), [this, f] { const int at = sel_; f(); keep(); open(Screen::Settings); sel_ = at; });
         };
         set(std::string("Sound: ") + (data_.muted ? "off" : "on"), "The track, the mat and the twist ticks.", [this] { data_.muted = !data_.muted; host_.muted(data_.muted); });
+        set("Camera: " + host_.cameraName(), "C changes it during a pass, Z and the mouse wheel zoom.", [this] { host_.nextCamera(); });
         set(std::string("Help with twists: ") + (data_.elite ? "off" : "on"), "On rounds a twist to the whole turn when you let go of Shift.", [this] { data_.elite = !data_.elite; host_.elite(data_.elite); });
         set(std::string("Lessons: ") + (data_.lessonSlow ? "slowed down" : "full speed"), "Slowed down gives you time to find the keys.", [this] { data_.lessonSlow = !data_.lessonSlow; });
         set(std::string("List of keys during a pass: ") + (data_.keyHelp ? "shown" : "hidden"), "H shows and hides it too.", [this] { data_.keyHelp = !data_.keyHelp; host_.keyHelp(data_.keyHelp); });
@@ -669,7 +671,7 @@ void Frontend::drawReady(Hud& h) {
         y += 34 * u;
         lines("Let go to open up for the landing.", kChalk);
     }
-    hints(h, {{"Space", "Run"}, {"C", "Camera"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});
+    hints(h, {{"Space", "Run"}, {"C", "Camera"}, {"Z", "Zoom"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});
 }
 
 void Frontend::drawCue(Hud& h, const LiveRun& live, const Sample& shown) {

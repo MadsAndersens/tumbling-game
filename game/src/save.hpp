@@ -30,6 +30,8 @@ struct Record { double value = 0; std::string skill; };
 
 struct Data {
     bool muted = false, elite = false, keyHelp = false, lessonSlow = true;
+    int camera = 0;                  // CameraRig mode
+    double zoom = 1;
     uint32_t lessonsDone = 0;        // bit per lesson
     int passes = 0, stuck = 0;
     Record highest, hardest, fastest;   // m, difficulty of one skill, m/s

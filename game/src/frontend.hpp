@@ -23,6 +23,9 @@ public:
         std::function<void(double, double)> track;       // end of the track (x), extra run-up (m)
         std::function<void(double)> speed;               // of the live pass
         std::function<void(bool)> muted, elite, keyHelp;
+        std::function<void(int, double)> camera;         // the camera and zoom used last
+        std::function<void()> nextCamera;
+        std::function<std::string()> cameraName;
         std::function<bool()> running;                   // a pass is going on
     };
     void init(Host h);
@@ -49,6 +52,7 @@ public:
     void startLesson(int i) { lesson_ = i; startAgainAs(Mode::Lesson); }
     Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_); }
     bool lessonOk(std::string& why) const { why = lessonWhy_; return lessonOk_; }
+    void keepCamera(int mode, double zoom, bool write = true) { data_.camera = mode; data_.zoom = zoom; if (write) keep(); }   // (the wheel turns too often to write each time)
     const save::Data& data() const { return data_; }
 
 private:
