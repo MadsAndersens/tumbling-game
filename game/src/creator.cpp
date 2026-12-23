@@ -286,7 +286,7 @@ void Frontend::drawTumbler(Hud& h) {
         rects_.push_back({tx - 10 * u, 180 * u, tw + 20 * u, 62 * u});
         tx += tw + 44 * u;
     }
-    const std::string note = !c[size_t(sel_)].note.empty() ? c[size_t(sel_)].note : styleTab_ ? "Style is how it looks. Timing and difficulty stay the same." : "";
+    const std::string note = styleTab_ && !previewing() ? "Warming up ..." : !c[size_t(sel_)].note.empty() ? c[size_t(sel_)].note : styleTab_ ? "Style is how it looks. Timing and difficulty stay the same." : "";
     if (!note.empty()) h.type(x, h.height() - 104 * u, note, 27 * u, Face::Body, kDusk);
     if (styleTab_) hints(h, {{"Up", ""}, {"Down", "Choose"}, {"Left", ""}, {"Right", "Change"}, {"Tab", "Looks"}, {"Backspace", "Start again"}, {"Esc", "Done"}});
     else hints(h, {{"Up", ""}, {"Down", "Choose"}, {"Left", ""}, {"Right", "Change"}, {"C", "Turn"}, {"Tab", "Style"}, {"Backspace", "Start again"}, {"Esc", "Done"}});

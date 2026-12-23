@@ -42,7 +42,7 @@ HEAD = 3
 # the hairline falls towards the ears (steep for fair hair, which is too like the skin to go by colour)
 HAIR = {'default': dict(line=.062, colour=17., behind=.075, light=12, tail=False, temple=.25, front=-.02, ear=(.022, .115), ear_hair=1),
         'woman_ponytail': dict(colour=10., light=60, tail=True, line=.058, temple=1.3, ear=(.010, .115)), 'woman_short': dict(colour=9., light=60, tail=True, line=.046, behind=.060, temple=1.5, front=.0, ear=(.010, .092)),
-        'man_afro': dict(ear_hair=0), 'man_dreads': dict(ear_hair=0, ear=(.004, .092)),                # dark ears are not hair
+        'man_afro': dict(ear_hair=0), 'man_dreads': dict(temple=1.5, front=0., ear=(-.02, .092), ear_hair=0),              # dark ears are not hair
         'woman': dict(colour=12., light=40, tail=True)}
 
 
@@ -178,7 +178,8 @@ def hair_mask(P, col, uv, eyes_z, eye_x, cfg):
     m = np.maximum(sure, unlike * (L[:, 0] < s[0] + cfg['light']))
     m = np.where(ears, unlike * cfg['ear_hair'], m)
     # brows and beard take part by how dark they are; lips are red, not hair
-    dark = smoothstep(s[0] - 14, s[0] - 32, L[:, 0]) * smoothstep(s[1] + 16, s[1] + 8, L[:, 1])
+    k = min(1., s[0] / 62)                                                                       # (less room below a dark skin)
+    dark = smoothstep(s[0] - 14 * k, s[0] - 32 * k, L[:, 0]) * smoothstep(s[1] + 16, s[1] + 8, L[:, 1])
     low = (x > eye_x - .07) & (z < eyes_z + .035)
     m = np.where(low & ~ears, np.maximum(np.minimum(m, dark), crown), m)
     m = np.where(skin & (z < eyes_z + .008), 0, m)

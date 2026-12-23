@@ -38,6 +38,7 @@ public:
     bool showing() const { return show_.running() || previewing(); }     // the picture is a replay: use step() and camera()
     Sample step(double dt) { return previewing() ? stepTumbler(dt) : show_.step(dt); }
     Camera camera(const Sample& s, double dt) { return previewing() ? cameraTumbler(s) : show_.camera(s, dt); }
+    int venue() const;                                   // where he is now (venue.hpp)
     bool frozen() const { return screen_ == Screen::Pause; }
     bool gameHud() const { return screen_ == Screen::None && host_.running(); }   // the screen of the pass is wanted
     double pace(const LiveRun* live) const;              // lessons run slowly from the round-off on
@@ -75,6 +76,7 @@ private:
     void ready(Mode m);
     void startAgain() { startAgainAs(mode_); }
     void startAgainAs(Mode m) { ready(m); host_.run(); }
+    int home() const { return mode_ == Mode::Contest ? Competition::events()[contest_.event()].venue : int(kGym); }   // where this pass is done
     void watch(const Recording* r, Screen from);
     void takeRecords(const Recording& r);
     void keep() { save::store(data_); }
@@ -133,6 +135,7 @@ private:
     std::vector<std::string> news_;                      // records of this pass
     Recording stored_;
     ReplayShow show_;
+    int watched_ = kWorlds;                              // venue of the replay going on
     Recording title_;                                    // plays behind the title
     std::future<Recording> titleSoon_;
     uint32_t seed_ = 1;

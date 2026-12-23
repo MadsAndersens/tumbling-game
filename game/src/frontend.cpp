@@ -102,7 +102,7 @@ void Frontend::open(Screen s) {
         const auto& ev = Competition::events();
         for (int i = 0; i < int(ev.size()); ++i) {
             const int p = data_.place[i];
-            add(ev[i].name, std::string(ev[i].about) + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
+            add(ev[i].name, std::string(venueLook(ev[i].venue).name) + ". " + ev[i].about + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
         }
     } else if (s == Screen::Best) {
         for (const auto& b : data_.best) {
@@ -209,7 +209,21 @@ void Frontend::back() {
     }
 }
 
+// The local gym for free training and lessons, each competition in its own
+// hall. The list of competitions shows the hall of the one looked at.
+int Frontend::venue() const {
+    const auto& ev = Competition::events();
+    switch (screen_) {
+        case Screen::Replay: return watched_;
+        case Screen::Events: return ev[std::clamp(sel_, 0, int(ev.size()) - 1)].venue;
+        case Screen::Lessons: case Screen::Tumbler: return kGym;
+        case Screen::Title: case Screen::Best: case Screen::Settings: return kWorlds;
+        default: return home();
+    }
+}
+
 void Frontend::watch(const Recording* r, Screen from) {
+    watched_ = r->venue;
     replayFrom_ = from;
     host_.track(r->trackEnd, r->extraRun);
     show_.start(r, false);
@@ -240,6 +254,7 @@ void Frontend::takeRecords(const Recording& r) {
 
 void Frontend::passOver(Recording r, bool counts) {
     r.seed = seed_++;
+    r.venue = home();
     last_ = std::move(r);
     counts_ = counts;
     const bool contest = counts && mode_ == Mode::Contest && contest_.active();
@@ -329,6 +344,7 @@ bool Frontend::key(int k, bool down) {
             keep();
             host_.stand();
             open(Screen::Events);
+            sel_ = ev;
         }
         return true;
     }
@@ -676,6 +692,7 @@ void Frontend::drawReady(Hud& h) {
     h.shade(W * 0.30f, 0, W * 0.34f, float(h.height()), kNight.alpha(0.84f), kNight.alpha(0.0f));
     float y = 190 * u;
     auto lines = [&](const std::string& s, Ink c) { for (const auto& l : h.wrap(s, 720 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, c); y += 44 * u; } };
+    h.type(x, 70 * u, mode_ == Mode::Contest && contest_.active() ? std::string(Competition::events()[contest_.event()].name) + ", " + venueLook(home()).name : venueLook(home()).name, 34 * u, Face::Body, kDusk);
     if (mode_ == Mode::Lesson) {
         const Lesson& l = lessons()[lesson_];
         h.type(x, y, l.name, 104 * u, Face::Display, kChalk);

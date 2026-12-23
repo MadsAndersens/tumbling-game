@@ -10,6 +10,7 @@
 #include "game.hpp"
 #include "gfx.hpp"
 #include "post.hpp"
+#include "venue.hpp"
 #include "tumble_figure/bone_pose.hpp"
 #include "tumbler.hpp"
 #include "wardrobe.hpp"
@@ -49,6 +50,8 @@ public:
     bool motionBlur = std::getenv("NO_BLUR") == nullptr;
     bool autoScale = false;       // live play: draw fewer pixels when the machine cannot keep up
     void setQuality(int q);       // 0 low, 1 medium, 2 high
+    void setVenue(int v);         // where he tumbles (venue.hpp); call once before the first draw(); a venue is built when it is first shown
+    int venue() const { return venue_; }
     int quality() const { return quality_; }
     std::vector<std::pair<std::string, std::vector<double>>> stageMs;   // TUMBLE_BENCH=2: drawing time by stage
     int width() const { return w_; }
@@ -80,7 +83,14 @@ private:
     int loadedBody_ = 0;
     bool dressed_ = false;               // something else than the glb's own kit was put on
     GLuint skinProgs_[2] = {0, 0};       // without and with cut-outs
-    std::vector<EnvPiece> env_, hall_;   // track and mats (follow the layout); the hall (built once)
+    struct Room {                 // a venue: built once, with the picture of itself for its own light
+        std::vector<EnvPiece> pieces;
+        GLuint envTex = 0;
+        gfx::V3 sh[9];
+    };
+    std::vector<EnvPiece> env_;   // track and mats (follow the layout, coloured for the venue)
+    Room rooms_[kVenues];
+    int venue_ = kVenues;         // none yet
     Crowd crowd_;
     GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, velProg_ = 0, hallDepthProg_ = 0;
     gfx::Target hdr_, resolve_, hallShadow_;

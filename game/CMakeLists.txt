@@ -28,7 +28,7 @@ find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
 
 add_executable(tumbling_game
-  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/wardrobe.cpp src/tumbler.cpp src/style.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
+  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/wardrobe.cpp src/tumbler.cpp src/style.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/venues.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
   third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp
   src/score.cpp src/frontend.cpp src/creator.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
@@ -97,7 +97,7 @@ add_test(NAME score COMMAND score_test)
 
 # The tumbler's own style on whole passes: ctest, or run build/style_test
 add_executable(style_test EXCLUDE_FROM_ALL tests/style_test.cpp src/style.cpp src/tumbler.cpp src/save.cpp src/game.cpp src/runup.cpp)
-target_include_directories(style_test PRIVATE src ${TUMBLE_FIGURE_DIR}/include)
+target_include_directories(style_test PRIVATE third_party/glad/include src ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(style_test PRIVATE tumble_engine Threads::Threads)
 target_compile_definitions(style_test PRIVATE ${TUMBLE_GAME_DEFS})
 add_test(NAME style COMMAND style_test)
