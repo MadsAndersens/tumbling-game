@@ -31,7 +31,11 @@ enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullT
                      // clip keys only: a big skill's missed exit (exit_short, exit_over)
                      ExitShort, ExitOver,
                      // straight doubles with one full twist in the 1st / 2nd salto
-                     FullInLayout, FullOutLayout };
+                     FullInLayout, FullOutLayout,
+                     // a salto with nothing decided but the takeoff: what it
+                     // becomes is up to the shape held in the air (setElement
+                     // only; pass() and the reports have what it is by then)
+                     Salto };
 SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
 double skillSomersaults(SkillId id);  // 1, 2 or 3 (0 for links)
 double skillTwists(SkillId id);
@@ -39,6 +43,13 @@ std::vector<SkillId> bigSkills();     // the clip-played big saltos
 const char* skillName(SkillId id);
 SkillId skillFromName(const std::string& n);
 std::vector<SkillId> allSkills();  // the 8 skills (not Landing)
+
+// The shape the player holds in a salto that is decided in the air. Open: he
+// lays out and kills the rotation (a single). Tucked, piked or tight (straight,
+// arms in, slightly arched) he turns faster for as long as it is held; letting
+// go is the kick-out: he opens and stays open until his feet come down, and how
+// far round he is by then depends on when he let go.
+enum class Shape { Open, Tuck, Pike, Tight };
 
 using Params = std::map<std::string, double>;
 Params defaultParams(SkillId id);
@@ -92,6 +103,10 @@ struct SkillReport {
     double comOverFeet = 0;      // horizontal COM offset from the middle of the feet along x (m)
     bool stuck = false;          // COM over the feet and almost stopped
     double standAt = -1;         // landing: time from touchdown to the start of the stand-up
+    // A salto decided in the air (SkillId::Salto; id is what it became)
+    bool free = false;
+    double kickOut = 0;          // s he let go too late (+) or too early (-)
+    int came = 0;                // how he came down: -1 short, 0 clean, +1 over-rotated
     std::array<double, kNumSeg> peakMoment{};
 };
 
@@ -135,6 +150,22 @@ public:
     // he is in. A landing gives him longer (kLateLanding): a pass that seemed to
     // end there goes on.
     bool canChoose(int idx) const;
+    // The shape held, for a salto that is decided in the air (SkillId::Salto).
+    // To be called whenever the keys held change, on the floor or in the air.
+    void hold(Shape s);
+    // Where he is in such a salto, for the screen.
+    struct Air {
+        bool salto = false;        // he is in the air in one
+        Shape shape = Shape::Open; // the shape he is in
+        bool out = false;          // he has kicked out: nothing changes any more until he lands
+        double som = 0, twist = 0; // somersaults and twists so far
+        double spin = 0;           // somersaults a second
+        SkillId landsAs = SkillId::BackLayout;   // what he lands if he lets go now
+        double off = 0;            // ... and how far over (+) or short (-) of the best landing (somersaults)
+        double kickOut = 0;        // s to the best moment to let go (negative: past it)
+        double left = 0;           // s until his feet are down
+    };
+    Air air() const;
     // Element idx is a back handspring he can't get out of: he came over-rotated
     // out of the double before it (Mads: that forces one, and it costs speed).
     // Nothing else is taken there but the landing on the mat; a pick is for the
@@ -281,6 +312,9 @@ private:
     int asWhip_ = -1;                   // element that he goes into as out of a whip, whatever was before it (see setElement)
     int clipPrev(int i) const { return i <= 0 ? -1 : (exitIdx_ == i - 1 && exitKind_ != 0 ? (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver) : i == asWhip_ ? (int)SkillId::Whip : (int)real(i - 1)); }
     SkillId real(int i) const { return i >= 0 && i < (int)variant_.size() ? variant_[i] : SkillId::Landing; }
+    std::vector<char> free_;             // elements that are decided in the air (SkillId::Salto)
+    bool isFree(int i) const { return i >= 0 && i < (int)free_.size() && free_[i]; }
+    Shape held_ = Shape::Open;           // the shape the player holds
     std::shared_ptr<Clip> clipOf(int i) const;   // the clip element i is played from (between its neighbours), if any
     bool likeOutOfWhip(int idx, bool late) const;
     std::vector<Params> params_;
@@ -372,7 +406,8 @@ private:
     double landAhead_ = 0;         // how much further round than in the next element's clip he comes down (rad)
     double aheadFor(int n, double v0) const;
     double leaveSpeed(int n, double v0) const;
-    void planFlight(bool takeoff, double lack = 0, int pass = 0, const Quat* down = nullptr);
+    struct Reached { double ahead, far; };   // a try: landAhead_ and how much further round than that he came (rad)
+    void planFlight(bool takeoff, double lack = 0, int pass = 0, const Reached* last = nullptr);
     std::shared_ptr<Clip> fallClip() const;
     bool canFall() const;
     void armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose, double dt) const;
