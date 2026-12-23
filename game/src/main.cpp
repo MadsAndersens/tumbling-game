@@ -353,7 +353,7 @@ struct App {
 
     // speed meter (bottom left): horizontal speed now, the gain or loss at
     // the last takeoff, and the distance left to the landing mat
-    void drawSpeed(int W, float s, float low, double vNow, double dv) {
+    void drawSpeed(int W, float s, float low, double vNow, double dv, bool over = false) {
         (void)W;
         const float bw = 220 * s / 2, bh = 10 * s / 2, bx = 18 * s / 2 + 6, by = low - 40 * s;
         const double v = std::max(0.0, vNow);
@@ -368,7 +368,7 @@ struct App {
             hud.text(bx + hud.textWidth(sp, s * 0.9f) + 8 * s, by - 14 * s / 2, d, s * 1.1f, dv > 0 ? 0.4f : 1.0f, dv > 0 ? 1.0f : 0.45f, dv > 0 ? 0.5f : 0.4f);
         }
         const double toMat = renderer.layout.trackEnd - shown.com.x;
-        if (toMat > -0.5) {
+        if (toMat > -0.5 && !(over && toMat > 0.3)) {   // after the pass ended off the mat: no distance
             char m[48];
             std::snprintf(m, sizeof m, toMat > 0.3 ? "MAT IN %.0f m" : "ON THE MAT", toMat);
             const float mw = hud.textWidth(m, s * 0.9f);
@@ -442,7 +442,7 @@ struct App {
         if (state == State::Live && live && live->isFreePlay() && t >= 0) {
             double at = -1;
             const double dv = live->speedChange(&at);
-            drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0);
+            drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0, live->passOver());
             const float bh = 10 * s / 2;
             // punch cue (bottom centre): fills as the next contact comes; green
             // in the Perfect window (0.10 s before touchdown until takeoff)
@@ -512,7 +512,10 @@ struct App {
             for (int i = 0; i < int(el.size()); ++i) if (el[i].tTakeoff > 0 && el[i].tTakeoff <= t) air = i;
             double dv = 0;
             if (air >= 1 && t - el[air].tTakeoff < 1.5 && el[air - 1].tTakeoff > 0) dv = el[air].vx - el[air - 1].vx;
-            if (t >= 0) drawSpeed(W, s, low, shown.vcom.x, dv);
+            if (t >= 0) {
+                const auto& le = lastOutcome.elements.back();
+                drawSpeed(W, s, low, shown.vcom.x, dv, le.tTakeoff > 0 && t >= le.tTakeoff + le.flight);
+            }
         }
         if (timeScale < 1.0 && state != State::Idle) hud.text(W - hud.textWidth("SLOW 0.4x", s * 1.2f) - 20, 20, timeScale < 0.39 ? "SLOW 0.35x" : "SLOW 0.4x", s * 1.2f, 1, 0.8f, 0.3f);
         // result panel

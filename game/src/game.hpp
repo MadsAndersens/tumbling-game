@@ -153,6 +153,7 @@ public:
     double time() const { return clock_ < 0 ? clock_ : sim_.time(); }
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
+    bool passOver() const { return pc_.finished(); }   // landed or fell (a fall may still be playing out)
     bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first
     PassOutcome outcome() const;
     std::string phaseLabel() const;
