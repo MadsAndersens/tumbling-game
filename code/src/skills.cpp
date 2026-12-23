@@ -2323,7 +2323,7 @@ void PassController::planFlight(bool takeoff, double lack, int pass, const Quat*
     }
     // (picked late he can't get to the pose he aims at: he comes down in
     // another direction, so also sooner or later)
-    if (!takeoff && toFeet && !down && !rising && turn.off > 0.05 && turn.off < 0.7 && !turn.path.empty()) {
+    if (!takeoff && toFeet && !down && !rising && turn.off > 0.05 && turn.off < (id() == SkillId::BackHandspring ? 0.7 : 1.4) && !turn.path.empty()) {
         const Quat end = turn.path.back();
         const double z = zEnd + comAbove(sim_->body(), goal.pose, end) - comAbove(sim_->body(), goal.pose, goal.q);
         const double T1 = (vcom.z + std::sqrt(std::max(0.0, vcom.z * vcom.z + 2 * g * (com.z - z)))) / g;
