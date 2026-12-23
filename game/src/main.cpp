@@ -132,7 +132,7 @@ struct CameraRig {
         }
         // The follow cameras stay close in the run-up and draw back as the
         // round-off comes, so that whole saltos fit.
-        const float hands = matEndSeen - 6.f - 24.5f;       // where the round-off starts in free play
+        const float hands = matEndSeen - 6.f - float(kFreeTrackFromHands);       // where the round-off starts in free play
         const float backTo = com.x > hands - 3.f ? 1.f : 0.f;
         back += (backTo - back) * (1.f - std::exp(-float(dt) * 1.6f));
         Camera c;

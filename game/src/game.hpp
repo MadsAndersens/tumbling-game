@@ -258,7 +258,7 @@ std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
 // 8-element round-off, 6 whips, double back takes off for the last time 22-24.4 m
 // from the hands and lands 1-3 m into the mat (engine a0d0d45, presses up to
 // 0.09 s early or late).
-constexpr double kFreeTrackFromHands = 24.5;
+constexpr double kFreeTrackFromHands = 23.0;   // RO hands ~3 m into the 26 m track: round-off + 6 whips + a salto = 8 onto the mat, also with a double mid-track (24.5 let a 9th fit)
 double freePlayTrackEnd();
 
 // Background computation of a full autopilot pass (demo and validation).
