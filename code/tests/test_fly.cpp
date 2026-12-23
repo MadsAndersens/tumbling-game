@@ -5,7 +5,8 @@
 // corrects a kick-out that came too early or too late (a high whip, a forced
 // handspring, a step or a fall), and what that costs him in speed. Then whole
 // sequences of keys: twists in a single and in doubles, up to four of them, and
-// changes of the shape on the way.
+// changes of the shape on the way. And how he takes off: the speed from the
+// whips and the moment of the press decide how high and how far he goes.
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -28,6 +29,7 @@ struct El {
     double off = 0, press = -1, letGo = -1;
     double shift = 99, shiftUp = 99;   // Shift goes down (negative: before the takeoff) and is let go
     std::string keys;                  // or everything by keys, see keys()
+    double beat = -0.03;               // when Space was pressed, s from the touchdown (0.03 s before it is best)
 };
 static const El W{SkillId::Whip}, END{SkillId::Landing};
 static El salto(Shape s, int som, double off = 0, double press = -1) { return {SkillId::Salto, s, som, off, press, -1}; }
@@ -47,6 +49,7 @@ static std::vector<Key> keysOf(const std::string& s) {
     }
     return out;
 }
+static El beat(El e, double at) { e.beat = at; return e; }
 static std::vector<El> pass(int whips, std::initializer_list<El> rest) {
     std::vector<El> p(whips, W);
     p.insert(p.end(), rest);
@@ -61,6 +64,7 @@ struct Flown {
     std::string where;    // ... which and when
     double jump = 0;      // largest change of how far the body turns in 0.4 ms, from one such step to the next, in the air (deg)
     double jumpAt = 0;    // ... s after the takeoff
+    double spin = 0;      // the fastest he turned over in the air (somersaults/s)
     double slowest = 0;   // longest time a key took to be worked out (ms)
     PassController::Air said;   // what the screen could say just before the last key was let go
 };
@@ -122,7 +126,9 @@ static Flown fly(const std::vector<El>& p) {
         const int cur = pc.currentSkill();
         if (planned <= cur && planned < (int)p.size()) {
             const El& e = p[planned++];
-            pc.setElement(planned, e.id, e.id == SkillId::Landing ? Params{} : good);
+            Params p = good;
+            if (e.id == SkillId::Salto) p["beat"] = e.beat;
+            pc.setElement(planned, e.id, e.id == SkillId::Landing ? Params{} : p);
         }
         const auto& r = pc.reports();
         const bool air = cur >= 1 && cur <= (int)p.size() && p[cur - 1].id == SkillId::Salto && (int)r.size() > cur && r[cur].tTakeoff > 0;
@@ -155,6 +161,7 @@ static Flown fly(const std::vector<El>& p) {
         if (const double step = turning.look(sim.xstate().q, air); step > f.jump) { f.jump = step; f.jumpAt = t - pc.reports()[cur].tTakeoff; }
         if (t - joints.t >= 0.005) {
             joints.look(sim);
+            if (air) f.spin = std::max(f.spin, pc.air().spin);
             if (air && joints.most > f.joint) { f.joint = joints.most; f.where = std::string(segName(joints.which)) + " " + std::to_string(t - pc.reports()[cur].tTakeoff).substr(0, 5) + " s after the takeoff"; }
         }
         // (everything let go again for the next one, once he is down)
@@ -255,8 +262,8 @@ int main() {
             }
         }
     };
-    auto round = [](const Flown& f, int i, SkillId id, int som) {   // it became `id`, with that many somersaults (he takes off and lands leaning back)
-        return (int)f.r.size() > i && f.r[i].id == id && f.r[i].free && f.r[i].somersault > som - 0.22 && f.r[i].somersault < som + 0.03;
+    auto round = [](const Flown& f, int i, SkillId id, int som) {   // it became `id`, with that many somersaults (he takes off and lands leaning back, a double straight all the more)
+        return (int)f.r.size() > i && f.r[i].id == id && f.r[i].free && f.r[i].somersault > som - 0.26 && f.r[i].somersault < som + 0.03;
     };
     // nothing held: he lays out and kills the rotation
     {
@@ -276,22 +283,57 @@ int main() {
     }
     // let go at the right moment: one, two, three
     {
-        const auto f = flyAll({pass(3, {salto(Shape::Tuck, 1), W, W}), pass(3, {salto(Shape::Tuck, 2), W, W}), pass(5, {salto(Shape::Tuck, 3), W, W}), pass(3, {salto(Shape::Tight, 2), W, W}), pass(3, {salto(Shape::Pike, 1), W, W}),
-                               pass(3, {salto(Shape::Tuck, 1), END}), pass(3, {salto(Shape::Tuck, 2), END}), pass(5, {salto(Shape::Tuck, 3), END}), pass(3, {salto(Shape::Tight, 2), END}), pass(3, {salto(Shape::Pike, 1), END})});
+        const auto f = flyAll({pass(3, {salto(Shape::Tuck, 1), W, W}), pass(3, {salto(Shape::Tuck, 2), W, W}), pass(6, {salto(Shape::Tuck, 3), W, W}), pass(3, {salto(Shape::Tight, 2), W, W}), pass(3, {salto(Shape::Pike, 1), W, W}),
+                               pass(3, {salto(Shape::Tuck, 1), END}), pass(3, {salto(Shape::Tuck, 2), END}), pass(4, {salto(Shape::Tuck, 3), END}), pass(3, {salto(Shape::Tight, 2), END}), pass(3, {salto(Shape::Pike, 1), END})});
         note(f);
         const SkillId ids[] = {SkillId::BackTuck, SkillId::DoubleBackTuck, SkillId::TripleBackTuck, SkillId::DoubleLayout, SkillId::BackPike};
-        const int som[] = {1, 2, 3, 2, 1}, at[] = {4, 4, 6, 4, 4};
+        const int som[] = {1, 2, 3, 2, 1}, at[] = {4, 4, 7, 4, 4, 4, 4, 5, 4, 4};
+        for (int i : {2, 7}) check(f[i].spin < 3.0 && f[i].r[at[i]].flightTime > 1.29, "a triple turns no faster than the filmed one (2.95/s), and is up for as long (1.30 s)");
         for (int i = 0; i < 5; ++i) {
-            tell("into a whip", f[i], at[i]); tell("on the mat", f[5 + i], at[i]);
+            tell("into a whip", f[i], at[i]); tell("on the mat", f[5 + i], at[5 + i]);
             const bool on = round(f[i], at[i], ids[i], som[i]) && !f[i].crashed && f[i].r[at[i]].came == 0 && f[i].r.size() > (size_t)at[i] + 1 && f[i].r[at[i] + 1].id == SkillId::Whip;
-            const bool mat = round(f[5 + i], at[i], ids[i], som[i]) && !f[5 + i].crashed && f[5 + i].r.back().stuck;
+            const bool mat = round(f[5 + i], at[5 + i], ids[i], som[i]) && !f[5 + i].crashed && f[5 + i].r.back().stuck;
             check(on && mat, std::string("let go at the right moment: a ") + skillName(ids[i]) + ", straight into a whip or stuck on the mat");
         }
+    }
+    // how high he goes: the speed from the whips, and the moment Space is pressed
+    {
+        std::vector<std::vector<El>> jobs;
+        for (int w = 0; w < 7; ++w) for (const El& e : {W, END}) jobs.push_back(pass(w, {salto(Shape::Tuck, 2), e}));
+        const double at[] = {-0.3, -0.15, -0.03, 0.03, 0.08};
+        for (int w : {3, 5}) for (double b : at) jobs.push_back(pass(w, {beat(salto(Shape::Tuck, 2), b), W, W}));
+        for (const char* k : {"up 0-0.88", "up 0-0.5, left 0.5-0.9"}) jobs.push_back(pass(5, {beat(keys(k), -0.15), W, W}));
+        const auto f = flyAll(jobs);
+        note(f);
+        bool rising = true;
+        std::printf("     a double after 0 to 6 whips:");
+        for (int w = 0; w < 7; ++w) {
+            std::printf(" %.2f/%.2f", f[2 * w].r[w + 1].peakCom, f[2 * w + 1].r[w + 1].peakCom);
+            for (int k = 0; k < 2; ++k) rising &= f[2 * w + k].r[w + 1].came == 0 && (w == 0 || f[2 * w + k].r[w + 1].peakCom > f[2 * w - 2 + k].r[w].peakCom + 0.1);
+            rising &= f[2 * w + 1].r[w + 1].peakCom > f[2 * w].r[w + 1].peakCom + 0.1;
+        }
+        std::printf(" m high (going on/the last one)\n");
+        check(rising, "every whip more makes him go higher, and the last salto goes higher than one he goes on from");
+        bool way = true;
+        for (int k = 0; k < 2; ++k) {
+            const int w = k ? 5 : 3;
+            double high[5], far[5];
+            std::printf("     Space %+.2f to %+.2f s from the touchdown, %d whips:", at[0], at[4], w);
+            for (int i = 0; i < 5; ++i) {
+                const auto& r = f[14 + 5 * k + i].r[w + 1];
+                high[i] = r.peakCom; far[i] = r.vTakeoff.x * r.flightTime;
+                std::printf(" %.2f m high %.1f m long%s", high[i], far[i], i < 4 ? "," : "\n");
+            }
+            for (int i = 1; i < 5; ++i) way &= high[i] < high[i - 1] - 0.05 && far[i] > far[i - 1] + 0.1;
+            way &= high[2] - high[4] > 0.35 && far[2] - far[0] > 1;
+        }
+        check(way, "too early: high and short; too late: long and low");
+        check(f[24].r[6].came < 0 && f[25].r[6].came == 0 && skillSomersaults(f[25].r[6].id) == 2, "... and too early the rotation dies out: a double straight comes up short, tucked in on the way it still comes round");
     }
     // the longer it is held the more it becomes, and speed gives him the time for it
     {
         std::vector<std::vector<El>> jobs;
-        for (int w : {1, 5}) for (int i = 1; i <= 21; ++i) jobs.push_back(pass(w, {held(Shape::Tuck, 0.05 * i), W}));
+        for (int w : {1, 5}) for (int i = 1; i <= 21; ++i) jobs.push_back(pass(w, {held(Shape::Tuck, 0.05 * i), END}));
         const auto f = flyAll(jobs);
         note(f);
         bool rising = true; int most[2] = {}, clean3[2] = {};
@@ -302,7 +344,7 @@ int main() {
                 rising &= n >= was; was = n; most[k] = std::max(most[k], n);
                 clean3[k] += n == 3 && r.came == 0;
             }
-        std::printf("     held for up to 1.05 s: at most %d somersaults out of one whip, %d out of five (%d of them clean triples)\n", most[0], most[1], clean3[1]);
+        std::printf("     held for up to 1.05 s: at most %d somersaults after one whip, %d after five (%d of them clean triples)\n", most[0], most[1], clean3[1]);
         check(rising, "the longer the tuck is held, the more somersaults it becomes");
         check(most[0] == 2 && most[1] == 3 && clean3[1] >= 1, "... a triple takes the height of more whips");
         const auto g = flyAll({pass(0, {held(Shape::Tight, 9), W}), pass(3, {held(Shape::Tuck, 0.1), W}), pass(3, {salto(Shape::Tuck, 2, 0, 0.2), W})});
@@ -317,11 +359,11 @@ int main() {
         std::vector<std::vector<El>> jobs;
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), W, W, W, W, W}));
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), END}));
-        jobs[4] = jobs[10] = pass(2, {held(Shape::Tuck, 9), END});   // (never let go, and not enough for the triple)
-        jobs[11] = pass(1, {held(Shape::Tuck, 9), END});   // (... nor anywhere near it)
+        jobs[4] = jobs[10] = pass(3, {held(Shape::Tuck, 0.92), END});   // (let go half-way to a third one)
+        jobs[11] = pass(1, {held(Shape::Tuck, 9), END});   // (never let go: not up long enough for that he turns over too far)
         const auto f = flyAll(jobs);
         note(f);
-        for (int i = 0; i < 12; ++i) tell(i < 6 && i != 4 ? "into a whip" : "on the mat", f[i], i == 11 ? 2 : i % 6 == 4 ? 3 : 4);
+        for (int i = 0; i < 12; ++i) tell(i < 6 && i != 4 ? "into a whip" : "on the mat", f[i], i == 11 ? 2 : 4);
         const auto next = [&](int i) { return f[i].r.size() > 5 ? f[i].r[5].id : SkillId::Landing; };
         const auto speed = [&](int i, int k) { return (int)f[i].r.size() > 5 + k ? f[i].r[5 + k].vLandHoriz : 0.0; };
         check(f[0].r[4].came == 0 && f[1].r[4].came == 0 && next(0) == SkillId::Whip && next(1) == SkillId::Whip, "let go in time: he goes straight on");
@@ -357,11 +399,13 @@ int main() {
     }
     // one salto straight into the next
     {
-        const auto f = flyAll({pass(3, {salto(Shape::Tight, 2), salto(Shape::Tuck, 3), W, W}), pass(3, {salto(Shape::Tight, 2), salto(Shape::Tuck, 3), END}), pass(3, {salto(Shape::Tuck, 2), salto(Shape::Open, 0), W}), pass(0, {salto(Shape::Tuck, 2), W}), pass(2, {{SkillId::BackHandspring}, salto(Shape::Tuck, 2), W})});
+        const auto f = flyAll({pass(3, {salto(Shape::Tight, 2), salto(Shape::Tuck, 2), W, W}), pass(3, {salto(Shape::Tight, 2), salto(Shape::Tight, 2), END}), pass(3, {salto(Shape::Tuck, 2), salto(Shape::Open, 0), W}), pass(0, {salto(Shape::Tuck, 2), W}), pass(2, {{SkillId::BackHandspring}, salto(Shape::Tuck, 2), W}),
+                               pass(6, {salto(Shape::Tight, 2), held(Shape::Tuck, 1.0), W}), pass(6, {salto(Shape::Tight, 2), held(Shape::Tuck, 1.0), END})});
         note(f);
         tell("double straight,", f[0], 4); tell("... then", f[0], 5);
-        check(round(f[0], 4, SkillId::DoubleLayout, 2) && round(f[0], 5, SkillId::TripleBackTuck, 3) && f[0].r[5].came == 0 && !f[0].crashed, "a double straight straight into a triple, and on");
-        check(round(f[1], 5, SkillId::TripleBackTuck, 3) && f[1].r.back().stuck, "... or onto the mat");
+        check(round(f[0], 4, SkillId::DoubleLayout, 2) && round(f[0], 5, SkillId::DoubleBackTuck, 2) && f[0].r[5].came == 0 && !f[0].crashed && f[0].r[5].peakCom < f[0].r[4].peakCom - 0.1, "a double straight straight into a double back, lower than the first one, and on");
+        check(round(f[1], 5, SkillId::DoubleLayout, 2) && f[1].r.back().stuck, "... or into another double straight onto the mat");
+        check(f[5].crashed && f[6].crashed && f[5].r[8].flightTime < 1.25 && f[6].r[8].flightTime < 1.3, "... never into a triple: the first one has used up his speed");
         check(round(f[2], 5, SkillId::BackLayout, 1) && !f[2].crashed, "a double back into a layout");
         check(round(f[3], 1, SkillId::DoubleBackTuck, 2) && round(f[4], 4, SkillId::DoubleBackTuck, 2), "a double back out of the round-off, and out of a handspring");
     }
@@ -395,7 +439,7 @@ int main() {
             {5, "left 0-0.72, down 0.04-0.68", "Double back pike", 0, "... two fingers never go down or up together"},
             {3, "left 0-0.74, down 0-0.71", "Double back pike", 0, "... nor does that make a tuck of it at the last moment"},
             {5, "up 0-0.88", "Double layout", 0, "Up: a double straight"},
-            {5, "up 0-0.4, left 0.4-0.8", "Double back tuck", 0, "... tucked in on the way: it counts as a tuck"},
+            {5, "up 0-0.4, left 0.4-0.68", "Double back tuck", 0, "... tucked in on the way: it counts as a tuck"},
             {5, "shift 0-0.1, left 0.2-0.75", "Full-in (tuck)", 1, "a full in the straight shape, then tucked in: a full-in"},
             {5, "left 0-0.7, shift 1.15-9", "Double back tuck", 0, "Shift pressed much too late: he doesn't begin"},
         };
@@ -427,7 +471,7 @@ int main() {
     // he may change his shape at any time, as often as he likes; the last key let go is the kick-out
     {
         const auto f = flyAll({pass(1, {keys("up 0-0.5"), W, W}), pass(1, {keys("up 0-0.5, left 0.5-0.85"), W, W}), pass(2, {keys("up 0-0.6, left 0.6-0.88"), W, W}),
-                               pass(5, {keys("left 0-0.3, left 0.4-0.8"), W, W}), pass(5, {keys("up 0-0.3, up 0.4-0.93"), W, W}), pass(5, {keys("left 0-0.15, left 0.25-0.4, left 0.5-0.85"), W, W}),
+                               pass(5, {keys("left 0-0.3, left 0.4-0.72"), W, W}), pass(5, {keys("up 0-0.3, up 0.4-0.76"), W, W}), pass(5, {keys("left 0-0.15, left 0.25-0.4, left 0.5-0.85"), W, W}),
                                pass(5, {keys("left 0-0.3, up 0.3-0.75"), W, W}), pass(5, {keys("left 0-0.3, down 0.3-0.7, left 0.3-0.7"), W, W}), pass(3, {keys("up 0-0.5, left 0.5-0.75, shift 0-0.1"), W, W}),
                                pass(1, {keys("left 0-0.45"), W, W}), pass(1, {keys("left 0-0.45, left 0.55-0.85"), W, W})});
         note(f);
@@ -484,7 +528,7 @@ int main() {
         double fast = 0, step = 0;
         for (const auto& w : wild) {
             ended += w.finished; falls += w.crashed; saltos += w.saltos; whole += w.whole;
-            const bool strange = !w.finished || (w.crashed && w.why != "came down short" && w.why != "over-rotated") || w.joint > 3000 || w.jump > kJump || w.under > 0.05;
+            const bool strange = !w.finished || (w.crashed && w.why != "came down short" && w.why != "over-rotated") || w.joint > 3000 || w.jump > 0.2 || w.under > 0.05;
             odd += strange;
             if (strange) std::printf("     seed %u: finished %d, %s, joint %.0f deg/s (%s), a jerk of %.3f deg, %.3f m under the floor: %s\n", w.seed, w.finished, w.why.c_str(), w.joint, w.where.c_str(), w.jump, w.under, w.skills.c_str());
             fast = std::max(fast, w.joint); step = std::max(step, w.jump);
