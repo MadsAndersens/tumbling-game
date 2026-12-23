@@ -84,9 +84,12 @@ SKILLS = [
          note=MIRROR, fly=('left', 'Double back tuck', [0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75])),
     # the big skills, traced by the thread "Animate straight doubles and triple back" (anim/big in the shared folder)
     dict(key='double_layout', title='Double layout', seq='dlayout', dir='dl', track='big_dl.json', worlds=('dl', 36), takeoff_t=0.20, land_t=1.145, half=90, mirror=True, src=WORLDS,
-         note=MIRROR + MIDPASS, fly=('up', 'Double layout', [0.80, 0.85, 0.90, 0.95])),
+         # Up goes down before the feet land: held at the touchdown he takes off as the filmed double layout (engine
+         # 9a86f49; pressed after the takeoff he starts 21 degrees behind it). Older engines only start it at the takeoff.
+         note=MIRROR + MIDPASS, fly=('plan', 'Double layout', ['up:-0.30-0.83', 'up:-0.30-0.87', 'up:-0.30-0.91', 'up:-0.30-0.95'])),
     dict(key='triple_back_tuck', title='Triple back tuck', seq='triple', dir='tb', track='big_tb.json', worlds=('tb', 40), takeoff_t=0.135, land_t=1.45, half=90, mirror=True, src=WORLDS,
-         note=MIRROR, fly=('left', 'Triple back tuck', [0.90, 0.95, 1.00])),
+         note=MIRROR, fly=('left', 'Triple back tuck', [0.90, 0.95, 1.00, 1.05, 1.10, 1.15, 1.20, 1.25])),
+    # (clean at 0.90 to 1.00 s up to engine 0dd4140, 1.00 to 1.10 s on 9a86f49, 1.15 to 1.25 s since f3b5401, which turns it more slowly)
     dict(key='full_full', title='Full-full', seq='ffl', dir='ff', track='big_ff.json', worlds=('ff', 36), takeoff_t=0.155, land_t=1.165, half=90, mirror=True, src=WORLDS,
          note='The game is mirrored to travel the same way, which turns its twist the other way round.' + MIDPASS,
          # the twist model of 2026-12-23 (engine 08431f5): Up and Shift held together, about one twist a somersault,
@@ -203,8 +206,10 @@ def plan_script(plan, takeoff):
 
 
 def plan_words(plan):
-    """'Up held 0.45 s, Shift held 1.00 s'; a key that goes down later: 'Shift from 0.40 to 0.80 s'."""
-    return ', '.join('%s held %.2f s' % (KEYS[k], b) if abs(a) < 1e-9 else '%s from %.2f to %.2f s' % (KEYS[k], a, b) for k, a, b in plan)
+    """'Up held 0.45 s, Shift held 1.00 s'; a key that goes down later: 'Shift from 0.40 to 0.80 s'; one that is down
+    before the feet leave the floor: 'Up held from before the takeoff to 0.87 s after it'."""
+    return ', '.join('%s held %.2f s' % (KEYS[k], b) if abs(a) < 1e-9 else '%s held from before the takeoff to %.2f s after it' % (KEYS[k], b) if a < 0 else
+                     '%s from %.2f to %.2f s' % (KEYS[k], a, b) for k, a, b in plan)
 
 
 def find_hold(s, game_root, shots, num, seq, takeoff, at=6):

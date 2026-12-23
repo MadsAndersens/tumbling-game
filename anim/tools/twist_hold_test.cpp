@@ -10,7 +10,8 @@
 // a well-timed Space, as in the game's free play; PICK_LEAD=0.06 instead picks each element only that long before
 // the touchdown it takes off from, which is how a player decides as he goes; GRADE="4:0.2:-1" then gives element 4
 // a badly timed press, punch 0.2, early; AUTO_WHIP=1 sets a weak whip after every element as it begins, which is
-// what a pick replaces in the game). hold 0: the clip plays. hold 1: Input::TwistHold is given
+// what a pick replaces in the game; SET="3:reach:3.75,4:reach:3.75" gives single elements a parameter of the
+// engine, here how far two whips are to go, in every way of picking). hold 0: the clip plays. hold 1: Input::TwistHold is given
 // press_s after the takeoff (press_s < 0: before the feet leave, as the game does when Shift is already down) and
 // Input::TwistRelease release_s after the takeoff. coach = PassController::twistSnap. Without quiet it prints the
 // motor's shoulder and elbow angles every 1/60 s of the flight; the last line is the result. frames.json: the last
@@ -73,28 +74,41 @@ int main(int argc, char** argv) {
         char* e; const int k = (int)strtol(c, &e, 10); const double q = strtod(e + 1, &e), d = strtod(e + 1, &e);
         grades[k] = {q, d}; c = *e ? e + 1 : e;
     }
+    // SET="3:reach:3.75,5:level:0": any parameter of the engine for single elements (index:key:value), on top of
+    // whatever grade the element gets.
+    std::map<int, Params> sets;
+    if (const char* st = getenv("SET")) for (const char* c = st; *c;) {
+        char* e; const int k = (int)strtol(c, &e, 10); const char* key = e + 1; const char* colon = strchr(key, ':');
+        if (!colon) { printf("SET: cannot read %s (wanted index:key:value)\n", c); return 1; }
+        sets[k][std::string(key, colon)] = strtod(colon + 1, &e); c = *e ? e + 1 : e;
+    }
     auto graded = [&](int el, Params& g) { auto it = grades.find(el); if (it != grades.end()) { g["punch"] = it->second.first; g["punchDir"] = it->second.second; } };
+    auto withSet = [&](int el, Params& g) { auto it = sets.find(el); if (it != sets.end()) for (const auto& kv : it->second) g[kv.first] = kv.second; };
     double touchT = -1;
     int picked = 1, filled = 0;
     const bool autoWhip = getenv("AUTO_WHIP") && atoi(getenv("AUTO_WHIP"));
     PassController pc(sim, pickLead >= 0 ? std::vector<SkillId>{pass[0], pass[1]} : pass);
     pc.twistSnap = snap;
     pc.reset(6.5);
-    if (pickLead >= 0) { Params g; g["punch"] = 1.0; pc.setElement(1, pass[1], g); }
+    if (pickLead >= 0) { Params g; g["punch"] = 1.0; withSet(1, g); pc.setElement(1, pass[1], g); }
     const int idx = whips + 1;
     if (pickLead < 0 && getenv("ALL_PUNCH")) {       // every element chosen the way the game does it, with this timing grade (1 = Perfect)
-        Params g; g["punch"] = atof(getenv("ALL_PUNCH"));
-        for (int i = 1; i <= idx; ++i) if (!pc.setElement(i, pass[i], g)) printf("setElement refused for element %d\n", i);
+        for (int i = 1; i <= idx; ++i) {
+            Params g; g["punch"] = atof(getenv("ALL_PUNCH")); withSet(i, g);
+            if (!pc.setElement(i, pass[i], g)) printf("setElement refused for element %d\n", i);
+        }
     }
     if (pickLead < 0 && getenv("WHIP_PUNCH")) {      // the whips' own timing grade (1 = each one hit on the beat, which builds speed)
-        Params g; g["punch"] = atof(getenv("WHIP_PUNCH"));
-        for (int i = 1; i < idx; ++i) if (!pc.setElement(i, SkillId::Whip, g)) printf("setElement refused for whip %d\n", i);
-        if (getenv("WEAK_LAST")) {   // the last whip as the game fills it in when no key came: weak and late
-            Params w; w["punch"] = 0.2; w["punchDir"] = 1.0; pc.setElement(idx - 1, SkillId::Whip, w);
+        for (int i = 1; i < idx; ++i) {
+            Params g; g["punch"] = atof(getenv("WHIP_PUNCH")); withSet(i, g);
+            if (!pc.setElement(i, SkillId::Whip, g)) printf("setElement refused for whip %d\n", i);
         }
-        if (punch < 0 && !pc.setElement(idx, sk)) printf("setElement refused\n");
+        if (getenv("WEAK_LAST")) {   // the last whip as the game fills it in when no key came: weak and late
+            Params w; w["punch"] = 0.2; w["punchDir"] = 1.0; withSet(idx - 1, w); pc.setElement(idx - 1, SkillId::Whip, w);
+        }
+        if (punch < 0) { Params g; withSet(idx, g); if (!(g.empty() ? pc.setElement(idx, sk) : pc.setElement(idx, sk, g))) printf("setElement refused\n"); }
     }
-    if (pickLead < 0 && punch >= 0) { Params ov; ov["punch"] = punch; ov["punchDir"] = punchDir; if (!pc.setElement(idx, sk, ov)) printf("setElement refused\n"); }
+    if (pickLead < 0 && punch >= 0) { Params ov; ov["punch"] = punch; ov["punchDir"] = punchDir; withSet(idx, ov); if (!pc.setElement(idx, sk, ov)) printf("setElement refused\n"); }
     bool sent = false, released = false, was = false;
     double tTo = -1, last = -1, psi0 = 0;
     const double R2D = 180 / 3.14159265358979;
@@ -136,14 +150,14 @@ int main(int argc, char** argv) {
         // AUTO_WHIP=1: as the game does it, a weak whip ("Missed": punch 0.2, late) is set after an element as soon as
         // that element begins, so he goes on by himself; the pick then replaces that whip instead of a last landing.
         if (autoWhip && pickLead >= 0 && pc.currentSkill() == picked && filled < picked && picked + 1 < (int)pass.size()) {
-            Params w; w["punch"] = 0.2; w["punchDir"] = 1.0;
+            Params w; w["punch"] = 0.2; w["punchDir"] = 1.0; withSet(picked + 1, w);
             pc.setElement(picked + 1, SkillId::Whip, w);
             filled = picked;
         }
         if (pickLead >= 0 && picked + 1 < (int)pass.size() && pc.currentSkill() == picked + 1 && touchT < 0) touchT = sim.state().t;
         if (pickLead >= 0 && picked + 1 < (int)pass.size() && leadOf(picked + 1) < 0 && touchT >= 0 && sim.state().t - touchT >= -leadOf(picked + 1)) {
             Params g; g["punch"] = 1.0;      // after the touchdown: the landing that had begun goes on into this element
-            graded(picked + 1, g);
+            graded(picked + 1, g); withSet(picked + 1, g);
             if (!pc.canChoose(picked + 1) || !pc.setElement(picked + 1, pass[picked + 1], g)) printf("late pick of element %d refused\n", picked + 1);
             ++picked; touchT = -1;
         }
@@ -154,7 +168,7 @@ int main(int argc, char** argv) {
             if (toFloor <= leadOf(picked + 1)) {
                 Params g; g["punch"] = picked + 1 == idx && punch >= 0 ? punch : 1.0;
                 if (picked + 1 == idx && punch >= 0) g["punchDir"] = punchDir;
-                graded(picked + 1, g);
+                graded(picked + 1, g); withSet(picked + 1, g);
                 if (!pc.setElement(picked + 1, pass[picked + 1], g)) printf("pick of element %d refused\n", picked + 1);
                 ++picked; touchT = -1;
             }
