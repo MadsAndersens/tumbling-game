@@ -318,8 +318,9 @@ void main() {
     if (mir < 0.0) vRight = -right;
     vUpper = iUpper; vLower = iLower; vMisc = iMisc;
     gl_Position = uVP * vec4(p, 1.0);
-    // the seat in front of his back must not cover his legs: depth of a point 0.4 m nearer
-    vec4 q = uVP * vec4(p + normalize(uEyePos - p) * 0.4, 1.0);
+    // the seat in front of his back must not cover his legs: depth of a point a little further
+    // forward, but behind the board at the front of the stand
+    vec4 q = uVP * vec4(p + normalize(uEyePos - p) * 0.08 + vec3(0.0, iPos.y < 0.0 ? 0.2 : -0.2, 0.0), 1.0);
     gl_Position.z = q.z / q.w * gl_Position.w;
 }
 )GLSL";
@@ -354,8 +355,8 @@ out vec2 vQ; out float vB;
 void main() {
     vQ = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; vB = iPos.w;
     vec3 c = iPos.xyz + uHallOff, to = normalize(uEyePos - c), r = normalize(cross(vec3(0, 0, 1), to)), u = cross(to, r);
-    float s = 0.10 + 0.012 * length(uEyePos - c);
-    gl_Position = uVP * vec4(c + to * 0.5 + (r * vQ.x + u * vQ.y) * s, 1.0);
+    float s = 0.25 + 0.022 * length(uEyePos - c);
+    gl_Position = uVP * vec4(c + to * 1.3 + (r * vQ.x + u * vQ.y) * s, 1.0);
 }
 )GLSL";
 const char* kFlashFS = R"GLSL(
@@ -363,8 +364,8 @@ in vec2 vQ; in float vB;
 out vec4 fragColor;
 void main() {
     float r = length(vQ); if (r > 1.0) discard;
-    float core = smoothstep(0.30, 0.05, r), halo = pow(1.0 - r, 3.0);
-    fragColor = vec4(vec3(0.88, 0.94, 1.0) * vB * (core * 14.0 + halo * 1.2), 0.0);
+    float core = 1.0 - smoothstep(0.05, 0.22, r), halo = pow(1.0 - r, 3.0);
+    fragColor = vec4(vec3(0.88, 0.94, 1.0) * vB * (core * 40.0 + halo * 3.0), 0.0);
 }
 )GLSL";
 
@@ -606,16 +607,16 @@ void Crowd::placeFloor() {
     static const char* staff[] = {"business-male-02", "business-female-01", "business-male-06", "business-male-05", "business-female-04", "business-male-03", "male-adult-08", "business-male-07"};
     static const char* calm[] = {"idle1", "idle2", "look", "wait1", "listen", "fold", "hips", "talk1", "fold", "clap1", "idle2", "hips"};
     struct Clump { float x, y; int n; int team; };
-    static const Clump clumps[] = {{-43.6f, 2.3f, 2, 2}, {-44.2f, 3.8f, 5, 0}, {-44.6f, 5.5f, 4, 4}, {-43.9f, 6.9f, 5, 5}, {-44.7f, 8.2f, 4, 1}, {-43.8f, 9.3f, 5, 7}, {-44.8f, 10.6f, 5, 8}, {-43.9f, 11.7f, 4, 3}, {-44.5f, 12.8f, 5, 9}, {-43.7f, 13.7f, 3, 6}};
+    static const Clump clumps[] = {{-43.5f, 1.9f, 3, 2}, {-44.2f, 3.3f, 5, 0}, {-43.4f, 4.6f, 4, 4}, {-44.3f, 5.6f, 5, 5}, {-43.4f, 7.3f, 5, 1}, {-44.4f, 8.2f, 5, 7}, {-43.3f, 9.1f, 5, 8}, {-44.3f, 10.1f, 5, 3}, {-43.5f, 11.2f, 5, 9}, {-44.2f, 11.9f, 3, 6}};
     int nTrack = 0, nGym = 0, nStaff = 0, nCalm = 0;
-    std::vector<V3> taken;
+    std::vector<V3> taken = {{-43.3f, 6.4f, 0}, {-43.9f, 6.5f, 0}};       // the television camera there and its operator
     for (const auto& c : clumps) for (int i = 0; i < c.n; ++i) {
         float x = 0, y = 0;
         for (int t = 0; t < 40; ++t) {              // half a metre between two people
             const float a = r() * 2 * kPi, q = std::sqrt(r()) * (0.45f + 0.13f * c.n);
-            x = std::clamp(c.x + q * std::cos(a) * 0.9f, -46.2f, -42.7f); y = std::clamp(c.y + q * std::sin(a) * 1.15f, 1.5f, 14.4f);
+            x = std::clamp(c.x + q * std::cos(a) * 0.9f, -44.85f, -42.6f); y = std::clamp(c.y + q * std::sin(a) * 1.05f, 1.2f, 12.1f);
             bool ok = true;
-            for (const V3& o : taken) ok = ok && (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) > (t < 25 ? 0.30f : 0.16f);
+            for (const V3& o : taken) ok = ok && (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) > (t < 30 ? 0.27f : 0.15f);
             if (ok) break;
         }
         taken.push_back({x, y, 0});
@@ -665,15 +666,23 @@ void Crowd::placeFloor() {
         addTvCamera(b, {x, y, fz}, dir);
         add(who, "note", x - dir.x * 0.62f, y - dir.y * 0.62f, fz, yaw, kit, 0.9f, 0.7f);
     };
-    television(-42.9f, 3.2f, -0.05f, "male-adult-18", &vest);
-    television(8.6f, 8.6f, -2.45f, "male-adult-04", &vest);
+    auto operates = [&](float x, float y, float yaw, const char* who, const Kit* kit) {     // at one of the hall's cameras
+        add(who, "note", x - std::cos(yaw) * 0.72f, y - std::sin(yaw) * 0.72f, fz, yaw, kit, 0.9f, 0.7f);
+    };
+    operates(-43.3f, 6.4f, -0.15f, "male-adult-18", &vest);
+    operates(-43.4f, -4.0f, 0.12f, "male-adult-04", &vest);
+    operates(8.4f, -9.6f, 2.4f, "male-adult-11", &vest);
     television(-20.0f, -11.3f, 1.35f, "male-adult-16", &vest2);
+    // a few on the edge of the stage behind everybody
+    static const char* onStage[] = {"business-male-03", "male-adult-20", "female-adult-14", "male-adult-08", "female-adult-13", "business-male-06"};
+    static const float stageY[] = {2.9f, 5.0f, 5.7f, 8.8f, 9.4f, 11.0f};
+    for (int i = 0; i < 6; ++i) add(onStage[i], calm[i * 5 % 12], -45.75f + 0.25f * (i % 2), stageY[i], fz + 0.3f, r.in(-0.4f, 0.1f), i % 2 ? &teams[(i * 3) % 10] : nullptr, 0.95f, 0.9f);
     // coaches at the start and by the mat, officials on the far side between the apparatus
     const Kit coachR{kRed, kBlack}, coachB{kRoyal, kNavy}, coachN{kNavy, kNavy}, coachG{kGreen, kBlack}, coachW{kWhite, kBlack};
-    cheers(add("male-adult-10", "hips", -41.2f, 8.1f, fz, -1.0f, &coachR, 0.95f, 0.9f), "clap2", 0.15f);
-    cheers(add("female-adult-12", "listen", -40.6f, 8.7f, fz, -1.2f, &coachR, 0.95f, 0.9f), "up1", 0.35f);
-    cheers(add("male-adult-17", "fold", 7.6f, -8.9f, fz, 2.2f, &coachB, 0.95f, 0.9f), "up1", 0.2f);
-    cheers(add("male-adult-06", "clap1", 8.3f, -9.4f, fz, 2.2f, &coachB, 0.95f, 0.9f), "clap2", 0.1f);
+    cheers(add("male-adult-10", "hips", -40.9f, 8.0f, fz, -1.0f, &coachR, 0.95f, 0.9f), "clap2", 0.15f);
+    cheers(add("female-adult-12", "listen", -40.3f, 8.6f, fz, -1.2f, &coachR, 0.95f, 0.9f), "up1", 0.35f);
+    cheers(add("male-adult-17", "fold", 4.3f, -8.6f, fz, 2.0f, &coachB, 0.95f, 0.9f), "up1", 0.2f);
+    cheers(add("male-adult-06", "clap1", 5.0f, -9.1f, fz, 2.0f, &coachB, 0.95f, 0.9f), "clap2", 0.1f);
     add("business-male-02", "fold", -26.6f, -11.0f, fz, kPi / 2 - 0.15f, nullptr, 0, 0);
     add("business-female-01", "talk2", -25.9f, -11.3f, fz, kPi / 2 + 0.7f, nullptr, 0, 0);
     add("business-male-05", "idle2", -15.2f, -11.1f, fz, kPi / 2 + 0.1f, nullptr, 0, 0);
@@ -682,7 +691,10 @@ void Crowd::placeFloor() {
     add("business-male-06", "wait1", -32.8f, -11.2f, fz, kPi / 2 - 0.3f, nullptr, 0, 0);
     add("male-adult-04", "fold", -33.7f, -11.0f, fz, kPi / 2 - 0.4f, &coachG, 0.95f, 0.9f);
     add("sports-female-02", "look", -34.3f, -11.4f, fz, kPi / 2 - 0.2f, &coachG, 0.95f, 0.9f);
-    add("male-adult-10", "hips", 3.9f, -11.6f, fz, kPi / 2 + 0.35f, &coachW, 0.95f, 0.9f);
+    // athletes on the chairs by the mat
+    add("sports-male-04", "sit1", 5.2f, -11.4f, fz, kPi / 2 + 0.25f, &coachR, 0.95f, 0.f);
+    add("sports-female-02", "sit3", 5.82f, -11.4f, fz, kPi / 2 + 0.1f, &coachB, 0.95f, 0.9f);
+    add("male-adult-10", "sitfold", 7.06f, -11.4f, fz, kPi / 2 + 0.4f, &coachW, 0.95f, 0.9f);
     // the judges' panel
     static const char* judge[kJudges] = {"business-female-04", "business-male-03", "business-female-01", "business-male-05", "business-male-02"};
     for (int i = 0; i < kJudges; ++i) {
@@ -819,7 +831,7 @@ void Crowd::placeStands() {
 
 // ---------------------------------------------------------------- pictures of the spectators
 void Crowd::bakeImpostors() {
-    const int pw = 128, ph = 192, ss = 2;        // one picture; drawn twice as large first
+    const int pw = 128, ph = 192, ss = std::getenv("CROWD_QUICK") ? 1 : 2;   // one picture; drawn twice as large first
     const int nCast = int(castStand_.size()), layers = nCast * kPoses * kViews;
     const int bw = pw * ss * kViews, bh = ph * ss * kPoses;
     GLint oldFbo, oldVp[4];
@@ -1084,6 +1096,8 @@ void Crowd::drawFloor(const FrameCtx* f, const M4& vp, const V3& off, bool depth
     std::vector<std::vector<FloorInst>> bin(data_->avatars.size() * 2);
     const float t = f ? float(std::fmod(f->time, 3600.0)) : 0.f, cheer = f ? f->cheer : 0.f;
     std::vector<FloorInst> shadows;
+    struct Seen { float dist; int avatar; FloorInst inst; };
+    std::vector<Seen> seen;
     for (const Person& p : people_) {
         const V3 c = V3{p.x, p.y, p.z + 0.9f} + off;
         float dist = 0;
@@ -1101,10 +1115,13 @@ void Crowd::drawFloor(const FrameCtx* f, const M4& vp, const V3& off, bool depth
         i.anim[2] = std::fmod(p.phase + t * (up ? p.cheerFps : p.fps), i.anim[1]); i.anim[3] = p.scale;
         std::memcpy(i.upper, p.upper, 16); std::memcpy(i.lower, p.lower, 16);
         i.misc[0] = float(layer_[p.avatar]); i.misc[1] = data_->avatars[p.avatar].grey[0]; i.misc[2] = data_->avatars[p.avatar].grey[1];
-        const float near = !f ? 0.f : f->quality == 0 ? 5.f : f->quality == 1 ? 9.f : 14.f;
-        bin[size_t(p.avatar) * 2 + (dist > near || depthOnly ? 1 : 0)].push_back(i);
+        seen.push_back({dist, p.avatar, i});
         if (p.shadow) shadows.push_back(i);
     }
+    // the nearest ones in full detail, never more than 36: keeps the frame under 300 000 triangles
+    std::sort(seen.begin(), seen.end(), [](const Seen& a, const Seen& b) { return a.dist < b.dist; });
+    const float near = !f || depthOnly ? -1.f : f->quality == 0 ? 5.f : f->quality == 1 ? 9.f : 14.f;
+    for (size_t k = 0; k < seen.size(); ++k) bin[size_t(seen[k].avatar) * 2 + (seen[k].dist < near && k < 36 ? 0 : 1)].push_back(seen[k].inst);
     std::vector<FloorInst> all;
     struct Batch { int av, lod, first, n; };
     std::vector<Batch> batches;
@@ -1212,6 +1229,8 @@ void Crowd::draw(const FrameCtx& ctx) {
         fl[n * 4] = p.x; fl[n * 4 + 1] = p.y; fl[n * 4 + 2] = p.z + 0.15f; fl[n * 4 + 3] = std::exp(-s * 26.f) * q.in(0.6f, 1.2f);
         ++n;
     }
+    static const bool stats = std::getenv("CROWD_STATS") != nullptr;
+    if (stats) for (int k = 0; k < n; ++k) std::fprintf(stderr, "flash at %.1f %.1f %.1f, %.2f\n", fl[k * 4], fl[k * 4 + 1], fl[k * 4 + 2], fl[k * 4 + 3]);
     if (n) {
         glUseProgram(flashProg_);
         setM4(flashProg_, "uVP", f.vp); setV3(flashProg_, "uHallOff", f.hallOff); setV3(flashProg_, "uEyePos", f.eye);
@@ -1224,7 +1243,7 @@ void Crowd::draw(const FrameCtx& ctx) {
         ++drawCalls; triangles += 2 * n;
     }
     glBindVertexArray(0);
-    static const bool stats = std::getenv("CROWD_STATS") != nullptr;
+    if (stats) if (const GLenum e = glGetError()) std::fprintf(stderr, "crowd: GL error 0x%x\n", e);
     if (stats) std::fprintf(stderr, "crowd: %d triangles, %d draw calls, %d spectators, %zu on the floor, hall at x %.2f\n", triangles, drawCalls, spectators_, people_.size(), f.hallOff.x);
 }
 

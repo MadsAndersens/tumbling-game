@@ -21,7 +21,7 @@ clothes. `FIG_RB_KIT=0` alone builds Sports_Male_01 in his own trunks.
 
 ## People of the hall (`figure/out/props/people.bin`)
 
-45 more avatars and 57 motion clips of the same library, made into one file by
+45 avatars and motion clips of the same library, made into one file by
 `tools/hall_people.py` (the avatars used are listed in `tools/hall_people.txt`). They were taken from
 the GLB conversions on Hugging Face (`engine/` files), both marked MIT with the notice
 "Microsoft Rocketbox Avatar Library, Copyright (c) 2020 Microsoft, MIT License":
