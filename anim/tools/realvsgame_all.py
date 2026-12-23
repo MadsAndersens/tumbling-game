@@ -3,7 +3,7 @@
 one still sheet per skill and one film.
 
     realvsgame_all.py GAME_ROOT OUT_DIR [--tag TEXT] [--only whip,back_layout,...] [--no-film]
-                      [--before whip|bhs] [--frames DIR] [--uploads DIR] [--work DIR] [--jobs 3]
+                      [--before whip|bhs] [--fly] [--frames DIR] [--uploads DIR] [--work DIR] [--jobs 3]
 
 GAME_ROOT   a built copy of the game, with GAME_ROOT/build/tumbling_game (needs xvfb-run)
 OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
@@ -15,6 +15,10 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
 --work      scratch folder for the game's pictures and the film's frames (default /tmp/realvsgame)
 --before    bhs: the last of the five whips is a back handspring, so each salto comes out of a handspring, as the
             layout and the twists do in Mads's videos (the whip itself is still taken from a pass of whips)
+--fly       the game's controls of 2026-12-23 instead of named skills: Space takes off into a salto and the keys held
+            in the air shape it. Layout (nothing held), back tuck and double back tuck (Left held), back pike
+            (Left+Down held). For each the tool tries a list of hold times from the takeoff, takes the middle one of
+            those the game lands as that skill, and prints it; it needs a game built with those controls.
 
 For each skill the pass round-off, five whips, the skill is played by script twice: once without pictures, to
 read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill (with
@@ -45,20 +49,24 @@ MADS, WORLDS = "Mads's video", '2026 Worlds broadcast'
 # fixed-rate videos: takeoff and landing in frames; Worlds cuts: in the cut's own time (scripts/world.py), frames uneven
 SKILLS = [
     dict(key='whip', title='Whip', seq='whip', dir='whip', track='whip.json', worlds=('whip', 69), touchdown=0.975, period=0.53, half=105, mirror=True, src=WORLDS, note=MIRROR),
-    dict(key='back_layout', title='Back layout', seq='layout', dir='laym', track='laym.json', takeoff=88.5, land=116.4, half=260, src=MADS, note=SOFT),
+    dict(key='back_layout', title='Back layout', seq='layout', dir='laym', track='laym.json', takeoff=88.5, land=116.4, half=260, src=MADS, note=SOFT,
+         fly=('', 'Back layout', [0.0])),
     dict(key='half_twist', title='Half twist', seq='half', dir='twm', track='twm_p1.json', takeoff=64.5, land=92.4, half=260, src=MADS, note=SOFT),
     dict(key='full_twist', title='Full twist', seq='full', dir='twm', track='twm_p2.json', takeoff=247.5, land=275.25, half=260, src=MADS, note=LEAN),
     dict(key='one_half_twist', title='One and a half twist', seq='onehalf', dir='twm', track='twm_p3.json', takeoff=415.5, land=443.5, half=260, src=MADS, note=SOFT),
     dict(key='double_full', title='Double twist', seq='dfull', dir='twm', track='twm_p4.json', takeoff=579.5, land=606.5, half=260, src=MADS, note=LEAN),
-    dict(key='back_tuck', title='Back tuck', seq='tuck', dir='tuckm', track='tuckm_r1.json', takeoff=47.2, land=70.1, half=300, src=MADS + ' (a standing salto)', note=STAND % 'tuck'),
-    dict(key='back_pike', title='Back pike', seq='pike', dir='tuckm', track='tuckm_r2.json', takeoff=214.7, land=235.8, half=300, src=MADS + ' (a standing salto)', note=STAND % 'pike'),
+    dict(key='back_tuck', title='Back tuck', seq='tuck', dir='tuckm', track='tuckm_r1.json', takeoff=47.2, land=70.1, half=300, src=MADS + ' (a standing salto)', note=STAND % 'tuck',
+         fly=('left', 'Back tuck', [0.15, 0.20, 0.25, 0.30, 0.35])),
+    dict(key='back_pike', title='Back pike', seq='pike', dir='tuckm', track='tuckm_r2.json', takeoff=214.7, land=235.8, half=300, src=MADS + ' (a standing salto)', note=STAND % 'pike',
+         fly=('left+down', 'Back pike', [0.15, 0.20, 0.25, 0.30, 0.35, 0.40])),
     dict(key='double_back_tuck', title='Double back tuck', seq='db', dir='dbt', track='dbt.json', worlds=('dbt', 50), takeoff_t=0.333, land_t=1.608, half=100, mirror=True, src=WORLDS,
-         note=MIRROR + ' In the air its time is stretched by its own flight.'),
+         note=MIRROR + ' In the air its time is stretched by its own flight.', fly=('left', 'Double back tuck', [0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75])),
 ]
 UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
 ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)[^\n]*?(Missed|Auto)?[ \t]*$', re.M)      # the last word marks a whip the game filled in by itself
 GCROP = (330, 0, 1050, 720)
 BEFORE = dict(whip='Whip', bhs='Back handspring')      # --before: what the game prints for it
+KEYS = {'': 'nothing', 'left': 'Left', 'left+down': 'Left+Down', 'up': 'Up'}
 
 
 def ensure_frames(root, uploads):
@@ -104,16 +112,42 @@ def play(game_root, seq, shots, num, more=()):
     return text
 
 
-def find_pass(s, game_root, shots, num, before='whip'):
+def elements(text):
+    return [(m.group(1), float(m.group(2)), float(m.group(3)), m.group(4)) for m in ELEMENT.finditer(text)]
+
+
+def fly_script(keys, takeoff, hold):
+    """The keys go down 0.01 s after the feet leave the floor and up `hold` seconds later."""
+    ks = [k for k in keys.split('+') if k]
+    return ','.join(['%.3f:%s:1' % (takeoff + 0.01, k) for k in ks] + ['%.3f:%s:0' % (takeoff + 0.01 + hold, k) for k in ks]) if hold > 0 else ''
+
+
+def find_hold(s, game_root, shots, num, seq, takeoff):
+    """For --fly: the hold time that makes the salto the wanted skill. Returns (hold, script, what the game printed,
+    its elements)."""
+    keys, want, holds = s['fly']; got = []
+    for h in holds:
+        script = fly_script(keys, takeoff, h)
+        text = play(game_root, seq, shots, num, ['--fps', '0'] + (['--script', script] if script else []))
+        el = elements(text); out = re.search(r'Free play: (\w+)', text)
+        got.append((h, script, text, el, el[6][0] if len(el) > 6 else '?', out.group(1) if out else '?'))
+    for ends in (('stuck',), ('stuck', 'landed')):
+        ok = [g for g in got if g[4] == want and g[5] in ends]
+        if ok:
+            return ok[len(ok) // 2][:4]
+    sys.exit('%s: no hold time of %s made the salto a %s that he lands. Got: %s' % (s['key'], KEYS[keys], want.lower(), '; '.join('%.2f s: %s, %s' % (g[0], g[4], g[5]) for g in got)))
+
+
+def find_pass(s, game_root, shots, num, before='whip', fly=False):
     """The script that makes this build play the round-off, five whips the player chose (not ones the game filled in
     by itself, which it prints as Missed or Auto), and then the skill as the last element of the pass (for the whip:
     a sixth whip). before='bhs': the fifth whip is a back handspring. Returns (script, what the game printed, its
     elements)."""
     text = ''; last = 'whip' if s['key'] == 'whip' else before
     for whips in (5, 6, 4, 7):
-        seq = ','.join(['whip'] * (whips - 1) + [last, 'whip' if s['key'] == 'whip' else s['seq']])
+        seq = ','.join(['whip'] * (whips - 1) + [last, 'whip' if s['key'] == 'whip' else 'salto' if fly else s['seq']])
         text = play(game_root, seq, shots, num, ['--fps', '0'])
-        el = [(m.group(1), float(m.group(2)), float(m.group(3)), m.group(4)) for m in ELEMENT.finditer(text)]
+        el = elements(text)
         names = [e[0] for e in el]
         ok = names[:6] == ['Round-off'] + ['Whip'] * 4 + [BEFORE[last]] and not any(e[3] for e in el[1:6])
         if ok and (len(el) >= 7 and names[6] == 'Whip' if s['key'] == 'whip' else len(el) == 7 and names[6] != 'Whip'):
@@ -123,9 +157,13 @@ def find_pass(s, game_root, shots, num, before='whip'):
 
 def capture(job):
     """Plays the skill's pass; returns what the sheet and the film need to find the game's picture for a real time."""
-    s, game_root, work, num, before = job
+    s, game_root, work, num, before, fly = job
     real, zero, fl = real_frames(s); shots = os.path.join(work, 'shots_' + s['key']); shutil.rmtree(shots, ignore_errors=True)
-    seq, text, el = find_pass(s, game_root, shots, num, before)
+    seq, text, el = find_pass(s, game_root, shots, num, before, fly)
+    script, held = '', None
+    if fly:
+        hold, script, text, el = find_hold(s, game_root, shots, num, seq, el[6][1]); el = [e[:3] for e in el]
+        held = '%s held' % KEYS[s['fly'][0]] + (' %.2f s' % hold if hold > 0 else '')
     if s['key'] == 'whip':
         g_td = el[2][1] + el[2][2]; ratio = (el[4][1] - el[3][1]) / s['period']
         gmap = ('whip', g_td, ratio); lo, hi = g_td + real[0][1] * ratio, g_td + real[-1][1] * ratio
@@ -134,13 +172,13 @@ def capture(job):
         name, gto, gfl = el[6]
         gmap = ('flight', gto, gfl, fl); lo, hi = gto + real[0][1], gto + gfl + real[-1][1] - fl
         out = re.search(r'Free play: (\w+)', text)
-        info = '%s: takeoff %.3f s, flight %.2f s (filmed: %.2f s), %s' % (name, gto, gfl, fl, out.group(1) if out else '?')
+        info = '%s: takeoff %.3f s, flight %.2f s (filmed: %.2f s), %s' % (name, gto, gfl, fl, out.group(1) if out else '?') + (', ' + held if held else '')
     g0 = round(lo - 0.06, 2)
     # without the game's own texts: two of the nine pictures are shown mirrored, and the crop would cut the twist counter
-    text = play(game_root, seq, shots, num + 20, ['--fps', '50', '--from', '%.2f' % g0, '--to', '%.2f' % (hi + 0.06), '--size', '1280x720', '--cam', '0', '--no-hud'])
+    text = play(game_root, seq, shots, num + 20, ['--fps', '50', '--from', '%.2f' % g0, '--to', '%.2f' % (hi + 0.06), '--size', '1280x720', '--cam', '0', '--no-hud'] + (['--script', script] if script else []))
     if game_count(shots) < 10:
         sys.exit('%s: the game wrote no pictures into %s:\n%s' % (s['key'], shots, text[-600:]))
-    return dict(key=s['key'], shots=shots, g0=g0, gmap=gmap, info=info)
+    return dict(key=s['key'], shots=shots, g0=g0, gmap=gmap, info=info, held=held)
 
 
 def game_time(gmap):
@@ -151,6 +189,8 @@ def game_time(gmap):
 
 def make_sheet(job):
     s, cap, frames, out = job
+    if cap.get('held'):
+        s = dict(s, game='the game (Space, %s)' % cap['held'])
     real, zero, fl = real_frames(s)
     if s['key'] == 'whip':
         pick = [r for r in real if -0.06 <= r[1] <= 0.56]
@@ -165,6 +205,8 @@ def make_sheet(job):
 def film_frames(job):
     """One skill's frames of the film: real video left, game right; at real speed, then four times slower."""
     s, cap, frames, folder, index = job
+    if cap.get('held'):
+        s = dict(s, game='the game (Space, %s)' % cap['held'])
     real, zero, fl = real_frames(s); ns = [n for n, _ in real]; ts = np.array([t for _, t in real]); gt = game_time(cap['gmap'])
     cen = centres(json.load(open(os.path.join(paths.DATA, s['track']))), ns, steady=True); ng = game_count(cap['shots']); P = 632
     f1, f2, f3, f4 = font(30, True), font(20), font(22, True), font(17); count = 0; last = (-1, None); glast = (-1, None)
@@ -197,15 +239,17 @@ def film_frames(job):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('game_root'); ap.add_argument('out_dir'); ap.add_argument('--tag', default='game'); ap.add_argument('--only')
-    ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames'); ap.add_argument('--before', default='whip', choices=sorted(BEFORE))
+    ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames'); ap.add_argument('--before', default='whip', choices=sorted(BEFORE)); ap.add_argument('--fly', action='store_true')
     ap.add_argument('--uploads', default='/mnt/project-files/uploads/hearth'); ap.add_argument('--work', default='/tmp/realvsgame'); ap.add_argument('--jobs', type=int, default=3)
     a = ap.parse_args()
-    skills = [s for s in SKILLS if not a.only or s['key'] in a.only.split(',')]
+    skills = [s for s in SKILLS if (not a.only or s['key'] in a.only.split(',')) and (not a.fly or 'fly' in s)]
     if a.before == 'bhs':                                   # said on the sheets and in the film
         skills = [s if s['key'] == 'whip' else dict(s, game='the game out of a handspring', note=s['note'].replace('punched out of a whip', 'punched out of a handspring')) for s in skills]
+    if a.fly:                                               # the salto has one takeoff for all of them, and it is a high one
+        skills = [dict(s, note=s['note'].replace("The game's %s is punched out of a whip and flies longer" % s['title'].split()[-1], "The game's salto is punched out of a whip and flies longer")) for s in skills]
     os.makedirs(a.out_dir, exist_ok=True); os.makedirs(a.work, exist_ok=True); ensure_frames(a.frames, a.uploads)
     with ThreadPoolExecutor(a.jobs) as ex:
-        caps = list(ex.map(capture, [(s, os.path.abspath(a.game_root), a.work, 150 + i, a.before) for i, s in enumerate(skills)]))
+        caps = list(ex.map(capture, [(s, os.path.abspath(a.game_root), a.work, 150 + i, a.before, a.fly) for i, s in enumerate(skills)]))
     for c in caps:
         print('%-18s %s' % (c['key'], c['info']))
     with ProcessPoolExecutor(a.jobs) as ex:
