@@ -27,9 +27,9 @@ complains after a pull, delete `build/` and run the three lines again.
 | Before a landing | Space | take off into a salto from that landing |
 | | Space + Up | back handspring instead |
 | In the salto | nothing | layout: he opens and kills the rotation (a single) |
-| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6 s, triple at about 0.9 s (needs speed) |
-| | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.8 s (needs 3 whips) |
-| | hold Left + Down | pike |
+| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
+| | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips) |
+| | hold Left + Down | pike (held long: double back pike) |
 | | hold Shift | twist (on a layout: half / full / double by how long; on top of a tuck or tight double: full-in, full-out, full-full, Miller) |
 | | KICK OUT cue | let go then: mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
 | Any time | A | assist Coach / Elite (twist rounding) |
@@ -37,9 +37,9 @@ complains after a pull, delete `build/` and run the three lines again.
 | | F1-F8 | demo passes |
 
 Kick-out: on the beat = clean (best speed after). Too early = short: a high,
-wobbly whip and less speed. Too late = over: a forced back handspring. Far
-off = a fall. The counter top right shows the somersaults so far and what he
-lands if you let go now. The pass ends on the landing mat, on a half twist or
+wobbly whip and less speed. Too late = over: a forced back handspring. Only right
+between two counts is it a fall. The counter top right shows the somersaults
+so far and what he lands if you let go now (short / over, red "fall"). The pass ends on the landing mat, on a half twist or
 a fall. (The old pick-at-Space keys with 2/3: TUMBLE_PICK_AT_SPACE=1.)
 
 ## What works (checked headless on Linux, built on macOS in CI)

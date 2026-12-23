@@ -53,7 +53,7 @@ Sample Timeline::at(double t) const {
     r.twist = (a.twist < 0 || b.twist < 0) ? (u < 0.5 ? a.twist : b.twist) : float(a.twist + (b.twist - a.twist) * u);
     r.twistTarget = u < 0.5 ? a.twistTarget : b.twistTarget;
     r.twistHeld = u < 0.5 ? a.twistHeld : b.twistHeld;
-    r.airSom = u < 0.5 ? a.airSom : b.airSom; r.airToBest = u < 0.5 ? a.airToBest : b.airToBest; r.airLands = u < 0.5 ? a.airLands : b.airLands;
+    r.airSom = u < 0.5 ? a.airSom : b.airSom; r.airToBest = u < 0.5 ? a.airToBest : b.airToBest; r.airLands = u < 0.5 ? a.airLands : b.airLands; r.airCame = u < 0.5 ? a.airCame : b.airCame;
     if (a.cp.size() == b.cp.size())
         for (size_t j = 0; j < r.cp.size(); ++j) {
             r.cp[j] = a.cp[j] + (b.cp[j] - a.cp[j]) * u;
@@ -808,7 +808,7 @@ LiveRun::AirView LiveRun::air() const {
     if (!flyControls() || !inFlight()) return v;
     if (cur >= int(pass_.size()) || pass_[cur] != SkillId::Salto) return v;
     const auto a = pc_.air();
-    v.valid = true; v.som = a.som; v.toBest = a.kickOut; v.valid = a.salto && !a.out; v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs);
+    v.valid = true; v.som = a.som; v.toBest = a.kickOut; v.valid = a.salto && !a.out; v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs); v.came = a.came; v.falls = a.falls;
 #endif
     return v;
 }
@@ -851,7 +851,7 @@ void LiveRun::releaseTwist() {
 void LiveRun::record() {
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
     shiftSample(tl_.s.back(), 0, handX_);
-    if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.toBest); b.airLands = av.lands; }
+    if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.toBest); b.airLands = av.falls ? -2 : av.lands; b.airCame = av.came; }
     if (everTwisted_ && tookOff() && playerElement(pc_.currentSkill())) {
         auto& b = tl_.s.back();
         b.twist = float(twistDone());
@@ -1045,6 +1045,9 @@ PassOutcome LiveRun::outcome() const {
         e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), (player && pk) || r.id == SkillId::BackPike);
         // big skills are played from their clips: named by the element unless clearly short
         if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
+#ifdef TUMBLE_HAS_FLY
+        if (r.shape == tumble::Shape::Pike && r.id == SkillId::DoubleBackTuck && r.somersault > 1.6) e.name = "Double back pike";
+#endif
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
         e.vx = r.vTakeoff.x;

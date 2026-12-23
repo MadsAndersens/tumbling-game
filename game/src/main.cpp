@@ -493,10 +493,12 @@ struct App {
             struct { double som, toBest; } a{shown.airSom, shown.airToBest};
             {
                 const float cs = 1.6f * s;
-                std::string txt = "SALTO " + turnsText(a.som, 0.2) + " -> " + displayName(SkillId(shown.airLands));
+                const bool falls = shown.airLands == -2;
+                std::string txt = "SALTO " + turnsText(a.som, 0.2) + " -> " + (falls ? std::string("fall") : displayName(SkillId(shown.airLands)) + (shown.airCame < 0 ? " (short)" : shown.airCame > 0 ? " (over)" : ""));
                 const float cw = hud.textWidth(txt, cs), cx = W - cw - 24 * s, cy = 70 * s;
                 hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
-                hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
+                if (falls) hud.text(cx, cy, txt, cs, 1.0f, 0.45f, 0.4f);
+                else hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
                 // a reaction takes ~0.2 s, so the cue comes early: yellow with a
                 // shrinking bar while it counts down, green in the clean window
                 if (a.som > 0.6 && a.toBest > -0.07 && a.toBest < 0.30) {   // not in the first half turn: a single's best release is right after takeoff
