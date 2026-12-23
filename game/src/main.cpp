@@ -489,7 +489,7 @@ struct App {
             const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
             std::string t = LiveRun::flyControls()
                 ? std::string(hsDown ? "Space = take off into a salto (Space+Down = handspring)." : "Space = take off into a salto (Space+Up = handspring).") +
-                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike, Shift = twist (Up+Shift = twists per salto); the last key let go = kick out.  Whips run by themselves"
+                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike, Shift = twist, add it to a shape (Left+Shift = twisting tuck, Up+Shift = twisting straight); the last key let go = kick out.  Whips run by themselves"
                 : std::string("Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller");
             return t;
         }();

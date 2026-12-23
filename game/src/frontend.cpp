@@ -665,11 +665,12 @@ void Frontend::drawReady(Hud& h) {
         lines("Space takes off into a salto. What you hold in the air decides what it becomes.", kChalk);
         y += 26 * u;
         const std::pair<std::vector<const char*>, const char*> keys[] = {
-            {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist, for as long as you hold it"}};
+            {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist, for as long as you hold it"},
+            {{"Left", "Shift"}, "Twisting tuck: early full-in, late full-out, held full-full"}, {{"Up", "Shift"}, "Twisting straight: full-full; let go of Up = Miller"}};
         for (const auto& k : keys) {
             float kx = x;
             for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, c, false) + 10 * u;
-            h.type(x + 130 * u, y + 34 * u, k.second, 30 * u, Face::Body, kChalk);
+            h.type(x + 175 * u, y + 34 * u, k.second, 30 * u, Face::Body, kChalk);
             y += 68 * u;
         }
         y += 34 * u;
