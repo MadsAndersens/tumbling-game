@@ -905,8 +905,9 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         // forward: no backward element can follow, so that landing ends the
         // pass. Decided once the amount is fixed (release, or the engine's own
         // release ~0.2 s before the landing).
-        // test driver (--seq): a Perfect press just before each touchdown
-        if (free_ && autoSeqAt_ < autoSeq_.size() && tookOff() && !sim_.inContact() && predictedLead() < 0.06 &&
+        // test driver (--seq): a Perfect press just before each touchdown (the
+        // element out of the round-off is the first of --seq, set at the start)
+        if (free_ && autoSeqAt_ < autoSeq_.size() && tookOff() && !sim_.inContact() && cur >= 1 && predictedLead() > 1e-3 && predictedLead() < 0.06 &&
             autoSeqFor_ != cur) {
             autoSeqFor_ = cur;
             chooseNext(autoSeq_[autoSeqAt_++]);
