@@ -912,6 +912,23 @@ PassOutcome LiveRun::outcome() const {
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
         e.vx = r.vTakeoff.x;
+        // a salto that came down short (a fall before its touchdown was counted):
+        // named by what was tried, with the time it was in the air
+        if (r.tTakeoff > 0 && r.flightTime <= 0 && isSaltoId(r.id) && !tl_.s.empty()) {
+            e.name = displayName(r.id) + " - short";
+            // rotation done until the body comes down (hip below 0.6 m), from the trunk's tilt
+            double prev = 0, rot = 0, tEnd = r.tTakeoff; bool first = true;
+            for (const auto& q : tl_.s) {
+                if (q.t < r.tTakeoff) continue;
+                const Vec3 up{q.R[0](0, 2), q.R[0](1, 2), q.R[0](2, 2)};   // pelvis long axis (world)
+                const double a = std::atan2(up.x, up.z);
+                if (!first) { double d = a - prev; while (d > kPi) d -= 2 * kPi; while (d < -kPi) d += 2 * kPi; rot += d; }
+                prev = a; first = false; tEnd = q.t;
+                if (q.t > r.tTakeoff + 0.2 && q.com.z < 0.6) break;
+            }
+            e.somersault = std::fabs(rot) / (2 * kPi);
+            e.flight = tEnd - r.tTakeoff;
+        }
         if (r.tTakeoff > 0 && r.flightTime > 0 && tl_.s.size() > 1 && tl_.t1() >= r.tTakeoff + r.flightTime)
             e.distance = tl_.at(r.tTakeoff + r.flightTime).com.x - tl_.at(r.tTakeoff).com.x;
         if (free_ && i < autoFill_.size() && autoFill_[i]) e.timing = i < pressGrade_.size() && pressGrade_[i] == "Late" ? "Late" : "Missed";
