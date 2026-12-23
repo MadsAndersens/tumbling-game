@@ -1,6 +1,6 @@
 #pragma once
 // Minimal sound: short synthesized cues and recorded track impacts
-// (game/sounds, cut by tools/cut_hits.py) mixed on a miniaudio device.
+// (game/sounds, cut by tools/cut_hits.py; synthesized where a kind has none) mixed on a miniaudio device.
 // Without an audio device (headless) every call is a no-op.
 #include <string>
 #include <vector>

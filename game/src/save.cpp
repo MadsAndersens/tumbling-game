@@ -60,6 +60,10 @@ struct In {
 
 std::string directory() {
     if (const char* d = std::getenv("TUMBLE_SAVE_DIR")) return d;
+#ifdef _WIN32
+    const char* roaming = std::getenv("APPDATA");
+    return std::string(roaming ? roaming : ".") + "/Power Tumbling";
+#else
     const char* home = std::getenv("HOME");
     const std::string h = home ? home : ".";
 #ifdef __APPLE__
@@ -67,6 +71,7 @@ std::string directory() {
 #else
     if (const char* x = std::getenv("XDG_DATA_HOME")) return std::string(x) + "/power-tumbling";
     return h + "/.local/share/power-tumbling";
+#endif
 #endif
 }
 

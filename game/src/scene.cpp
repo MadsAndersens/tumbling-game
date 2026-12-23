@@ -1,5 +1,6 @@
 #include "scene.hpp"
 #include "hall.hpp"
+#include "platform.hpp"
 #include "shaders.hpp"
 #include <algorithm>
 #include <chrono>
@@ -35,7 +36,7 @@ bool Renderer::init(std::string* err) {
     }
     {
         const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure
-        const std::string path = glb ? glb : FIGURE_GLB;
+        const std::string path = glb ? glb : platform::figureFile("gymnast.glb");
         if (!figure_.load(path, err)) return false;
         // cut-outs keep the GPU from skipping hidden pixels: only when a part needs them
         bool cut = false;

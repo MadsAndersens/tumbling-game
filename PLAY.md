@@ -1,5 +1,8 @@
 # Play the power tumbling MVP
 
+Without developer tools: use a packaged download for Mac, Windows or Linux
+(how they are made: [packaging/README.md](packaging/README.md)). To build it yourself:
+
 ## Start it on a Mac
 
 Once (if not done before): `xcode-select --install` and `brew install cmake`.

@@ -1,5 +1,6 @@
 #include "crowd.hpp"
 #include "hall.hpp"
+#include "platform.hpp"
 #include "shaders.hpp"
 #include <stb_image.h>
 #include <algorithm>
@@ -986,8 +987,7 @@ bool Crowd::init(std::string* err) {
     };
     try {
         data_ = std::make_unique<PeopleData>();
-        const std::string glb = FIGURE_GLB;
-        if (!data_->load(glb.substr(0, glb.find_last_of('/') + 1) + "props/people.bin", err)) return false;
+        if (!data_->load(platform::figureFile("props/people.bin"), err)) return false;
         auto& av = data_->avatars;
         {   // read the pictures on all cores
             std::vector<std::thread> th;

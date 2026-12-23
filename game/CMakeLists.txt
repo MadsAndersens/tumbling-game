@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(tumbling_game CXX C)
+project(tumbling_game VERSION 0.1.0 LANGUAGES CXX C)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -14,12 +14,16 @@ add_library(tumble_engine STATIC ${TUMBLE_SRC})
 target_include_directories(tumble_engine PUBLIC ${TUMBLE_CODE_DIR}/include)
 
 # GLFW: system package if present, otherwise fetched from GitHub.
-find_package(glfw3 3.3 QUIET)
+option(TUMBLE_PACKAGED "build for a package: files next to the program, GLFW built in (see ../packaging)" OFF)
+if(NOT TUMBLE_PACKAGED)
+  find_package(glfw3 3.3 QUIET)
+endif()
 if(NOT glfw3_FOUND)
   include(FetchContent)
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)   # X11 only: no wayland-scanner needed
   FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4)
   FetchContent_MakeAvailable(glfw)
@@ -30,7 +34,7 @@ find_package(Threads REQUIRED)
 add_executable(tumbling_game
   src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
   third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp
-  src/score.cpp src/frontend.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp)
+  src/score.cpp src/frontend.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/platform.cpp)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
 # Free play (runtime choice of the next element) switches on by itself once the
@@ -82,8 +86,11 @@ if(TUMBLE_HAS_CHOOSE_NEXT)
   target_compile_definitions(tumbling_game PRIVATE TUMBLE_HAS_CHOOSE_NEXT=1)
 endif()
 target_compile_definitions(tumbling_game PRIVATE
-  GAME_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-  FIGURE_GLB="${TUMBLE_FIGURE_DIR}/out/gymnast.glb")
+  TUMBLE_SOURCE_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  TUMBLE_SOURCE_FIGURE_DIR="${TUMBLE_FIGURE_DIR}/out")
+if(TUMBLE_PACKAGED)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/../packaging/package.cmake)
+endif()
 
 # Judging, saving and lessons without a window: ctest, or run build/score_test
 enable_testing()

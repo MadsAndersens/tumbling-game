@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <string>
 #include "stb_image.h"
+#include "platform.hpp"
 
 using namespace gfx;
 
@@ -22,7 +23,7 @@ constexpr float kCeiling = 13.6f;
 constexpr float kTrussZ = 11.0f;
 
 GLuint loadTexture(const char* name, bool repeat) {
-    const std::string path = std::string(GAME_ASSET_DIR) + "/assets/hall/" + name;
+    const std::string path = platform::gameFile(std::string("assets/hall/") + name);
     int w = 0, h = 0, n = 0;
     unsigned char* px = stbi_load(path.c_str(), &w, &h, &n, 4);
     static unsigned char grey[4] = {90, 90, 100, 255};
