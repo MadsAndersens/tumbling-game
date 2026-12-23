@@ -427,7 +427,7 @@ struct App {
             const PassOutcome lo = live->isFreePlay() ? live->outcome() : PassOutcome{};
             for (int i = first; i < first + slots; ++i) {
                 std::string nm = i < int(el.size()) ? pretty(el[i]) : "-";
-                if (i < int(lo.elements.size()) && !lo.elements[i].timing.empty()) nm += "  " + lo.elements[i].timing;
+                if (i < int(lo.elements.size()) && !lo.elements[i].timing.empty() && lo.elements[i].timing != "Auto") nm += "  " + lo.elements[i].timing;
                 float r = 0.5f, g = 0.5f, b = 0.55f;
                 if (i < int(el.size())) {
                     if (i < cur) { r = g = b = 0.95f; }
