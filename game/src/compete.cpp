@@ -6,9 +6,9 @@ const std::vector<Competition::Event>& Competition::events() {
     // The World level follows the 2025 men's finals: D 16.6-18.7, E 8.7-11.5
     // for a pass without a fall, and three falls in twelve passes.
     static const std::vector<Event> e = {
-        {"Club cup", "Whips and a clean double will do.", 1.8, 5.0, 10.0, 13.0, 0.06},
-        {"National championship", "You need two doubles in one pass.", 5.0, 10.5, 9.5, 13.0, 0.12},
-        {"World final", "Hard skills in the middle and at the end.", 15.6, 18.7, 8.7, 11.5, 0.2},
+        {"Club cup", kTownHall, "Whips and a clean double will do.", 1.8, 5.0, 10.0, 13.0, 0.06},
+        {"National championship", kNational, "You need two doubles in one pass.", 5.0, 10.5, 9.5, 13.0, 0.12},
+        {"World final", kWorlds, "Hard skills in the middle and at the end.", 15.6, 18.7, 8.7, 11.5, 0.2},
     };
     return e;
 }

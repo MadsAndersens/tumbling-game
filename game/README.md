@@ -147,7 +147,7 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 ./build/tumbling_game --live --free --takeoff up --script "0.6:space+left:1" --shots out/
 # a Space before 0 asks for the round-off ("-1.5:space:1"); at -0.86 or later it
 # comes after two extra steps. Without one the script gets the shortest run.
-# options: --cam 0-5 (0 side, 1 follow from ahead, 2 low, 3 follow straight behind, 4 judges end-on, 5 follow from behind), --zoom 0.75-1.6, --slow 0.35, --from/--to t, --no-hud, --elite,
+# options: --cam 0-5 (0 side, 1 follow from ahead, 2 low, 3 follow straight behind, 4 judges end-on, 5 follow from behind), --venue 0-3 (see Venues), --zoom 0.75-1.6, --slow 0.35, --from/--to t, --no-hud, --elite,
 #          --no-plan (live pass without the planned technique), --fps 0 = simulate only
 #          TUMBLE_FRAMING=1 in front: no pictures, reports whether the whole body stays in view
 #          --clip FILE (show a tumble-clip/1 JSON, no simulation)
@@ -259,10 +259,30 @@ src/game.*           LiveRun (player-driven pass, free play), PassPlanner, DemoR
 src/runup.*          recorded run-up into the round-off (tables: run_up_motion.inc, run_stride_motion.inc,
                      made with ../code/tools/clip2inc.py)
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
+src/venues.cpp       the halls he tumbles in (see Venues)
 src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the physics Z-up frame
 src/hud.*            2D overlay (stb_easy_font)
 src/gfx.*            math and GL helpers
 ```
+
+## Venues
+
+`venue.hpp` lists the places he tumbles in; `--venue 0-3` forces one (captures without it are in the big arena).
+
+| | Venue | Used for |
+|---|---|---|
+| 0 | Local gym | free training, lessons |
+| 1 | Town sports hall | Club cup |
+| 2 | National arena | National championship |
+| 3 | World championships | World final, title screen, replays from before there were venues |
+
+- `Frontend::venue()` decides where he is, `Event::venue` where a competition is held, `Recording::venue` where a replay was done.
+- `venues.cpp` builds the halls 0-2 and holds the light, haze, mat colours and stands of all four (`venueLook`, `bleachers`);
+  `hall.cpp` builds 3; `hall_kit.hpp` has the parts they share. The people of each are in `crowd.cpp`.
+- Keep |y| < 3.2 and y 3.2 to 7.5 free of things: the athlete and the cameras are there. Hang lamps, roofs and flags in the
+  list that casts no shadow (`over`), because the hall's shadows are taken from straight above.
+- A hall is built the first time it is shown (`TUMBLE_HALL_INFO=1` prints size and time) and kept.
+- Pictures for them: `tools/make_venue_textures.py`. All names and marks are made up.
 
 ## Rendering
 
