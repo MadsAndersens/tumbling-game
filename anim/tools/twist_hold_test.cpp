@@ -4,7 +4,11 @@
 //   ./twist_hold_test hold(0|1) release_s [coach(0|1)] [skill] [press_s] [quiet(0|1)] [frames.json|-] [punch] [punchDir]
 //
 // Pass: round_off whip whip <skill> (default full_twist; in the environment WHIPS=n for n whips and WHIP_PUNCH=q
-// for their timing grade, WEAK_LAST=1 for a missed last whip as the game fills it in). hold 0: the clip plays. hold 1: Input::TwistHold is given
+// for their timing grade, WEAK_LAST=1 for a missed last whip as the game fills it in; or PASS="round_off whip
+// back_layout whip full_twist" for any pass, with REC_FROM=k to record from element k: frames.json then has an event
+// e<index> at each element's touchdown, for looking at the hand-overs; ALL_PUNCH=1 gives every element the grade of
+// a well-timed Space, as in the game's free play; PICK_LEAD=0.06 instead picks each element only that long before
+// the touchdown it takes off from, which is how a player decides as he goes). hold 0: the clip plays. hold 1: Input::TwistHold is given
 // press_s after the takeoff (press_s < 0: before the feet leave, as the game does when Shift is already down) and
 // Input::TwistRelease release_s after the takeoff. coach = PassController::twistSnap. Without quiet it prints the
 // motor's shoulder and elbow angles every 1/60 s of the flight; the last line is the result. frames.json: the last
@@ -15,6 +19,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <algorithm>
+#include <vector>
 #include <cstring>
 #include <string>
 #include "tumble/skills.hpp"
@@ -33,15 +39,42 @@ int main(int argc, char** argv) {
     const double punch = argc > 8 ? atof(argv[8]) : -1, punchDir = argc > 9 ? atof(argv[9]) : -1;
     std::string fr; double t0 = -1, nextF = 0, tLand = -1; int nF = 0;
     Body body; Simulator sim(body);
-    const int whips = getenv("WHIPS") ? atoi(getenv("WHIPS")) : 2;      // whips before the skill (more whips = more speed)
+    int whips = getenv("WHIPS") ? atoi(getenv("WHIPS")) : 2;      // whips before the skill (more whips = more speed)
     std::vector<SkillId> pass = {SkillId::RoundOff};
     for (int i = 0; i < whips; ++i) pass.push_back(SkillId::Whip);
     pass.push_back(sk);
-    PassController pc(sim, pass);
+    if (const char* ps = getenv("PASS")) {      // any pass, e.g. PASS="round_off whip back_layout whip full_twist"; the last one is the skill
+        pass.clear();
+        std::string w;
+        for (const char* c = ps;; ++c) {
+            if (*c && *c != ' ' && *c != ',') { w += *c; continue; }
+            if (!w.empty()) { pass.push_back(skillFromName(w)); w.clear(); }
+            if (!*c) break;
+        }
+        sk = pass.back(); whips = (int)pass.size() - 2;
+    }
+    const int recFrom = getenv("REC_FROM") ? atoi(getenv("REC_FROM")) : whips + 1;   // first element in frames.json
+    std::string evs; int evAt = -1;
+    // PICK_LEAD=s: free play as the game's test driver plays it. The pass starts as round-off + first element, and
+    // each later element is picked s seconds before the touchdown it takes off from (0.06 = a Perfect press).
+    // PICK_LEAD="0.06,-0.03": one value per element from the third on (the last one repeats); a negative value
+    // picks that long after the touchdown, which the engine allows for a few hundredths of a second.
+    std::vector<double> leads;
+    if (const char* pl = getenv("PICK_LEAD")) for (const char* c = pl; *c;) { char* e; leads.push_back(strtod(c, &e)); c = *e ? e + 1 : e; }
+    const double pickLead = leads.empty() ? -1 : 1;      // >= 0: late picks are on
+    auto leadOf = [&](int el) { return leads[std::min((int)leads.size() - 1, el - 2)]; };
+    double touchT = -1;
+    int picked = 1;
+    PassController pc(sim, pickLead >= 0 ? std::vector<SkillId>{pass[0], pass[1]} : pass);
     pc.twistSnap = snap;
     pc.reset(6.5);
+    if (pickLead >= 0) { Params g; g["punch"] = 1.0; pc.setElement(1, pass[1], g); }
     const int idx = whips + 1;
-    if (getenv("WHIP_PUNCH")) {      // the whips' own timing grade (1 = each one hit on the beat, which builds speed)
+    if (pickLead < 0 && getenv("ALL_PUNCH")) {       // every element chosen the way the game does it, with this timing grade (1 = Perfect)
+        Params g; g["punch"] = atof(getenv("ALL_PUNCH"));
+        for (int i = 1; i <= idx; ++i) if (!pc.setElement(i, pass[i], g)) printf("setElement refused for element %d\n", i);
+    }
+    if (pickLead < 0 && getenv("WHIP_PUNCH")) {      // the whips' own timing grade (1 = each one hit on the beat, which builds speed)
         Params g; g["punch"] = atof(getenv("WHIP_PUNCH"));
         for (int i = 1; i < idx; ++i) if (!pc.setElement(i, SkillId::Whip, g)) printf("setElement refused for whip %d\n", i);
         if (getenv("WEAK_LAST")) {   // the last whip as the game fills it in when no key came: weak and late
@@ -49,7 +82,7 @@ int main(int argc, char** argv) {
         }
         if (punch < 0 && !pc.setElement(idx, sk)) printf("setElement refused\n");
     }
-    if (punch >= 0) { Params ov; ov["punch"] = punch; ov["punchDir"] = punchDir; if (!pc.setElement(idx, sk, ov)) printf("setElement refused\n"); }
+    if (pickLead < 0 && punch >= 0) { Params ov; ov["punch"] = punch; ov["punchDir"] = punchDir; if (!pc.setElement(idx, sk, ov)) printf("setElement refused\n"); }
     bool sent = false, released = false, was = false;
     double tTo = -1, last = -1, psi0 = 0;
     const double R2D = 180 / 3.14159265358979;
@@ -60,8 +93,12 @@ int main(int argc, char** argv) {
         if (cur && air && !was && tTo < 0 && sim.state().t > 0) { tTo = sim.state().t; psi0 = pc.twistAngle(); }
         if (tLand < 0 && tTo >= 0 && sim.state().t > tTo + 0.2 && (pc.currentSkill() > idx || sim.inContact() || pc.crashed())) tLand = sim.state().t;
         was = air;
-        if (framesOut && pc.currentSkill() >= idx) {
+        if (framesOut && pc.currentSkill() >= recFrom) {
             if (t0 < 0) t0 = sim.state().t;
+            if (pc.currentSkill() != evAt) {      // one event per element: e<index> at its touchdown
+                evAt = pc.currentSkill();
+                char b[64]; snprintf(b, sizeof b, "\"e%d\":%.5f,", evAt, sim.state().t - t0); evs += b;
+            }
             if (sim.state().t - t0 >= nextF - 1e-9) {
                 const auto& x = sim.xstate();
                 char b[256]; snprintf(b, sizeof b, "%s{\"t\":%.5f,\"p\":[%.5f,%.5f,%.5f],\"q\":[%.6f,%.6f,%.6f,%.6f],\"tw\":%.4f,\"floor\":0,\"a\":[[0,0,0]", nF ? "," : "", nF / 120.0, x.p0.x, x.p0.y, x.p0.z, x.q.w, x.q.x, x.q.y, x.q.z, (pc.twistAngle() - psi0) / (2 * 3.14159265358979));
@@ -84,6 +121,23 @@ int main(int argc, char** argv) {
                        p.q[Lumbar].y * R2D, (pc.twistAngle() - psi0) / (2 * 3.14159265358979), pc.twistTarget());
             }
         }
+        if (pickLead >= 0 && picked + 1 < (int)pass.size() && pc.currentSkill() == picked + 1 && touchT < 0) touchT = sim.state().t;
+        if (pickLead >= 0 && picked + 1 < (int)pass.size() && leadOf(picked + 1) < 0 && touchT >= 0 && sim.state().t - touchT >= -leadOf(picked + 1)) {
+            Params g; g["punch"] = 1.0;      // after the touchdown: the landing that had begun goes on into this element
+            if (!pc.canChoose(picked + 1) || !pc.setElement(picked + 1, pass[picked + 1], g)) printf("late pick of element %d refused\n", picked + 1);
+            ++picked; touchT = -1;
+        }
+        if (pickLead >= 0 && picked + 1 < (int)pass.size() && leadOf(picked + 1) >= 0 && pc.currentSkill() == picked && !sim.inContact() &&
+            (int)pc.reports().size() > picked && pc.reports()[picked].tTakeoff > 0) {
+            const auto& st = sim.state();
+            const double v = st.vcom.z, toFloor = (v + std::sqrt(std::max(0.0, v * v + 2 * 9.81 * (st.com.z - 0.95)))) / 9.81;
+            if (toFloor <= leadOf(picked + 1)) {
+                Params g; g["punch"] = picked + 1 == idx && punch >= 0 ? punch : 1.0;
+                if (picked + 1 == idx && punch >= 0) g["punchDir"] = punchDir;
+                if (!pc.setElement(picked + 1, pass[picked + 1], g)) printf("pick of element %d refused\n", picked + 1);
+                ++picked; touchT = -1;
+            }
+        }
         pc.step(4e-4);
     }
     if (!quiet) printReports(pc, stdout);
@@ -95,8 +149,8 @@ int main(int argc, char** argv) {
     (void)R2; (void)Rm;
     if (framesOut) {
         FILE* f = fopen(framesOut, "w");
-        fprintf(f, "{\"format\":\"tumble-skill-clip/1\",\"clip\":\"engine %s\",\"dt\":%.10f,\"events\":{\"feetDown\":0,\"takeoff\":%.5f,\"land\":%.5f,\"end\":%.5f},\"meta\":{\"source\":\"played by the engine: hold %d, press %.2f s, release %.2f s after takeoff\"},\"frames\":[\n%s]}\n",
-                skillName(sk), 1 / 120.0, tTo - t0, (tLand < 0 ? sim.state().t : tLand) - t0, (nF - 1) / 120.0, (int)hold, press, rel, fr.c_str());
+        fprintf(f, "{\"format\":\"tumble-skill-clip/1\",\"clip\":\"engine %s\",\"dt\":%.10f,\"events\":{%s\"feetDown\":0,\"takeoff\":%.5f,\"land\":%.5f,\"end\":%.5f},\"meta\":{\"source\":\"played by the engine: hold %d, press %.2f s, release %.2f s after takeoff\"},\"frames\":[\n%s]}\n",
+                skillName(sk), 1 / 120.0, evs.c_str(), tTo - t0, (tLand < 0 ? sim.state().t : tLand) - t0, (nF - 1) / 120.0, (int)hold, press, rel, fr.c_str());
         fclose(f);
     }
     return 0;
