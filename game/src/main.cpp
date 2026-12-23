@@ -472,7 +472,7 @@ struct App {
             const float cs = 2.2f * s;
             std::string txt = "TWIST " + turnsText(shown.twist);
             if (!shown.twistHeld && shown.twistTarget > 0.25) txt += "  -> " + turnsText(shown.twistTarget);
-            const float cw = hud.textWidth(txt, cs), cx = W - cw - 24 * s, cy = 40 * s;   // top right, clear of the gymnast
+            const float cw = std::max(hud.textWidth(txt, cs), hud.textWidth("TWIST 2 1/2  -> 3", cs)), cx = W - cw - 24 * s, cy = 40 * s;   // fixed width: the box doesn't jump as the count grows   // top right, clear of the gymnast
             hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
             if (shown.twistHeld) hud.text(cx, cy, txt, cs, 1.0f, 0.85f, 0.3f);
             else hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
