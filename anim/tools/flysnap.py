@@ -87,7 +87,7 @@ def clip_pace():
 def merge(keys):
     """[(key, down, up)] with touching or overlapping holds of one key joined."""
     out = []
-    for k in sorted(set(x[0] for x in keys), key=lambda k: min(x[1] for x in keys if x[0] == k)):
+    for k in sorted(dict.fromkeys(x[0] for x in keys), key=lambda k: min(x[1] for x in keys if x[0] == k)):   # (keys of one instant keep the written order)
         spans = sorted((a, b) for kk, a, b in keys if kk == k); cur = list(spans[0])
         for a, b in spans[1:]:
             if a <= cur[1] + 1e-9:
