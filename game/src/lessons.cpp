@@ -77,7 +77,7 @@ Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const Ke
     if (cur == at - 1) {
         const bool picked = at < int(el.size()) && !isLink(el[at]);
         if (!picked) {
-            if (airborne && run.timeToTouchdown() < 0.32) return {"Space!", {"Space"}, true, false};
+            if (airborne && run.timeToTouchdown() < 0.24) return {"Space!", {"Space"}, true, false};
             return {"Ready: Space as his feet come down", {"Space"}, false, false};
         }
         if (l.twists > 0 && hold.empty()) return {l.twists == 1 ? "Tap Shift" : "Hold Shift", {"Shift"}, true, false};

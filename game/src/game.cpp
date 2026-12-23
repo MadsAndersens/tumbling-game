@@ -651,8 +651,20 @@ bool LiveRun::chooseNext(SkillId next) {
         const double lateWin = cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045;
         const double sinceTd = cur < int(touchT_.size()) && touchT_[cur] >= 0 ? sim_.time() - touchT_[cur] : 0.0;
         const LevelTuning lt = tuning(level());
-        const std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= lt.perfectInContact * lateWin ? "Perfect" : sinceTd <= lt.goodInContact * lateWin ? "Good" : "Late") : lead <= lt.perfectLead ? "Perfect" : lead <= lt.goodLead ? "Good" : "Early";
+        std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= lt.perfectInContact * lateWin ? "Perfect" : sinceTd <= lt.goodInContact * lateWin ? "Good" : "Late") : lead <= lt.perfectLead ? "Perfect" : lead <= lt.goodLead ? "Good" : "Early";
+#ifdef TUMBLE_TAKEOFF_BEAT
+        // a salto's takeoff (engine 9a86f49): Perfect -0.10 to +0.02 s around the
+        // feet, Early before (high, short, turns slowly), Late after (long and low)
+        std::string say = g;
+        if (!carried_ && !late && isSaltoId(next)) {
+            const double beat = pc_.onFeet() ? sinceTd : -lead;
+            g = beat < -0.10 ? "Early" : beat <= 0.02 ? "Perfect" : "Late";
+            say = g == "Early" ? "Early: high, turns slowly" : g == "Late" ? "Late: long and low" : g;
+        }
+        if (!carried_) flash(say);
+#else
         if (!carried_) flash(g);
+#endif
         grade = carried_ ? "Late" : g;
         // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
         // 0.2 - the real grade in both assist levels. A low q keeps the speed
@@ -665,7 +677,10 @@ bool LiveRun::chooseNext(SkillId next) {
 #ifdef TUMBLE_TAKEOFF_BEAT
         // height from the takeoff timing (engine): the press against the
         // touchdown he takes off from, in s (negative = before the feet)
-        if (!carried_ && !late && isSaltoId(next)) ov["beat"] = pc_.onFeet() ? sinceTd : -pc_.timeToLanding();
+        if (!carried_ && !late && isSaltoId(next)) {
+            ov["beat"] = pc_.onFeet() ? sinceTd : -pc_.timeToLanding();
+            ov["punch"] = 1.0; ov.erase("punchDir");   // the beat decides the takeoff, not the old grade
+        }
 #endif
     }
     // the element out of the round-off is picked during the run (no timing to
@@ -675,7 +690,7 @@ bool LiveRun::chooseNext(SkillId next) {
     // an off-beat press costs, height for the speed, speed kept after a big
     // skill) and the kick-out tolerances from it (engine thread, 2026-12-23)
     ov["level"] = level();
-    if (std::getenv("TUMBLE_PUNCH_LOG")) std::fprintf(stderr, "set %d %s punch %.2f dir %.0f t %.3f\n", idx, displayName(next).c_str(), ov.count("punch") ? ov["punch"] : -1.0, ov.count("punchDir") ? ov["punchDir"] : 0.0, sim_.time());
+    if (std::getenv("TUMBLE_PUNCH_LOG")) std::fprintf(stderr, "set %d %s punch %.2f dir %.0f beat %.3f t %.3f\n", idx, displayName(next).c_str(), ov.count("punch") ? ov["punch"] : -1.0, ov.count("punchDir") ? ov["punchDir"] : 0.0, ov.count("beat") ? ov["beat"] : 99.0, sim_.time());
     if (!pc_.setElement(idx, next, ov)) return false;
     const bool same = !wasAuto && int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
     autoFill_.resize(std::max<size_t>(autoFill_.size(), idx + 1), 0);
