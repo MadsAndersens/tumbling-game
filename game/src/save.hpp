@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "game.hpp"
+#include "venue.hpp"
 
 // A finished pass with everything needed to show and judge it again.
 struct Recording {
@@ -13,6 +14,7 @@ struct Recording {
     PassOutcome out;
     double trackEnd = 0, extraRun = 0;
     uint32_t seed = 1;               // the judges' rounding (score::judge)
+    int venue = kWorlds;             // where it was done; replays from before there were venues are from the big arena
 };
 
 namespace save {

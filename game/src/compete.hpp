@@ -6,10 +6,11 @@
 #include <string>
 #include <vector>
 #include "score.hpp"
+#include "venue.hpp"
 
 class Competition {
 public:
-    struct Event { const char* name; const char* about; double dLow, dHigh, eLow, eHigh, fall; };
+    struct Event { const char* name; int venue; const char* about; double dLow, dHigh, eLow, eHigh, fall; };
     static const std::vector<Event>& events();
 
     struct Row {
