@@ -67,6 +67,8 @@ const char* skillName(SkillId id) {
         case SkillId::FullFullTuck: return "full_full_tuck";
         case SkillId::TripleBackTuck: return "triple_back_tuck";
         case SkillId::Miller: return "miller";
+        case SkillId::HalfTwist: return "half_twist";
+        case SkillId::OneHalfTwist: return "one_half_twist";
         case SkillId::ExitShort: return "exit_short";
         case SkillId::ExitOver: return "exit_over";
     }
@@ -83,18 +85,21 @@ SkillId skillFromName(const std::string& n) {
 }
 
 std::vector<SkillId> bigSkills() {
-    return {SkillId::DoubleLayout, SkillId::FullFullLayout, SkillId::FullFullTuck, SkillId::TripleBackTuck, SkillId::Miller};
+    return {SkillId::DoubleLayout, SkillId::FullFullLayout, SkillId::FullFullTuck, SkillId::TripleBackTuck, SkillId::Miller,
+            SkillId::HalfTwist, SkillId::OneHalfTwist};
 }
 SkillId baseSkill(SkillId id) {
     switch (id) {
         case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck:
         case SkillId::TripleBackTuck: case SkillId::Miller: return SkillId::DoubleBackTuck;
+        case SkillId::HalfTwist: case SkillId::OneHalfTwist: return SkillId::FullTwist;
         default: return id;
     }
 }
 double skillSomersaults(SkillId id) {
     switch (id) {
-        case SkillId::BackTuck: case SkillId::BackLayout: case SkillId::FullTwist: case SkillId::DoubleFull: return 1;
+        case SkillId::BackTuck: case SkillId::BackLayout: case SkillId::FullTwist: case SkillId::DoubleFull:
+        case SkillId::HalfTwist: case SkillId::OneHalfTwist: return 1;
         case SkillId::DoubleBackTuck: case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck: case SkillId::Miller: return 2;
         case SkillId::TripleBackTuck: return 3;
         default: return 0;
@@ -102,7 +107,9 @@ double skillSomersaults(SkillId id) {
 }
 double skillTwists(SkillId id) {
     switch (id) {
+        case SkillId::HalfTwist: return 0.5;
         case SkillId::FullTwist: return 1;
+        case SkillId::OneHalfTwist: return 1.5;
         case SkillId::DoubleFull: case SkillId::FullFullLayout: case SkillId::FullFullTuck: return 2;
         case SkillId::Miller: return 3;
         default: return 0;
@@ -294,7 +301,7 @@ bool PassController::chooseNext(SkillId next, const Params& overrides) {
 bool PassController::canChoose(int idx) const {
     if (finished_ || idx <= 0 || idx < cur_ || idx > (int)pass_.size()) return false;
     if (idx == cur_)   // just touched down for it: he can still go into another one
-        return phase_ == Phase::FeetContact && kin_ && sim_->state().t - tContactStart_ < kLateChoice;
+        return phase_ == Phase::FeetContact && kin_ && sim_->state().t - tContactStart_ < (id() == SkillId::Landing ? kLateLanding : kLateChoice);
     if (pass_[idx - 1] == SkillId::Landing) return false;
     return idx > cur_ + 1 || !tooLateToChoose();
 }
@@ -334,6 +341,7 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     if (late) {
         params_[idx] = buildParams(idx, overrides_[idx]);
         reports_.back().id = next;
+        sim_->setOnLandingMat(false);
         startContact(sim_->state().t - tContactStart_);
         return true;
     }
@@ -567,7 +575,7 @@ static std::shared_ptr<Clip> clipFor2(int prev, SkillId sk, int next = -1) {
         // into a salto: the ending that is nearer to where that salto's clip starts
         auto block = prev >= 0 ? get(toKey(prev, (int)sk, kAnySalto)) : nullptr;
         if (!block) block = get(toKey(-1, (int)sk, kAnySalto));
-        if (c && block && next >= 0)
+        if (c && block && next >= 0 && next != (int)SkillId::Landing)
             if (auto n = usual((int)sk, next); n && joinGap(*block, *n) < joinGap(*c, *n)) return block;
         if (c) return c;
     }
@@ -652,9 +660,10 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     // Clip root moved rigidly so its feet at touchdown sit where the actual
     // feet are (kinTm_), then turned about the feet by the touchdown
     // orientation error kinD_, which fades out by takeoff (the takeoff
-    // orientation is the clip's). Hermite terms take the pelvis from its
-    // actual touchdown position/velocity onto that path (kinDp0_, kinA_) and
-    // give the takeoff COM velocity (kinB_).
+    // orientation is the clip's, except for what is too much to turn in that
+    // time: kinKeep_). Hermite terms take the pelvis from its actual touchdown
+    // position/velocity and turning speed onto that path (kinDp0_, kinA_,
+    // kinDw_) and give the takeoff COM velocity (kinB_).
     const auto& c = kinClip_;
     if (!c || clipPhase_ < 0) return false;
     const auto& ph = c->phases[clipPhase_];
@@ -662,8 +671,10 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     Vec3 pc; Quat qc;
     ph.rootAt(tau, pc, qc);
     const double Tr = std::max(1e-3, kinTr_), v = std::clamp((t - kinTs_) / Tr, 0.0, 1.0);
-    const double u = v * v * (3 - 2 * v);
-    const Quat D = qslerpId(kinD_, 1 - u);
+    const double Tw = std::min(Tr, 0.12), vw = std::clamp((t - kinTs_) / Tw, 0.0, 1.0);
+    const Vec3 e = qAngVel({}, kinD_, 1.0) * (kinKeep_ + (1 - kinKeep_) * ((2 * v - 3) * v * v + 1)) + kinDw_ * (((vw - 2) * vw + 1) * vw * Tw);
+    const double turn = norm(e);
+    const Quat D = turn > 1e-9 ? Quat::fromAxisAngle(e, turn) : Quat{};
     p = kinF_ + D.toMat() * (pc + kinTm_ - kinF_);
     q = (D * qc).normalized();
     if (corr) {
@@ -797,7 +808,7 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
     if (!c || clipPhase_ < 0) return;
     const auto& ph = c->phases[clipPhase_];
     const double tau = std::clamp((t - kinT0_) / kinTc_, 0.0, 1.0);
-    const double bl = std::clamp((t - kinT0_) / 0.04, 0.0, 1.0), fade = 1 - bl * bl * (3 - 2 * bl);
+    const double bl = std::clamp((t - kinTs_) / 0.04, 0.0, 1.0), fade = 1 - bl * bl * (3 - 2 * bl);
     Vec3 pc; Quat qc;
     ph.rootAt(tau, pc, qc);
     const Pose clip = ph.at(tau);
@@ -858,7 +869,7 @@ void PassController::kinHandIK(double t, const Vec3& p0, const Quat& q, Pose& po
     if (!c || clipPhase_ < 0) return;
     const auto& ph = c->phases[clipPhase_];
     const double tau = std::clamp((t - kinT0_) / kinTc_, 0.0, 1.0);
-    const double bl = std::clamp((t - kinT0_) / 0.04, 0.0, 1.0), fade = 1 - bl * bl * (3 - 2 * bl);
+    const double bl = std::clamp((t - kinTs_) / 0.04, 0.0, 1.0), fade = 1 - bl * bl * (3 - 2 * bl);
     Vec3 pc; Quat qc;
     ph.rootAt(tau, pc, qc);
     const Pose clip = ph.at(tau);
@@ -938,11 +949,12 @@ void PassController::kinStart(double since) {
     sim_->extForce = nullptr;
     kinClip_ = c;
     kinTc_ = std::max(0.05, ph.duration);
-    kinT0_ = x.t - since;
     kinTs_ = x.t;
-    const double tau0 = std::min(0.8, since / kinTc_);
+    // (picked late, the new element still needs some time on the floor)
+    const double tau0 = std::clamp(1 - pd("lateLeft", 0.07) / kinTc_, 0.0, since / kinTc_);
+    kinT0_ = x.t - tau0 * kinTc_;
     const bool mat = id() == SkillId::Landing;
-    kinTr_ = mat ? 0.35 : kinTc_ - since;
+    kinTr_ = mat ? 0.35 : kinTc_ * (1 - tau0);
     landStep_ = 0;
     kinHands_ = ph.kind == "hands";
     // actual feet (hands): mean of their contact points
@@ -976,6 +988,14 @@ void PassController::kinStart(double since) {
     }
     kinD_ = x.q * qconj(qc0);
     if (kinD_.w < 0) kinD_ = kinD_ * -1.0;
+    {   // what he can turn back by the takeoff (rad/s); the rest he takes along into the flight
+        const double err = 2 * std::acos(std::min(1.0, kinD_.w)), can = pd("kinTurnBack", 3.0) * kinTr_;
+        kinKeep_ = err > can ? 1 - can / err : 0;
+        Vec3 pn; Quat qn;
+        const double dtau = 1e-3 / kinTc_;
+        ph.rootAt(tau0 + dtau, pn, qn);
+        kinDw_ = x.w0 - kinD_.toMat() * qAngVel(qc0, qn, 1e-3);
+    }
     kinA_ = kinB_ = kinDp0_ = {};
     Vec3 pb, pb2; Quat qb;
     kinRoot(x.t, pb, qb, false);
@@ -1116,10 +1136,12 @@ void PassController::kinFinish() {
     // takeoff comes down short (a higher, wobblier whip follows) or, pressed
     // late, over-rotated (forced into a back handspring that costs speed).
     // punchDir: -1 early, +1 late (game); without it a miss is short.
-    if (real(cur_) != pass_[cur_] && cur_ + 1 < (int)variant_.size() && variant_[cur_ + 1] == SkillId::Whip &&
+    // (doubles and triples; one without exit clips of its own flies its usual
+    // clip, turned short or over by exitRot, into the same next element)
+    if (skillSomersaults(real(cur_)) >= 2 && cur_ + 1 < (int)variant_.size() && variant_[cur_ + 1] == SkillId::Whip &&
         params_[cur_].count("punch") && p("punch") < pd("exitMissQ", 0.5)) {
         const int kind = pd("punchDir", -1.0) > 0 ? 1 : -1;
-        if (clipTo(clipPrev(cur_), real(cur_), (int)(kind < 0 ? SkillId::ExitShort : SkillId::ExitOver))) {
+        {
             exitIdx_ = cur_; exitKind_ = kind;
             if (kind > 0) {   // the next element becomes a handspring
                 pass_[cur_ + 1] = variant_[cur_ + 1] = SkillId::BackHandspring;
@@ -1179,13 +1201,22 @@ bool PassController::landTarget(LandTarget& g) const {
     const int n = cur_ + 1;
     if (!clipDrivesFeet(n)) return false;
     auto c = clipOf(n);
+    // (a handspring comes in too low for the first pose of the landing on the
+    // mat: he snaps down as into a whip there and stands up from that)
+    const Quat onMat = c->phases.front().rootQ.front();
+    const bool low = pass_[n] == SkillId::Landing && id() == SkillId::BackHandspring;
+    if (low)
+        if (auto w = clipFor2(int(SkillId::BackHandspring), SkillId::Whip)) c = w;
     for (const auto& ph : c->phases) {
         if (ph.kind != "feet") continue;
         g.pose = ph.samples.front();
         const double h = 1e-3;
         const Pose q1 = ph.at(h / ph.duration);
         for (int j = 1; j < kNumSeg; ++j) g.rate[j] = (q1[j] - g.pose[j]) / h;
-        g.q = ph.rootQ.front();
+        g.q = low ? onMat : ph.rootQ.front();
+        // A half or 1 1/2 twist lands facing forward. The landings on the mat
+        // for them do; any other pose is turned half about his long axis.
+        if (std::fmod(skillTwists(real(cur_)) + 1e-9, 1.0) > 0.25 && g.q.toMat()(0, 0) < 0) g.q = g.q * Quat::fromAxisAngle({0, 0, 1}, kPi);
         g.comZ = sampleCom(sim_->body(), ph, 0).z;
         return true;
     }
@@ -1406,6 +1437,9 @@ void PassController::planFlight(bool takeoff) {
         // bad timing: the rotation misses (under-rotated), up to gradeRot of it
         const double q = params_[cur_].count("punch") > 0 ? std::clamp(p("punch"), 0.0, 1.0) : 1.0;
         flyShort_ = dTheta * pd("gradeRot", 0.03) * (1.0 - q);
+        // a missed exit with no clip of its own: short or over by exitRot of a turn
+        if (exitIdx_ == cur_ && exitKind_ != 0 && !clipTo(clipPrev(cur_), real(cur_), (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver)))
+            flyShort_ = -exitKind_ * 2 * kPi * pd("exitRot", 0.04);
         flyTwist_ = std::fabs(wantTw) > 0.5 * kPi;
     }
     // Somersault to make: the clip's, onto the next pose's angle, less what
