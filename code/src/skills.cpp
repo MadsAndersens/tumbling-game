@@ -1292,7 +1292,7 @@ void PassController::planFlight(bool takeoff) {
             if (!left || s2.state().vcom.z >= 0) continue;   // a foot grazing on the way up is not a landing
             const double uTouch = low < 0 ? low0 / (low0 - low) : 2, uLand = !down && z1 < zEnd ? (z0 - zEnd) / (z0 - z1) : 2;
             if (!down && std::min(uTouch, uLand) <= 1) { down = true; rot = tot0 + (tot - tot0) * std::min(uTouch, uLand); }
-            if (uTouch <= 1) { rollTouch = s2.state().t - t - h * (1 - uTouch); break; }
+            if (uTouch <= 1) { rollTouch = s2.state().t - t - h * (1 - uTouch); rollQ = s2.state().q; break; }
         }
         if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
             std::fprintf(stderr, "   flight wy=%.2f rev=%.4f touch %.3f (%.3f)\n", wy, rot / (2 * kPi), rollTouch, T);
@@ -1354,6 +1354,20 @@ void PassController::planFlight(bool takeoff) {
         auto size = [](const std::pair<double, double>& m) { return std::hypot(m.first, m.second); };
         double a = w1, b = wt;
         auto m = miss(a, b);
+        // the clip's twist is only a first guess: what counts is that he lands
+        // facing the way the next pose faces, so the twist wanted is moved by
+        // what the landing is turned off (about his long axis) and solved again
+        // heading of the pelvis (its front, level), and the turn the clip makes
+        auto heading = [](const Quat& q) { const Vec3 f = q.toMat().col(0); return std::atan2(f.y, f.x); };
+        const double headGoal = toFeet ? heading(goal.q) : heading(qr) + wrapPi(heading(air->rootQ.back()) - heading(air->rootQ.front()));
+        for (int outer = 0; outer < 3; ++outer) {
+        if (outer > 0) {
+            const double yawOff = wrapPi(headGoal - heading(rollQ));
+            if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_) std::fprintf(stderr, "  twist pass %d yawOff %.3f tw %.3f\n", outer, yawOff, rollTw / (2 * kPi));
+            if (std::fabs(yawOff) < 0.05) break;
+            wantTw += yawOff;
+            m = miss(a, b);
+        }
         for (int it = 0; it < 12 && size(m) > 0.03; ++it) {
             const double h = 0.05;
             const auto ma = miss(a + h, b), mb = miss(a, b + h);
@@ -1368,6 +1382,7 @@ void PassController::planFlight(bool takeoff) {
                 const auto m2 = miss(a + part * da, b + part * db);
                 if (size(m2) < size(m) || half == 3) { a += part * da; b += part * db; m = m2; break; }
             }
+        }
         }
         w1 = a; wt = b; f1 = m.first;
         rollout(w1);
@@ -2700,7 +2715,7 @@ void PassController::step(double dt) {
         r.v.push_back(v);
         r.L.push_back(L);
     }
-    {
+    if (!clipAirPlaying_) {   // (a clip's air phase sets the legs itself: planFlight rolled it out so)
         // legs squeezed together off the feet (flight, hand support), stance
         // width on the feet, knees free to part in the tuck (hands on shins)
         const double add = (!feet && !(tucked_ && !opened_)) ? kLegsTogether : 0.0;
