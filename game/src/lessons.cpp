@@ -9,7 +9,7 @@ const std::vector<Lesson>& lessons() {
          {"Press Space to start the run.", "Press Space again when he is up to speed: he goes into the round-off.", "Whips follow by themselves, and each one makes him faster."},
          {"Space"}, 0, "", 0, 0, false, false, false, 0},
         {"The first salto", "Land a straight single salto.",
-         {"Let him do two whips.", "Press Space as his feet come down: the next takeoff is a salto.", "Hold nothing. He stretches out and lands."},
+         {"Let him do two whips.", "Press Space as his feet come down: he takes off into a salto. On the beat he goes highest.", "Hold nothing. He stretches out and lands."},
          {"Space"}, 3, "", 1, 0, false, false, false, 1},
         {"Double back", "Land a double back tuck.",
          {"Take off with Space after three whips.", "Hold Left as he leaves the track: he tucks and spins faster.", "Let go as the KICK OUT bar closes on the middle line. That opens him for the landing."},
@@ -77,7 +77,8 @@ Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const Ke
     if (cur == at - 1) {
         const bool picked = at < int(el.size()) && !isLink(el[at]);
         if (!picked) {
-            if (airborne && run.timeToTouchdown() < 0.24) return {"Space!", {"Space"}, true, false};
+            // on the beat = 0.10 s before his feet are down to 0.02 s after: the reaction, and the middle of that
+            if (airborne && run.timeToTouchdown() < lead + 0.04) return {"Space!", {"Space"}, true, false};
             return {"Ready: Space as his feet come down", {"Space"}, false, false};
         }
         if (l.twists > 0 && hold.empty()) return {l.twists == 1 ? "Tap Shift" : "Hold Shift", {"Shift"}, true, false};
@@ -156,7 +157,9 @@ bool lessonPassed(const Lesson& l, const PassOutcome& o, bool onMat, std::string
     if (!near) { why = "No salto yet. Press Space just before his feet come down."; return false; }
     if (first < 0) {
         const std::string key = l.hold;
-        if (o.crashed && std::fabs(near->kickOut) > 0.02) why = near->kickOut > 0 ? "You let go too late. Let go as the KICK OUT bar closes, not after." : "You let go too early. Hold on until the KICK OUT bar closes.";
+        if (near->timing == "Early" || near->timing == "Late")
+            why = std::string("Space came too ") + (near->timing == "Early" ? "early, so he turned slowly. Press it just before his feet are down." : "late, so he went long and low. Press it just before his feet are down.");
+        else if (o.crashed && std::fabs(near->kickOut) > 0.02) why = near->kickOut > 0 ? "You let go too late. Let go as the KICK OUT bar closes, not after." : "You let go too early. Hold on until the KICK OUT bar closes.";
         else if (o.crashed) why = "He fell. Try again, and follow the cue at the top.";
         else if (wrongTwist && !wrongCount) {
             const int turns = int(std::lround(std::fabs(near->twist)));

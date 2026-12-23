@@ -24,7 +24,7 @@ The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goe
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Free training**: tumble as you like, every pass gets a score.
 - **Competition**: Club cup, National championship or World final. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
-- **Best passes**: your eight best with their replays, and your records.
+- **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 
 After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
@@ -59,7 +59,7 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | | let go of Up, keep Shift | he twists faster: Up let go at 0.5-0.7 s = Miller; on the mat after 5 whips, Up let go at about 0.4 s = Killer (2 saltos, 4 twists) |
 | | change keys | any shape at any time: tuck a double straight that runs short; pike can't twist (Shift snaps him straight); the last key let go is the kick-out |
 | | KICK OUT cue | a bar closes in from both sides; let go as it closes on the middle line (aim for it, don't wait for it): mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
-| Any time | A | assist Coach / Elite (Elite: no kick-out cue, no twist rounding) |
+| Any time | A | difficulty Easy / Medium / Hard, also in Settings (Hard: tight timing, no KICK OUT bar outside the lessons, no twist rounding) |
 | | K | show the keys you hold, lit (checks that your keyboard sends every combination) |
 | | C | camera: side, follow from behind, straight behind, from ahead, low, judges |
 | | Z or mouse wheel | zoom in and out |

@@ -32,6 +32,8 @@ std::string skillList(const PassOutcome& o) {
     return s;
 }
 
+const char* levelName(int l) { return l == 0 ? "Easy" : l == 1 ? "Medium" : "Hard"; }
+
 std::string ordinal(int n) { return std::to_string(n) + (n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th"); }
 
 // The pass behind the title screen, done by the autopilot.
@@ -56,6 +58,7 @@ void Frontend::init(Host h) {
     data_ = save::load();
     host_.muted(data_.muted);
     if (data_.level < 0 || data_.level > 2) data_.level = data_.elite ? 2 : 1;
+    if (std::getenv("TUMBLE_LEVEL")) data_.level = LiveRun::level();   // tests: this level, not the saved one
     if (host_.level) host_.level(data_.level);
     else host_.elite(data_.elite);
     host_.keyHelp(data_.keyHelp);
@@ -98,7 +101,7 @@ void Frontend::open(Screen s) {
         const auto& ev = Competition::events();
         for (int i = 0; i < int(ev.size()); ++i) {
             const int p = data_.place[i];
-            add(ev[i].name, std::string(ev[i].about) + (p ? " Your best place: " + ordinal(p) + "." : ""), [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
+            add(ev[i].name, std::string(ev[i].about) + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
         }
     } else if (s == Screen::Best) {
         for (const auto& b : data_.best) {
@@ -249,6 +252,7 @@ void Frontend::passOver(Recording r, bool counts) {
             b.total = card_.total; b.D = card_.D; b.E = card_.E;
             b.when = (long long)std::time(nullptr);
             b.skills = skillList(last_.out);
+            b.level = LiveRun::level();
             rank_ = save::addBest(data_, b, last_);
         }
         if (contest) contest_.finishPass(card_);
@@ -451,6 +455,7 @@ void Frontend::drawBest(Hud& h) {
         if (const std::tm* tm = std::localtime(&w)) std::strftime(day, sizeof day, "%d %b %Y", tm);
         const float rx = h.width() - 100 * u;
         h.type(rx, base, day, 28 * u, Face::Narrow, kDusk, Align::Right);
+        if (b.level >= 0) h.type(rx - 430 * u, base, levelName(b.level), 28 * u, Face::Narrow, kDusk, Align::Right);
         h.type(rx - 180 * u, base, "D " + fixed(b.D, 1) + "   E " + fixed(b.E, 1), 28 * u, Face::Narrow, kDusk, Align::Right);
     }
     float rx = x;

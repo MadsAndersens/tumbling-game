@@ -24,6 +24,7 @@ struct Best {
     double total = 0, D = 0, E = 0;
     long long when = 0;              // seconds since 1970
     uint32_t id = 0;                 // names the replay file
+    int level = -1;                  // difficulty it was done on (-1: before there were levels)
     std::string skills;              // "3 whips, Miller, 2 whips, Triple back tuck"
 };
 struct Record { double value = 0; std::string skill; };

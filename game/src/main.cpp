@@ -405,6 +405,7 @@ struct App {
                 // A cycles the difficulty (also in Settings); Hard = the old Elite
                 LiveRun::level() = (LiveRun::level() + 1) % 3;
                 opt.elite = LiveRun::level() == 2;
+                front.keepLevel(LiveRun::level());
                 say(LiveRun::level() == 0 ? "Difficulty: Easy (wide timing, kick-out cue, twists rounded)" : LiveRun::level() == 1 ? "Difficulty: Medium (kick-out cue, twists rounded)" : "Difficulty: Hard (tight timing, no kick-out cue, twists not rounded)");
                 break;
             case GLFW_KEY_F12: saveShot("screenshot.png"); say("Saved screenshot.png"); break;
@@ -693,7 +694,7 @@ struct App {
                 static const bool oldCue = std::getenv("TUMBLE_OLD_KICK_CUE") != nullptr;
                 // Elite: no cue, he is timed from his body (TUMBLE_ELITE_CUE=1 shows it)
                 static const bool eliteCue = std::getenv("TUMBLE_ELITE_CUE") != nullptr;
-                if (!oldCue && front.kickOutBar() && (!opt.elite || eliteCue) && !shown.twistHeld && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
+                if (!oldCue && front.kickOutBar() && (!opt.elite || eliteCue || front.showsBar()) && !shown.twistHeld && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
                     const std::string go = "KICK OUT";
                     const bool now = a.toBest < 0.07;   // inside the clean window
                     const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f, bw = std::max(gw, 160 * s), bx = (W - bw) / 2;
@@ -1251,8 +1252,8 @@ int main(int argc, char** argv) {
         else if (a == "--zoom") o.zoom = std::stod(next());
         else if (a == "--slow") o.slow = std::stod(next());
         else if (a == "--no-hud") o.hud = false;
-        else if (a == "--elite") { o.elite = true; LiveRun::level() = 2; }
-        else if (a == "--level") { LiveRun::level() = std::clamp(std::stoi(next()), 0, 2); o.elite = LiveRun::level() == 2; }
+        else if (a == "--elite") { o.elite = true; LiveRun::level() = 2; setenv("TUMBLE_LEVEL", "2", 1); }
+        else if (a == "--level") { LiveRun::level() = std::clamp(std::stoi(next()), 0, 2); setenv("TUMBLE_LEVEL", std::to_string(LiveRun::level()).c_str(), 1); o.elite = LiveRun::level() == 2; }
         else if (a == "--no-plan") o.plan = false;
         else if (a == "--free") o.free = true;
         else if (a == "--clip") o.clip = next();

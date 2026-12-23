@@ -104,7 +104,7 @@ twist or on a fall. The grade shows in the element strip and the result
 
 | Key | |
 |---|---|
-| A | assist: **Coach** (default; the autopilot times the opening and the landing) / **Elite** (you time the opening) |
+| A | difficulty: **Easy** / **Medium** (default) / **Hard** (tight timing, no KICK OUT bar outside the lessons, twists not rounded); `--level 0-2` or `TUMBLE_LEVEL` for one run |
 | F1-F8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
 | T | slow motion 0.4x for live play |
 | C | camera: side, follow from behind (angled), follow straight behind, follow from ahead (angled), low, judges (end-on from behind the landing mat) |

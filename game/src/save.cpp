@@ -91,7 +91,12 @@ Data load() {
         else if (k == "highest") record(d.highest);
         else if (k == "hardest") record(d.hardest);
         else if (k == "fastest") record(d.fastest);
-        else if (k == "best") {
+        else if (k == "best_level") {   // on a line of its own: older versions still read the list
+            uint32_t id = 0;
+            int lv = -1;
+            is >> id >> lv;
+            for (auto& b : d.best) if (b.id == id && lv >= 0 && lv <= 2) b.level = lv;
+        } else if (k == "best") {
             Best b;
             is >> b.total >> b.D >> b.E >> b.when >> b.id >> std::ws;
             if (is && std::isfinite(b.total)) { std::getline(is, b.skills); d.best.push_back(b); }
@@ -113,6 +118,7 @@ bool store(const Data& d) {
     auto record = [&](const char* k, const Record& r) { if (r.value > 0) o << k << ' ' << r.value << ' ' << r.skill << '\n'; };
     record("highest", d.highest); record("hardest", d.hardest); record("fastest", d.fastest);
     for (const auto& b : d.best) o << "best " << b.total << ' ' << b.D << ' ' << b.E << ' ' << b.when << ' ' << b.id << ' ' << b.skills << '\n';
+    for (const auto& b : d.best) if (b.level >= 0) o << "best_level " << b.id << ' ' << b.level << '\n';
     return replaceFile(fs::path(directory()) / "progress.txt", o.str());
 }
 

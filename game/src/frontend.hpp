@@ -52,6 +52,9 @@ public:
     // For a scripted player: the cue of the lesson going on, and how it ended.
     void startLesson(int i) { lesson_ = i; startAgainAs(Mode::Lesson); }
     Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_, 0.21 * pace(&live)); }   // 0.21 s = a normal reaction
+    // Lessons explain the kick-out by its bar, so they show it on Hard too (not in the last one: no help there).
+    bool showsBar() const { return inLesson() && !lessons()[lesson_].whole; }
+    void keepLevel(int l) { data_.level = l; data_.elite = l == 2; keep(); }
     bool inLesson() const { return mode_ == Mode::Lesson; }
     // Not in the lessons where Shift is let go by the twists, not by the bar.
     bool kickOutBar() const { return !inLesson() || lessons()[lesson_].twists == 0 || (*lessons()[lesson_].hold && !lessons()[lesson_].letGoEarly); }
