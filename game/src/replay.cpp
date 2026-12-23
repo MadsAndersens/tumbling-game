@@ -87,7 +87,10 @@ Sample ReplayShow::step(double dt) {
 Camera ReplayShow::camera(const Sample& s, double dt) {
     const int v = view_ >= 0 ? view_ : shots_[shot_].view;
     const V3 com{float(s.com.x), float(s.com.y), float(s.com.z)};
-    const V3 want{com.x + 0.12f * float(s.vcom.x), com.y * 0.5f, 0.55f + 0.5f * com.z + 0.35f * std::max(0.f, com.z - 1.2f)};
+    // coming down it aims at where he is about to be, as the follow lags: his feet stay in the picture as he lands
+    const Timeline& tl = rec_->tl;
+    const float zSoon = t_ + 0.16 < tl.t1() ? std::min(com.z, float(tl.at(t_ + 0.16).com.z)) : com.z;
+    const V3 want{com.x + 0.12f * float(s.vcom.x), com.y * 0.5f, 0.55f + 0.5f * zSoon + 0.35f * std::max(0.f, zSoon - 1.2f)};
     if (v != shownView_) { focus_ = want; shownView_ = v; around_ = 0; }
     const float pace = float(dt) * (paused_ ? 0.f : 1.f);
     const float sp = float(std::max(0.35, speed()));
@@ -98,6 +101,8 @@ Camera ReplayShow::camera(const Sample& s, double dt) {
     const float high = std::max(0.f, com.z - 1.2f);
     Camera c;
     c.at = focus_;
+    // the background goes softer the slower he is shown, and behind the long lens at the mat
+    c.dof = v == Mat ? 3.5f : speed() < 0.7 ? 2.2f : 1.4f;
     switch (v) {
         case Side: c.eye = {focus_.x - 0.4f, 6.2f, 1.5f}; c.fovy = 0.46f + 0.06f * high; break;
         case Ahead: c.eye = {focus_.x + 5.4f, 3.4f, 1.6f}; c.fovy = 0.52f + 0.08f * high; break;
@@ -107,7 +112,7 @@ Camera ReplayShow::camera(const Sample& s, double dt) {
             const float e = float(rec_->trackEnd);
             c.eye = {e + 10.0f, 2.6f, 1.9f};
             c.at = {focus_.x, 0, 0.35f + 0.6f * focus_.z};
-            c.fovy = std::clamp(3.4f / std::max(1.f, c.eye.x - focus_.x), 0.2f, 0.6f);
+            c.fovy = std::clamp(3.4f / std::max(1.f, c.eye.x - focus_.x), 0.11f, 0.6f);
             break;
         }
         default: {   // a slow walk around him while he is in the air

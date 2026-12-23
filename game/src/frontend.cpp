@@ -151,6 +151,7 @@ Camera Frontend::framed(Camera c) const {
         case Screen::None: if (!host_.running()) right = 0.30f; break;
         default: break;
     }
+    if (screen_ != Screen::None && screen_ != Screen::Replay) c.dof = 2.f;   // the picture behind a menu
     if (right == 0 && up == 0) return c;
     const gfx::V3 to = c.at - c.eye;
     const float tall = 2 * gfx::length(to) * std::tan(c.fovy / 2);
