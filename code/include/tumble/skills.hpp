@@ -119,6 +119,13 @@ public:
     // last chosen one). The adaptive autopilot plans each contact for the
     // element after it, so with adaptive=true choose two ahead.
     bool setElement(int idx, SkillId next, const Params& overrides = {});
+    // True while setElement(idx) is accepted. Element currentSkill() + 1 can be
+    // chosen until its touchdown: the rest of the flight is aimed at its first
+    // pose. For kLateChoice s after that touchdown it is currentSkill(), and can
+    // still be replaced: the contact goes on into the new element from the pose
+    // he is in.
+    bool canChoose(int idx) const;
+    static constexpr double kLateChoice = 0.045;
     SkillId nextSkill() const { return cur_ + 1 < (int)variant_.size() ? variant_[cur_ + 1] : SkillId::Landing; }
     const std::vector<SkillId>& pass() const { return variant_; }
     bool autopilot = true;          // issue inputs automatically
@@ -230,6 +237,7 @@ private:
     int exitIdx_ = -1, exitKind_ = 0;   // element whose landing was a missed exit (-1 short, +1 over)
     int clipPrev(int i) const { return i <= 0 ? -1 : (exitIdx_ == i - 1 && exitKind_ != 0 ? (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver) : (int)real(i - 1)); }
     SkillId real(int i) const { return i >= 0 && i < (int)variant_.size() ? variant_[i] : SkillId::Landing; }
+    std::shared_ptr<Clip> clipOf(int i) const;   // the clip element i is played from (between its neighbours), if any
     std::vector<Params> params_;
     std::vector<SkillReport> reports_;
     int cur_ = 0;
@@ -244,6 +252,7 @@ private:
     std::string crashReason_;
     double peakGrf_ = 0;
     double tContactStart_ = 0;
+    double vxArrive_ = 0;            // speed down the track at the last touchdown of the feet
     int clipPhase_ = -1;
     bool legsPrescribed_ = false;            // phase of the skill's clip being followed (-1: none)
     double tClipPhase_ = 0, clipDur_ = 1, tNextClip_ = 0;
@@ -255,7 +264,9 @@ private:
     bool clipAirPlaying_ = false;   // the clip's air phase is on the motor: flight code leaves it alone
     bool guideEndOk_ = false;
     Vec3 guideEndV_, guideEndL_;   // takeoff state the guided contact aims at
-    double kinT0_ = 0, kinTc_ = 0;
+    double kinT0_ = 0, kinTc_ = 0;   // the clip's contact: its start and length
+    double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
+    std::shared_ptr<Clip> kinClip_;  // the clip it plays
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
     Quat kinD_;
     // foot IK in kinematic contact: the ball of each foot stays where it was
@@ -270,6 +281,14 @@ private:
     };
     bool kinHands_ = false;        // the kinematic contact is the hand contact of a handspring
     double kinAirEnd_ = -1;        // when the scheduled air phase ends (s)
+    // the planned flight: since when, how long, from where in the clip's air phase
+    double flyT0_ = 0, flyT_ = 1, flyS0_ = 0;
+    double flyShort_ = 0;          // turn (rad) that a badly timed takeoff misses
+    bool flyToClip_ = false;       // it ends in the first pose of the next element's clip
+    struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
+    bool landTarget(LandTarget& g) const;
+    void planFlight(bool takeoff);
+    void startContact(double since);
     bool flyingFree() const;       // in the air, every joint on the program, nothing pulling at him
     std::array<KinFoot, 2> kinFoot_;
     // where a leg hung from a pelvis at (p, R) puts its foot: ankle, foot rotation
@@ -284,7 +303,7 @@ private:
     void kinHandIK(double t, const Vec3& p0, const Quat& q, Pose& pose);
     bool clipDrivesHands() const;   // the current element (a handspring) plays its hand contact from its clip
     Pose kinPose0_, kinRate0_;   // joints at touchdown against the clip's start: angles and rates
-    void kinStart();
+    void kinStart(double since = 0);
     void kinStep(double dt);
     void kinFinish();
     bool kinRoot(double t, Vec3& p, Quat& q, bool corr = true) const;
