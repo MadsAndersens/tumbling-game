@@ -14,8 +14,8 @@
 // clip mode only: saltos out of whips (clips recorded from the handspring passes)
 {"whip__back_tuck", {{"kin.saltoCarryVx", 0.0}, {"kin.gradeMinVz", 0.88}, {"kin.guideVx", 3.2}, {"kin.guideVz", 3.8}, {"kin.nomSpeedIn", 5.9}}},
 {"whip__back_layout", {{"kin.guideVx", 2.7}, {"kin.guideVz", 4.7}, {"kin.nomSpeedIn", 6.4}, {"kin.gradeSpeedVz", 3.0}, {"kin.gradeVzMax", 1.2}, {"kin.saltoCarryVx", 0.0}, {"kin.gradeMinVz", 0.88}, {"kin.guideVx", 3.2}, {"kin.guideVz", 3.5}, {"kin.nomSpeedIn", 5.9}}},
-{"whip__full_twist", {{"kin.saltoCarryVx", 0.0}, {"kin.gradeMinVz", 0.88}, {"kin.guideVx", 3.2}, {"kin.guideVz", 4.1}, {"kin.nomSpeedIn", 5.9}}},
-{"whip__double_full", {{"kin.saltoCarryVx", 0.0}, {"kin.gradeMinVz", 0.88}, {"kin.guideVx", 3.2}, {"kin.guideVz", 4.0}, {"kin.nomSpeedIn", 5.9}}},
+{"whip__full_twist", {{"kin.guideVx", 2.7}, {"kin.guideVz", 4.7}, {"kin.nomSpeedIn", 6.4}, {"kin.gradeSpeedVz", 3.0}, {"kin.gradeVzMax", 1.2}, {"kin.saltoCarryVx", 0.0}, {"kin.gradeMinVz", 0.88}}},
+{"whip__double_full", {{"kin.guideVx", 2.7}, {"kin.guideVz", 4.7}, {"kin.nomSpeedIn", 6.4}, {"kin.gradeSpeedVz", 3.0}, {"kin.gradeVzMax", 1.2}, {"kin.saltoCarryVx", 0.0}, {"kin.gradeMinVz", 0.88}}},
 {"round_off__whip", {{"kin.whipCarry", 0.9}, {"kin.whipBonus", 0.6}, {"kin.whipBonusQ0", 0.6}, {"kin.guideVx", 5.9}, {"kin.guideVz", 1.8}, {"kin.nomSpeedIn", 6.3}, {"kin.whipVxMin", 4.6}, {"kin.whipVxMax", 7.2}}},
 {"whip__back_handspring", {{"kin.whipCarry", 0.9}, {"kin.whipBonus", 0.6}, {"kin.whipBonusQ0", 0.6}, {"kin.guideVx", 6.0}, {"kin.guideVz", 0.6}, {"kin.nomSpeedIn", 5.9}, {"kin.whipVxMin", 4.6}, {"kin.whipVxMax", 7.2}}},
 {"back_handspring__back_handspring", {{"kin.whipCarry", 0.9}, {"kin.whipBonus", 0.6}, {"kin.whipBonusQ0", 0.6}, {"kin.guideVx", 5.7}, {"kin.guideVz", 0.6}, {"kin.nomSpeedIn", 5.6}, {"kin.whipVxMin", 4.6}, {"kin.whipVxMax", 7.2}}},

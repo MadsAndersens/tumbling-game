@@ -1023,7 +1023,7 @@ void PassController::kinStart(double since) {
         // Rotation that is missing (or too much) at the touchdown: a little he
         // absorbs, more he saves with a step, forward when he came up short.
         const double shrt = -wrapPi(pitchOf(x.q) - pitchOf(qc0)), off = 2 * std::acos(std::min(1.0, kinD_.w));
-        const double most = pd("landMost", 0.35), stick = pd("landStick", 0.1);
+        const double most = pd("landMost", 0.35), stick = pd("landStick", 0.12);
         if (off > stick) landStep_ = (shrt >= 0 ? -1.0 : 1.0) * (0.15 + 0.4 * std::min(1.0, (off - stick) / (most - stick)));
         if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
             std::fprintf(stderr, "   landing: %.1f deg short, %.1f deg off in all, step %.2f m\n", deg(shrt), deg(off), landStep_);
