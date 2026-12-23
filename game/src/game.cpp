@@ -315,6 +315,8 @@ std::string displayName(SkillId id) {
         case SkillId::FullInTuck: return "Full-in (tuck)";
         case SkillId::FullOutTuck: return "Full-out (tuck)";
         case SkillId::BackPike: return "Back pike";
+        case SkillId::FullInLayout: return "Full-in (straight)";
+        case SkillId::FullOutLayout: return "Full-out (straight)";
         default: break;
     }
     return "?";
@@ -791,7 +793,8 @@ void LiveRun::record() {
         double n = 0;
         switch (id) {
             case SkillId::HalfTwist: n = 0.5; break;
-            case SkillId::FullTwist: case SkillId::FullInTuck: case SkillId::FullOutTuck: n = 1; break;
+            case SkillId::FullTwist: case SkillId::FullInTuck: case SkillId::FullOutTuck:
+            case SkillId::FullInLayout: case SkillId::FullOutLayout: n = 1; break;
             case SkillId::OneHalfTwist: n = 1.5; break;
             case SkillId::DoubleFull: case SkillId::FullFullLayout: case SkillId::FullFullTuck: n = 2; break;
             case SkillId::Miller: n = 3; break;
@@ -989,6 +992,10 @@ PassOutcome LiveRun::outcome() const {
     if (o.crashed && !o.elements.empty()) {
         auto& e = o.elements.back();
         const bool salto = e.name != "Whip" && e.name != "Back handspring" && e.name != "Round-off";
+        // a big skill that fell is named by what was tried (not "Double with a full")
+        SkillId lastId = SkillId::Landing;
+        for (auto it = reps.rbegin(); it != reps.rend(); ++it) if (it->id != SkillId::Landing) { lastId = it->id; break; }
+        if (salto && int(lastId) > int(SkillId::Landing) && (o.reason == "over-rotated" || o.reason == "came down short")) e.name = displayName(lastId);
         if (salto && o.reason == "over-rotated" && e.name.find("over-rotated") == std::string::npos) e.name += " - over-rotated";
         else if (salto && o.reason == "came down short" && e.name.find("short") == std::string::npos) e.name += " - short";
     }

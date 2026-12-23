@@ -35,6 +35,7 @@ complains after a pull, delete `build/` and run the three lines again.
 | | Space + 2 + Left + Shift | full-full (tuck) |
 | | Space + 3 | triple back tuck |
 | | Space + 3 + Shift | Miller (double straight, three twists) |
+| In the air (doubles) | hold Shift | after Space+2 (straight) or 2+Left (tuck): let go early = one twist (full-in), hold = full-full, hold long in a high flight = Miller (straight). Shift pressed late in the air = full-out |
 | In the air | hold Shift | twist on a straight salto; let go and he opens on the next turn (counter top right shows what letting go gives). Coach rounds a 1 1/2 up to the double full; a quick tap from a layout is a half twist, which ends the pass |
 | | hold Left | tuck; let go to open (Elite) |
 | Any time | A | assist: Coach (default) / Elite |

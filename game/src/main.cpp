@@ -680,7 +680,8 @@ int capture(App& app) {
                     {"dlayout", SkillId::DoubleLayout}, {"ffl", SkillId::FullFullLayout}, {"fft", SkillId::FullFullTuck},
                     {"triple", SkillId::TripleBackTuck}, {"miller", SkillId::Miller},
                     {"pike", SkillId::BackPike}, {"half", SkillId::HalfTwist}, {"onehalf", SkillId::OneHalfTwist},
-                    {"fullin", SkillId::FullInTuck}, {"fullout", SkillId::FullOutTuck}};
+                    {"fullin", SkillId::FullInTuck}, {"fullout", SkillId::FullOutTuck},
+                    {"fil", SkillId::FullInLayout}, {"fol", SkillId::FullOutLayout}};
                 std::vector<SkillId> seq;
                 std::istringstream ss(app.opt.seq);
                 for (std::string w; std::getline(ss, w, ',');) {
