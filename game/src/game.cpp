@@ -707,7 +707,10 @@ void LiveRun::apply(const KeyEvent& e) {
             // Coach finishes on the nearest half turn, Elite unwraps now.
             if (e.down) {
                 twistHeld_ = true;
-                if (playerElement(pc_.currentSkill()) && !opened_ && (!tookOff() || inFlight())) {
+                // INTERIM: the engine drops a planned twist while TwistHold is
+                // held (lands sideways about half the time), so the twist is
+                // picked at Space and flies as planned (TUMBLE_HOLD_TWIST=1 to try)
+                if (holdTwist() && playerElement(pc_.currentSkill()) && !opened_ && (!tookOff() || inFlight())) {
                     pc_.input(Input::TwistHold); everTwisted_ = true;
                 }
             } else {
@@ -737,6 +740,8 @@ double LiveRun::addRunSteps() {
     record();   // the engine's first moment, now further down the hall
     return longer;
 }
+
+bool LiveRun::holdTwist() { static const bool on = std::getenv("TUMBLE_HOLD_TWIST") != nullptr; return on; }
 
 void LiveRun::flash(const std::string& g) {
     lastGrade_ = g; lastGradeAt_ = sim_.time();
@@ -770,6 +775,25 @@ void LiveRun::record() {
         b.twist = float(twistDone());
         b.twistHeld = twistHeld_ || deferRelease_;
         b.twistTarget = float(twistReleased_ ? pc_.twistTarget() : 0.0);
+    } else if (!holdTwist() && tookOff() && inFlight()) {
+        // the twist picked at Space flies as planned: the counter shows it
+        const int cur = pc_.currentSkill();
+        const SkillId id = cur < int(pass_.size()) ? pass_[cur] : SkillId::Landing;
+        double n = 0;
+        switch (id) {
+            case SkillId::HalfTwist: n = 0.5; break;
+            case SkillId::FullTwist: case SkillId::FullInTuck: case SkillId::FullOutTuck: n = 1; break;
+            case SkillId::OneHalfTwist: n = 1.5; break;
+            case SkillId::DoubleFull: case SkillId::FullFullLayout: case SkillId::FullFullTuck: n = 2; break;
+            case SkillId::Miller: n = 3; break;
+            default: break;
+        }
+        if (n > 0) {
+            auto& b = tl_.s.back();
+            b.twist = float(std::min(n, twistDone()));
+            b.twistHeld = false;
+            b.twistTarget = float(n);
+        }
     }
     nextRecord_ = sim_.time() + kRecordDt;
 }
@@ -838,7 +862,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             // Shapes held through takeoff start as the feet leave the floor.
             if (tuckHeld_ && !opened_) { if (pikeHeld_) sim_.motor().moveTo(pikePose(), sim_.time(), 0.15); else pc_.input(Input::Tuck); everTucked_ = true; }
             psiTo_ = pc_.twistAngle();
-            if (twistHeld_ && !opened_ && !everTwisted_) { pc_.input(Input::TwistHold); everTwisted_ = true; }
+            if (holdTwist() && twistHeld_ && !opened_ && !everTwisted_) { pc_.input(Input::TwistHold); everTwisted_ = true; }
             // Shift let go before the feet left: the twist still starts, and is released at once (a half)
             if (everTwisted_ && !twistHeld_ && !twistReleased_) releaseTwist();
         }

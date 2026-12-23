@@ -576,7 +576,7 @@ struct App {
                 freePlayAvailable() ? "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land"
                                     : "Space starts the pass: run-up, round-off, back handspring, salto.",
                 saltoHelp().c_str(),
-                "In the air: hold Shift = twist, let go = stop on the next turn (counter top right).  Hold Left = tuck, Down = open.  A: assist Coach/Elite",
+                "In the air: the twist picked at Space shows top right.  Hold Left = tuck, Down = open.  A: assist Coach/Elite",
                 "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   H: hide help   F12: screenshot"};
             float y = H - 4 * 11 * s - 12;
             float wmax = 0;

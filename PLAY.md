@@ -28,14 +28,13 @@ complains after a pull, delete `build/` and run the three lines again.
 | | Space | back layout (straight) |
 | | Space + Left | back tuck |
 | | Space + Left + Down | back pike |
-| | Space + Shift | twisting salto (hold Shift in the air for the amount) |
+| | Space + Shift | full twist |
 | | Space + 2 (or Ctrl) | double layout |
 | | Space + 2 + Left | double back tuck |
 | | Space + 2 + Shift | full-full (straight) |
 | | Space + 2 + Left + Shift | full-full (tuck) |
 | | Space + 3 | triple back tuck |
 | | Space + 3 + Shift | Miller (double straight, three twists) |
-| In the air | hold Shift | twist; let go and he finishes the turn he is in (counter top right, a tick per half turn) |
 | | hold Left | tuck; let go to open (Elite) |
 | Any time | A | assist: Coach (default) / Elite |
 | | P / T / C / R / H | replay slow / slow motion / camera / reset / help |
@@ -66,12 +65,16 @@ a half twist (he lands facing forward) or a fall also ends it.
 - Speed builds with good whips and drops after big skills; an early miss in a
   double layout comes down short into a higher whip, a late one over-rotates
   into a handspring.
-- Hold-to-twist with the counter and sound; Coach rounds to whole turns.
+- Twist counter top right (with a tick per half turn) for the twist picked at Space.
 - On screen: element strip, speed with the gain or loss per takeoff, distance
   to the landing mat, result panel; also in replays and videos.
 
 ## Known not working yet
 
+- Hold Shift in the air to choose the twist amount is switched off: the
+  engine lost the planned twist while Shift was held (sideways landings,
+  falls). The amount is picked at Space for now (Shift full, 2+Shift
+  full-full, 3+Shift Miller); the engine threads are building it properly.
 - One combination (back tuck into back tuck) is named "Half twist": a stray
   half turn in the second tuck.
 - A final salto after 5 whips lands on the track about 3 m before the mat

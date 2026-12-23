@@ -219,6 +219,7 @@ private:
     std::vector<char> autoFill_;   // per element: set by the game (no press in time), a press may replace it
     std::vector<std::string> pressGrade_;   // per element: timing grade at the press (sent as the punch)
     void flash(const std::string& g);
+    static bool holdTwist();
     tumble::SkillId carry_ = tumble::SkillId::Landing;   // a skill pressed too late, taken at the next landing
     bool carrying_ = false, carried_ = false;
     std::string lastGrade_;
