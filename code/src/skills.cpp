@@ -1289,6 +1289,24 @@ void PassController::kinFinish() {
     // before takeoff (early tuck, twist) act on top of it afterwards
     auto held = std::move(pendingInputs_);
     pendingInputs_.clear();
+    // Shift down as he leaves on a straight salto: he goes for as many twists
+    // as there are, until it is let go
+    if (!kinHands_ && twistFamily(real(cur_)) && pd("holdTwist", 1.0) > 0) {
+        std::vector<Input> rest;
+        for (Input in : held) {
+            if (in == Input::TwistHold || in == Input::Twist) twistHeld_ = true;
+            else if (in == Input::TwistRelease || in == Input::Unwrap) twistHeld_ = false;
+            else rest.push_back(in);
+        }
+        held = rest;
+        if (twistHeld_) {
+            hold_ = Hold::On;
+            holdLeast_ = std::max(0.5, skillTwists(real(cur_)));
+            holdMost_ = 2;
+            holdT0_ = t;
+            flyAs(SkillId::DoubleFull);
+        }
+    }
     if (phase_ == Phase::FeetContact) onTakeoff();
     else if (phase_ == Phase::HandContact) onHandTakeoff();
     sim_->extTorque = nullptr;   // (steering is for the contact)
@@ -1367,6 +1385,7 @@ struct TurnGoal {
     Quat q;
     double most = 16;           // no faster somersault than this (rad/s)
     double change = 1e9;        // and no more change to the spin he has than this
+    double has = 0;             // the somersault he makes with that spin
 };
 
 Turn flyTurn(const Simulator::FlightShape& shape, const Quat& q0, const Vec3& w) {
@@ -1516,6 +1535,100 @@ Turn planeTurn(const Simulator::FlightShape& shape, const Quat& q0, const Vec3& 
     return t;
 }
 
+// A clip's way of turning through its air phase, the angles running on.
+struct ClipTurns {
+    std::vector<Turned> c;
+    explicit ClipTurns(const ClipPhase& air) : c(air.rootQ.size()) {
+        for (size_t i = 0; i < c.size(); ++i) {
+            c[i] = splitTurn(air.rootQ[i]);
+            if (i) { c[i].som = c[i - 1].som + wrapPi(c[i].som - c[i - 1].som); c[i].twist = c[i - 1].twist + wrapPi(c[i].twist - c[i - 1].twist); }
+        }
+    }
+    Turned at(double s) const {
+        const double x = std::clamp(s, 0.0, 1.0) * (c.size() - 1);
+        const size_t k = std::min(c.size() - 2, (size_t)x);
+        const double f = x - k;
+        return {c[k].som + (c[k + 1].som - c[k].som) * f, c[k].lean + (c[k + 1].lean - c[k].lean) * f, c[k].twist + (c[k + 1].twist - c[k].twist) * f};
+    }
+};
+
+double smooth01(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); }
+
+// A twist decided in the air (Shift pressed or let go): how far he turns from
+// now on by each moment up to the landing, and how fast (rad, rad/s).
+struct TwistRun {
+    std::vector<double> turn, spin;   // evenly spaced in time
+    double T = 0, most = 0;           // time to the landing; fastest spin on the way
+    bool clip = false;                // it goes along with a clip's (and so does the lean to the side)
+    TwistRun() = default;
+    template <class F> TwistRun(double T_, double sign, F&& rate) : turn(1, 0.0), T(T_) {
+        const int n = 200;
+        for (int k = 0; k <= n; ++k) {
+            spin.push_back(sign * rate(T * k / n));
+            most = std::max(most, std::fabs(spin.back()));
+            if (k) turn.push_back(turn.back() + 0.5 * (spin[k] + spin[k - 1]) * T / n);
+        }
+    }
+    static double pick(const std::vector<double>& v, double x) {
+        x = std::clamp(x, 0.0, 1.0) * (v.size() - 1);
+        const size_t k = std::min(v.size() - 2, (size_t)x);
+        return v[k] + (v[k + 1] - v[k]) * (x - k);
+    }
+    TwistRun& to(double left) {   // (what the sums miss)
+        const double more = (left - turn.back()) / (turn.size() - 1);
+        for (size_t k = 0; k < turn.size(); ++k) turn[k] += more * k;
+        return *this;
+    }
+    double at(double t) const { return pick(turn, t / T); }
+    double rate(double t) const { return pick(spin, t / T); }
+};
+
+double twistRate(const Quat& q, const Vec3& w) {   // how fast he twists, turning with w
+    const double e = 1e-4;
+    return wrapPi(splitTurn(Quat::fromAxisAngle(w, norm(w) * e) * q).twist - splitTurn(q).twist) / e;
+}
+
+// He lets the twist run out: the spin he has goes down to nothing just before
+// the landing, sooner or later so that exactly the turn that is left comes out
+// of it. (Where that is not enough he speeds up first.)
+TwistRun finishTwist(double rate, double left, double T) {
+    const double sign = left < 0 ? -1 : 1, a = std::fabs(left), Te = std::max(0.6 * T, T - 0.05), r = std::max(0.0, sign * rate), own = r * Te / 2;
+    if (a < 1e-6) return TwistRun(T, sign, [](double) { return 0.0; });
+    if (own >= a) return TwistRun(T, sign, [=](double t) { return r * std::pow(std::max(0.0, 1 - t / Te), r * Te / a - 1); });
+    return TwistRun(T, sign, [=](double t) { const double u = std::min(1.0, t / Te); return r * (1 - u) + (a - own) / Te * 6 * u * (1 - u); });
+}
+
+// Can he? Not when he would have to stop the twist dead, or to turn faster
+// than a tumbler does.
+bool canFinish(double rate, double left, double T, double most) {
+    if (left <= 0) return false;
+    const double Te = std::max(0.6 * T, T - 0.05), p = rate * Te / left - 1;
+    if (p >= 1) return Te * (1 - std::pow(0.5, 1 / p)) >= 0.07;   // (time for the spin to come down to half)
+    return finishTwist(rate, left, T).most <= most;
+}
+
+// He goes into the twist: the arms come in, he spins on evenly, opens at a
+// certain time and the rest drifts in, about half as fast, until he lands.
+TwistRun startTwist(double rate, double left, double T, double in, double open) {
+    const double sign = left < 0 ? -1 : 1, r = std::max(0.0, sign * rate);
+    in = std::max(in, 0.05);
+    auto old = [=](double t) { return r * (1 - smooth01(t / in)); };
+    auto fresh = [=](double t) { return smooth01(t / in) * (1 - 0.45 * smooth01((t - open) / 0.15)) * (1 - smooth01((t - T + 0.12) / 0.1)); };
+    const double w = std::max(0.0, std::fabs(left) - std::fabs(TwistRun(T, 1, old).turn.back())) / std::max(1e-3, TwistRun(T, 1, fresh).turn.back());
+    return TwistRun(T, sign, [=](double t) { return old(t) + w * fresh(t); });
+}
+
+// He twists along with a clip, a little more or less of it.
+TwistRun followTwist(const ClipTurns& c, double s0, double rate, double left, double T) {
+    const double a = c.at(s0).twist, all = c.at(1).twist - a, f = std::fabs(all) > 1e-6 ? left / all : 0.0, ds = (1 - s0) / T, h = 0.004;
+    auto own = [=, &c](double t) { const double s = s0 + ds * t; return f * (c.at(s + h).twist - c.at(s - h).twist) / (std::min(1.0, s + h) - std::max(0.0, s - h)) * ds; };
+    // (the spin he brings along goes over into the clip's within a tenth of a second)
+    const double spin = std::min(0.1, T), more = rate - own(0);
+    TwistRun r(T, 1, [&](double t) { const double u = std::min(1.0, t / spin); return own(t) + more * (1 - u) * (1 - 3 * u); });
+    r.clip = true;
+    return r;
+}
+
 // For an element with a twist: he turns as in its clip, which has it from the
 // videos (when he starts to twist, how far he leans to the side for it, that
 // it is done before he lands). Worked out from the momentum instead, small
@@ -1523,48 +1636,40 @@ Turn planeTurn(const Simulator::FlightShape& shape, const Quat& q0, const Vec3& 
 // spin into the landing. What differs from the clip at the two ends is made up
 // on the way: somersault evenly with the momentum, twist along with the
 // clip's, side lean and the spin he brings along in the first and last tenths.
-Turn clipTurn(const Simulator::FlightShape& shape, const ClipPhase& air, double s0, const Quat& q0, const Vec3& now, const TurnGoal& to) {
-    const size_t m = air.rootQ.size(), n = shape.I.size() - 1;   // n steps of half a shape step
+// run: the twist was decided in the air and goes its own way.
+Turn clipTurn(const Simulator::FlightShape& shape, const ClipTurns& clip, double s0, const Quat& q0, const Vec3& now, const TurnGoal& to, const TwistRun* run) {
+    const size_t n = shape.I.size() - 1;   // n steps of half a shape step
     const double dt = shape.h / 2, T = n * dt;
-    std::vector<Turned> c(m);
-    for (size_t i = 0; i < m; ++i) {
-        c[i] = splitTurn(air.rootQ[i]);
-        if (i) { c[i].som = c[i - 1].som + wrapPi(c[i].som - c[i - 1].som); c[i].twist = c[i - 1].twist + wrapPi(c[i].twist - c[i - 1].twist); }
-    }
-    auto clip = [&](double s) {
-        const double x = std::clamp(s, 0.0, 1.0) * (m - 1);
-        const size_t k = std::min(m - 2, (size_t)x);
-        const double f = x - k;
-        return Turned{c[k].som + (c[k + 1].som - c[k].som) * f, c[k].lean + (c[k + 1].lean - c[k].lean) * f, c[k].twist + (c[k + 1].twist - c[k].twist) * f};
-    };
-    const Turned a = clip(s0), b = clip(1), start = splitTurn(q0), end = to.exact ? splitTurn(to.q) : Turned{};
+    const Turned a = clip.at(s0), b = clip.at(1), start = splitTurn(q0), end = to.exact ? splitTurn(to.q) : Turned{};
+    std::vector<double> even(n + 1, 0.0);   // how far he would be on, turning with even momentum
+    for (size_t k = 0; k < n; ++k) even[k + 1] = even[k] + 0.5 * (1 / shape.I[k](1, 1) + 1 / shape.I[k + 1](1, 1));
+    const double e = 1e-4;
+    const Turned next = splitTurn(Quat::fromAxisAngle(now, norm(now) * e) * q0);
     double som = to.som;
     if (to.change < 1e6) {   // in the air the spin can only change a little
-        const double as = flyTurn(shape, q0, now).som;
-        som = as + std::clamp(som - as, -to.change * T, to.change * T);
+        som = to.has + std::clamp(som - to.has, -to.change * T, to.change * T);
     }
     const double moreSom = som - (b.som - a.som), moreTwist = to.exact ? wrapPi(end.twist - start.twist - (b.twist - a.twist)) : 0.0;
     const double lean0 = start.lean - a.lean, lean1 = to.exact ? end.lean - b.lean : 0.0;
-    std::vector<double> even(n + 1, 0.0);   // how far he would be on, turning with even momentum
-    for (size_t k = 0; k < n; ++k) even[k + 1] = even[k] + 0.5 * (1 / shape.I[k](1, 1) + 1 / shape.I[k + 1](1, 1));
-    auto smooth = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); };
     const double tin = std::min(0.2, T), tout = std::min(0.2, T), spin = std::min(0.1, T);
     auto at = [&](size_t k) {
-        const double t = k * dt, s = s0 + (1 - s0) * t / T;
-        Turned x = clip(s);
+        const double t = k * dt, s = s0 + (1 - s0) * t / T, in = 1 - smooth01(t / tin), out = smooth01((t - T + tout) / tout);
+        Turned x = clip.at(s);
         x.som += start.som - a.som + moreSom * even[k] / even[n];
-        x.twist += start.twist - a.twist + moreTwist * (std::fabs(b.twist - a.twist) > 0.5 ? (clip(s).twist - a.twist) / (b.twist - a.twist) : smooth(t / T));
-        x.lean += lean0 * (1 - smooth(t / tin)) + lean1 * smooth((t - T + tout) / tout);
+        if (run) x.twist = start.twist + run->at(t);
+        else x.twist += start.twist - a.twist + moreTwist * (std::fabs(b.twist - a.twist) > 0.5 ? (clip.at(s).twist - a.twist) / (b.twist - a.twist) : smooth01(t / T));
+        // (he leans to the side for a twist, the more the faster: 1 degree for 53 deg/s in the videos)
+        if (run && !run->clip) x.lean = start.lean * in - 0.019 * run->rate(t) * (1 - in) * (1 - out) + end.lean * out;
+        else x.lean += lean0 * in + lean1 * out;
         return x;
     };
     // the spin he has goes over into the clip's within a tenth of a second
-    const double e = 1e-4;
-    const Turned next = splitTurn(Quat::fromAxisAngle(now, norm(now) * e) * q0), p0 = at(0), p1 = at(1);
-    const Turned off{wrapPi(next.som - start.som) / e - (p1.som - p0.som) / dt, (next.lean - start.lean) / e - (p1.lean - p0.lean) / dt, wrapPi(next.twist - start.twist) / e - (p1.twist - p0.twist) / dt};
+    const Turned p0 = at(0), p1 = at(1);
+    const Turned off{wrapPi(next.som - start.som) / e - (p1.som - p0.som) / dt, (next.lean - start.lean) / e - (p1.lean - p0.lean) / dt, run ? 0.0 : wrapPi(next.twist - start.twist) / e - (p1.twist - p0.twist) / dt};
     Turn r;
     r.w = now;
     r.som = som;
-    r.tw = b.twist - a.twist + moreTwist;
+    r.tw = run ? run->turn.back() : b.twist - a.twist + moreTwist;
     r.flights = 1;
     for (size_t k = 0; k <= n; ++k) {
         Turned x = at(k);
@@ -1584,6 +1689,16 @@ Turn clipTurn(const Simulator::FlightShape& shape, const ClipPhase& air, double 
     return r;
 }
 }  // namespace
+
+// When the arms are in for the twist and when they start to open again, as
+// parts of the flight (measured in the videos).
+struct Wrap { double in, out; };
+static Wrap wrapOf(SkillId s) {
+    return s == SkillId::HalfTwist ? Wrap{0.47, 0.69} : s == SkillId::FullTwist ? Wrap{0.38, 0.56} : s == SkillId::OneHalfTwist ? Wrap{0.46, 0.62} : Wrap{0.35, 0.54};
+}
+constexpr double kArmsIn = 0.28;      // time the arms take to come in (s)
+constexpr double kTwistMost = 23.0;   // no faster twist than this (rad/s; a double full in a flight of 0.9 s)
+static const int kWrapJoints[] = {Neck, ShoulderL, ElbowL, WristL, ShoulderR, ElbowR, WristR};
 
 // Plan the flight from here to its end: the clip's air phase on the motor
 // program, stretched to the time the COM needs, its last part bent to the pose
@@ -1650,6 +1765,24 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
     T = std::max(T, 0.01);
     static const std::vector<int> joints = [] { std::vector<int> j; for (int i = 1; i < kNumSeg; ++i) j.push_back(i); return j; }();
     const Pose now = sim_->motor().pose(t), nowRate = sim_->motor().velocity(t);
+    // The clip's pose at a part of its air phase. Where the twist goes its own
+    // way the arms (and the head) do too, and the arch or bend of the body
+    // stays in the plane of the somersault while he turns inside it.
+    const TwistRun* twist = nullptr;
+    const ClipTurns* clipTwist = nullptr;
+    const double facing = splitTurn(qr).twist;
+    auto clipPose = [&](double s, double after) {
+        Pose q = air->at(s);
+        if (!armWay_.empty()) {
+            const Pose a = air->at(armAt(s));
+            for (int j : kWrapJoints) q[j] = a[j];
+        }
+        if (twist) {
+            const double d = facing + twist->at(after) - clipTwist->at(s).twist;
+            for (int j : {Lumbar, Thoracic, HipL, HipR}) q[j] = Body::jointAngles(j, rotZ(-d) * Body::jointRotation(j, q[j]) * rotZ(d));
+        }
+        return q;
+    };
     auto schedule = [&](MotorProgram& m) {
         clipAirPlaying_ = true;
         const int n = std::max(3, (int)std::ceil((air->samples.size() - 1) * (1 - s0))) + 1;
@@ -1662,14 +1795,13 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
         // last 0.2 s (less when there is no time for all of it).
         const double dt = T / (n - 1), in = std::min(0.1, 0.6 * T), out = std::min(0.2, 0.7 * T);
         const double part = std::clamp(T / 0.08, 0.0, 1.0);
-        const Pose at0 = air->at(s0);
-        const Pose& end = air->samples.back();
+        const Pose at0 = clipPose(s0, 0), end = clipPose(1, T);
         std::vector<Pose> q(n);
         for (int i = 0; i < n; ++i) {
-            const double x = dt * i, u = std::clamp(x / in, 0.0, 1.0), v = std::clamp(1 - (T - x) / out, 0.0, 1.0);
-            const double wi = 1 - u * u * (3 - 2 * u), wo = toFeet ? part * v * v * (3 - 2 * v) : 0.0;
-            q[i] = air->at(s0 + (1 - s0) * i / (n - 1));
-            for (int j = 1; j < kNumSeg; ++j) q[i][j] += (now[j] - at0[j]) * wi + (goal.pose[j] - end[j]) * wo;
+            const double x = dt * i, v = std::clamp(1 - (T - x) / out, 0.0, 1.0);
+            const double wi = 1 - smooth01(x / in), wa = 1 - smooth01(x / std::min(armBlend_, 0.6 * T)), wo = toFeet ? part * v * v * (3 - 2 * v) : 0.0;
+            q[i] = clipPose(s0 + (1 - s0) * i / (n - 1), x);
+            for (int j = 1; j < kNumSeg; ++j) q[i][j] += (now[j] - at0[j]) * (j >= Neck && j <= WristR ? wa : wi) + (goal.pose[j] - end[j]) * wo;
         }
         m.setPose(now, nowRate, t);   // nothing scheduled earlier is left over
         Pose r{};
@@ -1690,14 +1822,36 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
             const Quat d = qconj(air->rootQ[i - 1]) * air->rootQ[i];
             wantTw += 2 * std::atan2(d.z, d.w);
         }
+    // A twist decided in the air: the rest of its turns, ending in the
+    // direction he lands in.
+    const Quat endQ = toFeet ? goal.q : toHands ? c->phases[clipPhase_ + 1].rootQ.front() : qr;
+    TwistRun run;
+    const ClipTurns turns(*air);
+    if (!takeoff && twistPicked_ > 0 && toFeet) {
+        const double rate = twistRate(qr, w);
+        double left = twistPicked_ * 2 * kPi - (psi_ - psiTakeoff_) - facing0_;
+        left += wrapPi(splitTurn(endQ).twist - splitTurn(qr).twist - left);
+        run = twistBy_ == TwistBy::Clip ? followTwist(turns, s0, rate, left, T)
+            : twistBy_ == TwistBy::Start ? startTwist(rate, left, T, holdT0_ + kArmsIn - t, (armWay_[1].first - s0) / (1 - s0) * T)
+                                         : finishTwist(rate, left, T);
+        run.to(left);
+    }
+    twist = run.T > 0 ? &run : nullptr;
+    clipTwist = &turns;
     schedule(sim_->motor());
     if (takeoff) flyTwist_ = std::fabs(wantTw) > 0.5 * kPi;
     // Somersault to make: the clip's, onto the next pose's angle, less what
     // the timing cost him.
     const Simulator::FlightShape shape = sim_->flightShape(T, std::max(1, (int)std::ceil(T / 0.01)));
     TurnGoal to;
-    const Quat endQ = toFeet ? goal.q : toHands ? c->phases[clipPhase_ + 1].rootQ.front() : qr;
-    to.som = takeoff ? dTheta : flyTurn(shape, qr, w).som + flyShort_;
+    // (in the air: what he has planned already, or would make with his spin)
+    if (!takeoff && flyPlan_.given && !flyPlan_.q.empty()) {
+        const double x = std::clamp((t - flyPlan_.t0) / flyPlan_.h, 0.0, flyPlan_.q.size() - 1.0);
+        double prev = pitchOf(qr);
+        for (size_t k = (size_t)x + 1; k < flyPlan_.q.size(); ++k) { const double th = pitchOf(flyPlan_.q[k]); to.has += wrapPi(th - prev); prev = th; }
+        to.has *= T / std::max(0.01, (flyPlan_.q.size() - 1 - x) * flyPlan_.h);
+    } else if (!takeoff) to.has = flyTurn(shape, qr, w).som;
+    to.som = takeoff ? dTheta : to.has + flyShort_;
     if (toClip) to.som += wrapPi(pitchOf(endQ) - pitchOf(sim_->kinematics()) - to.som);
     to.som -= flyShort_;
     to.tw = wantTw;
@@ -1705,12 +1859,12 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
     to.exact = toClip && (takeoff || !twisting_);   // (a twist of the player's own goes on as it is)
     to.q = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * endQ;
     to.most = takeoff ? pd("kinWMax", 16.0) : 0;
-    to.change = takeoff ? 1e9 : pd("lateSpin", 1.5);   // in the air the spin can only change a little
+    to.change = takeoff ? 1e9 : pd("lateSpin", 1.5) * (twistPicked_ > 0 ? 1.5 : 1.0);   // in the air the spin can only change a little (more with a twist picked there: facing forward he lands further round)
     const bool plain = std::fabs(wantTw) < 0.5 * kPi && !flyTwist_ && !twisting_ && qr.toMat()(1, 1) * to.q.toMat()(1, 1) > 0;
     // first guess: the clip's own spin, or what he brings along
     Turn turn;
     if (plain) turn = planeTurn(shape, qr, w, to);
-    else if (air->hasRoot() && toFeet && !twisting_ && pd("clipTurn", 1.0) > 0) turn = clipTurn(shape, *air, s0, qr, w, to);
+    else if (air->hasRoot() && toFeet && !twisting_ && pd("clipTurn", 1.0) > 0) turn = clipTurn(shape, turns, s0, qr, w, to, twist);
     else if (takeoff && air->hasRoot()) {
         const Vec3 w0 = qr.toMat() * (air->rootQ.front().toMat().transpose() * qAngVel(air->rootQ[0], air->rootQ[1], air->duration / (air->rootQ.size() - 1)));
         turn = solveTurn(shape, qr, w, w0 * (air->duration / T), to);
@@ -2214,6 +2368,7 @@ void PassController::beginSkill(int idx) {
     r.tStart = sim_->state().t;
     reports_.push_back(r);
     tucked_ = opened_ = twisting_ = unwrapped_ = false;
+    hold_ = Hold::None; twistPicked_ = 0; twistBy_ = TwistBy::Clip; armWay_.clear();
     twistTarget_ = 0;
     twistHeld_ = twistReleased_ = false;
     if (twistSettle_) { sim_->extTorque = nullptr; twistSettle_ = false; }
@@ -2415,6 +2570,7 @@ void PassController::onTakeoff() {
         r.comTakeoff = sim_->state().com.z;
         thetaTakeoff_ = theta_;
         psiTakeoff_ = psi_;
+        facing0_ = wrapPi(splitTurn(sim_->xstate().q).twist - kPi);
     }
     switch (id()) {
         case SkillId::BackHandspring: {
@@ -2698,6 +2854,8 @@ void PassController::input(Input in) {
         return;
     }
     const SkillId sk = real(cur_);
+    if ((in == Input::TwistHold || in == Input::Twist || in == Input::TwistRelease || in == Input::Unwrap) && twistFamily(sk) &&
+        flyToClip_ && clipAirPlaying_ && pd("holdTwist", 1.0) > 0) { holdTwist(in); return; }
     if (in == Input::Tuck && flyToClip_ && (sk == SkillId::BackTuck || sk == SkillId::DoubleBackTuck || sk == SkillId::FullFullTuck || sk == SkillId::TripleBackTuck))
         return;   // he tucks already, as planned
     if ((in == Input::Twist || in == Input::TwistHold || in == Input::TwistRelease) && flyToClip_ && clipAirPlaying_) {
@@ -2877,6 +3035,103 @@ void PassController::unwrapArms(double t) {
     unwrapped_ = true;
 }
 
+bool PassController::twistFamily(SkillId s) {
+    return s == SkillId::BackLayout || s == SkillId::HalfTwist || s == SkillId::FullTwist || s == SkillId::OneHalfTwist || s == SkillId::DoubleFull;
+}
+
+// The current element goes on as this one.
+void PassController::flyAs(SkillId v) {
+    if (v == real(cur_)) return;
+    variant_[cur_] = v; pass_[cur_] = baseSkill(v);
+    params_[cur_] = buildParams(cur_, overrides_[cur_]);
+    if (!reports_.empty()) reports_.back().id = v;
+    flyTwist_ = skillTwists(v) > 0;
+}
+
+// Where in the clip the arms are when the rest of him is at s.
+double PassController::armAt(double s) const {
+    if (armWay_.empty()) return s;
+    if (s <= armWay_.front().first) return armWay_.front().second;
+    for (size_t i = 1; i < armWay_.size(); ++i)
+        if (s < armWay_[i].first) {
+            const auto &a = armWay_[i - 1], &b = armWay_[i];
+            return a.second + (b.second - a.second) * (s - a.first) / (b.first - a.first);
+        }
+    return armWay_.back().second;
+}
+
+// The twists he ends up with if Shift is let go now: the next half turn he can
+// still open for.
+double PassController::twistNow() const {
+    const double T = flyT0_ + flyT_ - sim_->state().t, made = psi_ - psiTakeoff_ + facing0_;
+    const double rate = twistRate(sim_->xstate().q, sim_->xstate().w0);
+    for (double n = holdLeast_; n < holdMost_ - 0.1; n += 0.5)
+        if (canFinish(rate, n * 2 * kPi - made, T, pd("holdSpin", kTwistMost))) return n;
+    return holdMost_;
+}
+
+// Hold-to-twist (Mads: holding Shift starts the twist, it goes on while held).
+// The layout, 1/2, 1/1, 1 1/2 and double full are one athlete with the same
+// takeoff and flight in the videos. While Shift is held he flies the double
+// full (or, pressed later in the air, into as many whole twists as there is
+// time for); let go, the arms open and the twist runs out on the next half
+// turn he can make, never fewer than were picked at the takeoff. A half or
+// 1 1/2 lands facing forward and ends the pass.
+void PassController::holdTwist(Input in) {
+    const double t = sim_->state().t, T = flyT0_ + flyT_ - t, s = flyS0_ + (1 - flyS0_) * std::clamp((t - flyT0_) / flyT_, 0.0, 1.0);
+    if (T < 0.05 || pd("holdTwist", 1.0) <= 0) return;
+    if (in == Input::TwistHold || in == Input::Twist) {
+        if (hold_ != Hold::None) return;   // once in a salto
+        const double rate = twistRate(sim_->xstate().q, sim_->xstate().w0), made = psi_ - psiTakeoff_ + facing0_, has = skillTwists(real(cur_));
+        const double open = std::max(std::min(kArmsIn, 0.4 * T), T - 0.45);
+        const bool atOnce = s < 0.1;   // as good as from the takeoff: the double full's clip as it is
+        double n = 2;
+        while (!atOnce && n > has + 0.6 && startTwist(rate, n * 2 * kPi - made, T, kArmsIn, open).most > pd("holdSpin", kTwistMost)) --n;
+        if (n < has + 0.6) return;   // no time for another whole twist: Shift is for the next element then
+        hold_ = Hold::On; twistHeld_ = true;
+        holdLeast_ = std::max(0.5, has); holdMost_ = n; holdT0_ = t;
+        flyAs(SkillId::DoubleFull);
+        const Wrap w = wrapOf(SkillId::DoubleFull);
+        if (!atOnce) armWay_ = {{s, w.in}, {s + (1 - s) * open / T, w.out}, {1, 1}};
+        pickTwist(n, atOnce ? TwistBy::Clip : TwistBy::Start, atOnce ? 0.15 : kArmsIn);
+        return;
+    }
+    if (hold_ != Hold::On) return;
+    hold_ = Hold::Off; twistHeld_ = false; twistReleased_ = true;
+    const double n = twistTarget_ = twistNow();
+    flyAs(n < 0.75 ? SkillId::HalfTwist : n < 1.25 ? SkillId::FullTwist : n < 1.75 ? SkillId::OneHalfTwist : SkillId::DoubleFull);
+    // As in that clip where he is about there; else the arms open now (or a
+    // little later, if they are not in yet) and wait up there for the landing.
+    const double rate = twistRate(sim_->xstate().q, sim_->xstate().w0), left = n * 2 * kPi - (psi_ - psiTakeoff_) - facing0_;
+    const auto c = clipOf(cur_);
+    const ClipTurns turns(c->phases[clipPhase_]);
+    const double all = turns.at(1).twist - turns.at(s).twist, f = all > 0.1 ? left / all : 0.0;
+    const double own = f * (turns.at(s + 0.01).twist - turns.at(s).twist) / 0.01 * (1 - s) / T;
+    const bool along = s < 0.98 && f > 0.8 && f < 1.25 && std::fabs(rate - own) < 6;
+    const bool in2 = t - holdT0_ >= 0.8 * kArmsIn;
+    const Wrap w = wrapOf(real(cur_));
+    const double up = 0.865;   // (0.15 s before the landing the arms are up)
+    armWay_.clear();
+    if (!along) {
+        if (!in2 && w.out > s + 0.1) armWay_ = {{s, w.in}, {w.out, w.out}, {1, 1}};
+        else if (s + up - w.out < up - 0.02) armWay_ = {{s, w.out}, {s + up - w.out, up}, {up, up}, {1, 1}};
+        else armWay_ = {{s, w.out}, {1, 1}};
+    }
+    if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
+        std::fprintf(stderr, "hold-to-twist: let go after %.2f turns at %.1f rad/s, %.2f s to go: %s, %s\n", (psi_ - psiTakeoff_) / (2 * kPi), rate, T, skillName(real(cur_)), along ? "as in the clip" : in2 ? "opens now" : "arms in first");
+    pickTwist(n, along ? TwistBy::Clip : TwistBy::Finish, in2 ? 0.12 : 0.2);
+}
+
+// Fly on into n twists.
+void PassController::pickTwist(double n, TwistBy by, double armBlend) {
+    twistPicked_ = n;
+    twistBy_ = by;
+    armBlend_ = armBlend;
+    const bool ends = std::fmod(n + 1e-9, 1.0) > 0.25 && hold_ == Hold::Off;   // he lands facing forward
+    if (!(ends && cur_ + 1 < (int)variant_.size() && variant_[cur_ + 1] != SkillId::Landing && setElement(cur_ + 1, SkillId::Landing))) planFlight(false);
+    armBlend_ = 0.1;
+}
+
 void PassController::twistReach(double& reach, double& lead, double& done, double& tl) const {
     const auto& st = sim_->state();
     const auto k = sim_->kinematics();
@@ -2910,6 +3165,13 @@ void PassController::installTwistSettle() {
 }
 
 void PassController::twistSnapUpdate() {
+    if (hold_ == Hold::On && phase_ == Phase::Flight) {
+        // (held until the arms open for the most he can do: nothing left to pick)
+        const double s = flyS0_ + (1 - flyS0_) * std::clamp((sim_->state().t - flyT0_) / flyT_, 0.0, 1.0);
+        twistTarget_ = twistNow();
+        if (armAt(s) >= wrapOf(SkillId::DoubleFull).out) { hold_ = Hold::Off; twistHeld_ = false; twistReleased_ = true; twistTarget_ = holdMost_; }
+        return;
+    }
     // Twist assist (game "Coach" level): once the player has started a twist,
     // pick the nearest half turn the twist can still reach before the landing
     // and unwrap the arms at the right moment for it. Only the timing of the
@@ -2980,6 +3242,7 @@ void PassController::playStart(double approachSpeed) {
     r.leanHands = std::atan2(z.x, z.z);
     reports_.push_back(r);
     tucked_ = opened_ = twisting_ = unwrapped_ = false;
+    hold_ = Hold::None; twistPicked_ = 0; twistBy_ = TwistBy::Clip; armWay_.clear();
     twistTarget_ = 0;
     clipPhase_ = -1;
     kin_ = false;

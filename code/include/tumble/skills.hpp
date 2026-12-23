@@ -227,6 +227,23 @@ private:
     double twistTarget_ = 0;
     bool twistHeld_ = false, twistReleased_ = false, twistSettle_ = false;
     void installTwistSettle();
+    // hold-to-twist on a straight single salto (see holdTwist)
+    enum class Hold { None, On, Off };             // Shift not used in this salto, held, let go
+    enum class TwistBy { Clip, Start, Finish };    // he twists along with the clip, goes into the twist, lets it run out
+    Hold hold_ = Hold::None;
+    TwistBy twistBy_ = TwistBy::Clip;
+    double twistPicked_ = 0;                       // the twists decided in the air (0: as planned at the takeoff)
+    double holdLeast_ = 0, holdMost_ = 2;          // twists if it is let go at once, and if it is held to the end
+    double holdT0_ = 0;                            // since when the arms go in for the twist
+    double facing0_ = 0;                           // how far he had turned already as he left the track (rad)
+    std::vector<std::pair<double, double>> armWay_;   // the arms go their own way through the clip: when the body is at .first they are at .second (empty: together)
+    double armBlend_ = 0.1;                        // time they take to get onto it (s)
+    double armAt(double s) const;
+    double twistNow() const;
+    static bool twistFamily(SkillId s);
+    void flyAs(SkillId v);
+    void holdTwist(Input in);
+    void pickTwist(double n, TwistBy by, double armBlend);
     std::vector<Input> pendingInputs_;
     std::vector<Params> overrides_;   // caller's param overrides per element
     double approachSpeed_ = 5.0;

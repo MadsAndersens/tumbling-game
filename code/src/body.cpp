@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdlib>
 #include "tumble/body.hpp"
 
@@ -68,6 +69,11 @@ const char* segName(int s) { return kNames[s]; }
 Mat3 Body::jointRotation(int j, const Vec3& a) {
     const double* s = kSign[j];
     return rotY(s[0] * a.x) * rotX(s[1] * a.y) * rotZ(s[2] * a.z);
+}
+
+Vec3 Body::jointAngles(int j, const Mat3& R) {
+    const double* s = kSign[j];
+    return {s[0] * std::atan2(R(0, 2), R(2, 2)), s[1] * -std::asin(std::clamp(R(1, 2), -1.0, 1.0)), s[2] * std::atan2(R(1, 0), R(1, 1))};
 }
 
 Vec3 Body::jointAngVel(int j, const Vec3& a, const Vec3& ad) {
