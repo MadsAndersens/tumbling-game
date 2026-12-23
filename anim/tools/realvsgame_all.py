@@ -84,7 +84,8 @@ SKILLS = [
     dict(key='triple_back_tuck', title='Triple back tuck', seq='triple', dir='tb', track='big_tb.json', worlds=('tb', 40), takeoff_t=0.135, land_t=1.45, half=90, mirror=True, src=WORLDS,
          note=MIRROR, fly=('left', 'Triple back tuck', [0.90, 0.95, 1.00])),
     dict(key='full_full', title='Full-full', seq='ffl', dir='ff', track='big_ff.json', worlds=('ff', 36), takeoff_t=0.155, land_t=1.165, half=90, mirror=True, src=WORLDS,
-         note='The game is mirrored to travel the same way, which turns its twist the other way round.' + MIDPASS),
+         note='The game is mirrored to travel the same way, which turns its twist the other way round.' + MIDPASS,
+         fly=('plan', ('Full-full (straight)', 'Full-full'), ['up:0-0.80,shift:0-0.55', 'up:0-0.85,shift:0-0.55', 'up:0-0.90,shift:0-0.55', 'up:0-0.85,shift:0-0.60', 'up:0-0.90,shift:0-0.60'])),
     dict(key='miller', title='Miller', seq='miller', dir='mi', track='big_mi.json', worlds=('mi', 38), takeoff_t=0.158, land_t=1.355, half=90, mirror=True, src=WORLDS, note=MIRROR),
 ]
 UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
@@ -97,7 +98,7 @@ KICK = re.compile(r'^kick-out t=[\d.]+, [\d.]+ s to go: \S+, [-+][\d.]+ s off,.*
 ON = ' After it the game goes on into a whip.'             # --whips under 5
 SOFT_ON = 'Filmed landing: a soft mat he sinks into. In the game the pass goes on: he takes off into a whip.'
 LEAN_ON = 'The filmed one lands nearly upright on a soft mat. In the game the pass goes on: he lands leaning forward and takes off into a whip.'
-KEYS = {'': 'nothing', 'left': 'Left', 'left+down': 'Left+Down', 'up': 'Up', 'shift': 'Shift'}
+KEYS = {'': 'nothing', 'left': 'Left', 'left+down': 'Left+Down', 'up': 'Up', 'shift': 'Shift', 'down': 'Down', 'plan': 'the keys'}
 
 
 def ensure_frames(root, uploads):
@@ -157,22 +158,42 @@ def fly_script(keys, takeoff, hold):
     return ','.join(['%.3f:%s:1' % (takeoff + 0.01, k) for k in ks] + ['%.3f:%s:0' % (takeoff + 0.01 + hold, k) for k in ks]) if hold > 0 else ''
 
 
+def plan_of(text):
+    """'up:0-0.45,shift:0-1.0' -> [(key, down, up)] in seconds after the takeoff (as flycheck.py --plan)."""
+    out = []
+    for part in text.split(','):
+        m = re.fullmatch(r'\s*(\w+)\s*:\s*(-?[\d.]+)-(-?[\d.]+)\s*', part)
+        if not m:
+            sys.exit('cannot read the key plan "%s" (wanted key:down-up, e.g. shift:0-0.9)' % part)
+        out.append((m.group(1), float(m.group(2)), float(m.group(3))))
+    return out
+
+
+def plan_script(plan, takeoff):
+    return ','.join('%.3f:%s:%d' % x for x in sorted([(takeoff + 0.01 + a, k, 1) for k, a, b in plan] + [(takeoff + 0.01 + b, k, 0) for k, a, b in plan]))
+
+
+def plan_words(plan):
+    """'Up held 0.45 s, Shift held 1.00 s'; a key that goes down later: 'Shift from 0.40 to 0.80 s'."""
+    return ', '.join('%s held %.2f s' % (KEYS[k], b) if abs(a) < 1e-9 else '%s from %.2f to %.2f s' % (KEYS[k], a, b) for k, a, b in plan)
+
+
 def find_hold(s, game_root, shots, num, seq, takeoff, at=6):
     """For --fly: the hold time that makes the salto the wanted skill. Returns (hold, script, what the game printed,
     its elements, how he landed it), or a sentence when no hold time does. Takes the middle one of the holds the engine itself calls a clean kick-out
     (it says so with TUMBLE_KIN_DEBUG set); an engine that does not say goes by how the pass ended, which is the
     salto's own landing only when it is the last element."""
-    keys, want, holds = s['fly']; got = []
+    keys, want, holds = s['fly']; got = []; wants = (want,) if isinstance(want, str) else tuple(want)      # 'plan': the hold times are key plans
     for h in holds:
-        script = fly_script(keys, takeoff, h)
+        script = plan_script(plan_of(h), takeoff) if keys == 'plan' else fly_script(keys, takeoff, h)
         text = play(game_root, seq, shots, num, ['--fps', '0'] + (['--script', script] if script else []), env={'TUMBLE_KIN_DEBUG': '1'})
         el = elements(text); out = re.search(r'Free play: (\w+)', text); kick = KICK.findall(text)
         got.append((h, script, text, el, el[at][0] if len(el) > at else '?', out.group(1) if out else '?', kick[-1] if kick else ''))
-    for ok in ([g for g in got if g[4] == want and g[6] == 'clean'], [g for g in got if g[4] == want and g[5] == 'stuck'], [g for g in got if g[4] == want and g[5] in ('stuck', 'landed')]):
+    for ok in ([g for g in got if g[4] in wants and g[6] == 'clean'], [g for g in got if g[4] in wants and g[5] == 'stuck'], [g for g in got if g[4] in wants and g[5] in ('stuck', 'landed')]):
         if ok:
             g = ok[len(ok) // 2]
             return g[:4] + ('kick-out %s' % g[6] if g[6] else g[5],)
-    return 'no hold time of %s made the salto a %s that he lands. Got: %s' % (KEYS[keys], want.lower(), '; '.join('%.2f s: %s, %s %s' % (g[0], g[4], g[5], g[6]) for g in got))
+    return 'no hold time of %s made the salto a %s that he lands. Got: %s' % (KEYS[keys], wants[0].lower(), '; '.join('%s: %s, %s %s' % (g[0] if keys == 'plan' else '%.2f s' % g[0], g[4], g[5], g[6]) for g in got))
 
 
 def find_pass(s, game_root, shots, num, before='whip', fly=False, n=5):
@@ -205,7 +226,7 @@ def capture(job):
             cap = dict(key=s['key'], skipped=found); json.dump(cap, open(os.path.join(work, 'cap_%s.json' % s['key']), 'w'))
             return cap
         hold, script, text, el, how = found; el = [e[:3] for e in el]
-        held = '%s held' % KEYS[s['fly'][0]] + (' %.2f s' % hold if hold > 0 else '')
+        held = plan_words(plan_of(hold)) if s['fly'][0] == 'plan' else '%s held' % KEYS[s['fly'][0]] + (' %.2f s' % hold if hold > 0 else '')
     if s['key'] == 'whip':
         g_td = el[2][1] + el[2][2]; ratio = (el[4][1] - el[3][1]) / s['period']
         gmap = ('whip', g_td, ratio); lo, hi = g_td + real[0][1] * ratio, g_td + real[-1][1] * ratio
