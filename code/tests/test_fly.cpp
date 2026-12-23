@@ -190,6 +190,48 @@ static std::vector<Flown> flyAll(const std::vector<std::vector<El>>& jobs) {
     return out;
 }
 
+// Space at a certain moment, as the game takes it: until then he goes into another
+// whip. How he takes off then, `at` s from the touchdown.
+struct Off {
+    bool taken = false;   // (too far over his feet he can't any more)
+    double floor = 0, com = 0, top = 0, lean = 0, hip = 0;   // time on the floor (s), height at the takeoff and how high he goes (m), how far he leans back then (deg), fastest hip (deg/s)
+};
+static Off space(const std::vector<SkillId>& before, double at) {
+    Off o;
+    for (double touchdown = -1;;) {   // (once to see when he comes down)
+        Body body; Simulator sim(body);
+        PassController pc(sim, {SkillId::RoundOff});
+        pc.reset(6.5);
+        Params good; good["punch"] = 1.0;
+        const int n = (int)before.size() + 1;
+        int planned = 0;
+        bool pressed = false;
+        double hip = 0; Mat3 thigh; double since = -1;
+        while (!pc.finished() && sim.state().t < 25) {
+            const double t = sim.state().t;
+            if (planned < n && planned <= pc.currentSkill()) { ++planned; pc.setElement(planned, planned < n ? before[planned - 1] : SkillId::Whip, good); }
+            if (touchdown > 0 && !pressed && t >= touchdown + at) {
+                pressed = true;
+                Params p = good; p["beat"] = pc.onFeet() ? t - touchdown : -pc.timeToLanding();
+                if (!(o.taken = pc.setElement(n, SkillId::Salto, p))) return o;
+            }
+            pc.step(4e-4);
+            if (touchdown < 0 && pc.currentSkill() == n) { touchdown = sim.state().t; break; }
+            if (pressed && t - since >= 0.005) {
+                const auto k = sim.kinematics();
+                const Mat3 now = k.R[sim.body().segments()[HipL].parent].transpose() * k.R[HipL], d = thigh.transpose() * now;
+                if (since > 0) hip = std::max(hip, std::acos(std::clamp((d.m[0][0] + d.m[1][1] + d.m[2][2] - 1) / 2, -1.0, 1.0)) * 57.2958 / (t - since));
+                thigh = now; since = t;
+            }
+            if (const auto& r = pc.reports(); (int)r.size() > n && r[n].tTakeoff > 0) {
+                o.floor = r[n].tTakeoff - r[n].tStart; o.com = r[n].comTakeoff; o.top = o.com + sim.state().vcom.z * sim.state().vcom.z / (2 * 9.81); o.lean = r[n].leanFeetOff * 57.2958; o.hip = hip;
+                return o;
+            }
+        }
+        if (touchdown < 0) return o;
+    }
+}
+
 // A pass with the keys pressed at random: whips and saltos, shapes and Shift going
 // down and up at any time.
 struct Wild {
@@ -341,6 +383,34 @@ int main() {
         }
         check(way, "too early: high and short; too late: long and low");
         check(f[24].r[6].came < 0 && f[25].r[6].came == 0 && skillSomersaults(f[25].r[6].id) == 2, "... and too early the rotation dies out: a double straight comes up short, tucked in on the way it still comes round");
+    }
+    // ... and it is one and the same takeoff, whether he knows of it a little earlier or
+    // only when his feet are down already
+    {
+        using S = SkillId;
+        const std::vector<std::vector<S>> after = {{S::Whip, S::Whip, S::Whip, S::Whip, S::Whip}, {S::Whip, S::Whip, S::DoubleBackTuck}, {}};
+        const std::vector<double> at = {-0.1, -0.05, -0.044, -0.035, -0.025, -0.02, -0.01, 0.0, 0.001, 0.005, 0.02, 0.04, 0.05, 0.06, 0.075};
+        std::vector<Off> off(after.size() * at.size());
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> pool;
+        for (int i = 0; i < 4; ++i) pool.emplace_back([&] { for (size_t j; (j = next++) < off.size();) off[j] = space(after[j / at.size()], at[j % at.size()]); });
+        for (auto& t : pool) t.join();
+        bool same = true, sound = true;
+        const char* what[] = {"whips", "a double", "the round-off"};
+        for (size_t k = 0; k < after.size(); ++k) {
+            std::printf("     Space %.2f s before to %.3f s after he comes down from %s, how high he goes:", -at.front(), at.back(), what[k]);
+            for (size_t i = 0; i < at.size(); ++i) {
+                const Off &o = off[k * at.size() + i], &was = off[k * at.size() + (i ? i - 1 : 0)];
+                if (o.taken) std::printf(" %.2f", o.top); else std::printf(" -");
+                const bool alike = at[i] > 0.04 || (o.taken && std::fabs(o.floor - 0.1) < 0.01 && std::fabs(o.com - was.com) < 0.11 && o.top - was.top < 0.04 && was.top - o.top < (at[i] > 0.01 ? 0.25 : 0.08));
+                const bool well = o.taken ? o.hip < 1100 && o.com > 0.75 && o.lean < 35 : at[i] > 0.045;
+                if (!alike || !well) std::printf(" (%.3f s: %.3f s on the floor, leans %.0f deg, hip %.0f deg/s)", at[i], o.floor, o.lean, o.hip);
+                same &= alike; sound &= well;
+            }
+            std::printf(" m\n");
+        }
+        check(same, "Space from 0.1 s before to 0.04 s after the touchdown: as long on the floor, and the later the lower, without a jump");
+        check(sound, "... no hip snaps, and too far over his feet he can't take off any more");
     }
     // easier: higher, a mistimed Space costs less, and there is more room to let go
     {
