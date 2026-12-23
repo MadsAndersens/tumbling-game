@@ -1,6 +1,6 @@
 // Saltos that are decided in the air (SkillId::Salto): nothing but the takeoff
-// is picked, the shape held in the air makes him turn faster, and letting go is
-// the kick-out. Checks that how long it is held decides how many somersaults it
+// is picked, the shape held in the air makes him turn faster, letting go is the
+// kick-out, and Shift twists. Checks that how long it is held decides how many somersaults it
 // becomes, that his speed decides how many he has time for, that nothing
 // corrects a kick-out that came too early or too late (a high whip, a forced
 // handspring, a step or a fall), and what that costs him in speed.
@@ -22,10 +22,12 @@ struct El {
     Shape shape = Shape::Open;
     int som = 0;
     double off = 0, press = -1, letGo = -1;
+    double shift = 99, shiftUp = 99;   // Shift goes down (negative: before the takeoff) and is let go
 };
 static const El W{SkillId::Whip}, END{SkillId::Landing};
 static El salto(Shape s, int som, double off = 0, double press = -1) { return {SkillId::Salto, s, som, off, press, -1}; }
 static El held(Shape s, double letGo, double press = -1) { return {SkillId::Salto, s, 0, 0, press, letGo}; }
+static El twist(El e, double from, double to) { e.shift = from; e.shiftUp = to; return e; }
 static std::vector<El> pass(int whips, std::initializer_list<El> rest) {
     std::vector<El> p(whips, W);
     p.insert(p.end(), rest);
@@ -43,15 +45,37 @@ struct Flown {
     double slowest = 0;   // longest time a key took to be worked out (ms)
 };
 
+// How fast the joints move: how far each limb has turned since the last call, seen
+// from the one it hangs on (the shoulder's angles alone run ahead of the arm
+// where it is out to the side).
+struct Joints {
+    Vec3 to[kNumSeg];
+    double t = -1, most = 0;   // since when; the fastest one of the last call (deg/s) ...
+    int which = 0;             // ... and which it was
+    void look(const Simulator& sim) {
+        const auto k = sim.kinematics();
+        const auto& segs = sim.body().segments();
+        const double now = sim.state().t;
+        most = 0;
+        for (int j = 1; j < kNumSeg; ++j) {
+            const Vec3 a = k.R[segs[j].parent].transpose() * (k.R[j] * normalized(segs[j].distal));
+            const double v = std::atan2(norm(cross(a, to[j])), dot(a, to[j])) * 57.2958 / std::max(1e-9, now - t);
+            if (t >= 0 && v > most) { most = v; which = j; }
+            to[j] = a;
+        }
+        t = now;
+    }
+};
+
 static Flown fly(const std::vector<El>& p) {
     Body body; Simulator sim(body);
     PassController pc(sim, {SkillId::RoundOff});
     pc.reset(6.5);
     Params good; good["punch"] = 1.0;
     Flown f;
-    std::vector<char> on(p.size() + 2), off(p.size() + 2);
+    std::vector<char> on(p.size() + 2), off(p.size() + 2), shift(p.size() + 2);
     int planned = 0;
-    Pose last; double lastT = -1; bool lastAir = false;
+    Joints joints; bool lastAir = false;
     Quat lastQ;
     auto hold = [&](Shape s) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -69,6 +93,8 @@ static Flown fly(const std::vector<El>& p) {
         if (cur >= 1 && cur <= (int)p.size() && p[cur - 1].id == SkillId::Salto) {
             const El& e = p[cur - 1];
             const double t = air ? sim.state().t - r[cur].tTakeoff : -1;
+            if (!shift[cur] && e.shift < 99 && (e.shift < 0 || t >= e.shift)) { pc.input(Input::TwistHold); shift[cur] = 1; }
+            if (shift[cur] == 1 && t >= e.shiftUp) { pc.input(Input::TwistRelease); shift[cur] = 2; }
             if (!on[cur] && e.shape != Shape::Open && (e.press < 0 || t >= e.press)) { hold(e.shape); on[cur] = 1; }
             if (on[cur] && !off[cur] && t > 0) {
                 const auto a = pc.air();
@@ -83,16 +109,12 @@ static Flown fly(const std::vector<El>& p) {
             if (step > f.jump) { f.jump = step; f.jumpAt = t - pc.reports()[cur].tTakeoff; }
         }
         lastQ = sim.xstate().q; lastAir = air;
-        if (t - lastT >= 0.005) {
-            Pose q;
-            for (int j = 1; j < kNumSeg; ++j) q[j] = {sim.jointAngle(j, 0), 0, 0};
-            if (air && lastT >= 0) for (int j = 1; j < kNumSeg; ++j) {
-                const double v = std::fabs(q[j].x - last[j].x) / (t - lastT) * 57.2958;
-                if (v > f.joint) { f.joint = v; f.where = std::string(segName(j)) + " " + std::to_string(t - pc.reports()[cur].tTakeoff).substr(0, 5) + " s after the takeoff"; }
-            }
-            last = q; lastT = t;
+        if (t - joints.t >= 0.005) {
+            joints.look(sim);
+            if (air && joints.most > f.joint) { f.joint = joints.most; f.where = std::string(segName(joints.which)) + " " + std::to_string(t - pc.reports()[cur].tTakeoff).substr(0, 5) + " s after the takeoff"; }
         }
-        // (let go again for the next one, once he is down)
+        // (everything let go again for the next one, once he is down)
+        if (cur >= 2 && cur <= (int)p.size() + 1 && shift[cur - 1] == 1) { pc.input(Input::TwistRelease); shift[cur - 1] = 2; }
         if (cur >= 1 && cur <= (int)p.size() && on[cur] && !off[cur] && !air && (int)r.size() > cur + 1) { hold(Shape::Open); off[cur] = 1; }
     }
     f.r = pc.reports();
@@ -107,6 +129,64 @@ static std::vector<Flown> flyAll(const std::vector<std::vector<El>>& jobs) {
     for (int i = 0; i < 4; ++i) pool.emplace_back([&] { for (size_t j; (j = next++) < jobs.size();) out[j] = fly(jobs[j]); });
     for (auto& t : pool) t.join();
     return out;
+}
+
+// A pass with the keys pressed at random: whips and saltos, shapes and Shift going
+// down and up at any time.
+struct Wild {
+    unsigned seed = 0;
+    bool finished = false, crashed = false;
+    std::string why, skills, where;
+    double joint = 0, jump = 0, under = 0;
+    int saltos = 0, whole = 0;   // ... and those that end on a half or whole twist
+};
+static void play(Wild& w) {
+    unsigned x = w.seed * 2654435761u + 12345u;
+    auto rnd = [&] { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return (x >> 8) / double(1u << 24); };
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0;
+    int planned = 0; bool shift = false, lastAir = false;
+    double nextShape = 0.3 * rnd(), nextShift = 0.8 * rnd();
+    Joints joints; Quat lastQ;
+    while (!pc.finished() && sim.state().t < 25) {
+        const int cur = pc.currentSkill();
+        const double t = sim.state().t;
+        if (planned <= cur && planned < 11) {
+            ++planned;
+            const double r = rnd();
+            Params p = good;
+            if (rnd() < 0.2) { p["punch"] = 0.2 + 0.6 * rnd(); p["punchDir"] = rnd() < 0.5 ? -1 : 1; }
+            pc.setElement(planned, planned == 11 ? SkillId::Landing : r < 0.45 ? SkillId::Salto : r < 0.52 ? SkillId::BackHandspring : SkillId::Whip, p);
+        }
+        if (t >= nextShape) {
+            const double r = rnd();
+            pc.hold(r < 0.35 ? Shape::Open : r < 0.6 ? Shape::Tuck : r < 0.85 ? Shape::Tight : Shape::Pike);
+            nextShape = t + 0.03 + 0.9 * rnd() * rnd();
+        }
+        if (t >= nextShift) { shift = !shift; pc.input(shift ? Input::TwistHold : Input::TwistRelease); nextShift = t + 0.03 + (shift ? 0.6 : 1.5) * rnd(); }
+        pc.step(4e-4);
+        const auto& r = pc.reports();
+        const bool air = r.back().id != SkillId::Landing && r.back().free && r.back().tTakeoff > 0;
+        const Quat a = sim.xstate().q;
+        if (air && lastAir) w.jump = std::max(w.jump, 2 * std::acos(std::min(1.0, std::fabs(a.w * lastQ.w + a.x * lastQ.x + a.y * lastQ.y + a.z * lastQ.z))) * 57.2958);
+        lastQ = a; lastAir = air;
+        if (sim.state().t - joints.t >= 0.005) {
+            const auto k = sim.kinematics();
+            joints.look(sim);
+            if (air && joints.most > w.joint) { w.joint = joints.most; w.where = std::string(segName(joints.which)) + " in " + skillName(r.back().id) + ", " + std::to_string(sim.state().t - r.back().tTakeoff).substr(0, 5) + " s after the takeoff"; }
+            if (!pc.crashed()) for (int s : {(int)Head, (int)HandL, (int)HandR, (int)KneeL, (int)KneeR, (int)HipL}) w.under = std::max(w.under, -k.origin[s].z);
+        }
+    }
+    w.finished = pc.finished(); w.crashed = pc.crashed(); w.why = pc.crashReason();
+    for (const auto& r : pc.reports()) {
+        w.skills += std::string(skillName(r.id)) + " ";
+        if (!r.free || r.flightTime <= 0) continue;
+        ++w.saltos;
+        const double tw = std::fabs(r.twist) * 2;
+        w.whole += std::fabs(tw - std::round(tw)) < 0.12;
+    }
 }
 
 static constexpr double kJoint = 2700, kJump = 0.7;   // (deg/s, deg)
@@ -191,11 +271,11 @@ int main() {
     }
     // nothing corrects a kick-out that comes too early or too late
     {
-        const double off[] = {0, 0.05, -0.12, 0.14, -0.2, 0.25};   // clean, clean, short, over, and two falls
+        const double off[] = {0, 0.05, -0.12, 0.14, 0, 0.25};   // clean, clean, short, over, and two falls
         std::vector<std::vector<El>> jobs;
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), W, W, W, W, W}));
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), END}));
-        jobs[4][3] = held(Shape::Tuck, 0.435); jobs[10][3] = held(Shape::Tuck, 0.415);   // (nearer to the double than to the single, but hardly)
+        jobs[4] = pass(5, {held(Shape::Tuck, 0.75), W}); jobs[10] = pass(5, {held(Shape::Tuck, 0.75), END});   // (half-way from the double to the triple)
         const auto f = flyAll(jobs);
         note(f);
         for (int i = 0; i < 12; ++i) tell(i < 6 ? "into a whip" : "on the mat", f[i], 4);
@@ -212,6 +292,15 @@ int main() {
         check(gain, "... and every whip gives him some back");
         check(f[6].r.back().stuck && !f[8].crashed && !f[8].r.back().stuck && !f[9].crashed && !f[9].r.back().stuck, "on the mat: stuck, or a step when it was too early or too late");
         check(f[10].crashed && f[10].why == "came down short" && f[11].crashed && f[11].why == "over-rotated", "... or a fall");
+        // (in between two of them he is short of the one or over the other, a fall only right in the middle)
+        std::vector<std::vector<El>> any;
+        for (Shape sh : {Shape::Tuck, Shape::Tight}) for (int i = 1; i <= 24; ++i) any.push_back(pass(3, {held(sh, 0.04 * i), W, W}));
+        const auto g = flyAll(any);
+        note(g);
+        int falls = 0;
+        for (const auto& x : g) falls += x.crashed;
+        std::printf("     let go every 0.04 s up to 0.96 s: %d falls of %zu\n", falls, g.size());
+        check(falls <= 8, "let go at any moment: mostly he lands");
     }
     // never let go: never clean
     {
@@ -232,6 +321,61 @@ int main() {
         check(round(f[1], 5, SkillId::TripleBackTuck, 3) && f[1].r.back().stuck, "... or onto the mat");
         check(round(f[2], 5, SkillId::BackLayout, 1) && !f[2].crashed, "a double back into a layout");
         check(round(f[3], 1, SkillId::DoubleBackTuck, 2) && round(f[4], 4, SkillId::DoubleBackTuck, 2), "a double back out of the round-off, and out of a handspring");
+    }
+    // Shift in a tuck or a tight shape: he twists along, whole turns, and how
+    // long and when it is held makes it a full-in, a full-out, a full-full or a Miller
+    {
+        struct Want { El e; SkillId id; int twists; const char* what; };
+        const El tight = salto(Shape::Tight, 2), tuck = salto(Shape::Tuck, 2);
+        const std::vector<Want> want = {
+            {twist(tight, -1, 99), SkillId::Miller, 3, "double straight, Shift held all the way: a Miller"},
+            {twist(tight, 0, 0.45), SkillId::FullFullLayout, 2, "... held for 0.45 s: a full-full"},
+            {twist(tight, 0, 0.1), SkillId::FullInLayout, 1, "... tapped at the takeoff: a full-in"},
+            {twist(tight, 0.45, 0.55), SkillId::FullOutLayout, 1, "... tapped half-way: a full-out"},
+            {twist(tuck, -1, 99), SkillId::FullFullTuck, 2, "double back, Shift held all the way: a full-full"},
+            {twist(tuck, 0, 0.1), SkillId::FullInTuck, 1, "... tapped at the takeoff: a full-in"},
+            {twist(tuck, 0.45, 99), SkillId::FullOutTuck, 1, "... pressed half-way: a full-out"},
+            {twist(salto(Shape::Tuck, 1), 0, 0.1), SkillId::FullTwist, 1, "a single with a tap of Shift: a full twist"},
+            {twist(tuck, 1.0, 99), SkillId::DoubleBackTuck, 0, "Shift pressed much too late: he doesn't begin"},
+        };
+        std::vector<std::vector<El>> jobs;
+        for (const auto& w : want) { jobs.push_back(pass(5, {w.e, W, W})); jobs.push_back(pass(5, {w.e, END})); }
+        const auto f = flyAll(jobs);
+        note(f);
+        for (size_t i = 0; i < want.size(); ++i) {
+            const auto &a = f[2 * i], &b = f[2 * i + 1];
+            const auto &ra = a.r[6], &rb = b.r[6];
+            const bool ok = ra.id == want[i].id && rb.id == want[i].id && std::fabs(ra.twist - want[i].twists) < 0.03 && std::fabs(rb.twist - want[i].twists) < 0.03 && !a.crashed && ra.came == 0 && b.r.back().stuck;
+            if (!ok) std::printf("     %s %.2f twists %+.2f (%+d), on the mat %s %.2f twists %+.2f (%+d) %s\n", skillName(ra.id), ra.twist, ra.kickOut, ra.came, skillName(rb.id), rb.twist, rb.kickOut, rb.came, b.why.c_str());
+            check(ok, want[i].what);
+        }
+        const auto g = flyAll({pass(5, {twist(salto(Shape::Tight, 2, 0, 0.1), -1, 0.4), W}), pass(3, {twist(tight, -1, 99), W}), pass(3, {twist(held(Shape::Tuck, 0.15), 0.25, 99), W})});
+        note(g);
+        std::printf("     Shift first, the shape 0.1 s later: %s, %.2f twists; held all the way out of three whips: %s; pressed after a single is opened: %s, %.2f twists\n", skillName(g[0].r[6].id), g[0].r[6].twist, skillName(g[1].r[4].id), skillName(g[2].r[4].id), g[2].r[4].twist);
+        check(std::fabs(g[0].r[6].twist - std::round(g[0].r[6].twist)) < 0.03 && g[0].r[6].twist > 0.9 && g[0].r[6].came == 0, "Shift first and then the shape: the twist goes on into the double");
+        check(g[1].r[4].id == SkillId::FullFullLayout && g[1].r[4].came == 0, "as many twists as his height gives him time for: a full-full out of three whips");
+        check(std::fabs(g[2].r[4].twist - std::round(g[2].r[4].twist)) < 0.03 && !g[2].crashed, "Shift after the kick-out twists too");
+    }
+    // whatever is pressed, and whenever: he comes down on his feet, or falls as he should
+    {
+        std::vector<Wild> wild(240);
+        for (size_t i = 0; i < wild.size(); ++i) wild[i].seed = 1000 + (unsigned)i;
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> pool;
+        for (int i = 0; i < 4; ++i) pool.emplace_back([&] { for (size_t j; (j = next++) < wild.size();) play(wild[j]); });
+        for (auto& t : pool) t.join();
+        int ended = 0, falls = 0, odd = 0, saltos = 0, whole = 0;
+        double fast = 0, step = 0;
+        for (const auto& w : wild) {
+            ended += w.finished; falls += w.crashed; saltos += w.saltos; whole += w.whole;
+            const bool strange = !w.finished || (w.crashed && w.why != "came down short" && w.why != "over-rotated") || w.joint > 3000 || w.jump > kJump || w.under > 0.05;
+            odd += strange;
+            if (strange) std::printf("     seed %u: finished %d, %s, joint %.0f deg/s (%s), step %.2f deg, %.3f m under the floor: %s\n", w.seed, w.finished, w.why.c_str(), w.joint, w.where.c_str(), w.jump, w.under, w.skills.c_str());
+            fast = std::max(fast, w.joint); step = std::max(step, w.jump);
+        }
+        std::printf("     %zu passes with keys at random, %d saltos, %d falls; fastest joint %.0f deg/s, largest step %.2f deg\n", wild.size(), saltos, falls, fast, step);
+        check(ended == (int)wild.size() && odd == 0, "keys pressed at random: every pass ends on the feet or in a fall that belongs to it");
+        check(whole == saltos, "... and every twist ends on a half or a whole turn");
     }
     std::printf("     fastest joint in the air %.0f deg/s, largest step of the body %.2f deg in 0.4 ms, slowest key %.1f ms\n", joint, jump, slowest);
     check(joint < kJoint && jump < kJump, "no joint jerks and the body never jumps");
