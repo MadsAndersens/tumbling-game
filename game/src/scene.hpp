@@ -12,6 +12,8 @@
 #include "post.hpp"
 #include "venue.hpp"
 #include "tumble_figure/bone_pose.hpp"
+#include "tumbler.hpp"
+#include "wardrobe.hpp"
 
 struct Camera {
     gfx::V3 eye{0, 8, 1.6}, at{0, 0, 1.1};
@@ -34,6 +36,11 @@ class Renderer {
 public:
     bool init(std::string* err);
     void resize(int w, int h);
+    // Changes his body, hair and clothes. The other body is read from disk (about
+    // half a second), all else takes some milliseconds.
+    bool setLook(const Look& look, std::string* err);
+    const Look& look() const { return look_; }
+    Style tumblerStyle;           // put on every sample that is drawn (style.cpp)
     // Draw a frame for sample s seen from camera c into the default framebuffer.
     void draw(const Sample& s, const Camera& c);
     // Set by the game each frame: seconds that run on while the game is open
@@ -56,6 +63,7 @@ public:
     std::vector<unsigned char> readPixels() const;
 
 private:
+    bool loadFigure(int body, std::string* err);
     void buildEnvironment();
     void setFrameUniforms(GLuint prog, const Sample& s, const Camera& c, const gfx::M4& vp);
     void resizeScene();
@@ -70,6 +78,11 @@ private:
     tumble_figure::BindFrames bind_;
     FigureMesh figure_;
     ShoulderFix shoulderFix_;
+    Wardrobe wardrobe_;
+    Look look_;
+    int loadedBody_ = 0;
+    bool dressed_ = false;               // something else than the glb's own kit was put on
+    GLuint skinProgs_[2] = {0, 0};       // without and with cut-outs
     struct Room {                 // a venue: built once, with the picture of itself for its own light
         std::vector<EnvPiece> pieces;
         GLuint envTex = 0;

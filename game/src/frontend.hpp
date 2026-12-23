@@ -13,6 +13,7 @@
 #include "replay.hpp"
 #include "save.hpp"
 #include "score.hpp"
+#include "tumbler.hpp"
 
 class Frontend {
 public:
@@ -27,21 +28,22 @@ public:
         std::function<void(int, double)> camera;         // the camera and zoom used last
         std::function<void()> nextCamera;
         std::function<std::string()> cameraName;
+        std::function<void(const Tumbler&)> tumbler;     // his looks and style (creator.cpp)
         std::function<bool()> running;                   // a pass is going on
     };
     void init(Host h);
 
     // Each frame, in this order.
     void update(double dt, const LiveRun* live);
-    bool showing() const { return show_.running(); }     // the picture is a replay: use step() and camera()
-    Sample step(double dt) { return show_.step(dt); }
-    Camera camera(const Sample& s, double dt) { return show_.camera(s, dt); }
+    bool showing() const { return show_.running() || previewing(); }     // the picture is a replay: use step() and camera()
+    Sample step(double dt) { return previewing() ? stepTumbler(dt) : show_.step(dt); }
+    Camera camera(const Sample& s, double dt) { return previewing() ? cameraTumbler(s) : show_.camera(s, dt); }
     int venue() const;                                   // where he is now (venue.hpp)
     bool frozen() const { return screen_ == Screen::Pause; }
     bool gameHud() const { return screen_ == Screen::None && host_.running(); }   // the screen of the pass is wanted
     double pace(const LiveRun* live) const;              // lessons run slowly from the round-off on
     bool quiet() const { return screen_ != Screen::None && screen_ != Screen::Replay && screen_ != Screen::Result; }
-    Camera framed(Camera c) const;                       // moves the picture so that he stands clear of the text
+    Camera framed(Camera c, const Sample& shown) const;                       // moves the picture so that he stands clear of the text
     void draw(Hud& h, const LiveRun* live, const Sample& shown);
 
     // GLFW key; true if it was for a menu and must not reach the pass.
@@ -64,7 +66,7 @@ public:
     const save::Data& data() const { return data_; }
 
 private:
-    enum class Screen { None, Title, Lessons, Events, Best, Settings, Pause, Result, Table, Replay };
+    enum class Screen { None, Title, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler };
     enum class Mode { Training, Lesson, Contest };
     struct Item { std::string label, note; std::function<void()> go; bool done = false; };
     struct Rect { float x, y, w, h; };
@@ -93,6 +95,23 @@ private:
     void drawCue(Hud& h, const LiveRun& live, const Sample& shown);
     void drawFlight(Hud& h, float x, float y, float w, float ht, double grown);
 
+    // "Your tumbler" (creator.cpp)
+    struct Choice;
+    std::vector<Choice> choices();
+    bool previewing() const { return screen_ == Screen::Tumbler && styleTab_ && !stylePass_.tl.s.empty(); }
+    bool inside(const Rect& r) const { return mx_ >= r.x && mx_ < r.x + r.w && my_ >= r.y && my_ < r.y + r.h; }
+    void openTumbler();
+    void showChoice();
+    void flyStyle();
+    void changeTumbler(int by);
+    void updateTumbler(double dt);
+    Sample stepTumbler(double dt);
+    Camera cameraTumbler(const Sample& s) const;
+    bool keyTumbler(int key);
+    void hoverTumbler();
+    void clickTumbler();
+    void drawTumbler(Hud& h);
+
     Host host_;
     save::Data data_;
     Screen screen_ = Screen::Title, replayFrom_ = Screen::Title;
@@ -120,4 +139,13 @@ private:
     Recording title_;                                    // plays behind the title
     std::future<Recording> titleSoon_;
     uint32_t seed_ = 1;
+
+    ::Tumbler mine_;
+    Look otherLook_;                                     // of the other body, while the screen is open
+    bool styleTab_ = false;
+    int turned_ = 0;                                     // quarter turns of the camera round him
+    double near_ = 0, around_ = 0, styleT_ = 0;
+    float styleFlown_ = 0;                               // whip height stylePass_ was flown with
+    Recording stylePass_;
+    std::future<Recording> styleSoon_;
 };

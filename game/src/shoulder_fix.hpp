@@ -17,6 +17,9 @@ public:
     // Reads the file and keeps the bind-pose data of the parts it changes.
     // False (and no correction) if it is missing or made for another glb.
     bool load(const std::string& path, FigureMesh& mesh, std::string* err);
+    // Another part follows the skin of `leader`: its vertex to[v] moves as vertex v
+    // of the leader does (~0u: v is not in it). pos, nrm: its bind pose.
+    void follow(const std::string& leader, const FigurePart& part, const std::vector<unsigned>& to, std::vector<float> pos, std::vector<float> nrm);
     // Updates the vertex buffers for the current pose.
     void apply(const tumble::Mat3& Rthorax, const tumble::Mat3& RarmL, const tumble::Mat3& RarmR);
 
@@ -32,6 +35,7 @@ private:
         Basis pos, nrm;
     };
     struct Part {
+        std::string name;
         GLuint vboPos = 0, vboNrm = 0;
         std::vector<float> pos, nrm;    // bind pose
         std::vector<float> outPos, outNrm;

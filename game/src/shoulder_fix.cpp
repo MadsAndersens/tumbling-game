@@ -63,6 +63,7 @@ bool ShoulderFix::load(const std::string& path, FigureMesh& mesh, std::string* e
         if (!fp) return fail("made for a figure with other parts");
         GLint bytes = 0;
         Part part;
+        part.name = fp->name;
         part.vboPos = fp->vbo[0];
         part.vboNrm = fp->vbo[1];
         glBindBuffer(GL_ARRAY_BUFFER, part.vboPos);
@@ -100,6 +101,36 @@ bool ShoulderFix::load(const std::string& path, FigureMesh& mesh, std::string* e
         parts_.push_back(std::move(part));
     }
     return true;
+}
+
+void ShoulderFix::follow(const std::string& leader, const FigurePart& fp, const std::vector<unsigned>& to, std::vector<float> pos, std::vector<float> nrm) {
+    for (size_t i = 0; i < parts_.size(); ++i)
+        if (parts_[i].name == fp.name) { parts_.erase(parts_.begin() + long(i)); break; }
+    const Part* from = nullptr;
+    for (const auto& p : parts_) if (p.name == leader) from = &p;
+    if (!from || pos.empty()) return;
+    Part part;
+    part.name = fp.name;
+    part.vboPos = fp.vbo[0];
+    part.vboNrm = fp.vbo[1];
+    for (int arm = 0; arm < 2; ++arm) {
+        const Patch& a = from->arm[arm];
+        Patch& b = part.arm[arm];
+        std::vector<size_t> kept;
+        for (size_t i = 0; i < a.vertex.size(); ++i)
+            if (a.vertex[i] < to.size() && to[a.vertex[i]] != ~0u) { kept.push_back(i); b.vertex.push_back(to[a.vertex[i]]); }
+        for (auto [src, dst] : {std::pair<const Basis*, Basis*>{&a.pos, &b.pos}, {&a.nrm, &b.nrm}}) {
+            dst->K = src->K;
+            dst->coef = src->coef;
+            dst->shape.reserve(size_t(src->K) * kept.size() * 3);
+            for (int k = 0; k < src->K; ++k)
+                for (size_t i : kept)
+                    for (int c = 0; c < 3; ++c) dst->shape.push_back(src->shape[(size_t(k) * a.vertex.size() + i) * 3 + c]);
+        }
+    }
+    part.outPos = part.pos = std::move(pos);
+    part.outNrm = part.nrm = std::move(nrm);
+    parts_.push_back(std::move(part));
 }
 
 void ShoulderFix::apply(const tumble::Mat3& Rthorax, const tumble::Mat3& RarmL, const tumble::Mat3& RarmR) {

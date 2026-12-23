@@ -25,6 +25,7 @@ The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goe
 - **Free training**: tumble as you like in your local gym, every pass gets a score.
 - **Competition**: Club cup, National championship or World final. Each has its own hall: the town sports hall, the national arena and the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
+- **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly).
 
 After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
