@@ -55,9 +55,8 @@ a half twist (he lands facing forward) or a fall also ends it.
   from the coming landing (press as the feet come down).
 - Any skill after any skill: all 156 combinations of the 12 elements (each
   into each, then a whip and a layout) land in a scripted Perfect run, except a
-  triple straight out of the round-off, which comes up short (too little
-  height, as in real life); some
-  single twists mid-pass end on a different amount (see below).
+  triple out of the round-off, which comes up short (too little
+  height, as in real life).
 - Big skills mid-pass and at the end: double layout, triple back, full-full
   (straight and tuck), Miller, double back, also straight out of the round-off.
 - Speed builds with good whips and drops after big skills; an early miss in a
@@ -69,10 +68,11 @@ a half twist (he lands facing forward) or a fall also ends it.
 
 ## Known not working yet
 
-- Without holding Shift, a double full or full twist mid-pass often ends on
-  1 1/2 or 1/2 (named so); half twists land facing forward and the pass ends.
+- One combination (back tuck into back tuck) is named "Half twist": a stray
+  half turn in the second tuck.
+- A final salto after 5 whips lands on the track about 3 m before the mat
+  (the pass ends there, stuck); 6 whips reach the mat.
 - A badly timed last takeoff at high speed can bounce on the mat.
-- After 5 whips the last skill lands just short of the mat (on the track).
 - Not tested on a real graphics card or with live keyboard play by a person
   yet (all checks are scripted and rendered headless); the new figure, the
   lighting change and the sound have only run on the build machine.
