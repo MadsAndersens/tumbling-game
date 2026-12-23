@@ -29,7 +29,8 @@ find_package(Threads REQUIRED)
 
 add_executable(tumbling_game
   src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/scene.cpp src/game.cpp src/hud.cpp src/runup.cpp
-  third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp)
+  third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp
+  src/score.cpp)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
 # Free play (runtime choice of the next element) switches on by itself once the
@@ -73,3 +74,12 @@ endif()
 target_compile_definitions(tumbling_game PRIVATE
   GAME_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
   FIGURE_GLB="${TUMBLE_FIGURE_DIR}/out/gymnast.glb")
+
+# Judging, saving and lessons without a window: ctest, or run build/score_test
+enable_testing()
+add_executable(score_test EXCLUDE_FROM_ALL tests/score_test.cpp src/score.cpp src/game.cpp src/runup.cpp)
+target_include_directories(score_test PRIVATE src ${TUMBLE_FIGURE_DIR}/include)
+target_link_libraries(score_test PRIVATE tumble_engine Threads::Threads)
+get_target_property(TUMBLE_GAME_DEFS tumbling_game COMPILE_DEFINITIONS)
+target_compile_definitions(score_test PRIVATE ${TUMBLE_GAME_DEFS})
+add_test(NAME score COMMAND score_test)

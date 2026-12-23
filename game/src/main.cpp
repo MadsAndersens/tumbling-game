@@ -25,6 +25,7 @@
 #include "audio.hpp"
 #include "impacts.hpp"
 #include "scene.hpp"
+#include "score.hpp"
 
 using namespace tumble;
 
@@ -777,6 +778,15 @@ int capture(App& app) {
     std::printf("%s: %s\n", label.c_str(), out.crashed ? ("FALL: " + out.reason).c_str() : (out.stuck ? "stuck" : "landed"));
     if (!tl.s.empty()) std::printf("  final COM x %.2f, mat starts %.2f\n", tl.s.back().com.x, fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl));
     for (auto& e : out.elements) std::printf("  %-24s som %.2f tw %.2f peakCOM %.2f takeoff %.3f flight %.2f vz %.2f vx %.2f %s\n", e.name.c_str(), e.somersault, e.twist, e.peakCom, e.tTakeoff, e.flight, e.vz, e.vx, e.timing.c_str());
+    if (app.opt.free) {   // the judges' card
+        const score::Card k = score::judge(out, tl, fixedTrackEnd);
+        for (auto& e : k.elements) {
+            std::printf("  judged %-24s D %.1f%s  E -%.1f ", e.name.c_str(), e.difficulty, e.bonus > 0 ? " +1" : "", e.deduction);
+            for (auto& f : e.faults) std::printf(" | %.2f %s", f.value, f.text.c_str());
+            std::printf(" %s\n", e.notCounted.c_str());
+        }
+        std::printf("  score D %.1f  E %.1f of %.0f  landing -%.1f %s  penalty %.1f  TOTAL %.1f  %s\n", k.D, k.E, k.maxE, k.landingDeduction, k.landing.text.c_str(), k.P, k.total, k.advice.c_str());
+    }
     if (const char* pd = std::getenv("TUMBLE_POSE_DUMP")) {   // debug: all segment origins at 120 Hz
         std::ofstream f(pd);
         for (double t = tl.t0(); t <= tl.t1(); t += 1.0 / 120) {
