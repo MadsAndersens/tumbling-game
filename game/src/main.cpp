@@ -615,7 +615,7 @@ struct App {
                 for (int i = first; i < last; ++i) {
                     const bool done = i < cur, now = i == cur;
                     std::string nm = std::to_string(i + 1) + " " + (i <= cur ? el[i].name : std::string("-"));
-                    if (i <= cur && !el[i].timing.empty()) nm += "  " + el[i].timing;
+                    if (i <= cur && !el[i].timing.empty() && el[i].timing != "Auto") nm += "  " + el[i].timing;
                     hud.text(x, y, nm, s * 0.9f, done ? 0.95f : now ? 1.0f : 0.5f, done ? 0.95f : now ? 0.85f : 0.5f, done ? 0.95f : now ? 0.3f : 0.55f);
                     y += 10 * s;
                 }
@@ -635,13 +635,15 @@ struct App {
         if ((state == State::Result || state == State::DemoPlay || state == State::Replay) && !lastOutcome.elements.empty() &&
             (state == State::Result || t > lastTimeline.t1() - 0.6)) {
             std::vector<std::string> lines;
+            // "Auto" = the whip took off by itself: no press, so nothing to grade
+            const auto grade = [](const ElementResult& e) { return e.timing == "Auto" ? std::string() : e.timing; };
             for (const auto& e : lastOutcome.elements) {
                 char b[200];
                 // compact: name, rotation (and twist), height, grade - the panel must stay clear of the gymnast
                 if (std::fabs(e.twist) >= 0.25)
-                    std::snprintf(b, sizeof b, "%-20s %.1f/%.1f  %.2f m  %s", e.name.c_str(), e.somersault, std::fabs(e.twist), e.peakCom, e.timing.c_str());
+                    std::snprintf(b, sizeof b, "%-20s %.1f/%.1f  %.2f m  %s", e.name.c_str(), e.somersault, std::fabs(e.twist), e.peakCom, grade(e).c_str());
                 else
-                    std::snprintf(b, sizeof b, "%-20s %.1f      %.2f m  %s", e.name.c_str(), e.somersault, e.peakCom, e.timing.c_str());
+                    std::snprintf(b, sizeof b, "%-20s %.1f      %.2f m  %s", e.name.c_str(), e.somersault, e.peakCom, grade(e).c_str());
                 lines.push_back(b);
             }
             std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : "Landed (step)");
@@ -654,7 +656,7 @@ struct App {
                 char b[200];
                 // what happened, in the player's terms (thresholds: double back reference ~1.9 m high)
                 std::string why;
-                if (!e.timing.empty()) why = (e.timing == "Perfect" ? "on-beat snap" : e.timing == "Good" ? "slightly early snap" : e.timing == "Late" ? "late snap" : "early snap");
+                if (!grade(e).empty()) why = (e.timing == "Perfect" ? "on-beat snap" : e.timing == "Good" ? "slightly early snap" : e.timing == "Late" ? "late snap" : "early snap");
                 // speed in = what the element before carried into the last contact
                 const double vin = i > 0 ? lastOutcome.elements[i - 1].vx : e.vx;
                 why += std::string(why.empty() ? "" : ", ") + (vin >= 4.4 ? "fast in" : "slow in");
@@ -667,7 +669,7 @@ struct App {
             }
             {
                 int graded = 0;
-                for (const auto& e : lastOutcome.elements) graded += !e.timing.empty();
+                for (const auto& e : lastOutcome.elements) graded += !grade(e).empty();
                 if (graded) lines.push_back("Timing " + std::to_string(lastOutcome.timingScore) + " / " + std::to_string(2 * graded));
             }
             float wmax = 0;
