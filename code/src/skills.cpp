@@ -2610,6 +2610,7 @@ void PassController::flyPoses(MotorProgram& m, double t, double T, int n, const 
 // get to the one he aims at any more.
 void PassController::planFlight(bool takeoff, double lack, int pass, const Reached* last) {
     if (takeoff) downLate_ = false;
+    if (pass == 0) flySlow_ = 1;
     if (!takeoff && fly_.on && (!fly_.out || fly_.shape == Shape::Open || (twist_.on && sim_->state().t < twist_.end()))) {   // (he still holds a shape, or twists)
         // (another landing than he left the floor for: he has only just begun to turn for it)
         if (!fly_.out && fly_.shape == Shape::Tight && sim_->state().t - fly_.t0 < 0.15) fly_.L1 = momentumIn(Shape::Tight);
@@ -2620,7 +2621,8 @@ void PassController::planFlight(bool takeoff, double lack, int pass, const Reach
     const ClipPhase* air = c && clipPhase_ >= 0 && clipPhase_ < (int)c->phases.size() && c->phases[clipPhase_].kind == "air" ? &c->phases[clipPhase_] : nullptr;
     if (!air) { flyToClip_ = false; return; }
     const double t = sim_->state().t, g = 9.81;
-    const Vec3 com = sim_->state().com, vcom = sim_->state().vcom;
+    const Vec3 com = sim_->state().com;
+    Vec3 vcom = sim_->state().vcom;
     const Quat qr = sim_->xstate().q;
     const Vec3 w = sim_->xstate().w0;
     // the first flight of a handspring ends on the hands, in the clip's own pose
@@ -2663,7 +2665,10 @@ void PassController::planFlight(bool takeoff, double lack, int pass, const Reach
     double zEnd = toFeet ? goal.comZ : toHands ? sampleCom(sim_->body(), *air, air->samples.size() - 1).z : com.z - pd("clipLandDz", 0.05);
     if (toFeet && std::fabs(flyShort_) > 1e-3)
         zEnd += comAbove(sim_->body(), goal.pose, Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * goal.q) - comAbove(sim_->body(), goal.pose, goal.q);
-    double T = ownTime ? air->duration : (vcom.z + std::sqrt(std::max(0.0, vcom.z * vcom.z + 2 * g * (com.z - zEnd)))) / g;
+    // (a handspring's flights have the clip's time; or as much more as he needs
+    // to turn that far, and so much higher, down at the same height)
+    if (ownTime && flySlow_ > 1) vcom.z = (vcom.z - 0.5 * g * air->duration) / flySlow_ + 0.5 * g * air->duration * flySlow_;
+    double T = ownTime ? air->duration * flySlow_ : (vcom.z + std::sqrt(std::max(0.0, vcom.z * vcom.z + 2 * g * (com.z - zEnd)))) / g;
     // (off his hands he can be down again while he still rises: with another
     // element picked there, the flight keeps its time)
     const bool rising = !takeoff && id() == SkillId::BackHandspring && vcom.z > g * (kinAirEnd_ - t);
@@ -2792,6 +2797,7 @@ void PassController::planFlight(bool takeoff, double lack, int pass, const Reach
             const double more = std::min(to.som - got, pd("shortMost", basic ? 0.3 : 0.68) - flyShort_);
             if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
                 std::fprintf(stderr, "   needs L.y %.0f, has %.0f: %.3f rev short\n", need, most, more / (2 * kPi));
+            if (ownTime && pass < 2) { flySlow_ *= std::min(1.2, need / most); planFlight(true, lack, pass + 1); return; }
             if (more > 0.02 && pass < 2) { planFlight(true, lack + more, pass + 1); return; }
         }
     }
