@@ -978,9 +978,14 @@ PassOutcome LiveRun::outcome() const {
         }
         o.elements.push_back(e);
     }
+    // a salto that fell: say which way it missed
+    if (o.crashed && !o.elements.empty()) {
+        auto& e = o.elements.back();
+        const bool salto = e.name != "Whip" && e.name != "Back handspring" && e.name != "Round-off";
+        if (salto && o.reason == "over-rotated" && e.name.find("over-rotated") == std::string::npos) e.name += " - over-rotated";
+        else if (salto && o.reason == "came down short" && e.name.find("short") == std::string::npos) e.name += " - short";
+    }
     if (free_ && o.finished) {
-        const int n = int(o.elements.size());
-        (void)n;
         if (!tl_.s.empty() && tl_.s.back().com.x < trackEnd()) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
     }
     return o;
