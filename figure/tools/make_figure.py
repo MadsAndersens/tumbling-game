@@ -316,7 +316,33 @@ def settle_shoulders(V, W, segs):
         settled[:, "lr".index(sd)] = mv
     return W, settled
 
-def rocketbox_maps(bk, ao, thick, size):
+# Body look (2026-12-22, Mads: "improve how good he looks", skin and muscle definition). Picked on
+# in-game close-ups: grooves between muscles darkened from the mesh's own curvature, wide unsharp mask on
+# the skin photo, full-strength body normal map, a slightly sheenier and more tanned skin.
+LOOK = {"cavity": float(os.environ.get("FIG_CAVITY", 0.5)), "bulge": float(os.environ.get("FIG_BULGE", 0.0)),
+        "detail": float(os.environ.get("FIG_DETAIL", 0.5)), "nrm": float(os.environ.get("FIG_BODY_NRM", 1.0)),
+        "rough": float(os.environ.get("FIG_ROUGH", 0.8)), "tan": float(os.environ.get("FIG_TAN", 0.7)),
+        "head_ao": float(os.environ.get("FIG_HEAD_AO", 0.3))}
+
+CURV_REF = float(os.environ.get("FIG_CURV_REF", 40.0))   # 1/m: curvature counted as a full groove/belly
+
+def mean_curvature(V, F, smooth=3):
+    """Signed mean curvature per vertex (1/m, + convex), from the uniform Laplacian along the normal,
+    lightly smoothed: muscle bellies come out positive, the grooves between them negative."""
+    from scipy import sparse
+    E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); E = np.vstack([E, E[:, ::-1]])
+    A = sparse.coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(V), len(V))).tocsr(); A.data[:] = 1
+    deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)
+    import uvmesh
+    N = uvmesh.vertex_normals(V, F)
+    L = (A @ V) / deg[:, None] - V
+    h2 = np.bincount(E[:, 0], np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) ** 2, len(V)) / deg
+    k = -(L * N).sum(1) * 4 / np.maximum(h2, 1e-10)
+    for _ in range(smooth):
+        k = 0.5 * k + 0.5 * (A @ k) / deg
+    return k
+
+def rocketbox_maps(bk, ao, thick, size, curv=None):
     """Body+head atlas (4096 x 2048, body left, head right) from the avatar's own photo
     textures; AO and the subsurface/thinness mask are baked here (square bake, resized)."""
     from PIL import Image
@@ -334,6 +360,10 @@ def rocketbox_maps(bk, ao, thick, size):
     sss = smoothstep(0.07, 0.012, bk.interp(thick)[:, 0])
     a_img = np.asarray(Image.fromarray((bk.image(sss)[..., 0] * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
     ao_img = np.asarray(Image.fromarray((np.clip(bk.image(bk.interp(ao)[:, 0])[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
+    # the face photo already has its shading, and the coarse SDF bake put near-black AO in the eye
+    # sockets (black slabs over the eyes, dull eyeballs in close-ups): keep only part of it on the head
+    ao_img = ao_img.copy()
+    ao_img[:, 2048:] = (255 - (255 - ao_img[:, 2048:].astype(float)) * LOOK["head_ao"]).astype(np.uint8)
     sl = spec.astype(float).mean(2) / 255
     rough = np.clip(0.80 - 0.9 * sl, 0.48, 0.85)   # QA v7: shiny under the arena lights
     # QA v7: slightly orange and veiny: a touch less saturation and warmth, and a softer body
@@ -343,8 +373,24 @@ def rocketbox_maps(bk, ao, thick, size):
     c = g + (c - g) * 0.86
     c[..., 0] *= 0.97; c[..., 2] *= 1.03
     col = np.clip(c, 0, 255).astype(np.uint8)
+    if curv is not None and (LOOK["cavity"] or LOOK["bulge"]):
+        # muscle definition: darken the grooves between muscles, lift the bellies a touch (body only)
+        k = bk.interp(curv)[:, 0]
+        m = 1 - LOOK["cavity"] * np.clip(-k / CURV_REF, 0, 1) + LOOK["bulge"] * np.clip(k / CURV_REF, 0, 1)
+        mi = np.asarray(Image.fromarray((np.clip(bk.image(m)[..., 0], 0, 2) * 127.5).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(float) / 127.5
+        mi[:, 2048:] = 1.0
+        col = np.clip(col.astype(float) * mi[..., None], 0, 255).astype(np.uint8)
+    if LOOK["detail"]:
+        # local contrast of the skin photo: unsharp mask with a wide radius on the body half
+        from scipy import ndimage as ndi
+        c = col.astype(float); bl = ndi.gaussian_filter(c, (12, 12, 0))
+        c[:, :2048] += LOOK["detail"] * (c[:, :2048] - bl[:, :2048])
+        col = np.clip(c, 0, 255).astype(np.uint8)
+    if LOOK["tan"]:
+        c = col.astype(float); c *= 1 - LOOK["tan"] * np.array([0.04, 0.10, 0.18]); col = np.clip(c, 0, 255).astype(np.uint8)
+    rough = np.clip(rough * LOOK["rough"], 0.3, 1.0)
     n = nrm.astype(float).copy()
-    n[:, :2048, :2] = 128 + (n[:, :2048, :2] - 128) * 0.55
+    n[:, :2048, :2] = 128 + (n[:, :2048, :2] - 128) * LOOK["nrm"]
     nrm = np.clip(n, 0, 255).astype(np.uint8)
     base = np.dstack([col, a_img])
     orm = np.dstack([ao_img, (rough * 255).astype(np.uint8), np.zeros_like(ao_img)])
@@ -1125,6 +1171,10 @@ def main():
         fr.HAND_POSE.update(HAND_TARGETS["fist"]); Vfist = fr.fit(segs, scales, glb_src)[0]
         fr.HAND_POSE.clear(); fr.HAND_POSE.update(hp0)
         Vf, Tf, eyes_w, Wa, FUV, partf = fr.fit(segs, scales, glb_src)
+        # rounder deltoids and fuller upper arms (muscle_sculpt.py); the hand morph shapes get the same offsets
+        import muscle_sculpt
+        dV = muscle_sculpt.sculpt(Vf, uvmesh.vertex_normals(Vf, Tf), Wa, segs, Tf) - Vf
+        Vf, Vflat, Vfist = Vf + dV, Vflat + dV, Vfist + dV
         base = trimesh.Trimesh(Vf, Tf, process=False)
         G = VoxGrid(base, Wa, a.voxel)
         h = G.h
@@ -1198,7 +1248,7 @@ def main():
         ao, thick = vertex_ao_thickness(G, V, N)
         bk = bake.Bake(V[vid], Ns, T4, Fs, UV, a.tex)
         if a.body == "rocketbox":
-            base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex)
+            base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex, mean_curvature(V, Fc)[vid])
         else:
             base_rgba, nrm, orm = skin.body_maps(bk, V[vid], Ns, W16[vid], segs, eyes_w, hp_s[vid], ao[vid], thick[vid], a.tex)
         print(f"body textures: {a.tex}^2, {len(bk.tri)} texels covered", file=sys.stderr)
