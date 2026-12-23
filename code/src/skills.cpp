@@ -1349,6 +1349,47 @@ Turn solveTurn(const Simulator::FlightShape& shape, const Quat& q0, const Vec3& 
     e.flights = flights;
     return e;
 }
+
+// The same for an element without a twist: he turns about the track's cross
+// axis only. (Tucked or arched he would wobble off from a degree of side lean,
+// which a gymnast steadies with his arms.) What he leans or faces aside at the
+// start goes over into the direction wanted at the end on the way. The turn
+// goes up evenly with the momentum, so the spin for it needs no search.
+Turn planeTurn(const Simulator::FlightShape& shape, const Quat& q0, const Vec3& now, const TurnGoal& to) {
+    const double s = q0.toMat()(1, 1) < 0 ? -1 : 1;   // his left is the track's left, or its right
+    auto square = [&](double th) {
+        const Quat r = Quat::fromAxisAngle({0, 1, 0}, th);
+        return s > 0 ? r : r * Quat::fromAxisAngle({0, 0, 1}, kPi);
+    };
+    const size_t n = (shape.I.size() - 1) / 2;
+    std::vector<double> a(n + 1, 0.0), b(n + 1, 0.0);   // turn so far: momentum * a - b
+    auto inv = [&](size_t i) { return 1 / shape.I[i](1, 1); };
+    auto own = [&](size_t i) { return s * shape.L[i].y / shape.I[i](1, 1); };
+    for (size_t k = 0; k < n; ++k) {
+        a[k + 1] = a[k] + shape.h / 6 * (inv(2 * k) + 4 * inv(2 * k + 1) + inv(2 * k + 2));
+        b[k + 1] = b[k] + shape.h / 6 * (own(2 * k) + 4 * own(2 * k + 1) + own(2 * k + 2));
+    }
+    double w = (to.som + b[n]) / a[n] * inv(0) - own(0);
+    if (to.most > 0) w = std::clamp(w, -5.0, to.most);
+    w = std::clamp(w, now.y - to.change, now.y + to.change);
+    const double L = (w + own(0)) / inv(0), th0 = pitchOf(q0);
+    const Vec3 e0 = qAngVel({}, qconj(square(th0)) * q0, 1.0);
+    const Vec3 e1 = to.exact ? qAngVel({}, qconj(square(pitchOf(to.q))) * to.q, 1.0) : Vec3{};
+    Turn t;
+    t.w = {0, w, 0};
+    t.som = L * a[n] - b[n];
+    t.tw = e1.z - e0.z;
+    t.off = to.exact ? std::fabs(t.som - to.som) : 0.0;
+    t.flights = 1;
+    for (size_t k = 0; k <= n; ++k) {
+        const double u = double(k) / n, f = (3 - 2 * u) * u * u;
+        const Vec3 e = e0 * (1 - f) + e1 * f;
+        const double an = norm(e);
+        const Quat q = square(th0 + L * a[k] - b[k]);
+        t.path.push_back(an > 1e-9 ? q * Quat::fromAxisAngle(e * (1 / an), an) : q);
+    }
+    return t;
+}
 }  // namespace
 
 // Plan the flight from here to its end: the clip's air phase on the motor
@@ -1456,13 +1497,15 @@ void PassController::planFlight(bool takeoff) {
     to.q = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * endQ;
     to.most = takeoff ? pd("kinWMax", 16.0) : 0;
     to.change = takeoff ? 1e9 : pd("lateSpin", 1.5);   // in the air the spin can only change a little
+    const bool plain = std::fabs(wantTw) < 0.5 * kPi && !flyTwist_ && !twisting_ && qr.toMat()(1, 1) * to.q.toMat()(1, 1) > 0;
     // first guess: the clip's own spin, or what he brings along
     Turn turn;
-    if (takeoff && air->hasRoot()) {
+    if (plain) turn = planeTurn(shape, qr, w, to);
+    else if (takeoff && air->hasRoot()) {
         const Vec3 w0 = qr.toMat() * (air->rootQ.front().toMat().transpose() * qAngVel(air->rootQ[0], air->rootQ[1], air->duration / (air->rootQ.size() - 1)));
         turn = solveTurn(shape, qr, w, w0 * (air->duration / T), to);
     }
-    if (turn.path.empty() || turn.off > 0.03) {
+    if (!plain && (turn.path.empty() || turn.off > 0.03)) {
         Vec3 w0 = w;
         if (takeoff && flyTwist_) { const Vec3 ax = qr.toMat().col(2); w0 += ax * (0.6 * wantTw / T - dot(w, ax)); }
         const Turn other = solveTurn(shape, qr, w, w0, to);
@@ -1482,12 +1525,12 @@ void PassController::planFlight(bool takeoff) {
         if (need > most && Iw.m[1][1] > 1e-6) {
             Vec3 wc = turn.w;
             wc.y += (most - need) / Iw.m[1][1];
-            const Turn got = flyTurn(shape, qr, wc);
+            to.most = std::min(to.most > 0 ? to.most : 1e9, wc.y + 1e-3);
+            const Turn got = plain ? planeTurn(shape, qr, w, to) : flyTurn(shape, qr, wc);
             const double lack = std::max(0.0, to.som - got.som);
             to.som -= lack;
             to.q = Quat::fromAxisAngle({0, 1, 0}, -lack) * to.q;
-            to.most = std::min(to.most > 0 ? to.most : 1e9, wc.y + 1e-3);
-            Turn cut = solveTurn(shape, qr, w, wc, to);
+            Turn cut = plain ? got : solveTurn(shape, qr, w, wc, to);
             if (!cut.path.empty()) turn = cut;
             flyShort_ += lack;
             if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
