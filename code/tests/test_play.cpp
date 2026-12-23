@@ -1,0 +1,178 @@
+// The pass as a player drives it: every element is picked around the landing
+// before it, well or badly timed. Checks that late picks are taken (and too late
+// ones refused), that he turns and twists as often as the skill says, lands
+// square, sticks when all was well timed, and comes down on hands and knees,
+// not through the floor or on his head, when a big skill was mistimed.
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <initializer_list>
+#include <string>
+#include <thread>
+#include <vector>
+#include "tumble/skills.hpp"
+using namespace tumble;
+
+struct Play {
+    std::vector<SkillId> before;   // after the round-off, picked in good time
+    SkillId last;                  // picked at `at`
+    double at = -0.06;             // s after the touchdown before it (negative: before)
+    double punch = 1.0;            // timing of that press: 1 perfect, 0.6 good, 0.2 early or late
+    bool afterLanding = false;     // nothing was picked, so that touchdown is a landing (else a weak whip), as in the game after a salto
+};
+
+struct Result {
+    bool taken = false, crashed = false, stuck = false, finished = false;
+    std::string why;
+    double som = 0, twist = 0, yaw = 0, roll = 0;
+    double twistBefore = 0;  // twists of the element before
+    int done = 0;            // elements after the round-off
+    double pelvisLow = 9;    // lowest pelvis after the last touchdown (m)
+    double under = 0;        // how far a hand, knee, elbow, hip or the head was under the floor by then (m)
+    double after = 0;        // s from the last touchdown to the end
+};
+
+static Result play(const Play& a) {
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    const int at = (int)a.before.size() + 1;
+    Params good, press, weak;
+    good["punch"] = 1.0; press["punch"] = a.punch; weak["punch"] = 0.2;
+    for (int i = 1; i < at; ++i) pc.setElement(i, a.before[i - 1], good);
+    if (!a.afterLanding) pc.setElement(at, SkillId::Whip, weak);
+    Result r;
+    bool pressed = false;
+    double touch = -1, land = -1;
+    while (!pc.finished() && sim.state().t < 14) {
+        pc.step(4e-4);
+        const double t = sim.state().t;
+        const int cur = pc.currentSkill();
+        if (cur >= at && touch < 0) touch = t;
+        if (!pressed) {
+            const auto& st = sim.state();
+            const double v = st.vcom.z, toFloor = (v + std::sqrt(std::max(0.0, v * v + 2 * 9.81 * (st.com.z - 0.95)))) / 9.81;
+            const bool flying = cur == at - 1 && !sim.inContact() && (int)pc.reports().size() >= at && pc.reports()[at - 1].tTakeoff > 0;
+            if (touch >= 0 ? t - touch >= a.at : a.at < 0 && flying && toFloor <= -a.at) {
+                pressed = true;
+                r.taken = pc.canChoose(at) && pc.setElement(at, a.last, press);
+            }
+        }
+        if (pressed && r.taken && cur == at + 1) {
+            if (land < 0) land = t;
+            const auto k = sim.kinematics();
+            r.pelvisLow = std::min(r.pelvisLow, k.origin[0].z);
+            for (int s : std::initializer_list<int>{Head, ElbowL, ElbowR, HandL, HandR, KneeL, KneeR, HipL, HipR}) r.under = std::max(r.under, -k.origin[s].z);
+        }
+    }
+    r.finished = pc.finished();
+    r.crashed = pc.crashed();
+    r.why = pc.crashReason();
+    r.stuck = !r.crashed && pc.reports().back().stuck;
+    r.after = land < 0 ? 0 : sim.state().t - land;
+    for (const auto& rep : pc.reports()) r.done += rep.id != SkillId::RoundOff && rep.id != SkillId::Landing;
+    if ((int)pc.reports().size() >= at) r.twistBefore = pc.reports()[at - 1].twist;
+    if ((int)pc.reports().size() > at) {
+        const auto& rep = pc.reports()[at];
+        r.som = rep.somersault; r.twist = rep.twist; r.yaw = rep.yawLand; r.roll = rep.rollLand;
+    }
+    return r;
+}
+
+static std::vector<Result> playAll(const std::vector<Play>& jobs) {
+    std::vector<Result> out(jobs.size());
+    std::atomic<size_t> next{0};
+    std::vector<std::thread> pool;
+    const unsigned n = std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
+    for (unsigned i = 0; i < n; ++i) pool.emplace_back([&] { for (size_t j; (j = next++) < jobs.size();) out[j] = play(jobs[j]); });
+    for (auto& t : pool) t.join();
+    return out;
+}
+
+struct Salto { SkillId id; int somersaults; double twists; };
+static const std::vector<Salto> kSaltos = {
+    {SkillId::BackTuck, 1, 0}, {SkillId::BackPike, 1, 0}, {SkillId::BackLayout, 1, 0}, {SkillId::HalfTwist, 1, 0.5}, {SkillId::FullTwist, 1, 1},
+    {SkillId::OneHalfTwist, 1, 1.5}, {SkillId::DoubleFull, 1, 2}, {SkillId::DoubleBackTuck, 2, 0}, {SkillId::FullInTuck, 2, 1}, {SkillId::FullOutTuck, 2, 1},
+    {SkillId::FullFullTuck, 2, 2}, {SkillId::DoubleLayout, 2, 0}, {SkillId::FullFullLayout, 2, 2}, {SkillId::Miller, 2, 3}, {SkillId::TripleBackTuck, 3, 0}};
+
+int main() {
+    int fails = 0;
+    auto check = [&](bool ok, const std::string& what) { std::printf("%s %s\n", ok ? "PASS" : "FAIL", what.c_str()); fails += !ok; };
+    const std::vector<SkillId> run = {SkillId::Whip, SkillId::Whip};
+
+    // every salto after two whips and after another salto, picked 0.06 s before and 0.03 s after the touchdown
+    {
+        std::vector<Play> jobs; std::vector<std::pair<const Salto*, std::string>> name;
+        for (const auto& s : kSaltos)
+            for (bool salto : {false, true})
+                for (double at : {-0.06, 0.03}) {
+                    if (salto && at > 0) continue;
+                    auto b = run; if (salto) b.push_back(SkillId::BackTuck);
+                    jobs.push_back({b, s.id, at});
+                    name.push_back({&s, std::string(skillName(s.id)) + (salto ? " after a tuck, " : " after two whips, ") + (at < 0 ? "0.06 s before" : "0.03 s after")});
+                }
+        const auto res = playAll(jobs);
+        int taken = 0, count = 0, square = 0, stuck = 0, floor = 0;
+        for (size_t i = 0; i < res.size(); ++i) {
+            const auto& r = res[i]; const Salto& s = *name[i].first;
+            const bool half = std::fmod(s.twists, 1.0) != 0;
+            const bool okCount = std::lround(r.som) == s.somersaults && std::fabs(r.twist - s.twists) < 0.1;
+            // (a half and a 1 1/2 land facing the other way)
+            const double yaw = std::fabs(std::remainder(r.yaw - (half ? 180.0 : 0.0), 360.0));
+            const bool okSquare = yaw < 8 && std::fabs(r.roll) < 8;
+            taken += r.taken; count += okCount; square += okSquare; stuck += r.stuck; floor += r.under < 0.03;
+            if (!r.taken || !okCount || !okSquare || !r.stuck || r.under >= 0.03)
+                std::printf("     %-45s taken %d somersaults %.2f twists %.2f yaw %.1f roll %.1f stuck %d %s under the floor %.3f m\n", name[i].second.c_str(), r.taken, r.som, r.twist, r.yaw, r.roll, r.stuck, r.why.c_str(), r.under);
+        }
+        const int n = (int)res.size();
+        check(taken == n, "15 saltos picked at the landing: all taken");
+        check(count == n, "... as many somersaults and twists as the skill says");
+        check(square == n, "... land square to the track");
+        check(stuck == n, "... stuck with well-timed presses");
+        check(floor == n, "... nothing but the feet goes under the floor");
+    }
+    // he comes in to stand, as nothing is picked yet, and is sent on into a whip or a salto at the last moment
+    {
+        std::vector<Play> jobs; std::vector<std::pair<const Salto*, SkillId>> what;
+        for (const auto& s : kSaltos)
+            if (std::fmod(s.twists, 1.0) == 0)   // (a half and a 1 1/2 end the pass)
+                for (SkillId next : {SkillId::Whip, SkillId::DoubleBackTuck}) {
+                    auto b = run; b.push_back(s.id);
+                    jobs.push_back({b, next, -0.06, 1.0, true});
+                    what.push_back({&s, next});
+                }
+        const auto res = playAll(jobs);
+        int good = 0;
+        for (size_t i = 0; i < res.size(); ++i) {
+            const auto& r = res[i]; const Salto& s = *what[i].first;
+            const bool ok = r.taken && r.done == 4 && !r.crashed && std::fabs(r.twistBefore - s.twists) < 0.15 && (what[i].second == SkillId::Whip || r.stuck);
+            good += ok;
+            if (!ok) std::printf("     %s, then %s: taken %d, %d elements, %.2f twists in the first, stuck %d %s\n", skillName(s.id), skillName(what[i].second), r.taken, r.done, r.twistBefore, r.stuck, r.why.c_str());
+        }
+        check(good == (int)res.size(), "picked 0.06 s before the landing of a salto: the pass goes on, that salto still counts as itself");
+    }
+    // how late a pick still counts
+    {
+        const auto r = playAll({{run, SkillId::DoubleBackTuck, 0.04}, {run, SkillId::DoubleBackTuck, 0.06},
+                                {{SkillId::Whip, SkillId::BackTuck}, SkillId::BackLayout, 0.07, 1.0, true}, {{SkillId::Whip, SkillId::BackTuck}, SkillId::BackLayout, 0.10, 1.0, true}});
+        check(r[0].taken && r[0].stuck, "a double back picked 0.04 s into the contact is done");
+        check(!r[1].taken && r[1].finished, "picked 0.06 s into it is too late: the pass goes on without it");
+        check(r[2].taken && !r[2].crashed, "a layout picked 0.07 s after he landed a tuck is done");
+        check(!r[3].taken && r[3].stuck, "picked 0.10 s after it is too late: he stays standing");
+    }
+    // timing: singles get away with a step, a triple or Miller doesn't
+    {
+        const auto r = playAll({{run, SkillId::BackLayout, -0.06, 0.2}, {run, SkillId::DoubleBackTuck, -0.06, 0.6}, {run, SkillId::TripleBackTuck, -0.06, 0.2}, {run, SkillId::Miller, -0.06, 0.2},
+                                {{SkillId::Whip, SkillId::Whip, SkillId::Whip, SkillId::Whip, SkillId::Whip}, SkillId::DoubleLayout, -0.06, 1.0}, {run, SkillId::BackTuck, -0.06, 1.0}});
+        check(!r[0].crashed && !r[0].stuck, "a badly timed layout: a step");
+        check(!r[1].crashed && !r[1].stuck, "a double back that is only well timed: a step");
+        for (int i : {2, 3}) {
+            std::printf("     %s: %s, %.2f s from the touchdown to the end, %.3f m under the floor\n", i == 2 ? "triple" : "Miller", r[i].why.c_str(), r[i].after, r[i].under);
+            check(r[i].crashed && r[i].why == "came down short" && r[i].after > 1.5 && r[i].after < 2.3 && r[i].under < 0.03, i == 2 ? "a badly timed triple: down on hands and knees" : "a badly timed Miller: down on hands and knees");
+        }
+        std::printf("     lowest hips: %.2f m after a double straight out of five whips, %.2f m after a tuck out of two\n", r[4].pelvisLow, r[5].pelvisLow);
+        check(r[4].pelvisLow < r[5].pelvisLow - 0.05, "the harder he comes down, the deeper he goes");
+    }
+    std::printf("%d failures\n", fails);
+    return fails ? 1 : 0;
+}

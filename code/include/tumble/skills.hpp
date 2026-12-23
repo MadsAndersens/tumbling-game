@@ -230,6 +230,7 @@ private:
     // hold-to-twist on a straight single salto: Shift picks among the video
     // twists (layout, 1/2, 1/1, 1 1/2, 2/1) and the flight is replanned
     double lastPlanOff_ = 0;   // how far the last plan ends from where it should (rad)
+    double holdMin_ = 0.5;   // the twist count picked at the takeoff: a release never gives less
     bool holdPick_ = false, holdPicked_ = false, airSwitch_ = false;
     static bool twistFamily(SkillId s);
     void switchAir(SkillId v);
@@ -245,6 +246,7 @@ private:
     friend struct GuideBuilder;
     SkillId id() const;
     void updateAngles();
+    void updateTwist(double dt);
     Frame captureFrame() const;
 
     Simulator* sim_;
@@ -263,6 +265,7 @@ private:
     double tPhase_ = 0;          // time phase started
     double tLastContact_ = -1;
     double theta_ = 0, psi_ = 0;
+    double turn_ = 0; bool psiOk_ = false;     // the twist angle at the last step, and whether there was one
     double thetaTakeoff_ = 0, psiTakeoff_ = 0;
     Vec3 prevAxis_;
     bool tucked_ = false, opened_ = false, twisting_ = false, unwrapped_ = false;
@@ -286,8 +289,13 @@ private:
     double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
     double kinTr_ = 0;               // how long the body takes from there onto the clip's path
     double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
+    double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
+    double landSlow_ = 1;            // ... and how much longer he takes to stand up
+    Vec3 landFront_{-1, 0, 0};       // ... the way he faces
+    double kinTau(double t) const;   // where in the contact's clip he is at time t (0 .. 1, beyond when it is over)
+    bool falling_ = false;           // he came down too far short to stand it: the fall on feet, hands and knees
+    bool handsFirst_ = false;        // (so far that his hands touched down before the feet)
     double tFall_ = -1;   // when the fall began (limp after a crash)
-    double planTw_ = 0; int planTwIdx_ = -1;   // twist (turns) the flight plan made, and for which element
     std::shared_ptr<Clip> kinClip_;  // the clip it plays
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
     Quat kinD_;                      // direction of the pelvis at the start, against the clip's
@@ -313,7 +321,10 @@ private:
     Simulator::FlightPlan flyPlan_;   // how he turns in it; empty once an input changes the flight
     struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
     bool landTarget(LandTarget& g) const;
-    void planFlight(bool takeoff);
+    void planFlight(bool takeoff, double lack = 0, int pass = 0);
+    std::shared_ptr<Clip> fallClip() const;
+    bool canFall() const;
+    void armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose) const;
     void startContact(double since);
     bool flyingFree() const;       // in the air, every joint on the program, nothing pulling at him
     std::array<KinFoot, 2> kinFoot_;
