@@ -23,6 +23,7 @@
 #include "game.hpp"
 #include "hud.hpp"
 #include "audio.hpp"
+#include "impacts.hpp"
 #include "scene.hpp"
 
 using namespace tumble;
@@ -156,6 +157,8 @@ struct App {
         twistHeldSeen = s.twistHeld;
         return out;
     }
+    ImpactDetector impacts;          // feet, hands and falls heard on the track
+    bool muted = false;
     static std::string turnsText(double turns, double lead = 0.0) {
         const int h = int(std::floor(turns * 2.0 + 1e-3 + lead));
         if (h <= 0) return "0";
@@ -263,6 +266,7 @@ struct App {
             case GLFW_KEY_P:
                 if (!lastTimeline.s.empty()) { state = State::Replay; t = lastTimeline.t0(); timeScale = 0.35; say("Replay at 0.35x"); }
                 break;
+            case GLFW_KEY_M: muted = !muted; audio::setMuted(muted); say(muted ? "Sound off" : "Sound on"); break;
             case GLFW_KEY_C: cam.mode = (cam.mode + 1) % CameraRig::kModes; say(std::string("Camera: ") + cam.name()); break;
             case GLFW_KEY_T:
                 timeScale = timeScale < 1.0 ? 1.0 : 0.4;
@@ -784,7 +788,8 @@ int capture(App& app) {
     const std::vector<CameraKey> camPath = app.opt.camFile.empty() ? std::vector<CameraKey>{} : loadCameraPath(app.opt.camFile);
     if (!camPath.empty() && camPath.front().c.eye.y < 0) app.renderer.keyDir.y *= -1;   // light on the camera's side
     const double step = app.opt.slow / app.opt.fps;
-    std::vector<audio::Timed> cues;   // twist ticks, written as audio.wav next to the frames
+    std::vector<audio::Timed> cues;   // twist ticks and impacts, written as audio.wav next to the frames
+    std::vector<audio::TimedHit> hits;
     auto sampleAt = [&](double t) {
         const Sample s = tl.at(t);
         // after the pass: same standing life as the Result screen
@@ -810,8 +815,15 @@ int capture(App& app) {
     }
     std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());
     // sound track in video time (slow motion stretches it)
+    // impacts at the engine's own rate, not the frame rate: the rhythm is exact
+    static const char* kImpactName[] = {"step", "hand", "feet", "big", "mat"};
+    for (double t = t0; t <= t1; t += 1.0 / 240)
+        for (const auto& h : app.impacts.step(sampleAt(t), app.renderer.layout.trackEnd)) {
+            hits.push_back({(t - t0) / app.opt.slow, h});
+            std::printf("hit %7.3f s  %-4s  %.2f\n", t, kImpactName[int(h.kind)], h.gain);
+        }
     for (auto& q : cues) q.t /= app.opt.slow;
-    audio::writeWav(app.opt.shotsDir + "/audio.wav", cues, n / app.opt.fps);
+    audio::writeWav(app.opt.shotsDir + "/audio.wav", cues, hits, n / app.opt.fps);
     return out.crashed ? 2 : 0;
 }
 
@@ -893,6 +905,7 @@ int main(int argc, char** argv) {
         app.frameWall = now;
         app.shown = s;
         for (auto q : app.twistCues(s)) audio::play(q);
+        for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd)) audio::play(h);
         const Camera c = app.cam.update(s, dt);
         app.renderer.draw(s, c);
         app.drawHud();

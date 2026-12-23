@@ -74,6 +74,18 @@ lands facing forward, so the pass ends there. Captures write the ticks to
 audio.wav next to the frames (TUMBLE_NO_AUDIO turns live sound off; sound is
 miniaudio, public domain / MIT-0, in third_party/).
 
+**Impact sounds**: every foot, hand or body touchdown plays a recorded hit
+(`src/impacts.*` decides which and how loud, from the contact forces and the
+speed he comes down with). Kinds: step (run-up, louder with speed), hand
+(round-off, handspring), feet (round-off and whips), big (feet back on the
+track after a big salto), mat. The WAV files in `sounds/` are cut from the 2025
+World Championships men's team final by `tools/cut_hits.py`, which lists the
+video time of each hit; the hall noise and voices are filtered out. They come
+from someone else's recording: fine for private use, replace them before the
+game is published. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
+are picked up by themselves. M turns the sound off and on. Captures print each
+hit with its time and write it to audio.wav.
+
 **Free play** (8 elements, Space in each element picks the next; Up =
 handspring, Down = whip, no Space = land) is built and switches on by itself
 when the engine gets `PassController::chooseNext` (CMake checks for it,

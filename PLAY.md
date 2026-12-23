@@ -33,7 +33,7 @@ complains after a pull, delete `build/` and run the three lines again.
 | | hold Shift | twist (on a layout: half / full / double by how long; on top of a tuck or tight double: full-in, full-out, full-full, Miller) |
 | | KICK OUT cue | let go then: mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
 | Any time | A | assist Coach / Elite (twist rounding) |
-| | P / T / C / R / H / Esc | replay at 0.35x / slow motion / camera / back to ready / help / quit |
+| | P / T / C / M / R / H / Esc | replay at 0.35x / slow motion / camera / sound off and on / back to ready / help / quit |
 | | F1-F8 | demo passes |
 
 Kick-out: on the beat = clean (best speed after). Too early = short: a high,

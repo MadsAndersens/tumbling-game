@@ -13,6 +13,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 
 namespace audio {
@@ -38,26 +41,98 @@ const std::vector<float>& buffer(Cue c) {
     return c == Cue::TwistTick ? tick : rel;
 }
 
-struct Voice { const std::vector<float>* buf = nullptr; size_t pos = 0; };
+// Mono 16-bit WAV at kRate, as tools/cut_hits.py writes them. Empty if missing.
+std::vector<float> readWav(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<char> d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<float> v;
+    if (d.size() < 12 || std::memcmp(d.data(), "RIFF", 4)) return v;
+    for (size_t p = 12; p + 8 <= d.size();) {
+        uint32_t n;
+        std::memcpy(&n, &d[p + 4], 4);
+        if (!std::memcmp(&d[p], "data", 4)) {
+            for (size_t i = p + 8; i + 2 <= std::min(d.size(), p + 8 + size_t(n)); i += 2) {
+                int16_t x;
+                std::memcpy(&x, &d[i], 2);
+                v.push_back(float(x) / 32768.f);
+            }
+            break;
+        }
+        p += 8 + size_t(n) + (n & 1);
+    }
+    return v;
+}
+
+constexpr int kImpacts = 5;
+using Bank = std::vector<std::vector<float>>;
+const Bank& bank(Impact k) {
+    static const std::vector<Bank> all = [] {
+        static const char* names[kImpacts] = {"step", "hand", "feet", "big", "mat"};
+        std::vector<Bank> b(kImpacts);
+        for (int i = 0; i < kImpacts; ++i)
+            for (int n = 1;; ++n) {
+                auto v = readWav(std::string(GAME_ASSET_DIR) + "/sounds/" + names[i] + "_" + std::to_string(n) + ".wav");
+                if (v.empty()) break;
+                b[i].push_back(std::move(v));
+            }
+        return b;
+    }();
+    return all[int(k)];
+}
+
+struct Voice { const std::vector<float>* buf = nullptr; double pos = 0; float gain = 1, rate = 1; };
+// Adds up to n samples of the voice to out; false once it has ended.
+bool mixVoice(Voice& v, float* out, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        const size_t k = size_t(v.pos);
+        if (k + 1 >= v.buf->size()) return false;
+        const float u = float(v.pos - double(k));
+        out[i] += v.gain * ((*v.buf)[k] * (1 - u) + (*v.buf)[k + 1] * u);
+        v.pos += v.rate;
+    }
+    return true;
+}
+// Straight through up to 0.7, then rounded off, so overlapping hits don't crackle.
+float limit(float x) {
+    const float a = std::fabs(x);
+    return a <= 0.7f ? x : std::copysign(0.7f + 0.3f * std::tanh((a - 0.7f) / 0.3f), x);
+}
+Voice voiceOf(const Hit& h) {
+    const Bank& b = bank(h.kind);
+    if (b.empty()) return {};
+    return {&b[size_t(std::max(0, h.variant)) % b.size()], 0, h.gain, h.rate};
+}
+
 ma_device gDev;
 bool gOk = false;
+std::atomic<bool> gMuted{false};
 std::mutex gMx;
-Voice gVoices[8];
+Voice gVoices[16];
 
 void callback(ma_device*, void* out, const void*, ma_uint32 frames) {
     float* o = static_cast<float*>(out);
     for (ma_uint32 i = 0; i < frames; ++i) o[i] = 0;
     std::lock_guard<std::mutex> lk(gMx);
+    for (auto& v : gVoices)
+        if (v.buf && !mixVoice(v, o, frames)) v.buf = nullptr;
+    for (ma_uint32 i = 0; i < frames; ++i) o[i] = gMuted ? 0.f : limit(o[i]);
+}
+
+void start(const Voice& n) {
+    if (!gOk || !n.buf) return;
+    std::lock_guard<std::mutex> lk(gMx);
+    Voice* slot = &gVoices[0];
     for (auto& v : gVoices) {
-        if (!v.buf) continue;
-        for (ma_uint32 i = 0; i < frames && v.pos < v.buf->size(); ++i) o[i] += (*v.buf)[v.pos++];
-        if (v.pos >= v.buf->size()) v.buf = nullptr;
+        if (!v.buf) { slot = &v; break; }
+        if (v.pos > slot->pos) slot = &v;   // all busy: the one that has played longest
     }
+    *slot = n;
 }
 }  // namespace
 
 bool init() {
     if (std::getenv("TUMBLE_NO_AUDIO")) return false;
+    bank(Impact::Step);   // read the recordings now, not at the first hit
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.format = ma_format_f32;
     cfg.playback.channels = 1;
@@ -74,23 +149,20 @@ void shutdown() {
     gOk = false;
 }
 
-void play(Cue c) {
-    if (!gOk) return;
-    std::lock_guard<std::mutex> lk(gMx);
-    for (auto& v : gVoices)
-        if (!v.buf) { v.buf = &buffer(c); v.pos = 0; return; }
-    gVoices[0] = {&buffer(c), 0};
-}
+void play(Cue c) { start({&buffer(c)}); }
+void play(const Hit& h) { start(voiceOf(h)); }
+void setMuted(bool on) { gMuted = on; }
 
-bool writeWav(const std::string& path, const std::vector<Timed>& cues, double duration) {
+bool writeWav(const std::string& path, const std::vector<Timed>& cues, const std::vector<TimedHit>& hits, double duration) {
     const size_t n = size_t(std::max(0.0, duration) * kRate);
     std::vector<float> mix(n, 0.f);
-    for (auto& q : cues) {
-        const auto& b = buffer(q.c);
-        const long s0 = long(q.t * kRate);
-        for (size_t i = 0; i < b.size(); ++i)
-            if (s0 + long(i) >= 0 && size_t(s0 + long(i)) < n) mix[s0 + i] += b[i];
-    }
+    auto add = [&](double t, Voice v) {
+        const size_t s0 = size_t(std::max(0.0, t) * kRate);
+        if (v.buf && s0 < n) mixVoice(v, mix.data() + s0, n - s0);
+    };
+    for (auto& q : cues) add(q.t, {&buffer(q.c)});
+    for (auto& q : hits) add(q.t, voiceOf(q.h));
+    for (float& x : mix) x = limit(x);
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return false;
     auto u32 = [&](uint32_t x) { std::fwrite(&x, 4, 1, f); };
