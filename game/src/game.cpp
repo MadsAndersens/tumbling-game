@@ -547,7 +547,7 @@ bool LiveRun::chooseNext(SkillId next) {
         if (i < 0) return false;
         pressGrade_.resize(std::max<size_t>(pressGrade_.size(), i + 1));
         if (i < int(autoFill_.size()) && autoFill_[i]) pressGrade_[i] = "Late";
-        lastGrade_ = "Late"; lastGradeAt_ = sim_.time();
+        flash("Late");
         return true;
     };
     bool late = false;
@@ -556,7 +556,12 @@ bool LiveRun::chooseNext(SkillId next) {
         if (!pc_.canChoose(cur)) {
             markLate(cur);
             // a different skill pressed too late: say so (the one in progress goes on)
-            if (cur < int(pass_.size()) && pass_[cur] != next) lastGrade_ = "Too late for " + displayName(next);
+            // a different skill pressed too late is not lost: the one in progress
+            // goes on and the pressed one is taken at the next landing (Late)
+            if (cur < int(pass_.size()) && pass_[cur] != next && !isSaltoId(pass_[cur])) {
+                carry_ = next; carrying_ = true;
+                flash("Late: " + displayName(next) + " next");
+            }
             return true;
         }
         idx = cur;
@@ -566,7 +571,7 @@ bool LiveRun::chooseNext(SkillId next) {
         // just after a takeoff (< 0.15 s) a press is late for the contact that
         // ended, not early for the next: the element that left is marked Late;
         // a whip press is used up, any other element is still taken (Late)
-        if (cur < int(pc_.reports().size()) && pc_.reports()[cur].tTakeoff > 0 &&
+        if (!carried_ && cur < int(pc_.reports().size()) && pc_.reports()[cur].tTakeoff > 0 &&
             sim_.time() - pc_.reports()[cur].tTakeoff < 0.15 && cur < int(autoFill_.size()) && autoFill_[cur]) {
             markLate(cur);
             if (next == SkillId::Whip) return true;
@@ -589,8 +594,9 @@ bool LiveRun::chooseNext(SkillId next) {
         // predicted grade at the press: in contact (before takeoff) = on the
         // beat; airborne: by the ballistic time to the touchdown
         const double lead = predictedLead();
-        const std::string g = late ? "Late" : sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
-        lastGrade_ = g; lastGradeAt_ = sim_.time(); grade = g;
+        const std::string g = carried_ ? "Good" : late ? "Late" : sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
+        if (!carried_) flash(g);
+        grade = carried_ ? "Late" : g;
         // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
         // 0.2 - the real grade in both assist levels. A low q keeps the speed
         // but loses height: a long, low final skill.
@@ -720,6 +726,11 @@ double LiveRun::addRunSteps() {
     return longer;
 }
 
+void LiveRun::flash(const std::string& g) {
+    lastGrade_ = g; lastGradeAt_ = sim_.time();
+    tl_.flashes.emplace_back(sim_.time(), g);
+}
+
 void LiveRun::autoFillAfter(int cur) {
     if (!free_ || cur >= int(pass_.size()) || isSalto(pass_[cur]) || pass_[cur] == SkillId::Landing) return;
     if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
@@ -798,6 +809,16 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         }
         if (!wasTookOff_ && tookOff()) {
             wasTookOff_ = true;
+            // a skill pressed too late for this contact: take it at the next one
+            // (a fair punch: the player meant it, just a beat late)
+            if (carrying_) {
+                carrying_ = false;
+                if (int(pass_.size()) <= cur + 1 || autoFill_.size() <= size_t(cur + 1) || autoFill_[cur + 1]) {
+                    carried_ = true;
+                    chooseNext(carry_);
+                    carried_ = false;
+                }
+            }
             // Elite: the player times the opening of their saltos.
             if (!assist_ && playerElement(cur)) pc_.autopilot = false;
         }

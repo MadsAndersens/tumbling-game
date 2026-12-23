@@ -42,7 +42,9 @@ complains after a pull, delete `build/` and run the three lines again.
 
 Timing: press Space as the feet come down (Perfect: about 0.08 s before to
 0.07 s after the touchdown). Perfect whips add speed, a late or missed press
-gives a weak whip (shown as Late / Missed) and costs speed. Speed in decides
+gives a weak whip (shown as Late / Missed) and costs speed. A big skill
+pressed too late is not lost: the weak whip goes first and the skill is
+taken at the next landing ("Late: Double layout next"). Speed in decides
 how high the next big skill goes. The pass goes on until the landing mat;
 a half twist (he lands facing forward) or a fall also ends it.
 

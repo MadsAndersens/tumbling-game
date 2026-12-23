@@ -35,6 +35,7 @@ struct Sample {
 
 struct Timeline {
     std::vector<Sample> s;
+    std::vector<std::pair<double, std::string>> flashes;   // grade shown at a press (time, text), for replays
     double t0() const { return s.empty() ? 0 : s.front().t; }
     double t1() const { return s.empty() ? 0 : s.back().t; }
     // Interpolated sample at time t (clamped).
@@ -216,6 +217,9 @@ private:
     int autoSeqFor_ = -1;
     std::vector<char> autoFill_;   // per element: set by the game (no press in time), a press may replace it
     std::vector<std::string> pressGrade_;   // per element: timing grade at the press (sent as the punch)
+    void flash(const std::string& g);
+    tumble::SkillId carry_ = tumble::SkillId::Landing;   // a skill pressed too late, taken at the next landing
+    bool carrying_ = false, carried_ = false;
     std::string lastGrade_;
     double lastGradeAt_ = -1;
 };

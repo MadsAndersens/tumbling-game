@@ -461,7 +461,9 @@ struct App {
             if (!live->lastGrade().empty() && live->time() - live->lastGradeAt() < 0.6) {
                 const std::string& g = live->lastGrade();
                 const float gr = g == "Perfect" ? 0.4f : g == "Good" ? 1.0f : 1.0f, gg = g == "Perfect" ? 1.0f : g == "Good" ? 1.0f : 0.5f, gb = g == "Perfect" ? 0.5f : g == "Good" ? 1.0f : 0.4f;
-                hud.text((W - hud.textWidth(g, s * 1.6f)) / 2, cy - 40 * s / 2, g, s * 1.6f, gr, gg, gb);
+                const float gw = hud.textWidth(g, s * 1.6f);
+                hud.panel((W - gw) / 2 - 8 * s, cy - 26 * s, gw + 16 * s, 26 * s, 0.02f, 0.03f, 0.06f, 0.55f);
+                hud.text((W - gw) / 2, cy - 40 * s / 2, g, s * 1.6f, gr, gg, gb);
             }
         }
         // twist counter (top right): half turns done; yellow
@@ -474,6 +476,17 @@ struct App {
             hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
             if (shown.twistHeld) hud.text(cx, cy, txt, cs, 1.0f, 0.85f, 0.3f);
             else hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
+        }
+        // videos and replays: the grade flashed at each press
+        if ((state == State::DemoPlay || state == State::Replay) && !lastTimeline.flashes.empty()) {
+            const std::string* g = nullptr;
+            for (auto& f : lastTimeline.flashes) if (f.first <= t && t - f.first < 0.6) g = &f.second;
+            if (g) {
+                const bool p = *g == "Perfect", gd = *g == "Good";
+                const float fs = s * 1.6f, fy = 48 * s, fw = hud.textWidth(*g, fs);
+                hud.panel((W - fw) / 2 - 8 * s, fy - 6 * s, fw + 16 * s, 26 * s, 0.02f, 0.03f, 0.06f, 0.55f);
+                hud.text((W - hud.textWidth(*g, fs)) / 2, fy, *g, fs, p ? 0.4f : 1.0f, p ? 1.0f : gd ? 1.0f : 0.5f, p ? 0.5f : gd ? 1.0f : 0.4f);
+            }
         }
         // videos and replays: the element strip and speed meter from the finished pass
         if ((state == State::DemoPlay || state == State::Replay) && !lastOutcome.elements.empty() && t <= lastTimeline.t1() + 0.3) {
