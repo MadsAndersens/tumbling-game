@@ -85,6 +85,7 @@ struct CameraRig {
     float matEndSeen = 6.4f;          // the same, eased: the mat moves when the run takes extra steps
     float back = 0;                   // follow cameras: 0 close (run-up) .. 1 drawn back (tumbling)
     float zoom = 1;                   // distance of the follow cameras, width of the picture of the others
+    float topSeen = 1.8f;             // highest body point, eased (side camera keeps track and body in the picture)
     static constexpr int kModes = 6;
     static constexpr float kNear = 0.75f, kFar = 1.6f;
     const char* name() const {
@@ -125,6 +126,10 @@ struct CameraRig {
         focus.z += (target.z - focus.z) * az;
         matEndSeen += (matEnd - matEndSeen) * a;
         wide += (0.05f * high + 0.1f * over - wide) * az;
+        {   // rising: at once and a little ahead (he must not leave the top); coming down: eased
+            const float want = top + 0.3f * std::max(0.f, float(s.vcom.z));
+            topSeen = want > topSeen ? want : topSeen + (want - topSeen) * (1.f - std::exp(-float(dt) * 3.f));
+        }
         // The follow cameras stay close in the run-up and draw back as the
         // round-off comes, so that whole saltos fit.
         const float hands = matEndSeen - 6.f - 24.5f;       // where the round-off starts in free play
@@ -146,7 +151,19 @@ struct CameraRig {
         };
         const auto lens = [&](float fovy) { return 2.f * std::atan(std::tan(fovy / 2.f) * zoom); };
         switch (mode) {
-            case 0: c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = lens(0.46f + wide); break;
+            case 0: {
+                c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = lens(0.46f + wide);
+                // high saltos: keep the track (where he lands) and his highest
+                // point both in the picture, tilting and widening as needed
+                const float dist = 6.2f, half = dist * std::tan(c.fovy / 2.f);
+                const float lo = -0.15f, hi = topSeen + 0.45f;
+                if (c.at.z - half > lo || c.at.z + half < hi) {
+                    const float need = std::max(half, 0.5f * (hi - lo));
+                    c.at.z = std::clamp(c.at.z, lo + need, hi - need);
+                    if (need > half) { c.at.z = 0.5f * (lo + hi); c.fovy = 2.f * std::atan(need / dist); }
+                }
+                break;
+            }
             case 1: follow(138.f, 5.8f, 6.6f, 2.3f, 2.7f); break;
             case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = lens(0.75f); break;
             case 3: follow(0.f, 5.4f, 6.8f, 2.0f, 2.6f); break;
@@ -552,7 +569,7 @@ struct App {
             };
             float sw = 0;
             for (int i = first; i < first + slots; ++i) sw = std::max(sw, hud.textWidth("8 " + nameOf(i) + "  Perfect", s * 0.9f));
-            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.72f);
             for (int i = first; i < first + slots; ++i) {
                 std::string nm = nameOf(i);
                 if (i < int(lo.elements.size()) && !lo.elements[i].timing.empty() && lo.elements[i].timing != "Auto") nm += "  " + lo.elements[i].timing;
@@ -719,7 +736,7 @@ struct App {
             float sw = 0;
             for (int i = first; i < last; ++i) sw = std::max(sw, hud.textWidth("88 " + el[i].name + "  Perfect", s * 0.9f));
             if (t < lastTimeline.t1() - 0.6) {
-                hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, (last - first) * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+                hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, (last - first) * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.72f);
                 for (int i = first; i < last; ++i) {
                     const bool done = i < cur, now = i == cur;
                     std::string nm = std::to_string(i + 1) + " " + (i <= cur ? el[i].name : std::string("-"));
