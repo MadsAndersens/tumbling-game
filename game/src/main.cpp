@@ -90,7 +90,11 @@ struct CameraRig {
         // lands and the next skill is timed.
         const float high = std::max(0.f, com.z - 1.25f);
         const float zNext = std::max(std::min(com.z, 0.85f), com.z + 0.35f * std::min(0.f, float(s.vcom.z)));
-        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f)};
+        // headroom: the highest point of the body (feet at the top of a layout)
+        float top = com.z;
+        for (const auto& o : s.o) top = std::max(top, float(o.z));
+        const float over = std::max(0.f, top - 2.5f);
+        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f) + 0.7f * over};
         if (!init) { focus = target; matEndSeen = matEnd; init = true; }
         // horizontal follow is quick; vertical is slow so the camera doesn't
         // nod down at every landing (QA v4 #9), quicker when far off
@@ -100,7 +104,7 @@ struct CameraRig {
         focus.y += (target.y - focus.y) * a;
         focus.z += (target.z - focus.z) * az;
         matEndSeen += (matEnd - matEndSeen) * a;
-        wide += (0.05f * high - wide) * az;
+        wide += (0.05f * high + 0.1f * over - wide) * az;
         Camera c;
         switch (mode) {
             case 0: c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = 0.46f + wide; break;
