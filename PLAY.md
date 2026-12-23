@@ -52,10 +52,10 @@ a half twist (he lands facing forward) or a fall also ends it.
 - Decide at each landing: Space in the air picks the skill that takes off
   from the coming landing (press as the feet come down).
 - Any skill after any skill: all 156 combinations of the 12 elements (each
-  into each, then a whip and a layout) land in a scripted Perfect run; in 24
-  of them the twist amount differs from the name (see below).
-- Big skills mid-pass and at the end: double layout, triple back, Miller,
-  double back, also straight out of the round-off.
+  into each, then a whip and a layout) land in a scripted Perfect run; some
+  single twists mid-pass end on a different amount (see below).
+- Big skills mid-pass and at the end: double layout, triple back, full-full
+  (straight and tuck), Miller, double back, also straight out of the round-off.
 - Speed builds with good whips and drops after big skills; an early miss in a
   double layout comes down short into a higher whip, a late one over-rotates
   into a handspring.
@@ -65,8 +65,7 @@ a half twist (he lands facing forward) or a fall also ends it.
 
 ## Known not working yet
 
-- Full-full (tuck) as the last skill falls on the landing (after 2 or 5 whips).
-- Full-full (straight) as the last skill lands but with about 1.7 twists.
+- Round-off, handspring, full-full (straight) collapses on the landing mat.
 - Without holding Shift, a double full or full twist mid-pass often ends on
   1 1/2 or 1/2 (named so); half twists land facing forward and the pass ends.
 - A badly timed last takeoff at high speed can bounce on the mat.

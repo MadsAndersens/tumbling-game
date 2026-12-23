@@ -553,7 +553,12 @@ bool LiveRun::chooseNext(SkillId next) {
     bool late = false;
     int idx;
     if (sim_.inContact() && !tookOff()) {
-        if (!pc_.canChoose(cur)) return markLate(cur);
+        if (!pc_.canChoose(cur)) {
+            markLate(cur);
+            // a different skill pressed too late: say so (the one in progress goes on)
+            if (cur < int(pass_.size()) && pass_[cur] != next) lastGrade_ = "Too late for " + displayName(next);
+            return true;
+        }
         idx = cur;
     } else {
         idx = cur + 1;

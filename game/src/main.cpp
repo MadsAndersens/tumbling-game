@@ -494,8 +494,11 @@ struct App {
                     y += 10 * s;
                 }
             }
+            // speed change of the element in the air now (from its own takeoff on)
+            int air = -1;
+            for (int i = 0; i < int(el.size()); ++i) if (el[i].tTakeoff > 0 && el[i].tTakeoff <= t) air = i;
             double dv = 0;
-            if (cur >= 1 && t - el[cur].tTakeoff < 1.5 && el[cur - 1].tTakeoff > 0) dv = el[cur].vx - el[cur - 1].vx;
+            if (air >= 1 && t - el[air].tTakeoff < 1.5 && el[air - 1].tTakeoff > 0) dv = el[air].vx - el[air - 1].vx;
             if (t >= 0) drawSpeed(W, s, low, shown.vcom.x, dv);
         }
         if (timeScale < 1.0 && state != State::Idle) hud.text(W - hud.textWidth("SLOW 0.4x", s * 1.2f) - 20, 20, timeScale < 0.39 ? "SLOW 0.35x" : "SLOW 0.4x", s * 1.2f, 1, 0.8f, 0.3f);
