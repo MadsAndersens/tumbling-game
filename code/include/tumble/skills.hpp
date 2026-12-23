@@ -6,6 +6,8 @@
 // happens: the same technique executed at the wrong time gives a different
 // (possibly failed) result.
 #pragma once
+
+#define TUMBLE_TAKEOFF_BEAT 1   // a salto takes off as well as its press was timed (`beat`)
 #include <functional>
 #include <map>
 #include <memory>
@@ -86,6 +88,7 @@ struct SkillReport {
     double somersault = 0;       // somersault rotation from takeoff to landing (rev)
     double twist = 0;            // twist rotation during flight (rev)
     double maxTilt = 0;          // max tilt of the trunk long axis away from the plane normal to L (deg)
+    double beat = 0;             // how far off the right moment he took off (s, - too early, + too late; see `beat` in PassController)
     double vLandVert = 0;        // vertical COM speed at landing
     double vLandHoriz = 0;       // horizontal COM speed at landing (+ = direction of travel)
     double leanLand = 0;         // pelvis lean at landing (rad, same convention as startLean)
@@ -279,6 +282,7 @@ private:
     double predictLandingH(bool openNow, double arms = -1) const;
     double p(const char* key) const;
     double pd(const char* key, double def) const;   // optional param
+    double byLevel(const char* key, double hard, double medium, double easy) const;   // ... with a default for each level ("level" 2, 1, 0; 2 if the game says nothing)
     Params buildParams(int i, const Params& overrides) const;
     static double wristSupport();
     void applyPendingInputs();
@@ -377,6 +381,17 @@ private:
     Decided before_, after_;
     Decided plans() const { return {pass_, variant_, free_, params_, overrides_, exitIdx_, exitKind_}; }
     void takeBack();
+    // The takeoff of such a salto is as good as its timing. `beat` (an override of
+    // the element): when it was picked, s from the touchdown he takes off from,
+    // negative before it.
+    struct Takeoff {
+        double late = 0, early = 0;      // 0 to 1: so much flatter, or steeper, than he should he goes ...
+        double keep = 1;                 // ... with so much of his speed
+        double spin = 1;                 // and of his momentum about the cross axis
+        double over = 0;                 // how much further he is over his feet by then (m)
+    };
+    double beatOff(int n) const;         // off the right moment (s, - early, + late)
+    Takeoff takeoffAt(double off) const;
     // The twist in such a salto. While Shift is down he twists as fast as the
     // shape lets him, for as many whole turns as there is time for; let go, he
     // finishes the turn he is in.
