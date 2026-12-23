@@ -21,7 +21,7 @@ for (const c of clips) {
   }
   // drag the hips 8 cm forward at every moment, then look at the whole motion
   for (const m of c.moments) {
-    const mirror = !['round_off', 'full_twist', 'double_full'].includes(c.name), f0 = body.fk(c.baseFrames[m.i]), to = add(handle(f0, 'hips'), [.08, 0, 0]);
+    const mirror = !/^round_off|twist|full|miller/.test(c.name), f0 = body.fk(c.baseFrames[m.i]), to = add(handle(f0, 'hips'), [.08, 0, 0]);
     const D = c.drag(m.i, zero(), 'hips', to, { mirror }), f = body.fk(compose(c.baseFrames[m.i], D));
     for (const l of ['foot_l', 'foot_r', 'hand_l', 'hand_r']) if (c.onFloor(l, m.i)) assert(len(sub(f.o[S[l]], f0.o[S[l]])) < .008, `${c.name} ${m.label}: ${l} slid ${len(sub(f.o[S[l]], f0.o[S[l]]))}`);
     const air = c.phases[c.phaseAt(m.i)][2] === 'air';

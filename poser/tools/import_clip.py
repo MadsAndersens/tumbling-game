@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Add a skill clip (video or round-off thread, clips/<skill>.json) to motions.json as another starting motion.
 
-usage: import_clip.py <clip.json> <web/motions.json> "<version label>" [<name> "<title>" <skill it goes before>]   (the last three: a new skill)
+usage: import_clip.py <clip.json> <web/motions.json> "<version label>" [<name> "<title>" <skill it goes before, or - for last>]   (the last three: a new skill)
 Existing versions stay in the file, because saved edits belong to one exact motion (its id).
 """
 import hashlib, json, sys
@@ -52,7 +52,7 @@ for m in motions:
         rec['real'] = m['real']
 if any(m['id'] == rec['id'] for m in motions):
     sys.exit(f'{name} {rec["id"]} is already there')
-motions.insert(next(i for i, m in enumerate(motions) if m['name'] == (new[2] if new else name)), rec)     # newest version first
+motions.insert(next((i for i, m in enumerate(motions) if m['name'] == (new[2] if new else name)), len(motions)), rec)     # newest version first
 with open(dst, 'w') as f:
     f.write('[\n' + ',\n'.join(json.dumps(r, separators=(',', ':')) for r in motions) + '\n]\n')
 print(name, rec['id'], len(sel), 'frames', rec['phases'], rec['limbs'])

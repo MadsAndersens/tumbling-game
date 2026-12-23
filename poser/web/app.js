@@ -6,7 +6,7 @@ import { Body, Clip, HANDLES, ND, S, ix, emptyEdit, dense, sparse, difference, c
 const $ = id => document.getElementById(id), el = (t, o = {}, ...c) => { const e = Object.assign(document.createElement(t), o); e.append(...c); return e; };
 const DEG = 180 / Math.PI, css = v => { const s = getComputedStyle(probe); probe.style.color = `var(${v})`; return s.color; };
 const probe = el('i', { hidden: true }); document.body.append(probe);
-const TWISTY = ['round_off', 'full_twist', 'double_full'], STORE = 'pose-studio-1';
+const TWISTY = ['round_off', 'half_twist', 'full_twist', 'one_half_twist', 'double_full', 'full_full_tuck', 'full_full_layout', 'miller'], STORE = 'pose-studio-1';
 
 // ---- loading with real progress
 async function load() {
@@ -101,7 +101,8 @@ function realFrame(x) {   // the real athlete at the same stage of the skill
 
 function render() {
   const c = clip(), f = body.fk(nowPose()); man.pose(f); view.frame = f;
-  const low = [S.foot_l, S.foot_r].map(s => f.o[s]); dent.value.set((low[0][0] + low[1][0]) / 2 + (f.R[S.foot_l][0] + f.R[S.foot_r][0]) * .04, (low[0][1] + low[1][1]) / 2, chain ? chainFloor() : c.floorAt(st.i), .6);
+  const now = chain?.now, on = now ? now.c.phases[now.c.phaseAt(Math.round(now.c.frameAt(Math.min(time, now.t1) - now.t0, editOf(now.name))))] : c.phases[c.phaseAt(Math.round(st.i))];
+  const low = (on[2] === 'hands' ? [S.hand_l, S.hand_r] : [S.foot_l, S.foot_r]).map(s => f.o[s]); dent.value.set((low[0][0] + low[1][0]) / 2 + (f.R[S.foot_l][0] + f.R[S.foot_r][0]) * .04, (low[0][1] + low[1][1]) / 2, chain ? chainFloor() : c.floorAt(st.i), .6);
   ghost.visible = $('ghost').ariaPressed === 'true' && (edited(edit()) || !!live) && !chain;
   if (ghost.visible) ghost.pose(body.fk(poseAt(c.cache.base, st.i)));
   const J = !chain && !st.playing && joinHere(); mate.visible = !!J;
@@ -138,7 +139,9 @@ function dots(f) {
 new ResizeObserver(() => { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }).observe(view);
 
 // ---- neighbours: every skill is its own clip, so its first and last pose have to fit the skills around it
-const AFTER = { round_off: ['whip_first', 'whip', 'back_handspring'], whip_first: ['whip'], whip_last: ['double_back_tuck'], whip: ['whip', 'whip_last', 'double_back_tuck'], back_handspring: ['back_layout', 'back_tuck', 'full_twist', 'double_full'] };
+const SALTOS = ['back_tuck', 'back_layout', 'half_twist', 'full_twist', 'one_half_twist', 'double_full'], BIG = ['double_back_tuck', 'double_layout', 'full_full_tuck', 'full_full_layout', 'miller', 'triple_back_tuck'];
+const AFTER = { round_off: ['whip_first', 'handspring_link'], whip_first: ['whip', 'back_handspring'], whip_last: [...BIG, ...SALTOS], handspring_link: [...SALTOS, ...BIG],
+  whip: ['whip', 'whip_last', 'back_handspring', ...BIG], back_handspring: ['whip', 'whip_last', ...SALTOS] };
 const before = n => Object.keys(AFTER).filter(k => AFTER[k].includes(n)).sort((a, b) => (b === n) - (a === n));
 const joinPick = {};   // skill -> {prev, next}
 const joins = () => { const n = clip().name, j = joinPick[n] ??= { prev: before(n)[0], next: AFTER[n]?.[0] }; return j; };
@@ -160,7 +163,8 @@ function joinPanel() {
 
 // ---- the whole pass, with every edit in it
 function buildChain() {
-  const n = clip().name, names = ['round_off', ...(['whip_first', 'whip', 'whip_last', 'double_back_tuck', 'round_off'].includes(n) ? ['whip_first', ...Array(4).fill('whip'), 'whip_last', 'double_back_tuck'] : ['back_handspring', n === 'back_handspring' ? 'back_layout' : n])];
+  const n = clip().name, names = ['round_off', ...(n === 'handspring_link' || SALTOS.includes(n) ? ['handspring_link', SALTOS.includes(n) ? n : 'back_layout']
+    : n === 'back_handspring' ? ['whip_first', n, 'whip_last', 'back_layout'] : ['whip_first', ...Array(4).fill('whip'), 'whip_last', BIG.includes(n) ? n : 'double_back_tuck'])];
   let t = 0, x = 0, prev = null; const done = {};
   return names.map(name => {
     const c = by(name), fr = done[name] ??= c.evaluate(editOf(name)), foot = f => { const k = body.fk(f); return (k.o[S.foot_l][0] + k.o[S.foot_r][0]) / 2; };
