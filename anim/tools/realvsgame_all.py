@@ -25,12 +25,13 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
             layout and the twists do in Mads's videos (the whip itself is still taken from a pass of whips)
 --fly       the game's controls of 2026-12-23 instead of named skills: Space takes off into a salto and the keys held
             in the air shape it. Layout (nothing held), half, full and double twist (Shift held), back tuck,
-            double back tuck and triple (Left held), back pike (Left+Down held), double layout (Up held). For each the tool tries a list of hold times
-            from the takeoff, takes the middle one of those the engine calls a clean kick-out (on an engine that
-            does not say: of those the game lands as that skill), and prints it; it needs a
-            game built with those controls. The whip (played by the game itself), the 1 1/2 twist (not reached
-            by holding Shift from the takeoff with the coach on) and the twisting doubles are left out, and so
-            is a skill no hold time reaches out of that many whips (the triple out of three); the tool says so.
+            double back tuck and triple (Left held), back pike (Left+Down held), double layout (Up held), and
+            by plans of two keys the straight full-full (Up and Shift together) and the Miller (Up and Shift,
+            then Up let go and Shift kept). For each the tool tries a list of hold times or plans, takes the
+            middle one of those the engine calls a clean kick-out (on an engine that does not say: of those the
+            game lands as that skill), and prints it; it needs a game built with those controls. The whip (played
+            by the game itself) and the 1 1/2 twist (held Shift twists in whole turns) are left out, and so is a
+            skill no hold time reaches out of that many whips (the triple out of three); the tool says so.
 
 For each skill the pass round-off, five whips, the skill is played by script twice: once without pictures, to
 read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill (with
@@ -83,13 +84,19 @@ SKILLS = [
          note=MIRROR, fly=('left', 'Double back tuck', [0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75])),
     # the big skills, traced by the thread "Animate straight doubles and triple back" (anim/big in the shared folder)
     dict(key='double_layout', title='Double layout', seq='dlayout', dir='dl', track='big_dl.json', worlds=('dl', 36), takeoff_t=0.20, land_t=1.145, half=90, mirror=True, src=WORLDS,
-         note=MIRROR + MIDPASS, fly=('up', 'Double layout', [0.80, 0.85, 0.90])),
+         note=MIRROR + MIDPASS, fly=('up', 'Double layout', [0.80, 0.85, 0.90, 0.95])),
     dict(key='triple_back_tuck', title='Triple back tuck', seq='triple', dir='tb', track='big_tb.json', worlds=('tb', 40), takeoff_t=0.135, land_t=1.45, half=90, mirror=True, src=WORLDS,
          note=MIRROR, fly=('left', 'Triple back tuck', [0.90, 0.95, 1.00])),
     dict(key='full_full', title='Full-full', seq='ffl', dir='ff', track='big_ff.json', worlds=('ff', 36), takeoff_t=0.155, land_t=1.165, half=90, mirror=True, src=WORLDS,
          note='The game is mirrored to travel the same way, which turns its twist the other way round.' + MIDPASS,
-         fly=('plan', ('Full-full (straight)', 'Full-full'), ['up:0-0.80,shift:0-0.55', 'up:0-0.85,shift:0-0.55', 'up:0-0.90,shift:0-0.55', 'up:0-0.85,shift:0-0.60', 'up:0-0.90,shift:0-0.60'])),
-    dict(key='miller', title='Miller', seq='miller', dir='mi', track='big_mi.json', worlds=('mi', 38), takeoff_t=0.158, land_t=1.355, half=90, mirror=True, src=WORLDS, note=MIRROR),
+         # the twist model of 2026-12-23 (engine 08431f5): Up and Shift held together, about one twist a somersault,
+         # both let go about 0.82 s after the takeoff; before it (1adf989) Shift was let go at 0.55 to 0.60 s
+         fly=('plan', ('Full-full (straight)', 'Full-full'), ['up:0-0.78,shift:0-0.78', 'up:0-0.82,shift:0-0.82', 'up:0-0.86,shift:0-0.86',
+                                                              'up:0-0.80,shift:0-0.55', 'up:0-0.85,shift:0-0.55', 'up:0-0.90,shift:0-0.55', 'up:0-0.85,shift:0-0.60', 'up:0-0.90,shift:0-0.60'])),
+    # Mads's way to a Miller: Up and Shift from the takeoff, then let go of Up and keep Shift (he twists faster)
+    dict(key='miller', title='Miller', seq='miller', dir='mi', track='big_mi.json', worlds=('mi', 38), takeoff_t=0.158, land_t=1.355, half=90, mirror=True, src=WORLDS,
+         note='The game is mirrored to travel the same way, which turns its twist the other way round.',
+         fly=('plan', 'Miller', ['up:0-0.50,shift:0-1.30', 'up:0-0.55,shift:0-1.30', 'up:0-0.60,shift:0-1.30', 'up:0-0.65,shift:0-1.30', 'up:0-0.70,shift:0-1.30'])),
 ]
 UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
 BROADCAST = 'e8a6bcfb-3cee-4da4-ae77-48b2ac35a61b'             # the 2026 Worlds final among the uploads, 25 frames a second
