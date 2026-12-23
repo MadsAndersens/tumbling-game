@@ -1,11 +1,13 @@
 """Held shapes for the engine's salto as single poses in the engine's joint angles (tumble::Pose, {flex, abd, rot}
-per joint): the tight straight wrap for three and four twists and the tight pike of a double pike.
+per joint): the tight straight wrap for three and four twists, and the pike three ways: as filmed (film_pike), the
+deepest fold proposed for a double (double_pike), and the closed pike with the chest on the thighs (tight_pike: in
+the engine since 08431f5, found too deep by Mads on 2026-12-23, kept for comparison).
 
     python3 shapes.py [--out DIR] [--glb figure.glb] [--sheet]
 
 Writes DIR/shapes.json (format tumble-shapes/1), DIR/shapes.txt (the 15 joints of each shape in degrees and
 radians, and as lines for the engine's code) and, with --sheet, DIR/shapes.jpg (each shape on the figure from six
-sides, under it the shape the engine uses now). DIR is anim/shapes/ unless given; --glb takes another figure than
+sides). DIR is anim/shapes/ unless given; --glb takes another figure than
 figure/out/gymnast.glb (the numbers in anim/shapes/ were made with the game branch's figure, named in shapes.json).
 
 What is from film and what is built is said per shape in SHAPES below and repeated in both files. The hands are put
@@ -228,6 +230,36 @@ def chest_gap(body, skin, a):
     return {n: float(legs.query(skin.world(R, o, S[n]))[0].min()) for n in ('thorax', 'head')}
 
 
+def film_pike(body, skin):
+    """The pike as filmed, at its tightest: the fold of the clip back_pike 0.425 s after its takeoff (hips 98, lower
+    back 31, upper back 4 deg, head back 22 deg), with straighter knees than the film's (5 deg, there 14) and the
+    hands on the calves just under the knees."""
+    return tight_pike(body, skin, hip=98.0, lumbar=31.0, thoracic=4.0, neck=-22.0, knee=5.0, grip=(0.10, 0.040, -0.060))
+
+
+def double_pike(body, skin):
+    """Between the filmed pike and the closed one, as the deepest fold of a double pike: chosen so that the shape
+    alone turns like the filmed double back tuck. No piked double is on film."""
+    return tight_pike(body, skin, hip=110.0, lumbar=32.0, thoracic=10.0, neck=-12.0, knee=3.0, grip=(0.16, 0.040, -0.060))
+
+
+def fold(body, a):
+    """How far a pike is folded, measured as in a side-on film: the angle at the hips between the line to the
+    shoulders and the line to the knees (deg; 180 = straight), and the distance from the middle of the head to the
+    knees in m and in thigh lengths (hip to knee)."""
+    R, o = body.fk(np.zeros(3), [1, 0, 0, 0], np.asarray(a, float))
+    mid = lambda n: 0.5 * (o[S[n + '_l']] + o[S[n + '_r']])
+    sho, hip, knee = mid('upperarm'), mid('thigh'), mid('shank')
+    head = o[S['head']] + R[S['head']] @ body.comL[S['head']]
+    u, v = sho - hip, knee - hip
+    return dict(trunk_to_thighs_deg=float(np.degrees(np.arccos(np.clip(u @ v / np.linalg.norm(u) / np.linalg.norm(v), -1, 1)))),
+                head_to_knees_m=float(np.linalg.norm(head - knee)), head_to_knees_thighs=float(np.linalg.norm(head - knee) / np.linalg.norm(v)))
+
+
+PIKE_PAIRS = [('thorax', 'thigh_l'), ('thorax', 'thigh_r'), ('head', 'thigh_l'), ('head', 'shank_l'), ('hand_l', 'thigh_l'), ('hand_l', 'shank_l'),
+              ('hand_r', 'thigh_r'), ('hand_r', 'shank_r'), ('forearm_l', 'thigh_l'), ('forearm_l', 'shank_l'), ('forearm_l', 'thorax'),
+              ('upperarm_l', 'thigh_l')]
+PIKES = ('film_pike', 'double_pike', 'tight_pike')
 ARMS_TRUNK = [('hand_l', 'thorax'), ('hand_r', 'thorax'), ('forearm_l', 'thorax'), ('forearm_r', 'thorax'), ('forearm_l', 'abdomen'),
               ('forearm_r', 'abdomen'), ('hand_l', 'head'), ('hand_r', 'head'), ('hand_l', 'hand_r')]
 SHAPES = dict(
@@ -243,18 +275,34 @@ SHAPES = dict(
               'by the ribs (9-12 deg out; the full-full wrap of the clips holds them 29 deg out), the palms laid on the skin of the chest '
               '(they may press 2 cm in), the wrists bent to lie flat. The same on both sides.',
         pairs=ARMS_TRUNK),
+    film_pike=dict(
+        build=film_pike,
+        what='the pike as filmed, at its tightest: legs together, trunk 58 deg from the thighs, head up and well clear of the knees, hands on the '
+             'legs just under the knees',
+        film="Mads's pike video ('Baglaens salto', standing back pike, frames 225-227 at 25 a second). In the video's own side view (2D track) "
+             "the trunk is 56 to 65 deg from the thighs and the middle of the head 1.34 to 1.36 thigh lengths from the knees; the clip made "
+             "from it (back_pike, 0.425 s after its takeoff) has hips 98, lower back 31, upper back 4 deg and the head 22 deg back.",
+        built='Knees 5 deg bent (14 in the film), feet pointed, hands placed on the calves just under the knees by the arm solver.',
+        pairs=PIKE_PAIRS),
+    double_pike=dict(
+        build=double_pike,
+        what='the deepest fold proposed for a double pike: between the filmed pike and the closed one, head still clear of the knees',
+        film="None: no piked double is on film. The end skills in the Worlds 2026 broadcast's close replays are open tucks (34-36 s and 76-79 s: "
+             "knees near 90 deg; in 3D the head stays 1.3 to 1.5 thigh lengths from the knees) or straight.",
+        built='Hips 110, lower back 32, upper back 10 deg, head 12 deg back, knees 3 deg: chosen so that the shape alone turns like the filmed '
+              'double back tuck (same somersault inertia within 1 percent). A guess, to be judged by eye.',
+        pairs=PIKE_PAIRS),
     tight_pike=dict(
         build=tight_pike,
-        what='the tight pike of a double pike: legs straight and together, chest on the thighs, hands holding the back of the calves under the knees',
+        what='the closed pike: legs straight and together, chest on the thighs, hands holding the back of the calves under the knees. In the '
+             'engine since 08431f5 (closedPike); found too deep by Mads on 2026-12-23 (head too close to the knees), kept for comparison',
         film="Mads's pike video ('Baglaens salto', standing back pike, 8.0-10.1 s) for the order of the fold (hips first, a round lower back) "
              "and for the hands on the back of the legs. No piked double was found in the Worlds broadcast.",
         built='Folded on from the filmed standing pike (hips 98, lower back 30 deg, knees bent 14 deg there) to where the chest meets the thighs '
               "on the figure's skin: the hand-made fold of engine 9e8cbcf is already there (6 mm between chest and thighs), so the fold is "
               'that one. New here: knees straight, feet pointed, the hands placed on the calves under the knees by the arm solver (in the '
               'hand-made pose they hang below the legs), elbows close to the legs.',
-        pairs=[('thorax', 'thigh_l'), ('thorax', 'thigh_r'), ('head', 'thigh_l'), ('head', 'shank_l'), ('hand_l', 'thigh_l'), ('hand_l', 'shank_l'),
-               ('hand_r', 'thigh_r'), ('hand_r', 'shank_r'), ('forearm_l', 'thigh_l'), ('forearm_l', 'shank_l'), ('forearm_l', 'thorax'),
-               ('upperarm_l', 'thigh_l')]))
+        pairs=PIKE_PAIRS))
 
 
 def engine_pike():
@@ -281,7 +329,8 @@ def describe(body, skin, name, a, miss):
     sh = SHAPES[name]
     Iy, Iz = inertia(body, a)
     thr = skin.through(body, a, sh['pairs'])
-    extra = dict(skin_gap_to_legs_m={k: round(v, 4) for k, v in chest_gap(body, skin, a).items()}) if name == 'tight_pike' else {}
+    extra = dict(skin_gap_to_legs_m={k: round(v, 4) for k, v in chest_gap(body, skin, a).items()},
+                 fold={k: round(v, 3) for k, v in fold(body, a).items()}) if name in PIKES else {}
     return dict(what=sh['what'], film=sh['film'], built=sh['built'], a=[[round(float(v), 5) for v in r] for r in a], **extra,
                 joints={JOINT[i]: [round(float(v), 5) for v in a[i]] for i in range(1, 16)},
                 inertia=dict(somersault=round(Iy, 4), twist=round(Iz, 4)),
@@ -295,6 +344,9 @@ def text(doc):
         out += [name + ': ' + d['what'], '  From film: ' + d['film'], '  Built: ' + d['built'],
                 '  Inertia about the somersault axis %.2f kg m2, about the long axis %.3f kg m2.' % (d['inertia']['somersault'], d['inertia']['twist'])]
         out += ['  %-10s %7.1f %7.1f %7.1f      %8.4f %8.4f %8.4f' % (j, *np.degrees(v), *v) for j, v in d['joints'].items()]
+        if 'fold' in d:
+            out += ['  Trunk %.0f deg from the thighs, middle of the head %.0f cm (%.2f thigh lengths) from the knees.'
+                    % (d['fold']['trunk_to_thighs_deg'], 100 * d['fold']['head_to_knees_m'], d['fold']['head_to_knees_thighs'])]
         if 'skin_gap_to_legs_m' in d:
             out += ['  Skin of the chest %.0f mm and of the head %.0f mm from the skin of the legs.' % tuple(1000 * d['skin_gap_to_legs_m'][k] for k in ('thorax', 'head'))]
         deep = {k: v for k, v in d['through_m'].items() if v > 0.004}
@@ -343,14 +395,15 @@ def compare(body):
 
 
 def sheet(doc, path, size=440, pxm=330.0):
-    """Each shape on the figure from six sides, under it the shape the engine uses now."""
+    """Each shape on the figure from six sides: the wrap over the full-full wrap of the clips, then the three pikes."""
     import subprocess, tempfile
     from PIL import Image, ImageDraw
     from clip import pelvis_quat
     from paths import RENDER
     views = [('left side', 0, 6), ('front', -90, 6), ('right side', 180, 6), ('back', 90, 6), ('from above', -90, 80), ('front, from above', -60, 35)]
-    rows = [('tight_wrap (new)', doc['shapes']['tight_wrap']['a']), ('full-full wrap of the clips (engine now)', clip_pose('full_full_layout', 0.40)),
-            ('tight_pike (new)', doc['shapes']['tight_pike']['a']), ('hand-made pike (engine 9e8cbcf)', engine_pike())]
+    rows = [('tight_wrap', doc['shapes']['tight_wrap']['a']), ('full-full wrap of the clips', clip_pose('full_full_layout', 0.40)),
+            ('film_pike (as filmed)', doc['shapes']['film_pike']['a']), ('double_pike (deepest proposed)', doc['shapes']['double_pike']['a']),
+            ('tight_pike (engine since 08431f5: too deep)', doc['shapes']['tight_pike']['a'])]
     q = [float(x) for x in pelvis_quat(0.0)]
     out = Image.new('RGB', (size * len(views), size * len(rows)))
     for r, (label, a) in enumerate(rows):

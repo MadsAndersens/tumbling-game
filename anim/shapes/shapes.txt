@@ -31,7 +31,73 @@ tight_wrap: straight body, both forearms folded up onto the chest with the palms
     q[KneeL] = {0.0000, 0.0000, 0.0000};
     q[AnkleL] = {0.8378, 0.0000, 0.0000};
 
-tight_pike: the tight pike of a double pike: legs straight and together, chest on the thighs, hands holding the back of the calves under the knees
+film_pike: the pike as filmed, at its tightest: legs together, trunk 58 deg from the thighs, head up and well clear of the knees, hands on the legs just under the knees
+  From film: Mads's pike video ('Baglaens salto', standing back pike, frames 225-227 at 25 a second). In the video's own side view (2D track) the trunk is 56 to 65 deg from the thighs and the middle of the head 1.34 to 1.36 thigh lengths from the knees; the clip made from it (back_pike, 0.425 s after its takeoff) has hips 98, lower back 31, upper back 4 deg and the head 22 deg back.
+  Built: Knees 5 deg bent (14 in the film), feet pointed, hands placed on the calves just under the knees by the arm solver.
+  Inertia about the somersault axis 4.81 kg m2, about the long axis 2.807 kg m2.
+  Lumbar        31.0     0.0     0.0        0.5411   0.0000   0.0000
+  Thoracic       4.0     0.0     0.0        0.0698   0.0000   0.0000
+  Neck         -22.0     0.0     0.0       -0.3840   0.0000   0.0000
+  ShoulderL     37.6    12.0   -25.9        0.6568   0.2091  -0.4516
+  ElbowL        52.5     0.0   -19.7        0.9165   0.0000  -0.3442
+  WristL        27.6     0.0     0.0        0.4821   0.0000   0.0000
+  ShoulderR     37.6    12.0   -25.9        0.6568   0.2091  -0.4516
+  ElbowR        52.5     0.0   -19.7        0.9165   0.0000  -0.3442
+  WristR        27.6     0.0     0.0        0.4821   0.0000   0.0000
+  HipL          98.0     0.0     0.0        1.7104   0.0000   0.0000
+  KneeL          5.0     0.0     0.0        0.0873   0.0000   0.0000
+  AnkleL        48.0     0.0     0.0        0.8378   0.0000   0.0000
+  HipR          98.0     0.0     0.0        1.7104   0.0000   0.0000
+  KneeR          5.0     0.0     0.0        0.0873   0.0000   0.0000
+  AnkleR        48.0     0.0     0.0        0.8378   0.0000   0.0000
+  Trunk 59 deg from the thighs, middle of the head 57 cm (1.41 thigh lengths) from the knees.
+  Skin of the chest 167 mm and of the head 384 mm from the skin of the legs.
+  Skin of one part inside another by more than 4 mm (rigid skin per segment; muscle on muscle gives about 2 cm): hand_l in shank_l 19 mm, hand_r in shank_r 19 mm
+  For the engine (Pose q; the right side takes the same numbers as the left):
+    q[Lumbar] = {0.5411, 0.0000, 0.0000};
+    q[Thoracic] = {0.0698, 0.0000, 0.0000};
+    q[Neck] = {-0.3840, 0.0000, 0.0000};
+    q[ShoulderL] = {0.6568, 0.2091, -0.4516};
+    q[ElbowL] = {0.9165, 0.0000, -0.3442};
+    q[WristL] = {0.4821, 0.0000, 0.0000};
+    q[HipL] = {1.7104, 0.0000, 0.0000};
+    q[KneeL] = {0.0873, 0.0000, 0.0000};
+    q[AnkleL] = {0.8378, 0.0000, 0.0000};
+
+double_pike: the deepest fold proposed for a double pike: between the filmed pike and the closed one, head still clear of the knees
+  From film: None: no piked double is on film. The end skills in the Worlds 2026 broadcast's close replays are open tucks (34-36 s and 76-79 s: knees near 90 deg; in 3D the head stays 1.3 to 1.5 thigh lengths from the knees) or straight.
+  Built: Hips 110, lower back 32, upper back 10 deg, head 12 deg back, knees 3 deg: chosen so that the shape alone turns like the filmed double back tuck (same somersault inertia within 1 percent). A guess, to be judged by eye.
+  Inertia about the somersault axis 4.17 kg m2, about the long axis 2.167 kg m2.
+  Lumbar        32.0     0.0     0.0        0.5585   0.0000   0.0000
+  Thoracic      10.0     0.0     0.0        0.1745   0.0000   0.0000
+  Neck         -12.0     0.0     0.0       -0.2094   0.0000   0.0000
+  ShoulderL     38.7    23.7   -28.3        0.6761   0.4131  -0.4942
+  ElbowL        85.8     0.0   -16.6        1.4981   0.0000  -0.2898
+  WristL        14.8     0.0     0.0        0.2587   0.0000   0.0000
+  ShoulderR     38.7    23.7   -28.3        0.6761   0.4131  -0.4942
+  ElbowR        85.8     0.0   -16.6        1.4981   0.0000  -0.2898
+  WristR        14.8     0.0     0.0        0.2587   0.0000   0.0000
+  HipL         110.0     0.0     0.0        1.9199   0.0000   0.0000
+  KneeL          3.0     0.0     0.0        0.0524   0.0000   0.0000
+  AnkleL        48.0     0.0     0.0        0.8378   0.0000   0.0000
+  HipR         110.0     0.0     0.0        1.9199   0.0000   0.0000
+  KneeR          3.0     0.0     0.0        0.0524   0.0000   0.0000
+  AnkleR        48.0     0.0     0.0        0.8378   0.0000   0.0000
+  Trunk 44 deg from the thighs, middle of the head 44 cm (1.09 thigh lengths) from the knees.
+  Skin of the chest 92 mm and of the head 259 mm from the skin of the legs.
+  Skin of one part inside another by more than 4 mm (rigid skin per segment; muscle on muscle gives about 2 cm): hand_l in shank_l 20 mm, hand_r in shank_r 20 mm
+  For the engine (Pose q; the right side takes the same numbers as the left):
+    q[Lumbar] = {0.5585, 0.0000, 0.0000};
+    q[Thoracic] = {0.1745, 0.0000, 0.0000};
+    q[Neck] = {-0.2094, 0.0000, 0.0000};
+    q[ShoulderL] = {0.6761, 0.4131, -0.4942};
+    q[ElbowL] = {1.4981, 0.0000, -0.2898};
+    q[WristL] = {0.2587, 0.0000, 0.0000};
+    q[HipL] = {1.9199, 0.0000, 0.0000};
+    q[KneeL] = {0.0524, 0.0000, 0.0000};
+    q[AnkleL] = {0.8378, 0.0000, 0.0000};
+
+tight_pike: the closed pike: legs straight and together, chest on the thighs, hands holding the back of the calves under the knees. In the engine since 08431f5 (closedPike); found too deep by Mads on 2026-12-23 (head too close to the knees), kept for comparison
   From film: Mads's pike video ('Baglaens salto', standing back pike, 8.0-10.1 s) for the order of the fold (hips first, a round lower back) and for the hands on the back of the legs. No piked double was found in the Worlds broadcast.
   Built: Folded on from the filmed standing pike (hips 98, lower back 30 deg, knees bent 14 deg there) to where the chest meets the thighs on the figure's skin: the hand-made fold of engine 9e8cbcf is already there (6 mm between chest and thighs), so the fold is that one. New here: knees straight, feet pointed, the hands placed on the calves under the knees by the arm solver (in the hand-made pose they hang below the legs), elbows close to the legs.
   Inertia about the somersault axis 3.58 kg m2, about the long axis 1.322 kg m2.
@@ -50,6 +116,7 @@ tight_pike: the tight pike of a double pike: legs straight and together, chest o
   HipR         121.5     0.0     0.0        2.1206   0.0000   0.0000
   KneeR          2.0     0.0     0.0        0.0349   0.0000   0.0000
   AnkleR        48.0     0.0     0.0        0.8378   0.0000   0.0000
+  Trunk 29 deg from the thighs, middle of the head 28 cm (0.69 thigh lengths) from the knees.
   Skin of the chest 4 mm and of the head 55 mm from the skin of the legs.
   Skin of one part inside another by more than 4 mm (rigid skin per segment; muscle on muscle gives about 2 cm): hand_l in shank_l 24 mm, hand_r in shank_r 24 mm
   For the engine (Pose q; the right side takes the same numbers as the left):
