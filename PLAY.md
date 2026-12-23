@@ -69,8 +69,6 @@ a half twist (he lands facing forward) or a fall also ends it.
 
 ## Known not working yet
 
-- A press just after a salto's landing ends the pass ("Too late: landed");
-  press before the feet come down. Engine change asked for.
 - Without holding Shift, a double full or full twist mid-pass often ends on
   1 1/2 or 1/2 (named so); half twists land facing forward and the pass ends.
 - A badly timed last takeoff at high speed can bounce on the mat.
