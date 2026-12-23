@@ -51,12 +51,12 @@ if you think a test is wrong, say why in the pull request.
 
 ## What you may add
 
-Only your own work, or work whose license allows it to be shared here. Add its
+Only your own work, or work whose license is compatible with the GPL, version 3. Add its
 origin to [ASSETS.md](ASSETS.md). No broadcast video, pictures or sound, and no
 names or likenesses of real athletes.
 
 By sending a pull request you agree that your contribution is under the
-project's [license](LICENSE), and that you have the right to give it.
+project's [license](LICENSE) (GPL-3.0), and that you have the right to give it.
 
 ## AI tools
 

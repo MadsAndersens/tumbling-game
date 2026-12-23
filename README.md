@@ -44,8 +44,11 @@ the maintainer reviews.
 
 ## License
 
-The code is under the [MIT License](LICENSE). Models, fonts, libraries and
-movement data have their own origins and terms: see [ASSETS.md](ASSETS.md).
+Copyright (C) 2026 MadsAndersens and contributors. The game is free software under
+the [GNU General Public License, version 3](LICENSE), without any warranty: you may use,
+change and share it, but if you share a changed version you have to share its source
+under the same license. Models, fonts, libraries and movement data have their own
+origins and terms: see [ASSETS.md](ASSETS.md).
 
 This is a hobby project. It is not connected to or endorsed by the FIG, any
 federation, or any athlete.

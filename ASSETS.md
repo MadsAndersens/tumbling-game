@@ -1,6 +1,6 @@
 # Where things come from
 
-The [MIT License](LICENSE) covers this project's own code and the files made by
+The [GPL, version 3](LICENSE) covers this project's own code and the files made by
 its own scripts. The parts below come from elsewhere.
 
 | What | Where | Origin | Terms |
@@ -11,7 +11,7 @@ its own scripts. The parts below come from elsewhere.
 | Barlow fonts | `game/fonts/` | The Barlow Project Authors | SIL Open Font License 1.1, [license](game/fonts/OFL.txt) |
 | glad, cgltf, stb, miniaudio | `game/third_party/` | Their authors | Permissive; the terms are in each file |
 | GLFW | downloaded when building | glfw.org | zlib/libpng |
-| Hall textures, boards, scoreboards | `game/assets/hall/` | Drawn by `game/tools/make_*_textures.py`; events and sponsors are invented | MIT, this project |
+| Hall textures, boards, scoreboards | `game/assets/hall/` | Drawn by `game/tools/make_*_textures.py`; events and sponsors are invented | GPL-3.0, this project |
 | Body and tumbling measurements | `code/`, `tumbling_reference_data.json` | Published papers, cited where they are used | Facts and figures, cited |
 
 ## Movement data
@@ -23,14 +23,14 @@ from video of real tumblers, including a World Championships broadcast, and
 then adjusted; others were made by hand. They contain no picture or sound from
 the videos and name no athlete.
 
-**The rights to the source videos have not been cleared**, and the MIT License
-cannot grant rights this project does not hold. Check this yourself before you
+**The rights to the source videos have not been cleared**, and the project's
+license cannot grant rights this project does not hold. Check this yourself before you
 use the movement data commercially. If you hold rights in a source and object,
 open an issue and the data concerned will be looked at.
 
 ## Adding something
 
-Only add files that you made yourself or whose license allows redistribution in
-an open-source project. Add a row here in the same pull request, with the origin
+Only add files that you made yourself or whose license allows redistribution in a
+GPL-3.0 project. Add a row here in the same pull request, with the origin
 and the terms. Never add video, pictures or sound from broadcasts, or anything
 else you only have for private use.
