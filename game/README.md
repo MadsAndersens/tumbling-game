@@ -259,3 +259,17 @@ src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the phy
 src/hud.*            2D overlay (stb_easy_font)
 src/gfx.*            math and GL helpers
 ```
+
+## Rendering
+
+- `scene.cpp` draws a frame, `shaders.cpp` holds the GLSL (`kCommon` = the light every surface shares),
+  `post.cpp` the lens and the picture, `hall.cpp` the arena, `crowd.cpp` the people, `env.hpp` what they share.
+- Light: three groups of arena lights, each with its own soft shadow of the athlete (sharp where he touches,
+  wide from high up), and the hall's own light from a picture taken of it once at the first frame.
+- Picture: contact shade, motion blur (shutter 1/170 s), mild depth of field, bloom, tone curve, sharpening.
+  The HUD is drawn after it. `Camera::dof` sets the depth of field per shot (0 sharp, 1 live, 2-3 replay).
+- **G** switches low / medium / high. The scene is drawn at most 810 / 1200 / 1800 lines high and scaled to the
+  window; in live play it steps down by itself when the machine cannot keep up.
+- Tests: `TUMBLE_QUALITY=0..2`, `NO_DOF=1`, `NO_BLUR=1`, `TUMBLE_EXPOSURE`, `TUMBLE_GLCHECK=1` (reports GL errors),
+  `CROWD_QUICK=1` (faster start of captures), `CROWD_CHEER=0..1`.
+- Hall textures: `tools/make_hall_textures.py`. People: `figure/tools/hall_people.py` (Microsoft Rocketbox, MIT).

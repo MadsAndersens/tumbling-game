@@ -58,7 +58,7 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | | KICK OUT cue | a bar closes in from both sides; let go as it closes on the middle line (aim for it, don't wait for it): mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
 | Any time | A | assist Coach / Elite (Elite: no kick-out cue, no twist rounding) |
 | | K | show the keys you hold, lit (checks that your keyboard sends every combination) |
-| | T / C / M / R / H / Esc | slow motion / camera / sound off and on / back to ready / help / pause |
+| | T / C / G / M / R / H / Esc | slow motion / camera / graphics quality (low, medium, high; starts on medium) / sound off and on / back to ready / help / pause |
 | | F1-F8 | demo passes |
 
 Kick-out: on the beat = clean (best speed after). Too early = short: a high,
