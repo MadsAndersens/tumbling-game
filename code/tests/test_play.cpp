@@ -21,6 +21,7 @@ struct Play {
     bool afterLanding = false;     // nothing was picked, so that touchdown is a landing (else a weak whip), as in the game after a salto
     double shift = -1;             // Shift goes down this long after he takes off for `last` (s; 0: before it; negative: not used)
     double letGo = 9;              // ... and is let go this long after the takeoff (9: held to the end)
+    double dir = -1;               // which way a badly timed press goes: early (-1) or late (+1)
 };
 
 struct Result {
@@ -41,7 +42,7 @@ static Result play(const Play& a) {
     pc.reset(6.5);
     const int at = (int)a.before.size() + 1;
     Params good, press, weak;
-    good["punch"] = 1.0; press["punch"] = a.punch; weak["punch"] = 0.2;
+    good["punch"] = 1.0; press["punch"] = a.punch; press["punchDir"] = a.dir; weak["punch"] = 0.2;
     for (int i = 1; i < at; ++i) pc.setElement(i, a.before[i - 1], good);
     if (!a.afterLanding) pc.setElement(at, SkillId::Whip, weak);
     Result r;
@@ -212,6 +213,16 @@ int main() {
         }
         std::printf("     lowest hips: %.2f m after a double straight out of five whips, %.2f m after a tuck out of two\n", r[4].pelvisLow, r[5].pelvisLow);
         check(r[4].pelvisLow < r[5].pelvisLow - 0.05, "the harder he comes down, the deeper he goes");
+    }
+    // ... pressed late he turns too far: a step backward, and the hardest sit down and roll back
+    {
+        const std::vector<SkillId> fast(5, SkillId::Whip);
+        const auto r = playAll({{run, SkillId::BackLayout, -0.06, 0.2, false, -1, 9, 1}, {fast, SkillId::DoubleBackTuck, -0.06, 0.2, false, -1, 9, 1}, {fast, SkillId::FullFullLayout, -0.06, 0.2, false, -1, 9, 1}, {fast, SkillId::Miller, -0.06, 0.2, false, -1, 9, 1}});
+        check(!r[0].crashed && !r[0].stuck && !r[1].crashed && !r[1].stuck, "a layout and a double back pressed late: a step");
+        for (int i : {2, 3}) {
+            std::printf("     %s: %s, %.2f s from the touchdown to the end, hips down to %.2f m, %.3f m under the floor\n", i == 2 ? "full-full" : "Miller", r[i].why.c_str(), r[i].after, r[i].pelvisLow, r[i].under);
+            check(r[i].crashed && r[i].why == "over-rotated" && r[i].after > 1.5 && r[i].after < 2.3 && r[i].pelvisLow < 0.25 && r[i].under < 0.03, i == 2 ? "a straight full-full pressed late: he sits down" : "a Miller pressed late: he sits down");
+        }
     }
     std::printf("%d failures\n", fails);
     return fails ? 1 : 0;

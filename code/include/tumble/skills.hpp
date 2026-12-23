@@ -303,7 +303,8 @@ private:
     Vec3 landFront_{-1, 0, 0};       // ... the way he faces
     double kinTau(double t) const;   // where in the contact's clip he is at time t (0 .. 1, beyond when it is over)
     bool falling_ = false;           // he came down too far short to stand it: the fall on feet, hands and knees
-    bool handsFirst_ = false;        // (so far that his hands touched down before the feet)
+    bool fallOver_ = false;          // ... or turned too far: he sits down and rolls back
+    bool handsFirst_ = false;        // (so far short that his hands touched down before the feet)
     double tFall_ = -1;   // when the fall began (limp after a crash)
     std::shared_ptr<Clip> kinClip_;  // the clip it plays
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
