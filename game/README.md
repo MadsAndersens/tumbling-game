@@ -260,10 +260,29 @@ src/runup.*          recorded run-up into the round-off (tables: run_up_motion.i
                      made with ../code/tools/clip2inc.py)
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
 src/venues.cpp       the halls he tumbles in (see Venues)
+src/creator.cpp      the screen "Your tumbler" (part of Frontend)
+src/tumbler.*        what the player chose: looks, colours, style, ready-made styles, the file tumbler.txt
+src/wardrobe.*       puts the looks on the figure: head, skin and hair colours, clothes
+src/style.*          bends the drawn body into the player's own tumbling style
 src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the physics Z-up frame
 src/hud.*            2D overlay (stb_easy_font)
 src/gfx.*            math and GL helpers
 ```
+
+## Your tumbler
+
+- **Clothes** are the body's own surface moved out by 3 mm. Their edges and patterns are formulas on the
+  standing body in `wardrobe_shaders.inc`, painted once into textures when the look changes; skin well under
+  cloth is not drawn. The shoulder correction moves them with the skin.
+- **Heads** (`figure/out/looks`, made by `figure/tools/make_looks.sh`) are put on along a sloping cut at the
+  neck; `make_heads.py` (CUT) and `Wardrobe::putHead` must have the same numbers. A mask tells hair from skin.
+- **The man in his team kit** is `gymnast.glb` as it is, drawn exactly as before.
+- **Style** is worked out from each moment of the pass and changes only what is drawn: hands and feet on the
+  floor stay where the physics has them, the centre of mass too. Only the height of the whips goes into the
+  engine (`LiveRun::whipHeight`).
+- `TUMBLE_TUMBLER="body 1,top 2,layout_arch 0.5"` sets a tumbler for a test run (names as in tumbler.txt).
+- After a change of the engine run `cmake --build build --target style_test && build/style_test`: joint speeds,
+  feet, hands and centre of mass over whole passes in the extreme styles.
 
 ## Venues
 

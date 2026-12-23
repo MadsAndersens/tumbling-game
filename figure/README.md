@@ -215,6 +215,9 @@ uses (layout 4.46 m/s, double back 4.83, double full 4.5). The default
 round-off → back handspring entry currently crashes in the physics, so it is
 not exported.
 
+The woman and the heads for the game's "Your tumbler": `tools/make_looks.sh <avatar dir>` (about five
+minutes, see its first lines), into `out/looks/`.
+
 ## Known gaps and next steps
 
 1. Tuck/pike volume loss (12% / 8%): add dual-quaternion skinning in the
@@ -227,7 +230,7 @@ not exported.
    cameras, clearly CG in close-up.
 5. Twisting clips are our own motor program, not the physics' skills. When the
    physics' FullTwist/DoubleFull change to a chest wrap, drop `twist_clips`.
-6. No self-collision. Female body not done.
+6. No self-collision.
 
 ## People of the hall
 

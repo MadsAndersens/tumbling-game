@@ -1,6 +1,7 @@
 #include "scene.hpp"
 #include "hall.hpp"
 #include "shaders.hpp"
+#include "style.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -33,25 +34,7 @@ bool Renderer::init(std::string* err) {
         if (err) *err = e.what();
         return false;
     }
-    {
-        const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure
-        const std::string path = glb ? glb : FIGURE_GLB;
-        if (!figure_.load(path, err)) return false;
-        // cut-outs keep the GPU from skipping hidden pixels: only when a part needs them
-        bool cut = false;
-        for (const auto& pt : figure_.parts) cut |= pt.alphaCutoff >= 0;
-        try { skinProg_ = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS, cut ? "#define CUTOUT\n" : ""); }
-        catch (const std::exception& e) { if (err) *err = e.what(); return false; }
-        // which figure this is (stale copies of the glb have shown an old model)
-        std::string names;
-        for (const auto& pt : figure_.parts) names += (names.empty() ? "" : ",") + pt.name;
-        long bytes = 0;
-        if (FILE* f = std::fopen(path.c_str(), "rb")) { std::fseek(f, 0, SEEK_END); bytes = std::ftell(f); std::fclose(f); }
-        std::fprintf(stderr, "figure: %s (%.1f MB, %zu parts: %s)\n", path.c_str(), bytes / 1048576.0, figure_.parts.size(), names.c_str());
-        std::string why;
-        const std::string fix = path.substr(0, path.find_last_of("/\\") + 1) + "shoulder_correction.bin";
-        if (!shoulderFix_.load(fix, figure_, &why)) std::fprintf(stderr, "no shoulder correction: %s\n", why.c_str());
-    }
+    if (!loadFigure(look_.body, err)) return false;
     bind_ = tumble_figure::bindFrames(body_);
     makeShadowMaps();
     hallShadow_ = makeShadowTarget(4096);
@@ -63,6 +46,7 @@ bool Renderer::init(std::string* err) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     if (const char* q = std::getenv("TUMBLE_QUALITY")) quality_ = std::clamp(std::atoi(q), 0, 2);
+    if (!setLook(look_, err)) return false;
     return crowd_.init(err);      // then setVenue()
 }
 
@@ -82,6 +66,48 @@ void Renderer::setVenue(int v) {
     crowd_.setVenue(v);
     buildEnvironment();           // its colours; the hall's shadows are drawn again
     havePrev_ = false;
+}
+
+bool Renderer::loadFigure(int body, std::string* err) {
+    const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure
+    const std::string looks = LOOKS_DIR;
+    const std::string path = glb ? glb : body ? looks + "/woman.glb" : FIGURE_GLB;
+    FigureMesh next;
+    if (!next.load(path, err)) return false;
+    figure_.unload();
+    figure_ = std::move(next);
+    wardrobe_.forget();
+    // which figure this is (stale copies of the glb have shown an old model)
+    std::string names;
+    for (const auto& pt : figure_.parts) names += (names.empty() ? "" : ",") + pt.name;
+    long bytes = 0;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) { std::fseek(f, 0, SEEK_END); bytes = std::ftell(f); std::fclose(f); }
+    std::fprintf(stderr, "figure: %s (%.1f MB, %zu parts: %s)\n", path.c_str(), bytes / 1048576.0, figure_.parts.size(), names.c_str());
+    std::string why;
+    const std::string fix = !glb && body ? looks + "/woman_shoulders.bin" : path.substr(0, path.find_last_of("/\\") + 1) + "shoulder_correction.bin";
+    if (!shoulderFix_.load(fix, figure_, &why)) std::fprintf(stderr, "no shoulder correction: %s\n", why.c_str());
+    loadedBody_ = body;
+    return true;
+}
+
+bool Renderer::setLook(const Look& look, std::string* err) {
+    if (skinProg_ && look == look_) return true;
+    Look l = look;
+    tumbler::repair(l);
+    if (l.body != loadedBody_ && !loadFigure(l.body, err)) return false;
+    // the team kit on the standard man is the glb as it is
+    const bool plain = l == Look{} && !std::getenv("TUMBLE_DRESS");
+    if (!(plain && !dressed_) && !wardrobe_.dress(figure_, shoulderFix_, l, LOOKS_DIR, err)) return false;
+    dressed_ |= !plain;
+    // cut-outs keep the GPU from skipping hidden pixels: only when a part needs them
+    bool cut = false;
+    for (const auto& pt : figure_.parts) cut |= pt.alphaCutoff >= 0 && !pt.hidden;
+    GLuint& prog = skinProgs_[cut];
+    try { if (!prog) prog = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS, cut ? "#define CUTOUT\n" : ""); }
+    catch (const std::exception& e) { if (err) *err = e.what(); return false; }
+    skinProg_ = prog;
+    look_ = l;
+    return true;
 }
 
 namespace {
@@ -476,7 +502,8 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setI(p, "uNumOcc", 16);
 }
 
-void Renderer::draw(const Sample& s, const Camera& c) {
+void Renderer::draw(const Sample& shown, const Camera& c) {
+    const Sample s = style::apply(shown, tumblerStyle);
     // ---- bones from the physics frames
     tumble::Kinematics k;
     k.R = s.R;
@@ -617,6 +644,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     setF(shadowSkinProg_, "uDQMix", 1.f);   // same shape as the body, arm turns included
     auto drawFigure = [&] {
         for (const auto& part : figure_.parts) {
+            if (part.hidden) continue;
             glBindVertexArray(part.vao);
             glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
         }
@@ -645,10 +673,11 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     setTurn(skinProg_);
     glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
     for (const auto& part : figure_.parts) {
+        if (part.hidden) continue;
         int kind = 0;
-        if (part.name == "singlet") kind = 1;
+        if (part.name == "singlet" || part.name == "outfit") kind = 1;
         else if (part.name == "shorts") kind = 2;
-        else if (part.name == "hair") kind = 3;
+        else if (part.name == "hair" || part.name == "strands") kind = 3;
         else if (part.name == "eyes") kind = 4;
         setI(skinProg_, "uKind", kind);
         setV3(skinProg_, "uBase", part.base);
