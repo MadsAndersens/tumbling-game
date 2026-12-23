@@ -23,6 +23,9 @@ const std::vector<Lesson>& lessons() {
         {"Keep twisting", "Land a triple full: one salto, three twists.",
          {"It needs height, so wait for four whips.", "Take off with Space and hold Shift. He twists as long as you hold it.", "Let go in the third twist. He finishes that one."},
          {"Space", "Shift"}, 5, "", 1, 3, false, false, false, 8},
+        {"The full-in", "Land a tucked double with a twist in the first salto.",
+         {"Take off with Space after four whips and hold Left and Shift together.", "Let go of Shift at once and keep Left: one twist, then he goes on tucked.", "Let go of Left as the KICK OUT bar closes."},
+         {"Space", "Left", "Shift"}, 5, "Left", 2, 1, false, false, false, 10},
         {"Twist in a double", "Land a full-full: two saltos, two twists.",
          {"Take off with Space after four whips.", "Hold Up and Shift together: one twist in each salto.", "Let go of both early in the second salto."},
          {"Space", "Up", "Shift"}, 5, "Up", 2, 2, false, false, false, 5},
@@ -89,7 +92,13 @@ Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const Ke
         const int lands = shown.airSom < 0 || shown.airLands < 0 ? 0 : int(std::lround(tumble::skillSomersaults(SkillId(shown.airLands))));
         // he has opened and there is no time to close again: nothing more to hold
         if (air.valid && air.out) return {"Stretched for the landing", {}, false, false};
-        if (l.twists > 0 && !(l.letGoEarly || hold.empty())) {
+        if (l.twists == 1 && !hold.empty() && (held.shift || (air.twistTo < 0.75 && air.som < 1))) {
+            // the twist first, the shape goes on
+            if (air.valid && holds && air.twistTo > 0.75) return {"Let go of Shift, keep " + hold, {"Shift"}, true, true};
+            if (holds && held.shift) return {"Keep holding both", {hold, "Shift"}, false, false};
+            return {"Hold " + hold + " and Shift", {hold, "Shift"}, true, false};
+        }
+        if (l.twists > 1 && !(l.letGoEarly || hold.empty())) {
             // shape and twist together, both let go on the kick-out
             const std::vector<std::string> both = {hold, "Shift"};
             const bool there = air.valid && lands >= l.somersaults && air.twistTo > l.twists - 0.25;
@@ -98,7 +107,7 @@ Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const Ke
             if (holds && held.shift) return {"Keep holding both", both, false, false};
             return {"Hold " + hold + " and Shift", both, true, false};
         }
-        if (l.twists > 0) {
+        if (l.twists > 1 || (l.twists > 0 && hold.empty())) {
             if (l.letGoEarly && shown.airSom < kLetGoUp) {
                 if (holds && held.shift) return {"Keep holding both", {hold, "Shift"}, false, false};
                 return {"Hold " + hold + " and Shift", {hold, "Shift"}, true, false};
@@ -151,7 +160,7 @@ bool lessonPassed(const Lesson& l, const PassOutcome& o, bool onMat, std::string
         else if (o.crashed) why = "He fell. Try again, and follow the cue at the top.";
         else if (wrongTwist && !wrongCount) {
             const int turns = int(std::lround(std::fabs(near->twist)));
-            if (l.twists == 1) why = "He did not twist a whole turn. Press Shift right after the takeoff.";
+            if (l.twists == 1) why = "He did not twist a whole turn. Press Shift " + std::string(*l.hold ? "together with " + std::string(l.hold) + "." : "right after the takeoff.");
             else why = "That was " + std::to_string(turns) + (turns == 1 ? " twist" : " twists") + ", it takes " + std::to_string(l.twists) + (l.letGoEarly ? ". Let go of Up half-way and hold Shift longer." : ". Hold Shift longer.");
         }
         else if (wrongCount && l.somersaults > 1) why = "That was " + std::string(near->somersault < 1.5 ? "a single. Press " + key + " right after the takeoff and hold it longer." : "one salto too many. Let go of " + key + " earlier.");

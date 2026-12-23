@@ -132,7 +132,7 @@ struct CameraRig {
         }
         // The follow cameras stay close in the run-up and draw back as the
         // round-off comes, so that whole saltos fit.
-        const float hands = matEndSeen - 6.f - 24.5f;       // where the round-off starts in free play
+        const float hands = matEndSeen - 6.f - float(kFreeTrackFromHands);       // where the round-off starts in free play
         const float backTo = com.x > hands - 3.f ? 1.f : 0.f;
         back += (backTo - back) * (1.f - std::exp(-float(dt) * 1.6f));
         Camera c;
@@ -159,7 +159,7 @@ struct CameraRig {
                 const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - 4.1f);   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
                 if (c.at.z - half > lo || c.at.z + half < hi) {
                     const float need = std::max(half, 0.5f * (hi - lo));
-                    c.at.z = std::clamp(c.at.z, lo + need, hi - need);
+                    c.at.z = std::clamp(c.at.z, hi - need, std::max(hi - need, lo + need));   // (the picture is at least as tall as lo .. hi)
                     if (need > half) { c.at.z = 0.5f * (lo + hi); c.fovy = 2.f * std::atan(need / dist); }
                 }
                 break;
@@ -492,7 +492,7 @@ struct App {
             const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
             std::string t = LiveRun::flyControls()
                 ? std::string(hsDown ? "Space = take off into a salto (Space+Down = handspring)." : "Space = take off into a salto (Space+Up = handspring).") +
-                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike, Shift = twist (Up+Shift = twists per salto); the last key let go = kick out.  Whips run by themselves"
+                      "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike, Shift = twist, add it to a shape (Left+Shift = twisting tuck, Up+Shift = twisting straight); the last key let go = kick out.  Whips run by themselves"
                 : std::string("Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller");
             return t;
         }();

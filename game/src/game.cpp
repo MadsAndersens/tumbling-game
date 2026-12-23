@@ -662,6 +662,11 @@ bool LiveRun::chooseNext(SkillId next) {
         // which way a miss goes (engine b6c38bd): early = short, late = over-rotated
         if (g == "Early") ov["punchDir"] = -1.0;
         else if (g == "Late") ov["punchDir"] = 1.0;
+#ifdef TUMBLE_TAKEOFF_BEAT
+        // height from the takeoff timing (engine): the press against the
+        // touchdown he takes off from, in s (negative = before the feet)
+        if (!carried_ && !late && isSaltoId(next)) ov["beat"] = pc_.onFeet() ? sinceTd : -pc_.timeToLanding();
+#endif
     }
     // the element out of the round-off is picked during the run (no timing to
     // grade): a full punch, so the first whip builds speed like the others
