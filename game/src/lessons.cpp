@@ -24,7 +24,7 @@ const std::vector<Lesson>& lessons() {
          {"It needs height, so wait for four whips.", "Take off with Space and hold Shift. He twists as long as you hold it.", "Let go in the third twist. He finishes that one."},
          {"Space", "Shift"}, 5, "", 1, 3, false, false, false, 8},
         {"Twist in a double", "Land a full-full: two saltos, two twists.",
-         {"Take off with Space after four whips.", "Hold Up and Shift together: one twist in each salto.", "Let go of both on KICK OUT."},
+         {"Take off with Space after four whips.", "Hold Up and Shift together: one twist in each salto.", "Let go of both early in the second salto."},
          {"Space", "Up", "Shift"}, 5, "Up", 2, 2, false, false, false, 5},
         {"The Miller", "Land a double with three twists.",
          {"Wait for five whips, take off with Space and hold Up and Shift.", "Let go of Up half-way and keep Shift: now he twists faster.", "Let go of Shift in the third twist."},
