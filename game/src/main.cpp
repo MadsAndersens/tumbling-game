@@ -127,7 +127,7 @@ struct CameraRig {
         matEndSeen += (matEnd - matEndSeen) * a;
         wide += (0.05f * high + 0.1f * over - wide) * az;
         {   // rising: at once and a little ahead (he must not leave the top); coming down: eased
-            const float want = top + 0.3f * std::max(0.f, float(s.vcom.z));
+            const float want = top + 0.12f * std::max(0.f, float(s.vcom.z));
             topSeen = want > topSeen ? want : topSeen + (want - topSeen) * (1.f - std::exp(-float(dt) * 3.f));
         }
         // The follow cameras stay close in the run-up and draw back as the
@@ -156,7 +156,7 @@ struct CameraRig {
                 // high saltos: keep the track (where he lands) and his highest
                 // point both in the picture, tilting and widening as needed
                 const float dist = 6.2f, half = dist * std::tan(c.fovy / 2.f);
-                const float lo = -0.15f, hi = topSeen + 0.45f;
+                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - 4.1f);   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
                 if (c.at.z - half > lo || c.at.z + half < hi) {
                     const float need = std::max(half, 0.5f * (hi - lo));
                     c.at.z = std::clamp(c.at.z, lo + need, hi - need);
