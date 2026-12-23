@@ -333,10 +333,10 @@ int main() {
     }
     // how late a pick still counts
     {
-        const auto r = playAll({{run, SkillId::DoubleBackTuck, 0.04}, {run, SkillId::DoubleBackTuck, 0.06},
+        const auto r = playAll({{run, SkillId::DoubleBackTuck, 0.07}, {run, SkillId::DoubleBackTuck, 0.095},
                                 {{SkillId::Whip, SkillId::BackTuck}, SkillId::BackLayout, 0.07, 1.0, true}, {{SkillId::Whip, SkillId::BackTuck}, SkillId::BackLayout, 0.10, 1.0, true}});
-        check(r[0].taken && r[0].stuck, "a double back picked 0.04 s into the contact is done");
-        check(!r[1].taken && r[1].finished, "picked 0.06 s into it is too late: the pass goes on without it");
+        check(r[0].taken && r[0].stuck, "a double back picked 0.07 s into the contact is done");
+        check(!r[1].taken && r[1].finished, "picked 0.095 s into it is too late: the pass goes on without it");
         check(r[2].taken && !r[2].crashed, "a layout picked 0.07 s after he landed a tuck is done");
         check(!r[3].taken && r[3].stuck, "picked 0.10 s after it is too late: he stays standing");
     }

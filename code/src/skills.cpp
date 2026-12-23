@@ -538,7 +538,8 @@ PassController::Outcome PassController::outcome(double t, bool forced) const {
     auto open = [&](int k) { return k == 1 || fly_.best[k] < kinAirEnd_ - pd("openLeast", 0.21); };   // is there time left to open for it
     if (!forced)
         for (int k = 1; k <= all; ++k)
-            if (const double l = late(k); open(k) && l >= -pd("outEarly", 0.07) && l <= pd("outLate", 0.09) && std::fabs(l) < least) { o = {k, l, offBy(k, t), 0, false}; least = std::fabs(l); }
+            // (straight he slows down so little as he opens that a moment more or less hardly shows)
+            if (const double l = late(k), by = offBy(k, t); open(k) && ((l >= -pd("outEarly", 0.07) && l <= pd("outLate", 0.09)) || std::fabs(by) < pd("outAngle", 0.2)) && std::fabs(l) < least) { o = {k, l, by, 0, false}; least = std::fabs(l); }
     if (least < 1e8) return o;
     return landsAs(all, std::max(0.05, kinAirEnd_ - t - 0.05), pd("spurMost", 3.0), pd("brakeMost", 5.0), [&](int k) { return offBy(k, t); }, late, open);
 }
@@ -576,15 +577,17 @@ PassController::Air PassController::air() const {
     a.twisting = twist_.on && t < twist_.end() - twist_.out;
     const bool open = !fly_.on || fly_.out;   // in no shape
     // the twists if Shift is let go now, or held from now on
-    auto ends = [&](bool held) {
-        AirTwist w = twist_;
-        if (w.held == held || (held && left < pd("twistLeast", 0.2)) || (!held && w.ends(t))) return w.to;
-        w.held = held; w.key = true;
-        return planTwist(w, t, left, twistFast(open || fly_.shape == Shape::Pike)).to;
-    };
-    const double to = ends(false);
-    a.twistTo = to / turn;
-    a.twistMost = std::max(a.twistTo, ends(true) / turn);
+    AirTwist off = twist_, on = twist_;
+    const bool together = t - off.last < pd("outTogether", 0.08);
+    if (off.held ? !off.ends(t) : !open && off.on && together) {   // (with everything else that is held)
+        off.all = !open || together;
+        if (!open && off.held) off.with = off.to;
+        off.held = false; off.key = true;
+        off = planTwist(off, t, left, twistFast(true));
+    }
+    if (!on.held && left >= pd("twistLeast", 0.2)) { on.held = on.key = true; on = planTwist(on, t, left, twistFast(open || fly_.shape == Shape::Pike)); }
+    a.twistTo = off.to / turn;
+    a.twistMost = std::max(off.to, on.to) / turn;
     if (fly_.on && !fly_.out) {
         a.shape = fly_.shape;
         const Outcome o = outcome(t);
@@ -598,10 +601,8 @@ PassController::Air PassController::air() const {
         a.came = reports_.back().came; a.falls = fly_.fall != 0;
         if (a.out && fly_.shape != Shape::Open) a.kickOut = -fly_.late;
         if (twist_.held && !twist_.ends(t) && fly_.shape != Shape::Open) {
-            AirTwist w = twist_;
-            w.held = false; w.key = true;
             const double L = sim_->state().L.y;
-            const Outcome o = t - fly_.opened < pd("outTogether", 0.08) ? outcome(t) : outcomeOpen(planTwist(w, t, left, twistFast(true)), L, {std::min(L, fly_.Lopen), 0.2});
+            const Outcome o = t - fly_.opened < pd("outTogether", 0.08) ? outcome(t) : outcomeOpen(off, L, {std::min(L, fly_.Lopen), 0.2});
             a.landsAs = shapeAs(fly_.shape, o.k);
             a.off = o.off / turn;
             a.came = o.came;
@@ -610,11 +611,8 @@ PassController::Air PassController::air() const {
     }
     SkillReport r = reports_.back();
     r.id = a.landsAs; r.shape = fly_.shape; r.twist = a.twistTo;
-    if (fly_.pitch < turn) {   // (how much of it he does in the first somersault)
-        AirTwist w = twist_;
-        if (w.held && !w.ends(t)) { w.held = false; w.key = true; w = planTwist(w, t, left, twistFast(open)); }
-        r.twistFirst = twistAt(w, t + std::min(left, (turn - fly_.pitch) / std::max(3.0, sim_->xstate().w0.y))) / turn;
-    }
+    if (fly_.pitch < turn)   // (how much of it he does in the first somersault)
+        r.twistFirst = twistAt(off, t + std::min(left, (turn - fly_.pitch) / std::max(3.0, sim_->xstate().w0.y))) / turn;
     a.name = saltoName(r);
     return a;
 }
@@ -2977,6 +2975,7 @@ void PassController::keysChanged() {
 void PassController::goInto(Shape s) {
     const double t = sim_->state().t;
     takeBack();
+    lastShape_ = fly_;
     if (fly_.out) flyAs(SkillId::BackLayout);   // (what it is shows when he opens)
     fly_.out = fly_.waits = false;
     fly_.shape = s;
@@ -2986,6 +2985,11 @@ void PassController::goInto(Shape s) {
     if (fly_.L1 < fly_.L0) { fly_.L1 += pd("tuckTakes", 0.3) * (fly_.L0 - fly_.L1); fly_.in = 0.12; }   // (out of the straight shape into a tuck: with more momentum than he would get there otherwise)
     else fly_.in = pd("shapeIn", 0.25);
     if (twist_.held) twist_.key = true;   // (another shape, another pace)
+    else if (twist_.on && std::fabs(std::remainder(twist_.to, 2 * kPi)) > 1) {   // (a half twist is for landing as he is: from here it takes a whole one)
+        twist_.half = false;
+        twist_.key = twist_.all = true;
+        twist_.with = 0;
+    }
     // (he goes into it from where in the clip he is nearest to the pose he has)
     const ShapeParts& p = partsOf(s);
     const ClipPhase& a = airOf(p.clip);
@@ -3030,10 +3034,21 @@ void PassController::takeBack() {
 void PassController::kickOut(bool forced) {
     const double t = sim_->state().t;
     takeBack();
-    fly_.due = landTarget(fly_.goal) ? kinAirEnd_ : 0;
+    // (the two keys of a pike never come up at once: for a moment that is a tuck.
+    // He lets go of the shape he was in before)
+    if (!fly_.out && !lastShape_.out && t - fly_.t0 < pd("outTogether", 0.08)) {
+        const double pitch = fly_.pitch;
+        fly_ = lastShape_;
+        fly_.pitch = pitch;
+        lastShape_.out = true;
+    }
+    landAhead_ = aheadFor(cur_ + 1, sim_->state().vcom.x);
+    fly_.due = landTarget(fly_.goal) ? t + fallTime(fly_.goal, fly_.goal.q) : 0;
     const bool was = fly_.out, on = forced && was;   // (on: he never let go of Shift)
+    const bool together = t - twist_.last < pd("outTogether", 0.08);
+    if (!was && twist_.held) { twist_.with = twist_.to; twist_.last = t; twist_.key = true; twist_.all = forced; }
+    else if (!was && twist_.on && together) twist_.key = twist_.all = true;   // (Shift went up just before)
     if (forced && twist_.held) { twist_.held = false; twist_.key = true; }
-    else if (!was && twist_.held) twist_.key = true;
     twist_ = planTwist(twist_, t, kinAirEnd_ - t, twistFast(true));
     twist_.held &= twist_.on;   // (no time left to begin with it)
     const bool spins = twist_.held;
@@ -3136,13 +3151,15 @@ double PassController::twistFast(bool open) const {
 }
 
 // Plans the twist anew from t on, with T s to the landing. Held, for as many whole
-// turns as he can finish at that pace; let go, to the end of the one he is in. The
-// turns are done a little before he lands.
+// turns as he can finish at that pace; let go, to the end of the one he is in, or
+// let go at the kick-out as many as he was going to do. The turns are done a little
+// before he lands.
 PassController::AirTwist PassController::planTwist(AirTwist w, double t, double T, double fast) const {
     const double turn = 2 * kPi;
     const bool key = w.key;
-    w.key = false;
-    if (!key || (!w.held && (!w.on || w.ends(t)))) return w;   // (it goes on as planned)
+    const bool all = w.all && !w.held;
+    w.key = w.all = false;
+    if (!key || (!w.held && (!w.on || (w.ends(t) && !all)))) return w;   // (it goes on as planned)
     if (!w.on) { w.on = true; w.t0 = w.since = t; w.in = w.run = w.out = w.from = w.r0 = w.to = 0; }
     double r0 = 0;
     const double made = twistAt(w, t, &r0), end = T - std::min(pd("twistDone", 0.06), 0.3 * T);
@@ -3154,7 +3171,10 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     double to = turn * std::max(1.0, std::ceil((made + 0.045 * r0) / turn - 1e-6));   // the first turn he can stop at
     if (to < made + 0.1 && still) to += turn;
     if (w.half && made + 0.5 * r0 * out < 0.55 * turn) to = 0.5 * turn;
-    if (w.held) while (to < (pd("twistMost", 4.0) - 0.5) * turn && needs(to + turn) <= fast) to += turn;
+    // (in a shape a little faster if that makes two of it: Shift is never down right at the takeoff)
+    const double hurry = fly_.on && !fly_.out && fly_.shape != Shape::Pike ? pd("twistHurry", 1.18) : 1.0;
+    if (w.held) while (to < (pd("twistMost", 4.0) - 0.5) * turn && needs(to + turn) <= fast * (to < 1.5 * turn ? hurry : 1.0)) to += turn;
+    if (all && w.with > to + 0.1 && w.with - made < 1.25 * turn && needs(w.with) <= 1.25 * std::max(fast, r0)) to = w.with;
     if (needs(to) > (still ? 1.25 : 1.05) * std::max(fast, r0)) {   // no time left for it: he doesn't begin (straight he may still, that goes faster), or it runs out as planned
         w.on = made >= 0.1 || !still;
         return w;
@@ -3191,8 +3211,11 @@ void PassController::airTwist(bool down) {
         if (open && planTwist(n, t, left, twistFast(true)).to <= w.to) return;   // (no time for another turn)
         w = n;
     } else {
+        const bool shape = fly_.on && !fly_.out;
+        if (shape) { w.with = w.to; w.last = t; }
+        else w.all = t - w.last < pd("outTogether", 0.08);
         // (tapped before the mat, in a single: a half twist, facing forward)
-        w.half = w.from == 0 && t - w.since < pd("holdTap", 0.13) && pass_[cur_ + 1] == SkillId::Landing && (!fly_.on || (fly_.out && skillSomersaults(real(cur_)) == 1));
+        w.half = w.from == 0 && t - w.since < pd("holdTap", 0.13) && pass_[cur_ + 1] == SkillId::Landing && held_ == Shape::Open && (!fly_.on || (fly_.out && skillSomersaults(real(cur_)) == 1));
         w.held = false;
         if (w.ends(t)) return;   // (it runs out already)
         w.key = true;
@@ -3361,7 +3384,7 @@ void PassController::findKickOut(const LandTarget& goal, double T, const std::ve
     for (int i = N; i >= 0; --i) {   // (from the end: each plan replaces what comes after it)
         const double x = last * i / N, T1 = T - x, L = momentumAt(t + x - fly_.t0), since = t + x - fly_.t0;
         AirTwist w = twist_;   // (Shift goes up with the rest)
-        if (w.held) { w.held = false; w.key = true; w = planTwist(w, t + x, T1, twistFast(true)); }
+        if (w.held) { w.held = false; w.key = w.all = true; w.with = w.to; w = planTwist(w, t + x, T1, twistFast(true)); }
         const double u = x / T * (turned.size() - 1);
         const size_t k = std::min(turned.size() - 2, (size_t)u);
         const double here = fly_.pitch + turned[k] + (turned[k + 1] - turned[k]) * (u - k);
