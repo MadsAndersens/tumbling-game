@@ -119,7 +119,17 @@ public:
     // momentum about the COM stays the same. The motion step() gives, for a
     // hundredth of its cost (one step may take several ms, or go back in
     // time). contacts: also note what touches the floor (without force).
-    void stepFlight(double dt, bool contacts = false);
+    // plan: the direction of the root is taken from there on, so that a long
+    // flight ends where its plan did (a straight body turning head over heels
+    // is unstable: rounding errors alone would twist him off his feet).
+    struct FlightPlan { double t0 = 0, h = 0; std::vector<Quat> q; };   // direction of the root every h from t0
+    void stepFlight(double dt, bool contacts = false, const FlightPlan* plan = nullptr);
+    // What the joints do in the next T seconds of such a flight, at the ends
+    // and in the middle of n steps: the body's inertia and the angular momentum
+    // of the joint motion alone, in the root's axes. How the root turns for any
+    // spin at the start follows from this in microseconds.
+    struct FlightShape { double h = 0; std::vector<Mat3> I; std::vector<Vec3> L; };
+    FlightShape flightShape(double T, int n) const;
     // Kinematic step: the root (pelvis origin position/velocity, orientation,
     // angular velocity) is set from outside, joints from the motor program;
     // contacts are updated (forces reported) but do not move the body.
@@ -164,6 +174,7 @@ private:
     void contactForces(const Kinematics& k, double sMat, std::vector<Vec3>& F) const;
     void footSolve(const Kinematics& k, double sMat, std::vector<double>& f, double& sDep, double& vFloor) const;
     Vec3 rootSpin(const XState& x, const Vec3& L) const;   // root angular velocity that gives the momentum L
+    Vec3 jointMomentum(const XState& x, Mat3& I) const;    // angular momentum of the joint motion alone (root at rest), and the inertia
     void refresh();                 // recompute s_ from x_
     void contactBookkeeping();      // contact anchors/forces at x_, then refresh
     Pose currentPose(const XState& x, Pose* rates, bool withPrescribedRates) const;

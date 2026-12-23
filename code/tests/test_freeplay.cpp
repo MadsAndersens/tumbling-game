@@ -90,12 +90,12 @@ int main() {
         check(f.ids.size() == 4 && f.ids[1] == SkillId::BackHandspring && f.ids[2] == SkillId::BackTuck, "chooseNext builds RO,BHS,tuck,landing");
         check(std::fabs(f.lastRot - d.lastRot) < 1e-6 && f.stuck == d.stuck, "free play identical to declared pass");
     }
-    // tuck pressed from the start of the tuck's contact: same salto (tuck applied at takeoff)
+    // tuck held from the start of the contact until the landing: the salto that
+    // was picked is tucked already, so its flight stays as planned
     Out e = runFree({SkillId::BackHandspring, SkillId::BackTuck}, false, true);
-    std::printf("early tuck: rot %.3f stuck %d crashed %d\n", e.lastRot, e.stuck, e.crashed);
-    // tucking from takeoff (instead of the tuned tuck delay) gives more rotation
     Out n = runFree({SkillId::BackHandspring, SkillId::BackTuck}, false, false);
-    check(e.lastRot > n.lastRot + 0.02, "tuck pressed in contact is applied from takeoff");
+    std::printf("tuck held: rot %.3f (without %.3f) stuck %d crashed %d\n", e.lastRot, n.lastRot, e.stuck, e.crashed);
+    check(e.stuck && std::fabs(e.lastRot - n.lastRot) < 0.005, "tuck held in a tucked salto: the same salto");
     // clips and physics take over from each other without a jump of the limbs
     {
         double at = 0;

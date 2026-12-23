@@ -349,31 +349,58 @@ void Simulator::step(double dt) {
     contactBookkeeping();
 }
 
-Vec3 Simulator::rootSpin(const XState& x, const Vec3& L) const {
-    // L = I w + L of the joint motion alone (root at rest)
+Vec3 Simulator::jointMomentum(const XState& x, Mat3& I) const {
     XState y = x;
     y.v0 = {}; y.w0 = {};
     Kinematics k;
     kinAt(y, true, k);
     const auto& segs = body_.segments();
-    Vec3 v, Lj;
+    Vec3 v, L;
     for (int i = 0; i < kNumSeg; ++i) v += k.segVel[i] * segs[i].mass;
     v = v / body_.totalMass();
     for (int i = 0; i < kNumSeg; ++i)
-        Lj += k.R[i] * (segs[i].inertia * (k.R[i].transpose() * k.segOmega[i])) + cross(k.segCom[i] - k.com, (k.segVel[i] - v) * segs[i].mass);
-    const Vec3 r = L - Lj;
-    // k.inertia is symmetric: solve by Cramer's rule
-    const Vec3 a = k.inertia.col(0), b = k.inertia.col(1), c = k.inertia.col(2);
+        L += k.R[i] * (segs[i].inertia * (k.R[i].transpose() * k.segOmega[i])) + cross(k.segCom[i] - k.com, (k.segVel[i] - v) * segs[i].mass);
+    I = k.inertia;
+    return L;
+}
+
+Simulator::FlightShape Simulator::flightShape(double T, int n) const {
+    FlightShape s;
+    s.h = T / n;
+    XState y = x_;
+    y.q = {};
+    for (int i = 0; i <= 2 * n; ++i) {
+        y.t = x_.t + 0.5 * s.h * i;
+        Mat3 I;
+        s.L.push_back(jointMomentum(y, I));
+        s.I.push_back(I);
+    }
+    return s;
+}
+
+Vec3 Simulator::rootSpin(const XState& x, const Vec3& L) const {
+    // L = I w + L of the joint motion alone (root at rest)
+    Mat3 I;
+    const Vec3 r = L - jointMomentum(x, I);
+    // I is symmetric: solve by Cramer's rule
+    const Vec3 a = I.col(0), b = I.col(1), c = I.col(2);
     const double d = dot(a, cross(b, c));
     return {dot(r, cross(b, c)) / d, dot(a, cross(r, c)) / d, dot(a, cross(b, r)) / d};
 }
 
-void Simulator::stepFlight(double dt, bool contacts) {
+void Simulator::stepFlight(double dt, bool contacts, const FlightPlan* plan) {
     const Vec3 L = s_.L, com = s_.com, vcom = s_.vcom;
-    auto at = [&](const Quat& dq, double hh) { XState y = x_; y.t += hh; y.q = (x_.q + dq * hh).normalized(); return y; };
+    XState x0 = x_;
+    if (plan && !plan->q.empty() && x_.t + dt >= plan->t0) {   // from the plan's last sample before the end of this step
+        const size_t k = std::min(plan->q.size() - 1, (size_t)((x_.t + dt - plan->t0) / plan->h));
+        x0.t = plan->t0 + k * plan->h;
+        x0.q = plan->q[k];
+    }
+    const double h = x_.t + dt - x0.t;
+    auto at = [&](const Quat& dq, double hh) { XState y = x0; y.t += hh; y.q = (x0.q + dq * hh).normalized(); return y; };
     auto rate = [&](const XState& y) { return y.q.derivWorld(rootSpin(y, L)); };
-    const Quat k1 = rate(x_), k2 = rate(at(k1, dt / 2)), k3 = rate(at(k2, dt / 2)), k4 = rate(at(k3, dt));
-    x_.q = (x_.q + (k1 + k2 * 2 + k3 * 2 + k4) * (dt / 6)).normalized();
+    const Quat k1 = rate(x0), k2 = rate(at(k1, h / 2)), k3 = rate(at(k2, h / 2)), k4 = rate(at(k3, h));
+    x_.q = (x0.q + (k1 + k2 * 2 + k3 * 2 + k4) * (h / 6)).normalized();
     x_.t += dt;
     x_.w0 = rootSpin(x_, L);
     x_.p0 = {}; x_.v0 = {};
