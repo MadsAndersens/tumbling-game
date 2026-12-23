@@ -591,6 +591,9 @@ bool LiveRun::chooseNext(SkillId next) {
         // but loses height: a long, low final skill.
         const double pu = g == "Perfect" ? 1.0 : g == "Good" ? 0.6 : 0.2;
         ov["punch"] = pu;
+        // which way a miss goes (engine b6c38bd): early = short, late = over-rotated
+        if (g == "Early") ov["punchDir"] = -1.0;
+        else if (g == "Late") ov["punchDir"] = 1.0;
     }
     if (!pc_.setElement(idx, next, ov)) return false;
     const bool same = !wasAuto && int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
@@ -715,7 +718,7 @@ double LiveRun::addRunSteps() {
 void LiveRun::autoFillAfter(int cur) {
     if (!free_ || cur >= int(pass_.size()) || isSalto(pass_[cur]) || pass_[cur] == SkillId::Landing) return;
     if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
-    Params ov; ov["punch"] = 0.2;
+    Params ov; ov["punch"] = 0.2; ov["punchDir"] = 1.0;   // no press in time = late
     if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
         pass_.push_back(SkillId::Whip);
         pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
