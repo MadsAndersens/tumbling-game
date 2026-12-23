@@ -24,6 +24,7 @@ struct Play {
     double letGo = 9;              // ... and is let go this long after the takeoff (9: held to the end)
     double dir = -1;               // which way a badly timed press goes: early (-1) or late (+1)
     bool brief = false;            // only until he has taken off for `last`, with a weak whip after it, as in the game
+    double shiftLast = -1;         // Shift goes down this long before he lands `last` (s; negative: not used)
 };
 
 struct Result {
@@ -37,6 +38,7 @@ struct Result {
     double under = 0;        // how far a hand, knee, elbow, hip or the head was under the floor by then (m)
     double after = 0;        // s from the last touchdown to the end
     double back = 0;         // fastest turn against the twist (rad/s)
+    double spin = 0;         // fastest turn about his long axis after Shift went down with shiftLast (rad/s)
     double hip = 0, knee = 0, shoulder = 0;   // fastest over 5 ms, from 0.15 s before the touchdown before `last` to 0.12 s after it (deg/s)
     double peak = 0;         // height of the COM in `last` (m)
     double in = 0, out = 0, slowest = 99, fastest = 0;   // speed along the track: coming down for `last`, leaving the floor for it, and in between (m/s)
@@ -87,11 +89,14 @@ static Result play(const Play& a) {
             if (shift && !letGo && off >= 0 && t - off >= a.letGo) { letGo = true; pc.input(Input::TwistRelease); }
             if (off >= 0 && !sim.inContact()) { r.back = std::max(r.back, (turned - pc.twistAngle()) / 4e-4); turned = pc.twistAngle(); }
         }
+        if (a.shiftLast >= 0 && cur == at && pressed && !pc.onFeet()) {
+            const double was = turned;
+            turned = pc.twistAngle();
+            if (shift) r.spin = std::max(r.spin, std::fabs(turned - was) / 4e-4);
+            else if (pc.timeToLanding() <= a.shiftLast) { shift = true; pc.input(Input::TwistHold); }
+        }
         if (!pressed) {
-            const auto& st = sim.state();
-            const double v = st.vcom.z, toFloor = (v + std::sqrt(std::max(0.0, v * v + 2 * 9.81 * (st.com.z - 0.95)))) / 9.81;
-            const bool flying = cur == at - 1 && !sim.inContact() && (int)pc.reports().size() >= at && pc.reports()[at - 1].tTakeoff > 0;
-            if (touch >= 0 ? t - touch >= a.at : a.at < 0 && flying && toFloor <= -a.at) {
+            if (touch >= 0 ? t - touch >= a.at : a.at < 0 && cur == at - 1 && !pc.onFeet() && pc.timeToLanding() <= -a.at) {
                 pressed = true;
                 r.taken = pc.canChoose(at) && pc.setElement(at, a.last, press);
             }
@@ -271,6 +276,89 @@ int main() {
         check(!r[1].taken && r[1].finished, "picked 0.06 s into it is too late: the pass goes on without it");
         check(r[2].taken && !r[2].crashed, "a layout picked 0.07 s after he landed a tuck is done");
         check(!r[3].taken && r[3].stuck, "picked 0.10 s after it is too late: he stays standing");
+    }
+    // out of a back handspring, picked anywhere in it: over the hands he is still on his way to the landing
+    {
+        using S = SkillId;
+        const std::vector<double> when = {-0.4, -0.25, -0.15, -0.08, -0.03, 0.03};
+        std::vector<Play> jobs;
+        for (S to : {S::BackTuck, S::BackLayout, S::FullTwist, S::DoubleLayout, S::TripleBackTuck})
+            for (double at : when) jobs.push_back({{S::Whip, S::Whip, S::BackHandspring}, to, at});
+        const auto res = playAll(jobs);
+        int good = 0;
+        for (size_t i = 0; i < res.size(); ++i) {
+            const auto &r = res[i], &early = res[i - i % when.size()];
+            const bool ok = r.taken && r.stuck && std::fabs(r.peak - early.peak) < 0.2 && r.hip < 1300 && r.knee < 1800 && r.shoulder < 2000;
+            good += ok;
+            if (!ok) std::printf("     %s picked %.2f s %s the landing of a handspring: taken %d, stuck %d %s, %.2f m high (picked early: %.2f); hip %.0f, knee %.0f, shoulder %.0f deg/s\n", skillName(jobs[i].last), std::fabs(jobs[i].at), jobs[i].at < 0 ? "before" : "after",
+                                 r.taken, r.stuck, r.why.c_str(), r.peak, early.peak, r.hip, r.knee, r.shoulder);
+        }
+        check(good == (int)res.size(), "a salto picked anywhere in the back handspring before it: done, stuck, and as high as when he knew it early");
+        // (round-off, whip, handspring, layout in the reference video: 1.1 s in the air)
+        std::printf("     a layout after a handspring is %.2f m high\n", res[when.size()].peak);
+        check(res[when.size()].peak > 2.0, "... a layout as high as after a whip");
+        const auto slow = playAll({{{S::Whip, S::BackTuck, S::BackHandspring}, S::FullFullLayout, -0.06}, {{S::Whip, S::BackTuck, S::BackHandspring}, S::Miller, -0.06}, {{S::Whip, S::BackTuck, S::BackHandspring}, S::TripleBackTuck, -0.06}});
+        check(slow[0].stuck && slow[1].stuck && slow[2].stuck, "... and with little speed left, after a tuck and a handspring, the big ones still go round");
+    }
+    // the time to the next landing is right all along, over the hands too
+    {
+        using S = SkillId;
+        Params good; good["punch"] = 1.0;
+        const std::vector<S> pass = {S::RoundOff, S::Whip, S::BackHandspring, S::Whip, S::BackLayout, S::Whip, S::DoubleBackTuck, S::Landing};
+        Body body; Simulator sim(body);
+        PassController pc(sim, pass, std::vector<Params>(pass.size(), good));
+        pc.reset(6.0);
+        std::vector<std::pair<double, double>> said;   // when, what
+        double worst = 0; int landings = 0;
+        while (!pc.finished()) {
+            pc.step(4e-4);
+            const double t = sim.state().t;
+            if (!pc.onFeet()) { said.push_back({t, pc.timeToLanding()}); continue; }
+            landings += !said.empty();
+            for (const auto& w : said) if (t - w.first < 0.4) worst = std::max(worst, std::fabs(w.first + w.second - t));
+            said.clear();
+        }
+        std::printf("     at most %.3f s off in the last 0.4 s before %d landings\n", worst, landings);
+        check(landings == 7 && worst < 0.03, "the time to the next landing is known from 0.4 s before it");
+    }
+    // Shift in the last moment, for the next skill: too late to turn him in this one
+    {
+        using S = SkillId;
+        std::vector<Play> jobs;
+        for (S s : {S::BackLayout, S::FullTwist, S::DoubleBackTuck, S::DoubleLayout, S::FullFullLayout})
+            for (double lead : {0.12, 0.08, 0.055, 0.03}) { Play a{run, s, -0.06}; a.shiftLast = lead; jobs.push_back(a); }
+        const auto res = playAll(jobs);
+        int calm = 0;
+        for (size_t i = 0; i < res.size(); ++i) {
+            const auto& r = res[i];
+            const bool ok = r.stuck && std::fabs(r.twist - skillTwists(jobs[i].last)) < 0.05 && r.spin < 12;
+            calm += ok;
+            if (!ok) std::printf("     %s, Shift %.3f s before the landing: %.2f twists, turns at up to %.0f rad/s, stuck %d %s\n", skillName(jobs[i].last), jobs[i].shiftLast, r.twist, r.spin, r.stuck, r.why.c_str());
+        }
+        check(calm == (int)res.size(), "Shift pressed 0.12 to 0.03 s before a landing doesn't spin him around in it");
+    }
+    // over-rotated out of a double he has to do a back handspring: a pick is for the element after it
+    {
+        using S = SkillId;
+        Params good, late; good["punch"] = 1.0; late["punch"] = 0.2; late["punchDir"] = 1.0;
+        Body body; Simulator sim(body);
+        PassController pc(sim, {S::RoundOff});
+        pc.reset(6.5);
+        for (int i : {1, 2, 3}) pc.setElement(i, S::Whip, good);
+        pc.setElement(4, S::DoubleBackTuck, late);
+        pc.setElement(5, S::Whip, good);
+        bool forced = false, refused = false, after = false;
+        while (!pc.finished()) {
+            pc.step(4e-4);
+            if (!after && pc.currentSkill() == 4 && !pc.onFeet() && pc.timeToLanding() < 0.1) {
+                forced = pc.forcedHandspring(5);
+                refused = !pc.canChoose(5) && !pc.setElement(5, S::BackLayout, good);
+                after = pc.setElement(6, S::BackLayout, good);
+            }
+        }
+        const auto& rep = pc.reports();
+        check(forced && refused, "over-rotated out of a double: no way around the back handspring");
+        check(after && rep.size() > 6 && rep[5].id == S::BackHandspring && rep[6].id == S::BackLayout && !pc.crashed(), "... and a layout picked there comes after it");
     }
     // Shift held: he twists as long as it is down, and always ends on a half turn (in a double on a whole one)
     {
