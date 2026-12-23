@@ -262,6 +262,8 @@ private:
     Vec3 guideEndV_, guideEndL_;   // takeoff state the guided contact aims at
     double kinT0_ = 0, kinTc_ = 0;   // the clip's contact: its start and length
     double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
+    double kinTr_ = 0;               // how long the body takes from there onto the clip's path
+    double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
     std::shared_ptr<Clip> kinClip_;  // the clip it plays
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
     Quat kinD_;
@@ -281,6 +283,8 @@ private:
     double flyT0_ = 0, flyT_ = 1, flyS0_ = 0;
     double flyShort_ = 0;          // turn (rad) that a badly timed takeoff misses
     bool flyToClip_ = false;       // it ends in the first pose of the next element's clip
+    bool flyTwist_ = false;        // the clip brings the twist with it (the autopilot starts none)
+    Simulator::FlightPlan flyPlan_;   // how he turns in it; empty once an input changes the flight
     struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
     bool landTarget(LandTarget& g) const;
     void planFlight(bool takeoff);

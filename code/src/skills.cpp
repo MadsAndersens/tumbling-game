@@ -229,6 +229,7 @@ PassController::PassController(Simulator& sim, std::vector<SkillId> pass, std::v
     params_.resize(pass_.size());
     overrides_ = params_;
     for (size_t i = 0; i < pass_.size(); ++i) params_[i] = buildParams((int)i, overrides_[i]);
+    clipOf(0);   // reads the built-in clips now (50 ms), not at the first takeoff
 }
 
 Params PassController::buildParams(int i, const Params& overrides) const {
@@ -340,7 +341,7 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     // and the rest of the flight goes to the new element's first pose
     if (idx == cur_ + 1 && phase_ == Phase::Flight) {
         sim_->setOnLandingMat(next == SkillId::Landing);
-        if (next != SkillId::Landing && !playing_ && kinAir_ && clipAirPlaying_) planFlight(false);
+        if (clipDrivesFeet(idx) && !playing_ && kinAir_ && clipAirPlaying_) planFlight(false);
     }
     return true;
 }
@@ -537,10 +538,12 @@ static std::shared_ptr<Clip> clipFor2(int prev, SkillId sk, int next = -1) {
             if (!c) c = get(s);
             return c || pr < 0 ? c : get(1000 + 64 * (int)SkillId::Whip + s);   // out of anything: as out of a whip
         };
-        // lands in the next skill's first pose (e.g. the whip before a double back)
+        // lands in the next skill's first pose (e.g. the whip before a double
+        // back), unless he comes out of something with its own start
         if (next >= 0) {
             if (auto c = prev >= 0 ? get(toKey(prev, (int)sk, next)) : nullptr) return c;
-            if (auto c = get(toKey(-1, (int)sk, next))) return c;
+            if (prev < 0 || !get(1000 + 64 * prev + (int)sk))
+                if (auto c = get(toKey(-1, (int)sk, next))) return c;
         }
         auto c = usual(prev, (int)sk);
         // into a salto: the ending that is nearer to where that salto's clip starts
@@ -622,6 +625,9 @@ double pitchOf(const Quat& q) { const Vec3 a = q.toMat().col(2); return std::ata
 double wrapPi(double a) { while (a > kPi) a -= 2 * kPi; while (a < -kPi) a += 2 * kPi; return a; }
 }  // namespace
 
+// A landing that needs saving: one foot steps, then the other (s after the touchdown, s each)
+static constexpr double kStepAt = 0.20, kStepTime = 0.22;
+
 bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     // Clip root moved rigidly so its feet at touchdown sit where the actual
     // feet are (kinTm_), then turned about the feet by the touchdown
@@ -635,7 +641,7 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     const double tau = std::clamp((t - kinT0_) / kinTc_, 0.0, 1.0);
     Vec3 pc; Quat qc;
     ph.rootAt(tau, pc, qc);
-    const double Tr = std::max(1e-3, kinT0_ + kinTc_ - kinTs_), v = std::clamp((t - kinTs_) / Tr, 0.0, 1.0);   // the part he is on it
+    const double Tr = std::max(1e-3, kinTr_), v = std::clamp((t - kinTs_) / Tr, 0.0, 1.0);
     const double u = v * v * (3 - 2 * v);
     const Quat D = qslerpId(kinD_, 1 - u);
     p = kinF_ + D.toMat() * (pc + kinTm_ - kinF_);
@@ -644,6 +650,10 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
         const double t2 = v * v, t3 = t2 * v;
         const double h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + v, h11 = t3 - t2;
         p += kinDp0_ * h00 + (kinA_ * h10 + kinB_ * h11) * Tr;
+    }
+    if (landStep_ != 0) {   // the body goes along with the feet
+        const double w = std::clamp((t - kinT0_ - kStepAt) / (2 * kStepTime), 0.0, 1.0);
+        p.x += landStep_ * w * w * (3 - 2 * w);
     }
     return true;
 }
@@ -784,7 +794,12 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
         legFk(side, pc, qc.toMat(), clip, ac, Rc);
         const double ang = norm(f.turn);
         const Mat3 Rt = ang > 1e-9 ? Quat::fromAxisAngle(f.turn, ang * fade).toMat() * Rc : Rc;
-        const Vec3 target{f.ball.x, f.ball.y, (ac + Rc * ball).z + f.dz * fade};
+        Vec3 target{f.ball.x, f.ball.y, (ac + Rc * ball).z + f.dz * fade};
+        if (landStep_ != 0) {
+            const double w = std::clamp((t - kinT0_ - kStepAt) / kStepTime - side, 0.0, 1.0);
+            target.x += landStep_ * w * w * (3 - 2 * w);
+            target.z += (0.05 + 0.15 * std::fabs(landStep_)) * 16 * w * w * (1 - w) * (1 - w);
+        }
         double* var[5] = {&pose[hip].x, &pose[hip].y, &pose[hip].z, &pose[knee].x, &pose[ank].x};
         double ref[5];
         for (int k = 0; k < 5; ++k) { ref[k] = *var[k]; *var[k] += f.corr[k]; }
@@ -906,6 +921,9 @@ void PassController::kinStart(double since) {
     kinT0_ = x.t - since;
     kinTs_ = x.t;
     const double tau0 = std::min(0.8, since / kinTc_);
+    const bool mat = id() == SkillId::Landing;
+    kinTr_ = mat ? 0.35 : kinTc_ - since;
+    landStep_ = 0;
     kinHands_ = ph.kind == "hands";
     // actual feet (hands): mean of their contact points
     {
@@ -980,6 +998,17 @@ void PassController::kinStart(double since) {
                 kinRate0_[j][cc] = sim_->jointRate(j, cc) - (c1[j][cc] - c0[j][cc]) / 1e-3;
             }
     }
+    if (mat) {   // he stays: the clip ends standing still
+        kinB_ = kinVt_ = {};
+        // Rotation that is missing (or too much) at the touchdown: a little he
+        // absorbs, more he saves with a step, forward when he came up short.
+        const double shrt = -wrapPi(pitchOf(x.q) - pitchOf(qc0)), off = 2 * std::acos(std::min(1.0, kinD_.w));
+        const double most = pd("landMost", 0.35), stick = pd("landStick", 0.1);
+        if (off > stick) landStep_ = (shrt >= 0 ? -1.0 : 1.0) * (0.15 + 0.4 * std::min(1.0, (off - stick) / (most - stick)));
+        if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
+            std::fprintf(stderr, "   landing: %.1f deg short, %.1f deg off in all, step %.2f m\n", deg(shrt), deg(off), landStep_);
+        return;
+    }
     // The foot IK changes the legs' motion, so the takeoff COM velocity is
     // not quite the clip's: play the contact on a copy and correct kinB_.
     for (int it = 0; it < 2; ++it) {
@@ -1020,7 +1049,7 @@ void PassController::kinStep(double dt) {
     }
     Vec3 p1, p2, pa; Quat q1, q2, qa2;
     kinRoot(t, p1, q1);
-    const double tb = std::min(t + 1e-3, kinT0_ + kinTc_), ta = tb - 1e-3;
+    const double tb = std::min(t + 1e-3, kinT0_ + kinTc_), ta = id() == SkillId::Landing && tau > 1 ? tb : tb - 1e-3;
     kinRoot(ta, pa, qa2);
     kinRoot(tb, p2, q2);
     if (kinHands_) kinHandIK(t, p1, q1, qa);
@@ -1045,7 +1074,18 @@ void PassController::kinStep(double dt) {
             const Vec3 b = k.origin[ft] + k.R[ft] * (kinHands_ ? palmLocal(side) : ballLocal(side)) - kinFoot_[side].ball;
             worst = std::max(worst, std::hypot(b.x, b.y));
         }
-        if (tau >= 1.0 - 1e-6) std::fprintf(stderr, "   slip %.3f m, lowest contact point %.3f m, vcom before takeoff (%.2f %.2f)\n", worst, minz, sim_->state().vcom.x, sim_->state().vcom.z);
+        if (tau >= 1.0 - 1e-6 && id() != SkillId::Landing) std::fprintf(stderr, "   slip %.3f m, lowest contact point %.3f m, vcom before takeoff (%.2f %.2f)\n", worst, minz, sim_->state().vcom.x, sim_->state().vcom.z);
+    }
+    if (id() == SkillId::Landing) {
+        if (t - tLanding_ < p("landHold")) return;
+        kin_ = false;
+        finished_ = true;
+        phase_ = Phase::Done;
+        auto& r = reports_.back();
+        r.comOverFeet = 0;
+        r.standAt = 0.27;
+        r.stuck = landStep_ == 0;
+        return;
     }
     if (tau >= 1.0 - 1e-6) kinFinish();
 }
@@ -1116,6 +1156,134 @@ bool PassController::landTarget(LandTarget& g) const {
     }
     return false;
 }
+
+namespace {
+// How the body turns in one flight. Every joint follows the program there, so
+// momentum conservation gives it at once from the shapes he goes through; the
+// dynamics would take a second for a double salto, and the game would stand
+// still for it.
+struct Turn {
+    Vec3 w;                     // spin at the start
+    std::vector<Quat> path;     // direction of the pelvis on the way, evenly spaced in time
+    double som = 0, tw = 0;     // somersault and twist made (rad)
+    double off = 0;             // how far the end is from the direction wanted (rad)
+    int flights = 0;            // tried for it
+};
+struct TurnGoal {
+    double som = 0, tw = 0;     // somersault and twist to make (rad)
+    bool count = true;          // look for that number of somersaults and twists
+    bool exact = true;          // and end exactly in the direction q
+    Quat q;
+    double most = 16;           // no faster somersault than this (rad/s)
+    double change = 1e9;        // and no more change to the spin he has than this
+};
+
+Turn flyTurn(const Simulator::FlightShape& shape, const Quat& q0, const Vec3& w) {
+    const Mat3 R0 = q0.toMat();
+    const Vec3 L = R0 * (shape.I[0] * (R0.transpose() * w) + shape.L[0]);
+    Vec3 wb;   // spin in his own axes
+    auto rate = [&](const Quat& q, size_t i) {
+        const Mat3 R = q.toMat();
+        const Mat3& I = shape.I[i];
+        const Vec3 r = R.transpose() * L - shape.L[i], a = I.col(0), b = I.col(1), c = I.col(2);   // I is symmetric
+        const double d = dot(a, cross(b, c));
+        wb = {dot(r, cross(b, c)) / d, dot(a, cross(r, c)) / d, dot(a, cross(b, r)) / d};
+        return q.derivWorld(R * wb);
+    };
+    Turn t;
+    t.w = w;
+    t.path.push_back(q0);
+    Quat q = q0, k1 = rate(q, 0);
+    double th = pitchOf(q), tw = wb.z;
+    const double h = shape.h;
+    for (size_t i = 0; i + 2 < shape.I.size(); i += 2) {
+        const Quat k2 = rate((q + k1 * (h / 2)).normalized(), i + 1), k3 = rate((q + k2 * (h / 2)).normalized(), i + 1), k4 = rate((q + k3 * h).normalized(), i + 2);
+        q = (q + (k1 + k2 * 2 + k3 * 2 + k4) * (h / 6)).normalized();
+        k1 = rate(q, i + 2);
+        const double th2 = pitchOf(q), tw2 = wb.z;
+        t.som += wrapPi(th2 - th);
+        t.tw += 0.5 * (tw + tw2) * h;
+        th = th2; tw = tw2;
+        t.path.push_back(q);
+    }
+    return t;
+}
+
+// The spin that makes a flight end as wanted. now: the spin he has; guess:
+// where to start looking.
+Turn solveTurn(const Simulator::FlightShape& shape, const Quat& q0, const Vec3& now, const Vec3& guess, const TurnGoal& to) {
+    int flights = 0;
+    auto fly = [&](const Vec3& w) { ++flights; return flyTurn(shape, q0, w); };
+    auto within = [&](Vec3 w) {
+        const Vec3 d = w - now;
+        const double n = norm(d);
+        if (n > to.change) w = now + d * (to.change / n);
+        if (to.most > 0) w.y = std::clamp(w.y, -5.0, to.most);
+        return w;
+    };
+    Turn e = fly(within(guess));
+    const Mat3 R = q0.toMat();
+    // The right number of somersaults and twists first: Newton on the spin
+    // about the track's cross axis and about his long axis.
+    auto miss = [&](const Turn& x) { return Vec3{x.som - to.som, x.tw - to.tw, 0}; };
+    for (int it = 0; to.count && it < 12 && norm(miss(e)) > (to.exact ? 0.5 : 0.01); ++it) {
+        const Vec3 m = miss(e), ax = R.col(2);
+        const double h = 0.05;
+        const Vec3 a = (miss(fly(e.w + Vec3{0, h, 0})) - m) * (1 / h), b = (miss(fly(e.w + ax * h)) - m) * (1 / h);
+        const double det = a.x * b.y - b.x * a.y;
+        if (std::fabs(det) < 1e-4) break;
+        double dy = (b.x * m.y - b.y * m.x) / det, dt = (a.y * m.x - a.x * m.y) / det;
+        const double big = std::max(std::fabs(dy) / 3.0, std::fabs(dt) / 5.0);
+        if (big > 1) { dy /= big; dt /= big; }
+        for (int half = 0; half < 4; ++half, dy *= 0.5, dt *= 0.5) {
+            Turn e2 = fly(within(e.w + Vec3{0, dy, 0} + ax * dt));
+            if (norm(miss(e2)) < norm(m) || half == 3) { e = std::move(e2); break; }
+        }
+    }
+    // Then his exact direction at the end, square to the track: Newton on the
+    // whole spin, in his own axes. The slopes are measured once and kept up
+    // to date by the steps themselves (Broyden), and measured again when they
+    // no longer serve.
+    auto offBy = [&](const Turn& x) { return qAngVel(x.path.back(), to.q, 1.0); };
+    Vec3 r = to.exact ? offBy(e) : Vec3{};
+    Mat3 J;
+    bool haveJ = false, fresh = false;
+    for (int it = 0; to.exact && it < 12 && norm(r) > 0.002; ++it) {
+        if (!haveJ) {
+            const double h = 0.02;
+            for (int k = 0; k < 3; ++k) {
+                Vec3 d; d[k] = h;
+                const Vec3 c = (offBy(fly(e.w + R * d)) - r) * (1 / h);
+                for (int i = 0; i < 3; ++i) J.m[i][k] = c[i];
+            }
+            haveJ = fresh = true;
+        }
+        // (damped: where one axis hardly turns the end any more, no wild steps along it)
+        Mat3 A = J.transpose() * J;
+        const double damp = 3e-4 * (A(0, 0) + A(1, 1) + A(2, 2));
+        for (int i = 0; i < 3; ++i) A(i, i) += damp;
+        Vec3 step = A.inverse() * (J.transpose() * r) * -1.0;
+        if (norm(step) > 2.0) step = step * (2.0 / norm(step));
+        bool better = false;
+        for (int half = 0; !better && half < (fresh ? 4 : 1); ++half, step = step * 0.5) {
+            Turn e2 = fly(within(e.w + R * step));
+            const Vec3 d = R.transpose() * (e2.w - e.w), r2 = offBy(e2);
+            const double dd = dot(d, d);
+            better = norm(r2) < (fresh ? 1.0 - 0.1 / (1 << half) : 0.8) * norm(r) && dd > 1e-12;
+            if (!better) continue;
+            const Vec3 u = (r2 - r - J * d) * (1 / dd);
+            for (int i = 0; i < 3; ++i) for (int k = 0; k < 3; ++k) J.m[i][k] += u[i] * d[k];
+            e = std::move(e2); r = r2;
+        }
+        if (!better && (fresh || norm(r) < 0.02)) break;   // that is all there is (or good enough: a degree)
+        if (!better) haveJ = false;
+        fresh = false;
+    }
+    e.off = norm(r);
+    e.flights = flights;
+    return e;
+}
+}  // namespace
 
 // Plan the flight from here to its end: the clip's air phase on the motor
 // program, stretched to the time the COM needs, its last part bent to the pose
@@ -1191,191 +1359,55 @@ void PassController::planFlight(bool takeoff) {
             prev = th;
         }
     }
-    // big skills: the clip's own twist too (turn of the pelvis about its long
-    // axis); the others keep whatever twist momentum they bring
-    const bool big = real(cur_) != pass_[cur_], twists = big && air->hasRoot() && skillTwists(real(cur_)) > 0;
+    // the clip's own twist: turn of the pelvis about its long axis
     double wantTw = 0;
-    if (twists)
+    if (air->hasRoot())
         for (size_t i = 1; i < air->rootQ.size(); ++i) {
             const Quat d = qconj(air->rootQ[i - 1]) * air->rootQ[i];
             wantTw += 2 * std::atan2(d.z, d.w);
         }
-    const Vec3 ax = qr.toMat().col(2);   // pelvis long axis
-    double wt = 0, rollTw = 0;           // twist rate given about it, twist reached
-    Vec3 wSide;                          // the little that squares him up for the landing
-    Quat rollQ;                          // direction of the pelvis at the end
     schedule(sim_->motor());
-    // rollout: somersault reached at feet touchdown for a root pitch rate wy
-    double rollTouch = -1;
-    auto rollout = [&](double wy) {
-        Simulator s2 = *sim_;
-        s2.extForce = s2.extTorque = s2.guideForce = s2.guideTorque = nullptr;
-        s2.place(com, qr, vcom, Vec3{w.x, wy, w.z} + ax * wt + wSide);
-        const auto k0 = s2.kinematics();
-        double th = pitchOf(k0), tot = 0, tw = dot(k0.omegaRoot, k0.R[Pelvis].col(2));
-        rollTw = 0;
-        auto turned = [&](const Kinematics& k, double dt) {
-            const double th2 = pitchOf(k), tw2 = dot(k.omegaRoot, k.R[Pelvis].col(2));
-            tot += wrapPi(th2 - th); rollTw += 0.5 * (tw + tw2) * dt;
-            th = th2; tw = tw2;
-        };
-        bool left = false;
-        // every joint follows the program here, so momentum conservation gives
-        // the flight at once (stepFlight); the dynamics would take a second for
-        // a double salto, and the game would stand still for it
-        const bool planned = s2.freeJoints().empty();
-        if (toClip) {
-            // turn over the whole flight, whatever a toe touches on the way
-            if (!planned) s2.shift({0, 0, 1.0});
-            const int n = std::max(1, (int)std::ceil(T / (planned ? 5e-3 : 4e-4)));
-            for (int i = 0; i < n; ++i) {
-                if (planned) s2.stepFlight(T / n); else s2.step(T / n);
-                turned(s2.kinematics(), T / n);
-            }
-            rollTouch = T;
-            rollQ = s2.state().q;
-            if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
-                std::fprintf(stderr, "   flight wy=%.2f rev=%.4f free, T=%.3f\n", wy, tot / (2 * kPi), T);
-            return tot;
-        }
-        // rotation when the COM is down at the landing height (the landing
-        // instant of the ballistic flight; a contact of anything first ends it
-        // too), then on until the touchdown for its time
-        auto lowest = [&](const Kinematics& k) { double z = 1e9; for (const auto& cp : k.cp) z = std::min(z, cp.z); return z; };
-        const double h = planned ? 5e-3 : 4e-4;
-        double low = lowest(s2.kinematics()), rot = 0;
-        bool down = false;
-        rollTouch = -1;
-        for (int i = 0; i * h < 3.0; ++i) {
-            const double z0 = s2.state().com.z, low0 = low, tot0 = tot;
-            if (planned) s2.stepFlight(h); else s2.step(h);
-            const auto k = s2.kinematics();
-            const double z1 = s2.state().com.z;
-            turned(k, h);
-            low = lowest(k);
-            if (low > 0) left = true;
-            if (!left || s2.state().vcom.z >= 0) continue;   // a foot grazing on the way up is not a landing
-            const double uTouch = low < 0 ? low0 / (low0 - low) : 2, uLand = !down && z1 < zEnd ? (z0 - zEnd) / (z0 - z1) : 2;
-            if (!down && std::min(uTouch, uLand) <= 1) { down = true; rot = tot0 + (tot - tot0) * std::min(uTouch, uLand); }
-            if (uTouch <= 1) { rollTouch = s2.state().t - t - h * (1 - uTouch); break; }
-        }
-        if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
-            std::fprintf(stderr, "   flight wy=%.2f rev=%.4f touch %.3f (%.3f)\n", wy, rot / (2 * kPi), rollTouch, T);
-        return down ? rot : tot;
-    };
-    double w1 = w.y, f1 = rollout(w1), want;
     if (takeoff) {
         // bad timing: the rotation misses (under-rotated), up to gradeRot of it
         const double q = params_[cur_].count("punch") > 0 ? std::clamp(p("punch"), 0.0, 1.0) : 1.0;
         flyShort_ = dTheta * pd("gradeRot", 0.03) * (1.0 - q);
-        want = dTheta;
-    } else want = f1 + flyShort_;
-    if (!toClip && takeoff) want += 2 * kPi * pd("rotExtraLand", 0.0);
-    // onto the next pose's angle, counted from his own
-    if (toFeet) want += wrapPi(pitchOf(goal.q) - pitchOf(sim_->kinematics()) - want);
-    want -= flyShort_;
-    f1 -= want;
-    const double wLo = takeoff ? -5.0 : w1 - pd("lateSpin", 1.5), wHi = takeoff ? pd("kinWMax", 16.0) : w1 + pd("lateSpin", 1.5);
-    // spin that lands him in the clip's pose: secant steps. The turn grows with
-    // the spin by about the flight time; where a limb that touches first says
-    // otherwise, the flight time is taken instead, and the best try is kept.
-    auto solveSpin = [&](int tries) {
-        double wb = w1, fb = f1, wPrev = 0, fPrev = 0, slope = T;
-        for (int it = 0; it < tries && std::fabs(fb) > 0.005; ++it) {
-            if (it > 0) {
-                slope = (f1 - fPrev) / (w1 - wPrev + 1e-9);
-                if (!(slope > 0.4 * T && slope < 2.5 * T)) slope = T;
-            }
-            wPrev = w1; fPrev = f1;
-            w1 = std::clamp(w1 - f1 / slope, wLo, wHi);
-            if (std::fabs(w1 - wPrev) < 1e-3) break;
-            f1 = rollout(w1) - want;
-            if (std::fabs(f1) < std::fabs(fb)) { wb = w1; fb = f1; }
-        }
-        w1 = wb; f1 = fb;
-    };
-    // (in the air a twisting body is left alone: more spin would tilt it)
-    if (takeoff || (!twisting_ && skillTwists(real(cur_)) == 0)) solveSpin(6);
-    // the air clip ends at the touchdown the rollout found (not at the
-    // ballistic estimate): restretch once and re-solve
-    if (!toClip && rollTouch > 0 && std::fabs(rollTouch - T) > 0.004) {
-        T = rollTouch;
-        schedule(sim_->motor());
-        f1 = rollout(w1) - want;
-        if (takeoff) solveSpin(4);
+        flyTwist_ = std::fabs(wantTw) > 0.5 * kPi;
     }
-    // Twisting big skills: spin and twist rate together, so that both come out
-    // as in the clip. Newton steps, starting from what the last flight of this
-    // clip needed.
-    if (takeoff && twists) {
-        static std::mutex mu;
-        static std::map<const ClipPhase*, std::pair<double, double>> last;
-        {
-            std::lock_guard<std::mutex> lk(mu);
-            if (auto it = last.find(air); it != last.end()) { w1 = it->second.first; wt = it->second.second; }
-            else wt = wantTw / T;
-        }
-        auto miss = [&](double a, double b) { wt = b; const double f = rollout(a) - want; return std::make_pair(f, rollTw - wantTw); };
-        auto size = [](const std::pair<double, double>& m) { return std::hypot(m.first, m.second); };
-        double a = w1, b = wt;
-        auto m = miss(a, b);
-        for (int it = 0; it < 12 && size(m) > 0.03; ++it) {
-            const double h = 0.05;
-            const auto ma = miss(a + h, b), mb = miss(a, b + h);
-            const double j00 = (ma.first - m.first) / h, j01 = (mb.first - m.first) / h, j10 = (ma.second - m.second) / h, j11 = (mb.second - m.second) / h;
-            const double det = j00 * j11 - j01 * j10;
-            if (std::fabs(det) < 1e-4) break;
-            double da = -(j11 * m.first - j01 * m.second) / det, db = -(j00 * m.second - j10 * m.first) / det;
-            const double most = std::max(std::fabs(da) / 2.0, std::fabs(db) / 4.0);
-            if (most > 1) { da /= most; db /= most; }
-            double part = 1;
-            for (int half = 0; half < 4; ++half, part *= 0.5) {
-                const auto m2 = miss(a + part * da, b + part * db);
-                if (size(m2) < size(m) || half == 3) { a += part * da; b += part * db; m = m2; break; }
-            }
-        }
-        w1 = a; wt = b; f1 = m.first;
-        rollout(w1);
-        if (size(m) < 0.3) { std::lock_guard<std::mutex> lk(mu); last[air] = {w1, wt}; }
-        if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
-            std::fprintf(stderr, "kin twist want %.2f got %.2f turns, somersault want %.2f off by %.2f; spin %.2f twist rate %.2f\n", wantTw / (2 * kPi), rollTw / (2 * kPi), want / (2 * kPi), m.first / (2 * kPi), w1, wt);
+    // Somersault to make: the clip's, onto the next pose's angle, less what
+    // the timing cost him.
+    const Simulator::FlightShape shape = sim_->flightShape(T, std::max(1, (int)std::ceil(T / 0.01)));
+    TurnGoal to;
+    const Quat endQ = toFeet ? goal.q : toHands ? c->phases[clipPhase_ + 1].rootQ.front() : qr;
+    to.som = takeoff ? dTheta : flyTurn(shape, qr, w).som + flyShort_;
+    if (toClip) to.som += wrapPi(pitchOf(endQ) - pitchOf(sim_->kinematics()) - to.som);
+    to.som -= flyShort_;
+    to.tw = wantTw;
+    to.count = takeoff;
+    to.exact = toClip && (takeoff || !twisting_);   // (a twist of the player's own goes on as it is)
+    to.q = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * endQ;
+    to.most = takeoff ? pd("kinWMax", 16.0) : 0;
+    to.change = takeoff ? 1e9 : pd("lateSpin", 1.5);   // in the air the spin can only change a little
+    // first guess: the clip's own spin, or what he brings along
+    Turn turn;
+    if (takeoff && air->hasRoot()) {
+        const Vec3 w0 = qr.toMat() * (air->rootQ.front().toMat().transpose() * qAngVel(air->rootQ[0], air->rootQ[1], air->duration / (air->rootQ.size() - 1)));
+        turn = solveTurn(shape, qr, w, w0 * (air->duration / T), to);
     }
-    // Square to the track: the whole direction of the pelvis at the end, not
-    // only its pitch (limbs that are not quite symmetric, or a round-off that
-    // did not end quite straight, leave him leaning or turned a little).
-    if (toFeet && !twisting_ && (takeoff || !twists)) {
-        const Quat goalQ = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * goal.q;
-        const double most = takeoff ? pd("squareSpin", 3.0) : std::max(0.0, pd("lateSpin", 1.5) - std::fabs(w1 - w.y));
-        auto off = [&] { rollout(w1); return qAngVel(rollQ, goalQ, 1.0); };
-        Vec3 e = off();
-        for (int it = 0; it < 3 && norm(e) > 0.01 && norm(e) < 1.2; ++it) {
-            Mat3 J;
-            const double h = 0.05;
-            for (int c3 = 0; c3 < 3; ++c3) {
-                const Vec3 keep = wSide;
-                wSide[c3] += h;
-                const Vec3 d = (e - off()) * (1.0 / h);
-                wSide = keep;
-                for (int r = 0; r < 3; ++r) J.m[r][c3] = d[r];
-            }
-            const Vec3 a = J.col(0), b = J.col(1), c3 = J.col(2);
-            const double det = dot(a, cross(b, c3));
-            if (std::fabs(det) < 1e-6) break;
-            const Vec3 keep = wSide;
-            wSide += Vec3{dot(e, cross(b, c3)), dot(a, cross(e, c3)), dot(a, cross(b, e))} * (1.0 / det);
-            if (norm(wSide) > most) wSide = wSide * (most / norm(wSide));
-            const Vec3 e2 = off();
-            if (norm(e2) > norm(e)) { wSide = keep; break; }
-            e = e2;
-        }
-        if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
-            std::fprintf(stderr, "   squared up with (%.2f %.2f %.2f) rad/s, %.1f deg off at the landing\n", wSide.x, wSide.y, wSide.z, deg(norm(e)));
+    if (turn.path.empty() || turn.off > 0.03) {
+        Vec3 w0 = w;
+        if (takeoff && flyTwist_) { const Vec3 ax = qr.toMat().col(2); w0 += ax * (0.6 * wantTw / T - dot(w, ax)); }
+        const Turn other = solveTurn(shape, qr, w, w0, to);
+        if (turn.path.empty() || other.off < turn.off) turn = other;
     }
-    sim_->place(com, qr, vcom, Vec3{w.x, w1, w.z} + ax * wt + wSide);
+    sim_->place(com, qr, vcom, turn.w);
+    flyPlan_ = {t, T / (turn.path.size() - 1), turn.path};
+    if (!sim_->freeJoints().empty()) flyPlan_.q.clear();
     flyT0_ = t; flyT_ = T; flyS0_ = s0;
     kinAirEnd_ = t + T;
     if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
-        std::fprintf(stderr, "%s %s t=%.3f v=(%.2f %.2f) T=%.3f want=%.2f rev wy=%.2f (%.2f) err=%.1f deg\n", takeoff ? "kin" : "replanned", skillName(id()), t, vcom.x, vcom.z, T, want / (2 * kPi), w1, w.y, deg(f1));
+        std::fprintf(stderr, "%s %s t=%.3f v=(%.2f %.2f) T=%.3f somersault %.3f (want %.3f) twist %.3f (clip %.3f), spin (%.2f %.2f %.2f) was (%.2f %.2f %.2f), %.1f deg off at the end, %d flights tried\n",
+                     takeoff ? "kin" : "replanned", skillName(real(cur_)), t, vcom.x, vcom.z, T, turn.som / (2 * kPi), to.som / (2 * kPi), turn.tw / (2 * kPi), wantTw / (2 * kPi),
+                     turn.w.x, turn.w.y, turn.w.z, w.x, w.y, w.z, deg(turn.off), turn.flights);
 }
 
 void PassController::setTechniqueOverrides(const std::map<std::string, Params>& o) {
@@ -1835,6 +1867,17 @@ void PassController::startContact(double since) {
     installGuide(false);
     clipPhase_ = -1;
     kin_ = false;
+    if (id() == SkillId::Landing && clipDrivesFeet(cur_)) {
+        // The landing on the mat is the traced one while he comes down close
+        // to its first pose. Too far from it is a fall, and that is simulated.
+        const Quat d = sim_->xstate().q * qconj(clipOf(cur_)->phases.front().rootQ.front());
+        const double off = 2 * std::acos(std::min(1.0, std::fabs(d.w)));
+        if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
+            std::fprintf(stderr, "touchdown t=%.3f (planned %.3f), %.1f deg off, COM %.3f high\n", sim_->state().t, kinAirEnd_, deg(off), sim_->state().com.z);
+        if (off > pd("landMost", 0.35)) { clipEnter("", 0); return; }
+        sim_->extTorque = nullptr;   // (what onFeetTouchdown set up for a simulated one)
+        sim_->muscles().resetGains();
+    }
     clipEnter("feet", 0);
     if (clipPhase_ >= 0 && cur_ > 0 && recordIdx_ < 0 && pd("clipKin", 1.0) > 0) kinStart(since);
 }
@@ -2273,6 +2316,10 @@ void PassController::input(Input in) {
         if (in == Input::Tuck || in == Input::Twist || in == Input::TwistHold || in == Input::TwistRelease) pendingInputs_.push_back(in);
         return;
     }
+    const SkillId sk = real(cur_);
+    if (in == Input::Tuck && flyToClip_ && (sk == SkillId::BackTuck || sk == SkillId::DoubleBackTuck || sk == SkillId::FullFullTuck || sk == SkillId::TripleBackTuck))
+        return;   // he tucks already, as planned
+    if (in != Input::Push) { flyPlan_.q.clear(); flyToClip_ = false; }   // from here on he turns as his new shape makes him, and the autopilot opens
     switch (in) {
         case Input::Tuck:
             if (!tucked_) { tucked_ = true; m.moveTo(tuckPose(), t, p("tuckTime")); }
@@ -2350,7 +2397,7 @@ void PassController::flightUpdate() {
         const bool salto = sk == SkillId::BackLayout || sk == SkillId::FullTwist || sk == SkillId::DoubleFull ||
                            sk == SkillId::BackTuck || sk == SkillId::DoubleBackTuck;
         const auto& st = sim_->state();
-        if (salto && !opened_ && pass_[cur_ + 1] == SkillId::Landing && p("spot") > 0 && !inRollout_) {
+        if (salto && open && !opened_ && pass_[cur_ + 1] == SkillId::Landing && p("spot") > 0 && !inRollout_) {
             // predictive spotting before the final landing: open as soon as
             // opening now gives the target angular momentum about the feet
             const double nSom = (sk == SkillId::DoubleBackTuck ? 2.0 : 1.0);
@@ -2374,6 +2421,7 @@ void PassController::flightUpdate() {
                 const bool worse = spotHave_ && std::fabs(d) > std::fabs(spotPrev_) + 0.5;
                 if (d == 0 || crossed || worse) {
                     opened_ = true;
+                    flyPlan_.q.clear();
                     applyOpen(sim_->motor(), t, arms);
                     if (twisting_) unwrapped_ = true;
                 }
@@ -2404,7 +2452,7 @@ void PassController::flightUpdate() {
         case SkillId::FullTwist:
         case SkillId::DoubleFull: {
             const double twists = p("twists");
-            if (twists > 0 && !twisting_ && t - tPhase_ > p("twistStart")) input(Input::Twist);
+            if (twists > 0 && !twisting_ && !flyTwist_ && t - tPhase_ > p("twistStart")) input(Input::Twist);   // (some clips bring the twist)
             if (twists > 0 && twisting_ && !unwrapped_ && !twistHeld_ && !twistReleased_ && (psi_ - psiTakeoff_) > twists * 2 * kPi - p("unwrapLead") * 2 * kPi * 0.5) {
                 // unwrap before twist completes
                 unwrapArms(t);
@@ -2435,6 +2483,7 @@ void PassController::unwrapArms(double t) {
     // flung out sideways looked wrong), elbows straight. Arms away from the
     // long axis stop the twist either way.
     auto& m = sim_->motor();
+    flyPlan_.q.clear();
     for (int s : {ShoulderL, ShoulderR}) {
         m.moveDof(s, 0, pd("unwrapFlex", 1.9), t, 0.12); m.moveDof(s, 1, pd("unwrapAbd", 0.35), t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12);
     }
@@ -2624,7 +2673,7 @@ void PassController::step(double dt) {
     if (finished_) return;
     if (playing_) { playStep(dt); return; }
     if (kin_) kinStep(dt);
-    else if (flyingFree()) sim_->stepFlight(dt, true);
+    else if (flyingFree()) sim_->stepFlight(dt, true, &flyPlan_);
     else sim_->step(dt);
     loads_.update(*sim_, dt);
     updateAngles();
@@ -2656,9 +2705,10 @@ void PassController::step(double dt) {
     {
         // legs squeezed together off the feet (flight, hand support), stance
         // width on the feet, knees free to part in the tuck (hands on shins)
+        // (a clip has its own)
         const double add = (!feet && !(tucked_ && !opened_)) ? kLegsTogether : 0.0;
         auto& mo = sim_->motor();
-        for (int h : {HipL, HipR})
+        if (!kin_ && !clipAirPlaying_) for (int h : {HipL, HipR})
             if (std::fabs(mo.goal(h, 1) - add) > 1e-9) mo.moveDof(h, 1, add, t, 0.12);
     }
     if (!inRollout_ && std::getenv("TUMBLE_TRACE2") && std::fmod(t + 1e-9, std::getenv("TUMBLE_TICK") ? atof(std::getenv("TUMBLE_TICK")) : 0.01) < dt)
@@ -2728,6 +2778,7 @@ void PassController::step(double dt) {
             peakGrf_ = std::max(peakGrf_, fz);
             if (hands && (id() == SkillId::RoundOff)) { onHandTouchdown(); break; }
             if (id() == SkillId::Landing) {
+                if (kin_ || finished_) break;   // played from the clip: kinStep ends it
                 if (hands) {
                     // hands on the mat = a fall in competition (FIG deduction), not a landing
                     crashed_ = true; crashReason_ = "hands touched the landing mat"; finished_ = true;
@@ -2829,8 +2880,8 @@ void PassController::step(double dt) {
         }
         case Phase::Done: break;
     }
-    if (id() == SkillId::Landing && phase_ == Phase::FeetContact && autopilot && t >= tNextBalance_) landingBalance();
-    if (id() == SkillId::Landing && phase_ == Phase::FeetContact && t - tLanding_ > 0.25) {
+    if (id() == SkillId::Landing && phase_ == Phase::FeetContact && !kin_ && autopilot && t >= tNextBalance_) landingBalance();
+    if (id() == SkillId::Landing && phase_ == Phase::FeetContact && !kin_ && t - tLanding_ > 0.25) {
         const auto k = sim_->kinematics();
         if (sim_->state().com.z < 0.35) { crashed_ = true; crashReason_ = "collapsed on landing"; finished_ = true; }
     }
