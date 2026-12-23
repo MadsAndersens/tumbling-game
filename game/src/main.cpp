@@ -637,13 +637,16 @@ struct App {
                     const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f, bw = std::max(gw, 160 * s), bx = (W - bw) / 2;
                     hud.panel((W - gw) / 2 - 8 * s, gy - 6 * s, gw + 16 * s, 28 * s, now ? 0.05f : 0.25f, now ? 0.25f : 0.2f, 0.05f, 0.7f);
                     hud.text((W - gw) / 2, gy, go, s * 1.8f, now ? 0.5f : 1.0f, 1.0f, now ? 0.5f : 0.4f);
-                    const float by = gy + 26 * s, bh = 5 * s;
-                    hud.panel(bx, by, bw, bh, 0.1f, 0.1f, 0.12f, 0.6f);                 // track
-                    hud.panel(W / 2 - 1.5f * s, by - 3 * s, 3 * s, bh + 6 * s, 1, 1, 1, 0.95f);   // the moment
+                    const float by = gy + 26 * s, bh = 8 * s;
+                    hud.panel(bx - 3 * s, by - 3 * s, bw + 6 * s, bh + 6 * s, 0.02f, 0.03f, 0.06f, 0.7f);   // dark backing, readable over the crowd
+                    hud.panel(bx, by, bw, bh, 0.15f, 0.15f, 0.18f, 0.8f);                // track
+                    hud.panel(W / 2 - 2 * s, by - 6 * s, 4 * s, bh + 12 * s, 1, 1, 1, 0.95f);   // the moment
                     const float half = 0.5f * bw * float(std::clamp(a.toBest / 0.45, 0.0, 1.0));
-                    if (half > 0.5f) {   // closing in from both sides
-                        hud.panel(W / 2 - half - 4 * s, by, 4 * s, bh, 1.0f, 0.9f, 0.4f, 0.95f);
-                        hud.panel(W / 2 + half, by, 4 * s, bh, 1.0f, 0.9f, 0.4f, 0.95f);
+                    if (half > 2 * s) {   // closing in from both sides: tall brackets
+                        hud.panel(W / 2 - half - 6 * s, by - 5 * s, 6 * s, bh + 10 * s, 1.0f, 0.9f, 0.35f, 1.0f);
+                        hud.panel(W / 2 + half, by - 5 * s, 6 * s, bh + 10 * s, 1.0f, 0.9f, 0.35f, 1.0f);
+                    } else {               // they meet: a short green flash over the bar
+                        hud.panel(bx - 3 * s, by - 8 * s, bw + 6 * s, bh + 16 * s, 0.3f, 1.0f, 0.45f, 0.55f);
                     }
                 } else if (oldCue && a.som > 0.6 && a.toBest > -0.07 && a.toBest < 0.30) {
                     const std::string go = "KICK OUT";
