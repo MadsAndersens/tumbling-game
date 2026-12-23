@@ -21,7 +21,7 @@ complains after a pull, delete `build/` and run the three lines again.
 
 The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
 
-- **Learn the controls**: eight short lessons, one key at a time. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
+- **Learn the controls**: ten short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Free training**: tumble as you like, every pass gets a score.
 - **Competition**: Club cup, National championship or World final. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
 - **Best passes**: your eight best with their replays, and your records.

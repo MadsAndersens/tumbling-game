@@ -90,7 +90,7 @@ void Frontend::open(Screen s) {
     } else if (s == Screen::Lessons) {
         const auto& ls = lessons();
         for (int i = 0; i < int(ls.size()); ++i)
-            add(ls[i].name, ls[i].goal, [this, i] { lesson_ = i; ready(Mode::Lesson); }, data_.lessonsDone >> i & 1);
+            add(ls[i].name, ls[i].goal, [this, i] { lesson_ = i; ready(Mode::Lesson); }, data_.lessonsDone >> ls[i].bit & 1);
         while (sel_ + 1 < int(items_.size()) && items_[sel_].done) ++sel_;   // the next one to do
     } else if (s == Screen::Events) {
         const auto& ev = Competition::events();
@@ -150,7 +150,10 @@ Camera Frontend::framed(Camera c) const {
         case Screen::Result: right = 0.10f; up = 0.20f; break;
         case Screen::Table: right = 0.55f; break;
         case Screen::Replay: up = 0.05f; break;
-        case Screen::None: if (!host_.running()) right = 0.30f; break;
+        case Screen::None:
+            if (!host_.running()) right = 0.30f;
+            else if (mode_ == Mode::Lesson) up = -0.15f * std::clamp((c.at.z - 1.25f) / 0.6f, 0.f, 1.f);   // high up he must not be behind the cue
+            break;
         default: break;
     }
     if (screen_ != Screen::None && screen_ != Screen::Replay) c.dof = 2.f;   // the picture behind a menu
@@ -228,7 +231,7 @@ void Frontend::passOver(Recording r, bool counts) {
         takeRecords(last_);
         if (mode_ == Mode::Lesson) {
             lessonOk_ = lessonPassed(lessons()[lesson_], last_.out, card_.onMat, lessonWhy_);
-            if (lessonOk_) data_.lessonsDone |= 1u << lesson_;
+            if (lessonOk_) data_.lessonsDone |= 1u << lessons()[lesson_].bit;
         } else if (card_.total > 0) {
             save::Best b;
             b.total = card_.total; b.D = card_.D; b.E = card_.E;
@@ -641,7 +644,7 @@ void Frontend::drawReplay(Hud& h, const Sample& s) {
 
 void Frontend::drawReady(Hud& h) {
     const float u = h.height() / 1080.f, W = float(h.width()), x = 90 * u;
-    h.shade(0, 0, W * 0.6f, float(h.height()), kNight.alpha(0.82f), kNight.alpha(0.0f));
+    h.shade(0, 0, W * 0.66f, float(h.height()), kNight.alpha(0.94f), kNight.alpha(0.0f));
     float y = 190 * u;
     auto lines = [&](const std::string& s, Ink c) { for (const auto& l : h.wrap(s, 720 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, c); y += 44 * u; } };
     if (mode_ == Mode::Lesson) {
@@ -662,7 +665,7 @@ void Frontend::drawReady(Hud& h) {
         lines("Space takes off into a salto. What you hold in the air decides what it becomes.", kChalk);
         y += 26 * u;
         const std::pair<std::vector<const char*>, const char*> keys[] = {
-            {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist"}};
+            {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist, for as long as you hold it"}};
         for (const auto& k : keys) {
             float kx = x;
             for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, c, false) + 10 * u;

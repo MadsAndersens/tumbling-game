@@ -599,7 +599,8 @@ struct App {
             if (!ending) drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0, false);
             // end with a salto: a hint while the last whips run towards the mat
             // and nothing big is picked yet (a pass ending in whips costs 2.0)
-            if (live->isFreePlay() && !live->passOver()) {
+            // (a lesson has its own cues)
+            if (live->isFreePlay() && !live->passOver() && !front.inLesson()) {
                 const auto& pe = live->elements();
                 const int c = live->currentElement();
                 const double toMat = renderer.layout.trackEnd - shown.com.x;
@@ -689,7 +690,7 @@ struct App {
                 static const bool oldCue = std::getenv("TUMBLE_OLD_KICK_CUE") != nullptr;
                 // Elite: no cue, he is timed from his body (TUMBLE_ELITE_CUE=1 shows it)
                 static const bool eliteCue = std::getenv("TUMBLE_ELITE_CUE") != nullptr;
-                if (!oldCue && (!opt.elite || eliteCue) && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
+                if (!oldCue && front.kickOutBar() && (!opt.elite || eliteCue) && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
                     const std::string go = "KICK OUT";
                     const bool now = a.toBest < 0.07;   // inside the clean window
                     const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f, bw = std::max(gw, 160 * s), bx = (W - bw) / 2;
