@@ -666,6 +666,9 @@ bool LiveRun::inFlight() const { return playerElement(pc_.currentSkill()) && too
 void LiveRun::apply(const KeyEvent& e) {
     auto& m = sim_.motor();
     const double t = sim_.time();
+    // Free play: the arrows only say which skill Space picks. They go down while
+    // he is still in the salto before, and must not bend him there.
+    if (free_ && (e.key == Key::Left || e.key == Key::Down)) return;
     switch (e.key) {
         case Key::Space:
             if (!e.down || e.arg < 0) break;
