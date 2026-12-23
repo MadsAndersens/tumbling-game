@@ -524,9 +524,11 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
     r->trackEnd_ = freePlayTrackEnd();
 #ifdef TUMBLE_HAS_AIM
     // Mads 17:55: the whips before the eighth skill stretch or shorten a little
-    // (at most 0.4 m each) so it takes off 0.8-2.85 m before the mat (feet);
+    // (at most 0.4 m each) so it takes off 0.65-2.25 m before the mat (feet);
     // x is his centre of mass at that touchdown. What can't be hidden shows.
-    if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(7, r->trackEnd_ - 3.3, r->trackEnd_ - 1.25);
+    // (farther off, a low double comes down just short of the mat and a ninth
+    // skill follows)
+    if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(7, r->trackEnd_ - 2.7, r->trackEnd_ - 1.1);
 #endif
     return r;
 }
@@ -541,8 +543,10 @@ double freePlayTrackEnd() {
     const auto& cps = body.contacts();
     for (size_t j = 0; j < k.cp.size() && j < cps.size(); ++j)
         if (cps[j].seg == HandL || cps[j].seg == HandR) hx = std::min(hx, k.cp[j].x);
-    return (hx < 1e8 ? hx : sim.state().com.x) + kFreeTrackFromHands;
+    return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands();
 }
+
+double freeTrackFromHands() { return kFreeTrackFromHands[LiveRun::level()]; }
 
 // Punch timing: Space for element i+1 is pressed around element i's
 // contact. press time p, touchdown td and takeoff to of element i.
@@ -584,7 +588,7 @@ bool LiveRun::chooseNext(SkillId next) {
     if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there
     const int cur = pc_.currentSkill();
     // (and once his feet are down on it, it is over too)
-    if (pc_.onFeet() && cur < int(pass_.size()) && pass_[cur] == SkillId::Landing && sim_.state().com.x + 0.3 >= trackEnd_) return false;
+    if (pc_.onFeet() && (cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) && sim_.state().com.x + 0.3 >= trackEnd_) return false;
     // Late choice (engine canChoose): in the air Space picks the element that
     // takes off from the coming landing (cur + 1); in the first ~0.045 s of a
     // contact it still picks the one taking off from it (cur). After that the
@@ -1074,8 +1078,10 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         // After a salto the filled-in whip is only for going on (Mads: only the
         // mat ends a pass): with less than about two whips of track left he
         // comes in to stand, so a big finish just short of the mat still ends there.
+        // Up to the sixth skill (cur 5) he whips on while one more whip fits
+        // (2.5 m, feet 0.55 m ahead): the eighth then takes off right after it.
         if (free_ && cur < int(pass_.size()) && isSalto(pass_[cur]) && tookOff() && !sim_.inContact() && cur + 1 < int(autoFill_.size()) && autoFill_[cur + 1] &&
-            sim_.state().com.x + sim_.state().vcom.x * (predictedLead() + 1.05) + 0.3 >= trackEnd_ && pc_.setElement(cur + 1, SkillId::Landing)) {
+            sim_.state().com.x + sim_.state().vcom.x * predictedLead() + (cur < 6 ? 3.05 : 1.05 * sim_.state().vcom.x + 0.3) >= trackEnd_ && pc_.setElement(cur + 1, SkillId::Landing)) {
             pass_.resize(cur + 1); pass_.push_back(SkillId::Landing);
             pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size()); autoFill_.resize(pass_.size());
             autoFill_[cur + 1] = 0; pressGrade_[cur + 1].clear();

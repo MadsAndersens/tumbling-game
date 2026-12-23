@@ -132,7 +132,7 @@ struct CameraRig {
         }
         // The follow cameras stay close in the run-up and draw back as the
         // round-off comes, so that whole saltos fit.
-        const float hands = matEndSeen - 6.f - float(kFreeTrackFromHands);       // where the round-off starts in free play
+        const float hands = matEndSeen - 6.f - float(freeTrackFromHands());       // where the round-off starts in free play
         const float backTo = com.x > hands - 3.f ? 1.f : 0.f;
         back += (backTo - back) * (1.f - std::exp(-float(dt) * 1.6f));
         Camera c;
@@ -229,6 +229,7 @@ struct App {
     double frameWall = 0;            // wall time at the start of the current frame
     Sample idle = standingSample(0);
     bool idleTrackSet = false;
+    int idleTrackLevel = -1;   // the mat depends on the level: set again after a change
     std::string toast;
     double toastUntil = 0;
     double fade = 0;                 // 1 = black
@@ -440,6 +441,7 @@ struct App {
         switch (state) {
             case State::Idle:
                 // the mat where the most common pass needs it, once planned
+                if (idleTrackLevel != LiveRun::level()) { idleTrackSet = false; idleTrackLevel = LiveRun::level(); }
                 if (!idleTrackSet && planner) {
                     if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd()); idleTrackSet = true; }
                     else if (auto p = planner->get(livePasses().front())) { setTrackEnd(p->trackEnd); idleTrackSet = true; }

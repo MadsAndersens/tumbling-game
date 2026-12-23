@@ -262,11 +262,13 @@ tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, int sal
 // shape and count are decided in the air (falls back to chooseElement)
 tumble::SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos);
 std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
-// Free play: distance from the round-off's first hand to the landing mat. An
-// 8-element round-off, 6 whips, double back takes off for the last time 22-24.4 m
-// from the hands and lands 1-3 m into the mat (engine a0d0d45, presses up to
-// 0.09 s early or late).
-constexpr double kFreeTrackFromHands = 24.0;   // RO hands ~3 m into the 26 m track: round-off + 6 whips + a salto = 8 onto the mat, also with a double mid-track (24.5 let a 9th fit)
+// Free play: distance from the round-off's first hand to the landing mat, by
+// level (Easy, Medium, Hard). The track is 26 m; the easier levels fly higher
+// and farther, so there the round-off starts nearer to its beginning. Any mix of
+// whips and saltos then makes 8 onto the mat (96 passes a level with human
+// errors: 92 of 94, 81 of 84, 53 of 54; with 24.0 for all 50, 73, 49).
+constexpr double kFreeTrackFromHands[3] = {25.4, 24.6, 24.0};
+double freeTrackFromHands();   // of the level that is set
 double freePlayTrackEnd();
 
 // Background computation of a full autopilot pass (demo and validation).
