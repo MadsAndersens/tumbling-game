@@ -63,7 +63,7 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | | hold Left + Down | pike (held long: double back pike) |
 | | hold Shift | twist, on its own key: Shift alone = a single that keeps twisting (2 twists out of the round-off, 3 after 2-3 whips, 4 after 4); a tap = a full (a half onto the mat) |
 | | Up + Shift | about one twist per somersault: full-full (let go about 0.8 s) |
-| | let go of Up, keep Shift | he twists faster: Up let go at 0.5-0.7 s = Miller; on the mat after 5 whips, Up let go at about 0.4 s = Killer (2 saltos, 4 twists) |
+| | let go of Up, keep Shift | he twists faster: the earlier Up goes, the more twists and the more evenly they are spread. On the mat after 5 whips, Up let go at 0.15-0.35 s = Killer (2 saltos, 4 twists), at 0.45-0.7 s = Miller. For the smoothest Miller let go of Up at 0.2 s and of Shift at about 0.9 s |
 | | change keys | any shape at any time: tuck a double straight that runs short; pike can't twist (Shift snaps him straight); the last key let go is the kick-out |
 | | KICK OUT cue | a bar closes in from both sides; let go as it closes on the middle line (aim for it, don't wait for it): mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
 | Any time | A | difficulty Easy / Medium / Hard, also in Settings (Hard: tight timing, no KICK OUT bar outside the lessons, no twist rounding) |
