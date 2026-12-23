@@ -722,7 +722,9 @@ void LiveRun::apply(const KeyEvent& e) {
                     // whole turn, unless it came clearly early (first ~40 %).
                     const double T = pc_.twistTarget(), done = twistDone();
                     const bool odd = T > 0.25 && std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1;
-                    if (assist_ && odd && done >= T - 0.4) deferRelease_ = true;
+                    // (engine 1545095 twists fast from the start: a half from a tap stays a half)
+                    (void)done;
+                    if (assist_ && odd && T > 1.0) deferRelease_ = true;
                     else releaseTwist();
                 }
             }
@@ -741,7 +743,7 @@ double LiveRun::addRunSteps() {
     return longer;
 }
 
-bool LiveRun::holdTwist() { static const bool on = std::getenv("TUMBLE_HOLD_TWIST") != nullptr; return on; }
+bool LiveRun::holdTwist() { static const bool on = std::getenv("TUMBLE_NO_HOLD_TWIST") == nullptr; return on; }   // engine 1545095: hold-to-twist on planned flights
 
 void LiveRun::flash(const std::string& g) {
     lastGrade_ = g; lastGradeAt_ = sim_.time();
@@ -774,8 +776,8 @@ void LiveRun::record() {
         auto& b = tl_.s.back();
         b.twist = float(twistDone());
         b.twistHeld = twistHeld_ || deferRelease_;
-        b.twistTarget = float(twistReleased_ ? pc_.twistTarget() : 0.0);
-    } else if (!holdTwist() && tookOff() && inFlight()) {
+        b.twistTarget = float(pc_.twistTarget());   // live while held: what letting go now gives
+    } else if (!everTwisted_ && tookOff() && inFlight()) {
         // the twist picked at Space flies as planned: the counter shows it
         const int cur = pc_.currentSkill();
         const SkillId id = cur < int(pass_.size()) ? pass_[cur] : SkillId::Landing;

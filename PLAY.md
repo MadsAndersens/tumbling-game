@@ -28,13 +28,14 @@ complains after a pull, delete `build/` and run the three lines again.
 | | Space | back layout (straight) |
 | | Space + Left | back tuck |
 | | Space + Left + Down | back pike |
-| | Space + Shift | full twist |
+| | Space + Shift | full twist (keep Shift held for a double full) |
 | | Space + 2 (or Ctrl) | double layout |
 | | Space + 2 + Left | double back tuck |
 | | Space + 2 + Shift | full-full (straight) |
 | | Space + 2 + Left + Shift | full-full (tuck) |
 | | Space + 3 | triple back tuck |
 | | Space + 3 + Shift | Miller (double straight, three twists) |
+| In the air | hold Shift | twist on a straight salto; let go and he opens on the next turn (counter top right shows what letting go gives). Coach rounds a 1 1/2 up to the double full; a quick tap from a layout is a half twist, which ends the pass |
 | | hold Left | tuck; let go to open (Elite) |
 | Any time | A | assist: Coach (default) / Elite |
 | | P / T / C / R / H | replay slow / slow motion / camera / reset / help |
@@ -65,16 +66,13 @@ a half twist (he lands facing forward) or a fall also ends it.
 - Speed builds with good whips and drops after big skills; an early miss in a
   double layout comes down short into a higher whip, a late one over-rotates
   into a handspring.
-- Twist counter top right (with a tick per half turn) for the twist picked at Space.
+- Hold-to-twist on straight saltos (half, full, double full), with the counter
+  and a tick per half turn; doubles and the Miller take their twist from Space.
 - On screen: element strip, speed with the gain or loss per takeoff, distance
   to the landing mat, result panel; also in replays and videos.
 
 ## Known not working yet
 
-- Hold Shift in the air to choose the twist amount is switched off: the
-  engine lost the planned twist while Shift was held (sideways landings,
-  falls). The amount is picked at Space for now (Shift full, 2+Shift
-  full-full, 3+Shift Miller); the engine threads are building it properly.
 - One combination (back tuck into back tuck) is named "Half twist": a stray
   half turn in the second tuck.
 - A final salto after 5 whips lands on the track about 3 m before the mat

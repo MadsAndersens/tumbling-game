@@ -471,7 +471,7 @@ struct App {
         if (shown.twist >= 0 && state != State::Idle) {
             const float cs = 2.2f * s;
             std::string txt = "TWIST " + turnsText(shown.twist);
-            if (!shown.twistHeld && shown.twistTarget > 0.25) txt += "  -> " + turnsText(shown.twistTarget);
+            if (shown.twistTarget > 0.25) txt += "  -> " + turnsText(shown.twistTarget);
             const float cw = std::max(hud.textWidth(txt, cs), hud.textWidth("TWIST 2 1/2  -> 3", cs)), cx = W - cw - 24 * s, cy = 40 * s;   // fixed width: the box doesn't jump as the count grows   // top right, clear of the gymnast
             hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
             if (shown.twistHeld) hud.text(cx, cy, txt, cs, 1.0f, 0.85f, 0.3f);
@@ -576,7 +576,7 @@ struct App {
                 freePlayAvailable() ? "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land"
                                     : "Space starts the pass: run-up, round-off, back handspring, salto.",
                 saltoHelp().c_str(),
-                "In the air: the twist picked at Space shows top right.  Hold Left = tuck, Down = open.  A: assist Coach/Elite",
+                "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  Hold Left = tuck, Down = open.  A: assist Coach/Elite",
                 "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   H: hide help   F12: screenshot"};
             float y = H - 4 * 11 * s - 12;
             float wmax = 0;
