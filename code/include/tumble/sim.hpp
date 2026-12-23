@@ -122,7 +122,9 @@ public:
     // plan: the direction of the root is taken from there on, so that a long
     // flight ends where its plan did (a straight body turning head over heels
     // is unstable: rounding errors alone would twist him off his feet).
-    struct FlightPlan { double t0 = 0, h = 0; std::vector<Quat> q; };   // direction of the root every h from t0
+    // direction of the root every h from t0; given: as recorded (played as it
+    // is), else worked out from the momentum (which then fills in between)
+    struct FlightPlan { double t0 = 0, h = 0; std::vector<Quat> q; bool given = false; };
     void stepFlight(double dt, bool contacts = false, const FlightPlan* plan = nullptr);
     // What the joints do in the next T seconds of such a flight, at the ends
     // and in the middle of n steps: the body's inertia and the angular momentum

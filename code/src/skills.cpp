@@ -678,6 +678,22 @@ double pitchOf(const Kinematics& k) {   // pelvis long axis angle in the x-z pla
 }
 double pitchOf(const Quat& q) { const Vec3 a = q.toMat().col(2); return std::atan2(a.x, a.z); }
 double wrapPi(double a) { while (a > kPi) a -= 2 * kPi; while (a < -kPi) a += 2 * kPi; return a; }
+// A direction of the body split into somersault (about the track's cross axis),
+// side lean of the long axis, and twist about it (rad).
+struct Turned { double som = 0, lean = 0, twist = 0; };
+Turned splitTurn(const Quat& q) {
+    const Mat3 R = q.toMat();
+    const Vec3 a = R.col(2);
+    Turned t;
+    t.som = std::atan2(a.x, a.z);
+    t.lean = -std::asin(std::clamp(a.y, -1.0, 1.0));
+    const Mat3 S = (Quat::fromAxisAngle({0, 1, 0}, t.som) * Quat::fromAxisAngle({1, 0, 0}, t.lean)).toMat();
+    t.twist = std::atan2(dot(S.col(1), R.col(0)), dot(S.col(0), R.col(0)));
+    return t;
+}
+Quat joinTurn(const Turned& t) {
+    return Quat::fromAxisAngle({0, 1, 0}, t.som) * Quat::fromAxisAngle({1, 0, 0}, t.lean) * Quat::fromAxisAngle({0, 0, 1}, t.twist);
+}
 }  // namespace
 
 // Is he, coming down, about as the fall after a short landing begins?
@@ -1341,6 +1357,8 @@ struct Turn {
     double som = 0, tw = 0;     // somersault and twist made (rad)
     double off = 0;             // how far the end is from the direction wanted (rad)
     int flights = 0;            // tried for it
+    bool given = false;         // the turn is a clip's: played as it is, not worked out from the momentum
+    double Ly = 0;              // ... and the momentum about the cross axis it takes
 };
 struct TurnGoal {
     double som = 0, tw = 0;     // somersault and twist to make (rad)
@@ -1497,6 +1515,74 @@ Turn planeTurn(const Simulator::FlightShape& shape, const Quat& q0, const Vec3& 
     }
     return t;
 }
+
+// For an element with a twist: he turns as in its clip, which has it from the
+// videos (when he starts to twist, how far he leans to the side for it, that
+// it is done before he lands). Worked out from the momentum instead, small
+// differences in shape made the double full twist late, lean 40 degrees and
+// spin into the landing. What differs from the clip at the two ends is made up
+// on the way: somersault evenly with the momentum, twist along with the
+// clip's, side lean and the spin he brings along in the first and last tenths.
+Turn clipTurn(const Simulator::FlightShape& shape, const ClipPhase& air, double s0, const Quat& q0, const Vec3& now, const TurnGoal& to) {
+    const size_t m = air.rootQ.size(), n = shape.I.size() - 1;   // n steps of half a shape step
+    const double dt = shape.h / 2, T = n * dt;
+    std::vector<Turned> c(m);
+    for (size_t i = 0; i < m; ++i) {
+        c[i] = splitTurn(air.rootQ[i]);
+        if (i) { c[i].som = c[i - 1].som + wrapPi(c[i].som - c[i - 1].som); c[i].twist = c[i - 1].twist + wrapPi(c[i].twist - c[i - 1].twist); }
+    }
+    auto clip = [&](double s) {
+        const double x = std::clamp(s, 0.0, 1.0) * (m - 1);
+        const size_t k = std::min(m - 2, (size_t)x);
+        const double f = x - k;
+        return Turned{c[k].som + (c[k + 1].som - c[k].som) * f, c[k].lean + (c[k + 1].lean - c[k].lean) * f, c[k].twist + (c[k + 1].twist - c[k].twist) * f};
+    };
+    const Turned a = clip(s0), b = clip(1), start = splitTurn(q0), end = to.exact ? splitTurn(to.q) : Turned{};
+    double som = to.som;
+    if (to.change < 1e6) {   // in the air the spin can only change a little
+        const double as = flyTurn(shape, q0, now).som;
+        som = as + std::clamp(som - as, -to.change * T, to.change * T);
+    }
+    const double moreSom = som - (b.som - a.som), moreTwist = to.exact ? wrapPi(end.twist - start.twist - (b.twist - a.twist)) : 0.0;
+    const double lean0 = start.lean - a.lean, lean1 = to.exact ? end.lean - b.lean : 0.0;
+    std::vector<double> even(n + 1, 0.0);   // how far he would be on, turning with even momentum
+    for (size_t k = 0; k < n; ++k) even[k + 1] = even[k] + 0.5 * (1 / shape.I[k](1, 1) + 1 / shape.I[k + 1](1, 1));
+    auto smooth = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); };
+    const double tin = std::min(0.2, T), tout = std::min(0.2, T), spin = std::min(0.1, T);
+    auto at = [&](size_t k) {
+        const double t = k * dt, s = s0 + (1 - s0) * t / T;
+        Turned x = clip(s);
+        x.som += start.som - a.som + moreSom * even[k] / even[n];
+        x.twist += start.twist - a.twist + moreTwist * (std::fabs(b.twist - a.twist) > 0.5 ? (clip(s).twist - a.twist) / (b.twist - a.twist) : smooth(t / T));
+        x.lean += lean0 * (1 - smooth(t / tin)) + lean1 * smooth((t - T + tout) / tout);
+        return x;
+    };
+    // the spin he has goes over into the clip's within a tenth of a second
+    const double e = 1e-4;
+    const Turned next = splitTurn(Quat::fromAxisAngle(now, norm(now) * e) * q0), p0 = at(0), p1 = at(1);
+    const Turned off{wrapPi(next.som - start.som) / e - (p1.som - p0.som) / dt, (next.lean - start.lean) / e - (p1.lean - p0.lean) / dt, wrapPi(next.twist - start.twist) / e - (p1.twist - p0.twist) / dt};
+    Turn r;
+    r.w = now;
+    r.som = som;
+    r.tw = b.twist - a.twist + moreTwist;
+    r.flights = 1;
+    for (size_t k = 0; k <= n; ++k) {
+        Turned x = at(k);
+        const double u = std::min(1.0, k * dt / spin), h = ((u - 2) * u + 1) * u * spin;
+        x.som += off.som * h; x.lean += off.lean * h; x.twist += off.twist * h;
+        r.path.push_back(joinTurn(x));
+    }
+    if (to.exact) r.off = norm(qAngVel(r.path.back(), to.q, 1.0));
+    // momentum about the cross axis, on average over the middle of the flight
+    int cnt = 0;
+    for (size_t k = n / 5 + 1; k + 1 < n - n / 5; ++k, ++cnt) {
+        const Mat3 R = r.path[k].toMat();
+        r.Ly += (R * (shape.I[k] * (R.transpose() * qAngVel(r.path[k - 1], r.path[k + 1], 2 * dt)) + shape.L[k])).y;
+    }
+    if (cnt) r.Ly /= cnt;
+    r.given = true;
+    return r;
+}
 }  // namespace
 
 // Plan the flight from here to its end: the clip's air phase on the motor
@@ -1624,6 +1710,7 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
     // first guess: the clip's own spin, or what he brings along
     Turn turn;
     if (plain) turn = planeTurn(shape, qr, w, to);
+    else if (air->hasRoot() && toFeet && !twisting_ && pd("clipTurn", 1.0) > 0) turn = clipTurn(shape, *air, s0, qr, w, to);
     else if (takeoff && air->hasRoot()) {
         const Vec3 w0 = qr.toMat() * (air->rootQ.front().toMat().transpose() * qAngVel(air->rootQ[0], air->rootQ[1], air->duration / (air->rootQ.size() - 1)));
         turn = solveTurn(shape, qr, w, w0 * (air->duration / T), to);
@@ -1631,7 +1718,7 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
     // (a twist made late, as in a full-out, can also land square with no twist
     // at all: that counts as a miss too)
     auto wrongCount = [&](const Turn& u) { return takeoff && std::fabs(u.tw - wantTw) > kPi; };
-    if (!plain && (turn.path.empty() || turn.off > 0.03 || wrongCount(turn))) {
+    if (!plain && !turn.given && (turn.path.empty() || turn.off > 0.03 || wrongCount(turn))) {
         Vec3 w0 = w;
         if (takeoff && flyTwist_) { const Vec3 ax = qr.toMat().col(2); w0 += ax * (0.6 * wantTw / T - dot(w, ax)); }
         const Turn other = solveTurn(shape, qr, w, w0, to);
@@ -1648,20 +1735,20 @@ void PassController::planFlight(bool takeoff, double lack, int pass) {
         const Mat3 R0 = qr.toMat(), Iw = R0 * shape.I[0] * R0.transpose();
         const Vec3 L0 = R0 * shape.L[0];
         auto Ly = [&](const Vec3& w2) { return (Iw * w2).y + L0.y; };
-        const double most = pd("LyMax", 125.0), need = Ly(turn.w);
+        const double most = pd("LyMax", 125.0), need = turn.given ? turn.Ly : Ly(turn.w);
         if (need > most && Iw.m[1][1] > 1e-6) {
             Vec3 wc = turn.w;
             wc.y += (most - need) / Iw.m[1][1];
             to.most = std::min(to.most > 0 ? to.most : 1e9, wc.y + 1e-3);
-            const Turn got = plain ? planeTurn(shape, qr, w, to) : flyTurn(shape, qr, wc);
-            const double more = std::min(to.som - got.som, pd("shortMost", 0.68) - flyShort_);
+            const double got = turn.given ? to.som * most / need : (plain ? planeTurn(shape, qr, w, to) : flyTurn(shape, qr, wc)).som;
+            const double more = std::min(to.som - got, pd("shortMost", 0.68) - flyShort_);
             if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
                 std::fprintf(stderr, "   needs L.y %.0f, has %.0f: %.3f rev short\n", need, most, more / (2 * kPi));
             if (more > 0.02 && pass < 2) { planFlight(true, lack + more, pass + 1); return; }
         }
     }
     sim_->place(com, qr, vcom, turn.w);
-    flyPlan_ = {t, T / (turn.path.size() - 1), turn.path};
+    flyPlan_ = {t, T / (turn.path.size() - 1), turn.path, turn.given};
     if (!sim_->freeJoints().empty()) flyPlan_.q.clear();
     flyT0_ = t; flyT_ = T; flyS0_ = s0;
     kinAirEnd_ = t + T;
@@ -2085,22 +2172,13 @@ void PassController::updateAngles() {
     psi_ += dot(k.omegaRoot, ax) * 0;  // integrated in step() with dt
 }
 
-// How far the body is turned about its long axis, seen from the plane of the
-// somersault (the side lean of that axis taken out), rad.
-static double turnAboutAxis(const Quat& q) {
-    const Mat3 R = q.toMat();
-    const Vec3 a = R.col(2);
-    const Quat s = Quat::fromAxisAngle({0, 1, 0}, std::atan2(a.x, a.z)) * Quat::fromAxisAngle({1, 0, 0}, -std::asin(std::clamp(a.y, -1.0, 1.0)));
-    const Mat3 S = s.toMat();
-    return std::atan2(dot(S.col(1), R.col(0)), dot(S.col(0), R.col(0)));
-}
-
 void PassController::updateTwist(double dt) {
-    // The turn itself, not the spin about the long axis summed up: that reads
-    // up to 0.4 twists too much on a full-full, where the axis leans. (With the
-    // axis across the track there is no such angle: then the spin.)
+    // The turn itself, seen from the plane of the somersault, not the spin about
+    // the long axis summed up: that reads up to 0.4 twists too much on a
+    // full-full, where the axis leans. (With the axis across the track there is
+    // no such angle: then the spin.)
     const auto k = sim_->kinematics();
-    const double now = turnAboutAxis(sim_->xstate().q);
+    const double now = splitTurn(sim_->xstate().q).twist;
     if (std::fabs(k.R[Pelvis].col(2).y) < 0.95 && psiOk_) psi_ += wrapPi(now - turn_);
     else psi_ += dot(k.omegaRoot, normalized(k.origin[Head] - k.origin[Pelvis])) * dt;
     turn_ = now;
