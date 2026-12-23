@@ -1100,7 +1100,7 @@ void PassController::kinFinish() {
     const Vec3 com = sim_->state().com;
     const Quat qr = sim_->xstate().q;
     Vec3 w = sim_->xstate().w0;
-    if (real(cur_) != pass_[cur_]) w.x = w.z = 0;   // big skills: their twist is planned (planFlight)
+    if (real(cur_) != pass_[cur_] || (skillTwists(real(cur_)) > 0 && pd("clipTwist", 1.0) > 0)) w.x = w.z = 0;   // big and twisting skills: their twist is planned (planFlight)
     // The contact was played as one linear motor segment per step, so joint
     // rates jump at every step boundary, and the takeoff is on one. The
     // dynamics take bias accelerations by central differences across t, which
@@ -1228,7 +1228,7 @@ void PassController::planFlight(bool takeoff) {
     }
     // big skills: the clip's own twist too (turn of the pelvis about its long
     // axis); the others keep whatever twist momentum they bring
-    const bool big = real(cur_) != pass_[cur_], twists = big && air->hasRoot() && skillTwists(real(cur_)) > 0;
+    const bool big = real(cur_) != pass_[cur_], twists = (big || pd("clipTwist", 1.0) > 0) && air->hasRoot() && skillTwists(real(cur_)) > 0;
     double wantTw = 0;
     if (twists)
         for (size_t i = 1; i < air->rootQ.size(); ++i) {
@@ -1362,7 +1362,9 @@ void PassController::planFlight(bool takeoff) {
         const double headGoal = toFeet ? heading(goal.q) : heading(qr) + wrapPi(heading(air->rootQ.back()) - heading(air->rootQ.front()));
         for (int outer = 0; outer < 3; ++outer) {
         if (outer > 0) {
-            const double yawOff = wrapPi(headGoal - heading(rollQ));
+            // (into a pose: the turn about his long axis that is left to the
+            // next pose, as the pelvis may be pitched far from upright there)
+            const double yawOff = toFeet ? dot(qAngVel(rollQ, Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * goal.q, 1.0), rollQ.toMat().col(2)) : wrapPi(headGoal - heading(rollQ));
             if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_) std::fprintf(stderr, "  twist pass %d yawOff %.3f tw %.3f\n", outer, yawOff, rollTw / (2 * kPi));
             if (std::fabs(yawOff) < 0.05) break;
             wantTw += yawOff;
@@ -2387,6 +2389,8 @@ void PassController::flightUpdate() {
     // big skills fly their clip's shape (tuck, open, twist); the player's
     // inputs still act on top of it
     if (clipAirPlaying_ && real(cur_) != pass_[cur_] && !(pd("bigSpot", 0) > 0 && pass_[cur_ + 1] == SkillId::Landing)) return;
+    // twisting saltos fly the clip's twist (planned at takeoff) the same way
+    if (clipAirPlaying_ && skillTwists(real(cur_)) > 0 && pd("clipTwist", 1.0) > 0 && kinClip_ && kinClip_->phases.size() > 1) return;
     // (a flight planned into the next element's first pose opens by itself; the
     // autopilot only starts and stops the twist there)
     const bool open = !flyToClip_;
