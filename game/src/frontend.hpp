@@ -50,7 +50,7 @@ public:
     void passOver(Recording r, bool counts);             // counts: played by hand (not a demo)
     // For a scripted player: the cue of the lesson going on, and how it ended.
     void startLesson(int i) { lesson_ = i; startAgainAs(Mode::Lesson); }
-    Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_); }
+    Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_, 0.21 * pace(&live)); }   // 0.21 s = a normal reaction
     bool lessonOk(std::string& why) const { why = lessonWhy_; return lessonOk_; }
     void keepCamera(int mode, double zoom, bool write = true) { data_.camera = mode; data_.zoom = zoom; if (write) keep(); }   // (the wheel turns too often to write each time)
     const save::Data& data() const { return data_; }

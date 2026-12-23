@@ -27,7 +27,8 @@ struct Cue {
     bool now = false;                  // the moment itself
     bool letGo = false;
 };
-Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const KeysHeld& held);
+// lead: how long before the best moment (s of the pass) "Let go!" is said
+Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const KeysHeld& held, double lead);
 
 // Did it work? why: what to do differently (or a word of praise).
 bool lessonPassed(const Lesson& l, const PassOutcome& o, bool onMat, std::string& why);

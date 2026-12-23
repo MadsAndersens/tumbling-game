@@ -37,7 +37,7 @@ namespace {
 bool isLink(SkillId id) { return id == SkillId::RoundOff || id == SkillId::BackHandspring || id == SkillId::Whip || id == SkillId::Landing; }
 }
 
-Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const KeysHeld& held) {
+Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const KeysHeld& held, double lead) {
     if (run.time() < 0) {
         if (run.roundOffAsked()) return {"Round-off is coming", {}, false, false};
         if (run.time() < -2.0) return {"He runs up", {}, false, false};
@@ -85,9 +85,12 @@ Cue lessonCue(const Lesson& l, const LiveRun& run, const Sample& shown, const Ke
         }
         if (l.twists > 0 && held.shift) return {"Let go of Shift", {"Shift"}, true, true};
         if (hold.empty()) return {"He stretches out and lands", {}, false, false};
+        // he has opened (let go, or held too long): nothing more to hold. A key
+        // pressed now would tuck him again.
+        if (airborne && shown.airSom < 0 && run.timeToTouchdown() < 0.6) return {"Stretched for the landing", {}, false, false};
         const bool enough = lands >= l.somersaults || shown.airSom > l.somersaults - 0.4;
         if (!holds) return enough ? Cue{"Stretched for the landing", {}, false, false} : Cue{"Hold " + hold, {hold}, true, false};
-        if (enough && shown.airToBest < 0.10) return {"Let go!", {hold}, true, true};
+        if (enough && shown.airToBest < lead) return {"Let go!", {hold}, true, true};
         return {"Keep holding " + hold, {hold}, false, false};
     }
     if (cur > at) return {"He goes on by himself", {}, false, false};
