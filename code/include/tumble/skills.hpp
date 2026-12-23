@@ -6,6 +6,7 @@
 // happens: the same technique executed at the wrong time gives a different
 // (possibly failed) result.
 #pragma once
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -310,11 +311,44 @@ private:
     std::vector<SkillId> variant_;   // the element itself (clip, name, somersaults, twists)
     int exitIdx_ = -1, exitKind_ = 0;   // element whose landing was a missed exit (-1 short, +1 over)
     int asWhip_ = -1;                   // element that he goes into as out of a whip, whatever was before it (see setElement)
-    int clipPrev(int i) const { return i <= 0 ? -1 : (exitIdx_ == i - 1 && exitKind_ != 0 ? (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver) : i == asWhip_ ? (int)SkillId::Whip : (int)real(i - 1)); }
+    int clipPrev(int i) const {
+        if (i <= 0) return -1;
+        if (exitIdx_ == i - 1 && exitKind_ != 0) return (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver);
+        if (i == asWhip_) return (int)SkillId::Whip;
+        // (into a whip out of a salto decided in the air: as out of the double
+        // back, a little further round than square, whatever salto it became)
+        if (isFree(i - 1) && real(i) == SkillId::Whip && real(i - 1) != SkillId::DoubleLayout) return (int)SkillId::DoubleBackTuck;
+        return (int)real(i - 1);
+    }
     SkillId real(int i) const { return i >= 0 && i < (int)variant_.size() ? variant_[i] : SkillId::Landing; }
     std::vector<char> free_;             // elements that are decided in the air (SkillId::Salto)
     bool isFree(int i) const { return i >= 0 && i < (int)free_.size() && free_[i]; }
     Shape held_ = Shape::Open;           // the shape the player holds
+    struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
+    // The flight of such a salto from when a shape is held in it (nothing held:
+    // he flies as any layout does)
+    struct Fly {
+        bool on = false, out = false;    // a shape was held in it; and he has let go again
+        Shape shape = Shape::Open;       // the shape he is in, or has kicked out of
+        double t0 = 0, s0 = 0;           // since when, and from where in the shape's clip
+        double L0 = 0, L1 = 0, in = 0.25;   // his momentum about the cross axis then, what it goes to, and how long that takes (s)
+        double pitch = 0;                // how far round he is, running on from the takeoff (rad)
+        double best[4] = {};             // when to let go to land after 1, 2, 3 somersaults
+        double late = 0;                 // how much too late he let go (s)
+        double ahead = 0;                // how much further round than he should he comes down for that (rad)
+        int fall = 0;                    // it is too much to land: -1 he comes down short, +1 over-rotated
+    } fly_;
+    int nearest(double t) const;
+    void changeShape();
+    void kickOut(bool forced = false);
+    void flyShape();
+    void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
+    double momentumIn(Shape s) const;
+    double momentumAt(double since) const;
+    double momentumOut(double L) const;
+    Pose heldPose(double since) const;
+    Pose openPose(double since, double T) const;
+    double fallTime(const LandTarget& goal, const Quat& q) const;
     std::shared_ptr<Clip> clipOf(int i) const;   // the clip element i is played from (between its neighbours), if any
     bool likeOutOfWhip(int idx, bool late) const;
     std::vector<Params> params_;
@@ -401,13 +435,13 @@ private:
     bool flyToClip_ = false;       // it ends in the first pose of the next element's clip
     bool flyTwist_ = false;        // the clip brings the twist with it (the autopilot starts none)
     Simulator::FlightPlan flyPlan_;   // how he turns in it; empty once an input changes the flight
-    struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
     bool landTarget(LandTarget& g) const;
     double landAhead_ = 0;         // how much further round than in the next element's clip he comes down (rad)
     double aheadFor(int n, double v0) const;
     double leaveSpeed(int n, double v0) const;
     struct Reached { double ahead, far; };   // a try: landAhead_ and how much further round than that he came (rad)
     void planFlight(bool takeoff, double lack = 0, int pass = 0, const Reached* last = nullptr);
+    void flyPoses(MotorProgram& m, double t, double T, int n, const std::function<Pose(double)>& at, const LandTarget* goal, bool takeoff) const;
     std::shared_ptr<Clip> fallClip() const;
     bool canFall() const;
     void armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose, double dt) const;
