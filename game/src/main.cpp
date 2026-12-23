@@ -1013,6 +1013,10 @@ int capture(App& app) {
         std::sort(drawMs.begin(), drawMs.end());
         std::printf("%s, %dx%d, quality %d: median %.1f ms, 95%% %.1f ms, worst %.1f ms (%zu frames)\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
                     app.renderer.width(), app.renderer.height(), app.renderer.quality(), drawMs[drawMs.size() / 2], drawMs[drawMs.size() * 95 / 100], drawMs.back(), drawMs.size());
+        for (auto& e : app.renderer.stageMs) {
+            std::sort(e.second.begin(), e.second.end());
+            std::printf("  %-22s %.1f ms\n", e.first.c_str(), e.second[e.second.size() / 2]);
+        }
         return 0;
     }
     std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());

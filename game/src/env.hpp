@@ -17,7 +17,7 @@ struct EnvPiece {
     gfx::Mesh mesh;
     int material = MatPlain;
     float roughness = 0.8f;
-    GLuint tex = 0;             // MatTex: base colour (sRGB texture), alpha below 0.5 is cut away
+    GLuint tex = 0;             // MatTex: base colour (sRGB texture), no cut-outs: discard is expensive on Apple GPUs
     float emissive = 0.f;       // MatTex: how much of the texture glows (screens, lit print)
     bool twoSided = true;
     bool castShadow = true;     // drawn into the hall's shadow map

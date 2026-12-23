@@ -32,9 +32,9 @@ private:
     static void drop(Tex& t);
     void pass(const Tex& t, GLuint prog);
     static void bind(GLuint prog, int unit, const char* name, GLuint tex);
-    GLuint ao_ = 0, aoBlur_ = 0, velTile_ = 0, velMax_ = 0, lens_ = 0, down_ = 0, up_ = 0, final_ = 0, vao_ = 0;
+    GLuint ao_ = 0, aoBlur_ = 0, velTile_ = 0, velMax_ = 0, lens_[2] = {0, 0}, field_ = 0, down_ = 0, up_ = 0, final_ = 0, vao_ = 0;
     static constexpr int kMips = 6;
-    Tex vel_, tileA_, tileB_, aoA_, aoB_, lensT_, bloom_[kMips];
+    Tex vel_, fieldT_, tileA_, tileB_, aoA_, aoB_, lensT_, bloom_[kMips];
     GLuint velDepth_ = 0;
     int w_ = 0, h_ = 0;
 };
