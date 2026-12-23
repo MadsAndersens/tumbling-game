@@ -796,7 +796,6 @@ void LiveRun::flyShapeChanged() {
     const Shape sh = flyLeft_ && flyDown_ ? Shape::Pike : flyLeft_ ? Shape::Tuck : flyUp_ ? Shape::Tight : Shape::Open;
     if (int(sh) == flyShape_) return;
     flyShape_ = int(sh);
-    if (std::getenv("FLY_DBG")) std::fprintf(stderr, "hold %d t %.3f cur %d\n", int(sh), sim_.time(), pc_.currentSkill());
     pc_.hold(sh);
 #endif
 }
