@@ -17,8 +17,11 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
 For each skill the pass round-off, five whips, the skill is played by script twice: once without pictures, to
 read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill. Five
 whips make the skill the last one of the pass, so that it lands as in the videos. The whip itself is taken from a
-pass of six whips. Sheet: real frame on top, the game below, at the same instants; in the air the game's time is
-stretched by its own flight. Film: real video left, game right, each skill at real speed, then four times slower.
+pass of six whips. What the game printed is checked against that pass: a build's test player may use its list
+differently (the build of 2026-12-23 09:24, b072f91, drops the first entry), and then the list is lengthened or
+shortened until the pass is the wanted one. Sheet: real frame on top, the game below, at the same instants; in
+the air the game's time is stretched by its own flight. Film: real video left, game right, each skill at real
+speed, then four times slower.
 
 Takes about eight minutes on four cores, most of it the film (--no-film: about three). What differs from the
 videos on purpose: README, "Checking a clip"."""
@@ -50,7 +53,7 @@ SKILLS = [
          note=MIRROR + ' In the air its time is stretched by its own flight.'),
 ]
 UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
-ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)', re.M)
+ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)[^\n]*?(Missed)?[ \t]*$', re.M)
 GCROP = (330, 0, 1050, 720)
 
 
@@ -97,14 +100,26 @@ def play(game_root, seq, shots, num, more=()):
     return text
 
 
+def find_pass(s, game_root, shots, num):
+    """The script that makes this build play the round-off, five whips the player chose, and then the skill as the
+    last element of the pass (for the whip: a sixth whip). Returns (script, what the game printed, its elements)."""
+    text = ''
+    for whips in (5, 6, 4, 7):
+        seq = ','.join(['whip'] * whips + ['whip' if s['key'] == 'whip' else s['seq']])
+        text = play(game_root, seq, shots, num, ['--fps', '0'])
+        el = [(m.group(1), float(m.group(2)), float(m.group(3)), m.group(4)) for m in ELEMENT.finditer(text)]
+        names = [e[0] for e in el]
+        ok = names[:6] == ['Round-off'] + ['Whip'] * 5 and not any(e[3] for e in el[1:6])
+        if ok and (len(el) >= 7 and names[6] == 'Whip' if s['key'] == 'whip' else len(el) == 7 and names[6] != 'Whip'):
+            return seq, text, [e[:3] for e in el]
+    sys.exit('%s: the game did not play round-off, five whips, the skill as the last element. Its last answer:\n%s' % (s['key'], text[-900:]))
+
+
 def capture(job):
     """Plays the skill's pass; returns what the sheet and the film need to find the game's picture for a real time."""
     s, game_root, work, num = job
     real, zero, fl = real_frames(s); shots = os.path.join(work, 'shots_' + s['key']); shutil.rmtree(shots, ignore_errors=True)
-    seq = ','.join(['whip'] * 6) if s['key'] == 'whip' else ','.join(['whip'] * 5 + [s['seq']])
-    text = play(game_root, seq, shots, num, ['--fps', '0']); el = [(m.group(1), float(m.group(2)), float(m.group(3))) for m in ELEMENT.finditer(text)]
-    if len(el) < 7:
-        sys.exit('%s: the game did not play the pass:\n%s' % (s['key'], text[-600:]))
+    seq, text, el = find_pass(s, game_root, shots, num)
     if s['key'] == 'whip':
         g_td = el[2][1] + el[2][2]; ratio = (el[4][1] - el[3][1]) / s['period']
         gmap = ('whip', g_td, ratio); lo, hi = g_td + real[0][1] * ratio, g_td + real[-1][1] * ratio
