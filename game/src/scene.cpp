@@ -25,7 +25,6 @@ V3 toV3(const tumble::Vec3& v) { return {float(v.x), float(v.y), float(v.z)}; }
 bool Renderer::init(std::string* err) {
     try {
         litProg_ = compileProgram(kLitVS, std::string(kCommon) + kLitFS);
-        skinProg_ = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS);
         shadowSkinProg_ = compileProgram(kShadowSkinVS, kShadowFS);
         velProg_ = compileProgram(kVelSkinVS, kVelFS);
         hallDepthProg_ = compileProgram(kLitVS, kShadowFS);
@@ -38,6 +37,11 @@ bool Renderer::init(std::string* err) {
         const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure
         const std::string path = glb ? glb : FIGURE_GLB;
         if (!figure_.load(path, err)) return false;
+        // cut-outs keep the GPU from skipping hidden pixels: only when a part needs them
+        bool cut = false;
+        for (const auto& pt : figure_.parts) cut |= pt.alphaCutoff >= 0;
+        try { skinProg_ = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS, cut ? "#define CUTOUT\n" : ""); }
+        catch (const std::exception& e) { if (err) *err = e.what(); return false; }
         // which figure this is (stale copies of the glb have shown an old model)
         std::string names;
         for (const auto& pt : figure_.parts) names += (names.empty() ? "" : ",") + pt.name;
@@ -52,6 +56,11 @@ bool Renderer::init(std::string* err) {
     makeShadowMaps();
     hallShadow_ = makeShadowTarget(4096);
     noise_ = makeNoise();
+    glGenTextures(1, &white_);      // stands in where a piece has no picture (drivers complain about none)
+    glBindTexture(GL_TEXTURE_2D, white_);
+    const unsigned char one[4] = {255, 255, 255, 255};
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, one);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     if (const char* q = std::getenv("TUMBLE_QUALITY")) quality_ = std::clamp(std::atoi(q), 0, 2);
     buildEnvironment();
@@ -166,6 +175,19 @@ void Renderer::setQuality(int q) {
 }
 
 // Too slow for this machine: draw fewer pixels, unless that does not help.
+void Renderer::stage(const char* name) {
+    static const bool on = std::getenv("TUMBLE_BENCH") && std::atoi(std::getenv("TUMBLE_BENCH")) > 1;
+    if (!on) return;
+    static auto last = std::chrono::steady_clock::now();
+    glFinish();
+    const auto now = std::chrono::steady_clock::now();
+    if (name) {
+        auto it = std::find_if(stageMs.begin(), stageMs.end(), [&](const auto& e) { return e.first == name; });
+        if (it == stageMs.end()) it = stageMs.insert(stageMs.end(), {name, {}});
+        it->second.push_back(std::chrono::duration<double, std::milli>(now - last).count());
+    }
+    last = std::chrono::steady_clock::now();
+}
 void Renderer::watchSpeed() {
     using clock = std::chrono::steady_clock;
     static clock::time_point last = clock::now();
@@ -195,7 +217,7 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
         setV3(prog, "uHallOff", list == &hall_ ? hallOff : V3{});
         if (!depthOnly) {
             glActiveTexture(GL_TEXTURE0 + kTexUnit);
-            glBindTexture(GL_TEXTURE_2D, p.tex);
+            glBindTexture(GL_TEXTURE_2D, p.tex ? p.tex : white_);
             setI(prog, "uTex", kTexUnit);
             setF(prog, "uEmissive", p.emissive);
             setI(prog, "uMaterial", p.material);
@@ -400,9 +422,10 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
         std::snprintf(n, sizeof n, "uLVP[%d]", k); setM4(p, n, lightVP_[k]);
         }
     for (int k = 0; k < 9; ++k) { char n[24]; std::snprintf(n, sizeof n, "uSH[%d]", k); setV3(p, n, sh_[k] * (p == skinProg_ ? 1.8f : 0.95f)); }
+    setV3(p, "uBody", toV3(s.com));
     setF(p, "uShadowSpan", kShadowSpan);
     setF(p, "uShadowRange", kShadowRange);
-    setI(p, "uShadowTaps", p == skinProg_ && quality_ > 0 ? 16 : quality_ == 0 ? 6 : quality_ == 1 ? 10 : 16);
+    setI(p, "uShadowTaps", p == skinProg_ && quality_ > 0 ? 16 : quality_ == 0 ? 6 : quality_ == 1 ? 12 : 16);
     setM4(p, "uHallVP", hallVP_);
     setV3(p, "uFogCol", V3{0.055f, 0.055f, 0.075f});
     setF(p, "uFog", 0.0045f);
@@ -558,6 +581,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         hallDirty_ = false;
     }
 
+    stage(nullptr);
     // ---- shadow pass
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -590,12 +614,59 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         drawFigure();
     }
 
+    stage("shadows");
     // ---- main pass (HDR, MSAA)
     glBindFramebuffer(GL_FRAMEBUFFER, hdr_.fbo);
     glViewport(0, 0, rw_, rh_);
     glClearColor(0.01f, 0.01f, 0.013f, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
+
+    // figure
+    glCullFace(GL_BACK);
+    setFrameUniforms(skinProg_, s, c, vp);
+    glUniform4fv(glGetUniformLocation(skinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
+    glUniform4fv(glGetUniformLocation(skinProg_, "uHand"), 1, hand);
+    setTurn(skinProg_);
+    glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
+    for (const auto& part : figure_.parts) {
+        int kind = 0;
+        if (part.name == "singlet") kind = 1;
+        else if (part.name == "shorts") kind = 2;
+        else if (part.name == "hair") kind = 3;
+        else if (part.name == "eyes") kind = 4;
+        setI(skinProg_, "uKind", kind);
+        setV3(skinProg_, "uBase", part.base);
+        setF(skinProg_, "uRough", part.roughness);
+        setF(skinProg_, "uInflate", 0.f);
+        {
+            const GLuint tex[3] = {part.texBase, part.texNormal, part.texORM};
+            const char* sam[3] = {"uTexBase", "uTexNormal", "uTexORM"};
+            const char* has[3] = {"uHasBase", "uHasNormal", "uHasORM"};
+            for (int u = 0; u < 3; ++u) {
+                glActiveTexture(GL_TEXTURE4 + u);
+                glBindTexture(GL_TEXTURE_2D, tex[u] ? tex[u] : white_);
+                setI(skinProg_, sam[u], 4 + u);
+                setI(skinProg_, has[u], tex[u] != 0);
+            }
+            glActiveTexture(GL_TEXTURE0);
+            static const char* ns = std::getenv("TUMBLE_NMAP_SCALE");   // test: scale normal maps
+            setF(skinProg_, "uNormalScale", part.normalScale * (ns ? float(std::atof(ns)) : 1.f));
+            setF(skinProg_, "uAOStrength", part.aoStrength);
+            setF(skinProg_, "uAlphaCutoff", part.alphaCutoff);
+        }
+        {
+            static const char* env = std::getenv("TUMBLE_DQ");   // test override: "body,clothes" mix
+            float mb = 1.f, mc = 1.f;   // dual quaternion skinning everywhere (TUMBLE_DQ=0,0 for linear blend)
+            if (env) std::sscanf(env, "%f,%f", &mb, &mc);
+            setF(skinProg_, "uDQMix", kind == 0 || kind == 4 ? mb : mc);
+        }
+        if (part.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
+        glBindVertexArray(part.vao);
+        glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
+    }
+
+    stage("athlete");
 
     // environment
     setFrameUniforms(litProg_, s, c, vp);
@@ -622,6 +693,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         glUniform4fv(glGetUniformLocation(litProg_, "uDish"), 1, dish);
     }
     drawEnv(litProg_, hallOff, false);
+    stage("hall");
 
     // people
     {
@@ -631,50 +703,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         f.setLighting = [&](GLuint p) { setFrameUniforms(p, s, c, vp); };
         crowd_.draw(f);
     }
-
-    // figure
-    glCullFace(GL_BACK);
-    setFrameUniforms(skinProg_, s, c, vp);
-    glUniform4fv(glGetUniformLocation(skinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
-    glUniform4fv(glGetUniformLocation(skinProg_, "uHand"), 1, hand);
-    setTurn(skinProg_);
-    glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
-    for (const auto& part : figure_.parts) {
-        int kind = 0;
-        if (part.name == "singlet") kind = 1;
-        else if (part.name == "shorts") kind = 2;
-        else if (part.name == "hair") kind = 3;
-        else if (part.name == "eyes") kind = 4;
-        setI(skinProg_, "uKind", kind);
-        setV3(skinProg_, "uBase", part.base);
-        setF(skinProg_, "uRough", part.roughness);
-        setF(skinProg_, "uInflate", 0.f);
-        {
-            const GLuint tex[3] = {part.texBase, part.texNormal, part.texORM};
-            const char* sam[3] = {"uTexBase", "uTexNormal", "uTexORM"};
-            const char* has[3] = {"uHasBase", "uHasNormal", "uHasORM"};
-            for (int u = 0; u < 3; ++u) {
-                glActiveTexture(GL_TEXTURE4 + u);
-                glBindTexture(GL_TEXTURE_2D, tex[u]);
-                setI(skinProg_, sam[u], 4 + u);
-                setI(skinProg_, has[u], tex[u] != 0);
-            }
-            glActiveTexture(GL_TEXTURE0);
-            static const char* ns = std::getenv("TUMBLE_NMAP_SCALE");   // test: scale normal maps
-            setF(skinProg_, "uNormalScale", part.normalScale * (ns ? float(std::atof(ns)) : 1.f));
-            setF(skinProg_, "uAOStrength", part.aoStrength);
-            setF(skinProg_, "uAlphaCutoff", part.alphaCutoff);
-        }
-        {
-            static const char* env = std::getenv("TUMBLE_DQ");   // test override: "body,clothes" mix
-            float mb = 1.f, mc = 1.f;   // dual quaternion skinning everywhere (TUMBLE_DQ=0,0 for linear blend)
-            if (env) std::sscanf(env, "%f,%f", &mb, &mc);
-            setF(skinProg_, "uDQMix", kind == 0 || kind == 4 ? mb : mc);
-        }
-        if (part.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
-        glBindVertexArray(part.vao);
-        glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
-    }
+    stage("crowd");
 
     for (int u = 0; u < 2; ++u) glBindSampler(u, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, hdr_.fbo);
@@ -716,6 +745,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     std::memcpy(prevTurn_, turn, sizeof turn);
     prevVP_ = vp; prevEye_ = c.eye; prevAt_ = c.at; prevCom_ = centre; prevT_ = s.t; havePrev_ = true;
 
+    stage("resolve and movement");
     // ---- the lens and the picture
     ps.quality = quality_;
     ps.focus = length(centre - c.eye);
@@ -726,6 +756,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     static const float expo = std::getenv("TUMBLE_EXPOSURE") ? float(std::atof(std::getenv("TUMBLE_EXPOSURE"))) : 0.53f;
     ps.exposure = expo;
     post_.run(resolve_.color, resolve_.depth, ps, w_, h_);
+    stage("picture");
     static const bool check = std::getenv("TUMBLE_GLCHECK") != nullptr;   // test: report drawing errors
     if (check) while (const GLenum e = glGetError()) std::fprintf(stderr, "GL error 0x%x\n", e);
     watchSpeed();

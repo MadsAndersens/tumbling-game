@@ -43,7 +43,8 @@ struct Options {
     std::string takeoff = "none";      // keys held at Space in --live capture
     std::string seq;                   // --free test: elements chosen at each landing, e.g. "whip,whip,layout,whip,db"
     std::string script;                // "t:key:down,..." (t in sim seconds)
-    int cam = 0;
+    int cam = -1;                      // -1: the one used last (0 in captures)
+    double zoom = 0;                   // 0: as used last
     double slow = 1.0;                 // capture playback speed (0.5 = half speed)
     bool hud = true;
     bool elite = false;
@@ -82,11 +83,24 @@ struct CameraRig {
     float matEnd = 6.4f;              // far end of the landing mat (x)
     float wide = 0;                   // extra angle of view in a high salto (rad)
     float matEndSeen = 6.4f;          // the same, eased: the mat moves when the run takes extra steps
-    static constexpr int kModes = 5;
+    float back = 0;                   // follow cameras: 0 close (run-up) .. 1 drawn back (tumbling)
+    float zoom = 1;                   // distance of the follow cameras, width of the picture of the others
+    float topSeen = 1.8f;             // highest body point, eased (side camera keeps track and body in the picture)
+    static constexpr int kModes = 6;
+    static constexpr float kNear = 0.75f, kFar = 1.6f;
     const char* name() const {
-        static const char* n[] = {"Broadcast", "Three-quarter", "Low", "Down the track", "Judges (behind the mat)"};
+        static const char* n[] = {"Side", "Follow, from ahead", "Low", "Follow, straight behind", "Judges (behind the mat)", "Follow, from behind"};
         return n[mode];
     }
+    // The order of the C key: round him from the side, then the special ones.
+    // (The numbers stay as they are: --cam and saved settings use them.)
+    void next() {
+        static const int after[] = {5, 2, 4, 1, 0, 3};
+        mode = after[mode];
+    }
+    const char* zoomName() const { return zoom < 0.9f ? "close" : zoom < 1.2f ? "normal" : "wide"; }
+    void nextZoom() { zoom = zoom < 0.9f ? 1.f : zoom < 1.2f ? 1.4f : 0.85f; }
+    void zoomBy(float steps) { zoom = std::clamp(zoom * std::exp(0.08f * steps), kNear, kFar); }
     Camera update(const Sample& s, double dt) {
         const gfx::V3 com{float(s.com.x), float(s.com.y), float(s.com.z)};
         // Follow the athlete smoothly; vertical framing follows the COM only
@@ -112,18 +126,54 @@ struct CameraRig {
         focus.z += (target.z - focus.z) * az;
         matEndSeen += (matEnd - matEndSeen) * a;
         wide += (0.05f * high + 0.1f * over - wide) * az;
+        {   // rising: at once and a little ahead (he must not leave the top); coming down: eased
+            const float want = top + 0.12f * std::max(0.f, float(s.vcom.z));
+            topSeen = want > topSeen ? want : topSeen + (want - topSeen) * (1.f - std::exp(-float(dt) * 3.f));
+        }
+        // The follow cameras stay close in the run-up and draw back as the
+        // round-off comes, so that whole saltos fit.
+        const float hands = matEndSeen - 6.f - 24.5f;       // where the round-off starts in free play
+        const float backTo = com.x > hands - 3.f ? 1.f : 0.f;
+        back += (backTo - back) * (1.f - std::exp(-float(dt) * 1.6f));
         Camera c;
+        // Runs along with him: angle from straight behind (0) to straight
+        // ahead (180 degrees), distance on the ground and height, both for
+        // the run-up and for the tumbling.
+        auto follow = [&](float degrees, float nearBy, float away, float lowUp, float highUp) {
+            const float a = degrees * 3.14159265f / 180.f;
+            const float d = (nearBy + (away - nearBy) * back) * zoom;
+            const float side = std::min(d * std::sin(a), 7.4f);         // the stands begin behind that
+            const float up = (lowUp + (highUp - lowUp) * back) * (0.4f + 0.6f * zoom);
+            c.eye = {focus.x - d * std::cos(a), side, up + 0.4f * (focus.z - 1.1f)};
+            c.at = {focus.x, 0.f, focus.z - 0.15f};
+            c.fovy = 0.60f + 0.5f * wide;
+            c.znear = 0.5f * d;                                         // the people behind the start don't stand in the way
+        };
+        const auto lens = [&](float fovy) { return 2.f * std::atan(std::tan(fovy / 2.f) * zoom); };
         switch (mode) {
-            case 0: c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = 0.46f + wide; break;
-            case 1: c.eye = {focus.x + 5.2f, 4.6f, 2.1f}; c.at = {focus.x - 0.3f, 0, focus.z}; c.fovy = 0.62f; break;
-            case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = 0.75f; break;
-            case 3: c.eye = {focus.x - 8.5f, 1.3f, 2.3f}; c.at = {focus.x + 0.5f, 0, focus.z}; c.fovy = 0.5f; break;
+            case 0: {
+                c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = lens(0.46f + wide);
+                // high saltos: keep the track (where he lands) and his highest
+                // point both in the picture, tilting and widening as needed
+                const float dist = 6.2f, half = dist * std::tan(c.fovy / 2.f);
+                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - 4.1f);   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
+                if (c.at.z - half > lo || c.at.z + half < hi) {
+                    const float need = std::max(half, 0.5f * (hi - lo));
+                    c.at.z = std::clamp(c.at.z, lo + need, hi - need);
+                    if (need > half) { c.at.z = 0.5f * (lo + hi); c.fovy = 2.f * std::atan(need / dist); }
+                }
+                break;
+            }
+            case 1: follow(138.f, 5.8f, 6.6f, 2.3f, 2.7f); break;
+            case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = lens(0.75f); break;
+            case 3: follow(0.f, 5.4f, 6.8f, 2.0f, 2.6f); break;
+            case 5: follow(38.f, 5.6f, 6.6f, 2.2f, 2.7f); break;
             default: {  // end-on judging view from behind the landing mat: a fixed
                         // tripod (no pan, tilt or zoom), framing the last part of the
                         // track and the mat (QA v5)
                 c.eye = {matEndSeen + 6.0f, 0.0f, 2.9f};    // ~3 m up, like the Worlds end-on shot; room below for long finals
                 c.at = {matEndSeen - 11.0f, 0, 0.6f};
-                c.fovy = 0.46f;
+                c.fovy = lens(0.46f);
                 break;
             }
         }
@@ -248,6 +298,12 @@ struct App {
         h.muted = [this](bool on) { muted = on; audio::setMuted(on); };
         h.elite = [this](bool on) { opt.elite = on; };
         h.keyHelp = [this](bool on) { showHelp = on; };
+        h.camera = [this](int mode, double zoom) {
+            cam.mode = mode >= 0 && mode < CameraRig::kModes ? mode : 0;
+            cam.zoom = std::clamp(float(zoom), CameraRig::kNear, CameraRig::kFar);
+        };
+        h.nextCamera = [this] { cam.next(); front.keepCamera(cam.mode, cam.zoom); };
+        h.cameraName = [this] { return std::string(cam.name()); };
         h.running = [this] { return state != State::Idle && state != State::Result; };
         front.init(std::move(h));
     }
@@ -336,7 +392,8 @@ struct App {
                 break;
             }
             case GLFW_KEY_M: muted = !muted; audio::setMuted(muted); say(muted ? "Sound off" : "Sound on"); break;
-            case GLFW_KEY_C: cam.mode = (cam.mode + 1) % CameraRig::kModes; say(std::string("Camera: ") + cam.name()); break;
+            case GLFW_KEY_C: cam.next(); say(std::string("Camera: ") + cam.name()); front.keepCamera(cam.mode, cam.zoom); break;
+            case GLFW_KEY_Z: cam.nextZoom(); say(std::string("Zoom: ") + cam.zoomName()); front.keepCamera(cam.mode, cam.zoom); break;
             case GLFW_KEY_T:
                 timeScale = timeScale < 1.0 ? 1.0 : 0.4;
                 say(timeScale < 1.0 ? "Slow motion 0.4x" : "Real time");
@@ -512,7 +569,7 @@ struct App {
             };
             float sw = 0;
             for (int i = first; i < first + slots; ++i) sw = std::max(sw, hud.textWidth("8 " + nameOf(i) + "  Perfect", s * 0.9f));
-            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.72f);
             for (int i = first; i < first + slots; ++i) {
                 std::string nm = nameOf(i);
                 if (i < int(lo.elements.size()) && !lo.elements[i].timing.empty() && lo.elements[i].timing != "Auto") nm += "  " + lo.elements[i].timing;
@@ -679,7 +736,7 @@ struct App {
             float sw = 0;
             for (int i = first; i < last; ++i) sw = std::max(sw, hud.textWidth("88 " + el[i].name + "  Perfect", s * 0.9f));
             if (t < lastTimeline.t1() - 0.6) {
-                hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, (last - first) * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+                hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, (last - first) * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.72f);
                 for (int i = first; i < last; ++i) {
                     const bool done = i < cur, now = i == cur;
                     std::string nm = std::to_string(i + 1) + " " + (i <= cur ? el[i].name : std::string("-"));
@@ -804,6 +861,11 @@ void mouseCb(GLFWwindow* w, double x, double y) {
     if (ww > 0 && wh > 0) gApp->front.mouseMove(float(x * fw / ww), float(y * fh / wh));
 }
 void clickCb(GLFWwindow*, int button, int action, int) { if (gApp && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) gApp->front.mouseClick(); }
+void scrollCb(GLFWwindow*, double, double dy) {
+    if (!gApp || gApp->front.showing()) return;
+    gApp->cam.zoomBy(-float(dy));
+    gApp->front.keepCamera(gApp->cam.mode, gApp->cam.zoom, false);
+}
 void sizeCb(GLFWwindow*, int w, int h) { if (gApp && w > 0 && h > 0) gApp->renderer.resize(w, h); }
 
 std::vector<KeyEvent> parseScript(const std::string& s) {
@@ -983,6 +1045,33 @@ int capture(App& app) {
         app.cam.update(q, i == lead ? 10.0 : step);
         app.feelHall(q, step, out.crashed);
     }
+    if (std::getenv("TUMBLE_FRAMING")) {   // test: does the camera keep the whole body in the picture? No drawing.
+        const float aspect = float(app.renderer.width()) / float(app.renderer.height());
+        float low = 1, high = -1, wide = 0;   // -1 .. 1 = bottom .. top, 0 .. 1 = middle .. side
+        double tLow = 0, tHigh = 0, tWide = 0;
+        int cut = 0;
+        for (; t0 + n * step <= t1 + 1e-9; ++n) {
+            const double t = t0 + n * step;
+            const Sample s = sampleAt(t);
+            const Camera c = app.cam.update(s, n == 0 && lead == 0 ? 10.0 : step);
+            const gfx::V3 to = gfx::normalize(c.at - c.eye), right = gfx::normalize(gfx::cross(to, {0, 0, 1})), up = gfx::cross(right, to);
+            const float half = std::tan(c.fovy / 2);
+            bool out = false;
+            for (const auto& o : s.o) {
+                const gfx::V3 p = gfx::V3{float(o.x), float(o.y), float(o.z)} - c.eye;
+                const float d = gfx::dot(p, to), room = 0.15f;   // the joints stand for flesh, hands and feet round them
+                const float lo = (gfx::dot(p, up) - room) / (d * half), hi = (gfx::dot(p, up) + room) / (d * half), w = (std::fabs(gfx::dot(p, right)) + room) / (d * half * aspect);
+                if (lo < low) { low = lo; tLow = t; }
+                if (hi > high) { high = hi; tHigh = t; }
+                if (w > wide) { wide = w; tWide = t; }
+                out = out || lo < -1 || hi > 1 || w > 1 || d < 0.5f;
+            }
+            cut += out;
+        }
+        std::printf("framing, %s, zoom %.2f: lowest %.2f at %.2f s, highest %.2f at %.2f s, widest %.2f at %.2f s, cut off in %d of %d frames\n",
+                    app.cam.name(), app.cam.zoom, low, tLow, high, tHigh, wide, tWide, cut, n);
+        return cut ? 2 : 0;
+    }
     const bool bench = std::getenv("TUMBLE_BENCH") != nullptr;   // time the drawing, write no pictures
     std::vector<double> drawMs;
     for (; t0 + n * step <= t1 + 1e-9; ++n) {
@@ -1013,6 +1102,10 @@ int capture(App& app) {
         std::sort(drawMs.begin(), drawMs.end());
         std::printf("%s, %dx%d, quality %d: median %.1f ms, 95%% %.1f ms, worst %.1f ms (%zu frames)\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
                     app.renderer.width(), app.renderer.height(), app.renderer.quality(), drawMs[drawMs.size() / 2], drawMs[drawMs.size() * 95 / 100], drawMs.back(), drawMs.size());
+        for (auto& e : app.renderer.stageMs) {
+            std::sort(e.second.begin(), e.second.end());
+            std::printf("  %-22s %.1f ms\n", e.first.c_str(), e.second[e.second.size() / 2]);
+        }
         return 0;
     }
     std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());
@@ -1037,7 +1130,7 @@ int capture(App& app) {
 int runUi(App& app) {
     static const std::map<std::string, int> names = {
         {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
-        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"c", GLFW_KEY_C}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}};
+        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}};
     struct Ev { double t; bool pass; int key, act; bool done = false; };
     std::vector<Ev> ev;
     std::istringstream is(app.opt.ui);
@@ -1148,7 +1241,8 @@ int main(int argc, char** argv) {
         else if (a == "--takeoff") o.takeoff = next();
         else if (a == "--seq") o.seq = next();
         else if (a == "--script") o.script = next();
-        else if (a == "--cam") o.cam = std::stoi(next());
+        else if (a == "--cam") o.cam = std::clamp(std::stoi(next()), 0, CameraRig::kModes - 1);
+        else if (a == "--zoom") o.zoom = std::stod(next());
         else if (a == "--slow") o.slow = std::stod(next());
         else if (a == "--no-hud") o.hud = false;
         else if (a == "--elite") o.elite = true;
@@ -1181,13 +1275,19 @@ int main(int argc, char** argv) {
     int fbw, fbh;
     glfwGetFramebufferSize(app.win, &fbw, &fbh);
     app.renderer.resize(fbw, fbh);
-    app.cam.mode = o.cam;
+    // the camera asked for, over the one used last (startFront brings that back)
+    auto askedCamera = [&] {
+        if (o.cam >= 0) app.cam.mode = o.cam;
+        if (o.zoom > 0) app.cam.zoom = std::clamp(float(o.zoom), CameraRig::kNear, CameraRig::kFar);
+    };
+    askedCamera();
 
     if (headless) {
         int rc;
         if (!o.ui.empty() || o.bot >= 0) {
             app.idle = passStartSample(livePasses().front());
             app.startFront();
+            askedCamera();
             rc = o.bot >= 0 ? runBot(app) : runUi(app);
         } else rc = capture(app);
         glfwTerminate();
@@ -1206,7 +1306,9 @@ int main(int argc, char** argv) {
     app.renderer.autoScale = true;
     audio::init();
     app.startFront();
+    askedCamera();
     glfwSetKeyCallback(app.win, keyCb);
+    glfwSetScrollCallback(app.win, scrollCb);
     glfwSetCursorPosCallback(app.win, mouseCb);
     glfwSetMouseButtonCallback(app.win, clickCb);
     glfwSetFramebufferSizeCallback(app.win, sizeCb);

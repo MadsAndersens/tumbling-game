@@ -43,6 +43,7 @@ public:
     bool autoScale = false;       // live play: draw fewer pixels when the machine cannot keep up
     void setQuality(int q);       // 0 low, 1 medium, 2 high
     int quality() const { return quality_; }
+    std::vector<std::pair<std::string, std::vector<double>>> stageMs;   // TUMBLE_BENCH=2: drawing time by stage
     int width() const { return w_; }
     int height() const { return h_; }
     Layout layout;
@@ -56,6 +57,7 @@ private:
     void setFrameUniforms(GLuint prog, const Sample& s, const Camera& c, const gfx::M4& vp);
     void resizeScene();
     void watchSpeed();
+    void stage(const char* name);   // TUMBLE_BENCH=2: time since the last stage
     void makeShadowMaps();
     static GLuint makeNoise();
     void drawEnv(GLuint prog, const gfx::V3& hallOff, bool depthOnly);
@@ -70,7 +72,7 @@ private:
     GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, velProg_ = 0, hallDepthProg_ = 0;
     gfx::Target hdr_, resolve_, hallShadow_;
     Post post_;
-    GLuint shadowTex_ = 0, shadowFbo_[3] = {0, 0, 0}, samplers_[2] = {0, 0}, envTex_ = 0, noise_ = 0;
+    GLuint shadowTex_ = 0, shadowFbo_[3] = {0, 0, 0}, samplers_[2] = {0, 0}, envTex_ = 0, noise_ = 0, white_ = 0;
     int shadowSize_ = 2048;
     gfx::V3 lightDir_[3], sh_[9];
     gfx::M4 lightVP_[3], hallVP_;

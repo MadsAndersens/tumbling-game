@@ -13,6 +13,7 @@ uniform sampler2DArrayShadow uShadowCmp;   // the same maps, compared
 uniform float uShadowSpan; // width of a shadow map (m)
 uniform float uShadowRange;// depth of a shadow map (m)
 uniform int uShadowTaps;
+uniform vec3 uBody;        // centre of mass
 uniform mat4 uHallVP;      // shadow map of the still hall from straight above
 uniform sampler2DShadow uHallShadow;
 uniform vec3 uSH[9];       // light arriving from the hall itself (its boards, stage, floor)
@@ -30,24 +31,42 @@ const vec2 kDisc[16] = vec2[16](vec2(-0.942,-0.399),vec2(0.946,-0.769),vec2(-0.0
     vec2(-0.916,0.458),vec2(-0.815,-0.879),vec2(-0.383,0.277),vec2(0.975,0.756),vec2(0.443,-0.975),vec2(0.537,-0.474),
     vec2(-0.265,-0.419),vec2(0.792,0.191),vec2(-0.242,0.997),vec2(-0.814,0.914),vec2(0.200,0.786),vec2(0.143,-0.141));
 
+// Mean over the 2x2 pixel block that the GPU shades together: takes the grain out of soft shadows.
+vec3 quadMean(vec3 v) {
+    vec2 s = mod(floor(gl_FragCoord.xy), 2.0) - 0.5;
+    vec3 m = v - dFdx(v) * s.x;
+    m -= dFdy(m) * s.y;
+    return clamp(m, 0.0, 1.0);
+}
+
 // Soft shadow that is sharp where the body touches and wide where it is high up
 // (percentage-closer soft shadows with a small search).
 float bodyShadow(int k, vec3 P, vec3 N) {
+    // Only near the line from the athlete along the light is there any shadow.
+    vec3 c = P - uBody;
+    vec3 off = c - uLDir[k] * dot(c, uLDir[k]);
+    if (dot(off, off) > 2.6 || dot(N, uLDir[k]) <= 0.0) return 1.0;
     vec4 lp = uLVP[k] * vec4(P + N * 0.012, 1.0);
     vec3 p = lp.xyz * 0.5 + 0.5;
     if (p.z > 1.0 || any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
     float bias = 0.012 / uShadowRange;
-    float ang = (1.0 - uSkinShade) * 6.2832 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
-    mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
+    // how far off is the caster: a fixed pattern, a tight ring first so that the
+    // touching foot is never missed, then a wide one
     float found = 0.0, sum = 0.0;
-    float search = 0.28 / uShadowSpan;
-    for (int i = 0; i < 8; ++i) {
-        float d = texture(uShadowRaw, vec3(p.xy + rot * kDisc[i * 2] * search, float(k))).r;
+    for (int i = 0; i < 10; ++i) {
+        float d = texture(uShadowRaw, vec3(p.xy + kDisc[i] * (i < 4 ? 0.035 : 0.22) / uShadowSpan, float(k))).r;
         if (d < p.z - bias) { sum += d; found += 1.0; }
     }
     if (found < 0.5) return 1.0;
     float gap = (p.z - sum / found) * uShadowRange;                       // metres to the caster
-    float r = clamp(gap * 0.075, 0.012 + 0.02 * uSkinShade, 0.28) / uShadowSpan;   // arena lights are wide
+    float r = clamp(gap * 0.075, 0.016 + 0.014 * uSkinShade, 0.2);        // arena lights are wide
+    // the pattern turns from pixel to pixel only where the shadow is wide and soft
+    // (a quarter turn between the four pixels of a 2x2 block, so that quadMean() gets four times the taps)
+    float wide = (1.0 - uSkinShade) * smoothstep(0.03, 0.12, r);
+    vec2 in4 = mod(floor(gl_FragCoord.xy), 2.0);
+    float ang = wide * 1.5708 * (in4.x + 2.0 * in4.y);
+    mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
+    r /= uShadowSpan;
     float s = 0.0;
     for (int i = 0; i < uShadowTaps; ++i)
         s += texture(uShadowCmp, vec4(p.xy + rot * kDisc[i] * r, float(k), p.z - bias));
@@ -59,8 +78,8 @@ float hallShadow(vec3 P) {
     if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
     vec2 t = 1.0 / vec2(textureSize(uHallShadow, 0));
     float s = 0.0;
-    for (int i = 0; i < 8; ++i) s += texture(uHallShadow, vec3(p.xy + kDisc[i * 2 + 1] * t * 5.0, p.z - 0.0022));
-    return mix(0.35, 1.0, s / 8.0);
+    for (int i = 0; i < 4; ++i) s += texture(uHallShadow, vec3(p.xy + (vec2(i & 1, i >> 1) - 0.5) * t * 5.0, p.z - 0.0022));
+    return mix(0.35, 1.0, s * 0.25);
 }
 
 float sphereAO(vec3 P, vec3 N) {
@@ -97,21 +116,27 @@ vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 
     float NoV = max(dot(N, V), 1e-3);
     float a = max(rough * rough, 0.02);
     vec3 col = vec3(0.0);
+    bool shiny = rough < 0.86;            // carpet and paint have no highlight worth its price
+    float graze = sheen * pow(1.0 - NoV, 4.0);
     for (int k = 0; k < 3; ++k) {
         vec3 L = uLDir[k];
         float nl = dot(N, L), plain = max(nl, 0.0);
         float wrapped = max((nl + wrap) / (1.0 + wrap), 0.0);
-        vec3 H = normalize(L + V);
-        float NoH = max(dot(N, H), 0.0);
-        float F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-        float spec = D_GGX(NoH, a) * V_SmithGGX(NoV, max(plain, 1e-3), a) * F * plain;
+        float spec = 0.0;
+        if (shiny && plain > 0.0) {
+            vec3 H = normalize(L + V);
+            float NoH = max(dot(N, H), 0.0);
+            float F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+            spec = D_GGX(NoH, a) * V_SmithGGX(NoV, max(plain, 1e-3), a) * F * plain;
+        }
         // light that goes under the skin comes out red at the edge of a shadow
         vec3 s = mix(vec3(sh[k]), pow(vec3(sh[k]), vec3(0.75, 1.0, 1.05)), uSkinShade);
-        col += uLCol[k] * s * (albedo * (plain + (wrapped - plain) * sss) + spec * PI + sheen * pow(1.0 - NoV, 4.0) * plain * albedo * 2.0);
+        col += uLCol[k] * s * (albedo * (plain + (wrapped - plain) * sss) + spec * PI + graze * plain * albedo * 2.0);
     }
     // light from the hall: soft from everywhere, and mirrored
     float aoS = clamp(pow(NoV + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
     col += albedo * hallDiffuse(N) * ao;
+    if (!shiny) return col;
     vec3 R = reflect(-V, N);
     vec3 env = textureLod(uEnv, R, sqrt(rough) * uEnvMips).rgb;
     vec4 kr = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
@@ -128,8 +153,13 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 // shadows and the haze. P in the world, linear albedo, returns HDR colour.
 vec3 hallLight(vec3 P, vec3 N, vec3 albedo, float rough, float ao) {
     float dim = pool(P);
-    vec3 col = shade(P, N, albedo, rough, 0.04, 0.15, vec3(1.0), vec3(dim), ao * (0.35 + 0.65 * dim), 0.0);
-    return haze(col, P);
+    ao *= 0.35 + 0.65 * dim;
+    if (rough > 0.8) {            // cloth, thousands of people: no mirror, that nobody could see
+        vec3 e = hallDiffuse(N) * ao;
+        for (int k = 0; k < 3; ++k) e += uLCol[k] * (dim * max((dot(N, uLDir[k]) + 0.15) / 1.15, 0.0));
+        return haze(albedo * e, P);
+    }
+    return haze(shade(P, N, albedo, rough, 0.04, 0.15, vec3(1.0), vec3(dim), ao, 0.0), P);
 }
 )GLSL";
 
@@ -273,7 +303,6 @@ void main() {
         rough = 0.45;
     } else if (uMaterial == 11) {                 // textured (print, screens)
         vec4 t = texture(uTex, vUV);
-        if (t.a < 0.5) discard;
         albedo = t.rgb * vCol * (1.0 - uEmissive);
         emit = t.rgb * vCol * uEmissive;
     } else if (uMaterial == 7) {                  // track side skirt (fabric)
@@ -286,6 +315,7 @@ void main() {
         sh *= hallShadow(vPos);
         ao = sphereAO(vPos, N);
         vec3 b = vec3(bodyShadow(0, vPos, normalize(vNrm)), bodyShadow(1, vPos, normalize(vNrm)), bodyShadow(2, vPos, normalize(vNrm)));
+        b = quadMean(b);
         sh *= b;
         ao *= mix(0.55, 1.0, dot(b, vec3(0.4, 0.3, 0.3)));     // he also hides part of the hall
     }
@@ -382,7 +412,9 @@ void main() {
     vec3 Ng = normalize(vNrm);
     if (!gl_FrontFacing) Ng = -Ng;
     vec4 tb = uHasBase != 0 ? texture(uTexBase, vUV) : vec4(1.0);
+#ifdef CUTOUT
     if (uAlphaCutoff >= 0.0 && tb.a < uAlphaCutoff) discard;      // hairline (alphaMode MASK)
+#endif
     vec3 N = Ng;
     if (uHasNormal != 0) {
         vec3 T = normalize(vTan.xyz - Ng * dot(Ng, vTan.xyz));

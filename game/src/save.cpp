@@ -82,6 +82,7 @@ Data load() {
         else if (k == "elite") is >> d.elite;
         else if (k == "key_help") is >> d.keyHelp;
         else if (k == "lesson_slow") is >> d.lessonSlow;
+        else if (k == "camera") is >> d.camera >> d.zoom;
         else if (k == "lessons") is >> d.lessonsDone;
         else if (k == "passes") is >> d.passes;
         else if (k == "stuck") is >> d.stuck;
@@ -104,7 +105,7 @@ bool store(const Data& d) {
     std::ostringstream o;
     o.precision(10);
     o << "muted " << d.muted << "\nelite " << d.elite << "\nkey_help " << d.keyHelp << "\nlesson_slow " << d.lessonSlow
-      << "\nlessons " << d.lessonsDone << "\npasses " << d.passes << "\nstuck " << d.stuck << "\nplaces";
+      << "\ncamera " << d.camera << ' ' << d.zoom << "\nlessons " << d.lessonsDone << "\npasses " << d.passes << "\nstuck " << d.stuck << "\nplaces";
     for (int p : d.place) o << ' ' << p;
     o << '\n';
     auto record = [&](const char* k, const Record& r) { if (r.value > 0) o << k << ' ' << r.value << ' ' << r.skill << '\n'; };

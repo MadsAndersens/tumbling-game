@@ -377,9 +377,9 @@ private:
     void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
     double momentumIn(Shape s) const;
     double momentumAt(double since) const;
-    double momentumOut(double L, int k) const;
+    double momentumOut(double L, int k, double since) const;
     double killTo(double L) const;
-    double pull() const;
+    double pull() const, pulled(double since) const;
     Pose heldPose(double since, double wrap) const;
     Pose openPose(double since, double T, double wrap) const;
     double fallTime(const LandTarget& goal, const Quat& q) const;
