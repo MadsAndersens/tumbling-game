@@ -32,6 +32,7 @@ struct El {
     double beat = -0.03;               // when Space was pressed, s from the touchdown (0.03 s before it is best)
     double level = 2;                  // easy 0, medium 1, hard 2
     double reach = 0;                  // a whip that is to go so far (m)
+    double high = 0;                   // a personal style of whips: so many times the usual speed up
     double aim[2] = {};                // the first one: the last salto is to take off between these two (m along the track)
 };
 static const El W{SkillId::Whip}, END{SkillId::Landing};
@@ -136,6 +137,7 @@ static Flown fly(const std::vector<El>& p) {
             if (e.id == SkillId::Salto) p["beat"] = e.beat;
             if (e.level < 2) p["level"] = e.level;
             if (e.reach > 0) p["reach"] = e.reach;
+            if (e.high > 0) p["whipHeight"] = e.high;
             pc.setElement(planned, e.id, e.id == SkillId::Landing ? Params{} : p);
         }
         const auto& r = pc.reports();
@@ -452,6 +454,28 @@ int main() {
             there &= !f[i + 1].crashed && to - f[i + 1].miss > 19.5 && to - f[i + 1].miss < 21.9 && std::fabs(f[i + 1].miss) < 0.6 && least > 2.35 && most < 4.2;
         }
         check(there, "... and the last salto takes off where it should");
+    }
+    // low and high whips, as a personal style: the same way along the track, and as much speed for the last salto
+    {
+        const double high[] = {1, 0.9, 1.2, 1.4};
+        std::vector<std::vector<El>> jobs;
+        for (double h : high) { El e = W; e.high = h; jobs.push_back({e, e, e, e, e, e, salto(Shape::Tuck, 2), END}); }
+        for (double h : {1.0, 1.4}) { El e = W; e.high = h; jobs.push_back({e, e, e, beat(salto(Shape::Tuck, 2), 0.04), e, e, END}); }   // (Space so late that he was going into a whip already)
+        const auto f = flyAll(jobs);
+        note(f);
+        bool same = true, order = true;
+        std::printf("     whips");
+        for (size_t i = 0; i < 4; ++i) {
+            const auto &r = f[i].r, &r0 = f[0].r;
+            std::printf("%s x%.1f: %.2f m high, %.2f s, the last salto from %.1f m, %.2f m high", i ? ";" : "", high[i], r[4].peakCom, r[4].flightTime, r[7].xStart, r[7].peakCom);
+            same &= !f[i].crashed && std::fabs(r[7].xStart - r0[7].xStart) < 1.0 && std::fabs(r[7].peakCom - r0[7].peakCom) < 0.1 && r[7].came == 0 && std::fabs(r[4].leanLand - r0[4].leanLand) < 0.2;
+            order &= i == 0 || (r[4].peakCom - r0[4].peakCom) * (high[i] - 1) > 0;
+        }
+        std::printf("\n");
+        check(same && order && f[3].r[4].peakCom > f[0].r[4].peakCom + 0.12, "low and high whips go as far as usual ones, and the last salto is as high");
+        const auto &late = f[4].r, &late14 = f[5].r;
+        std::printf("     a double off a late press: %.2f and %.2f m high, %.2f and %.2f m long, the whip after it %.2f and %.2f m\n", late[4].peakCom, late14[4].peakCom, late[5].xStart - late[4].xStart, late14[5].xStart - late14[4].xStart, late[6].xStart - late[5].xStart, late14[6].xStart - late14[5].xStart);
+        check(!f[4].crashed && !f[5].crashed && std::fabs(late[4].peakCom - late14[4].peakCom) < 0.1 && std::fabs(late[5].xStart - late[4].xStart - late14[5].xStart + late14[4].xStart) < 0.3 && std::fabs(late[6].xStart - late[5].xStart - late14[6].xStart + late14[5].xStart) < 0.2, "... also when Space comes late");
     }
     // the longer it is held the more it becomes, and speed gives him the time for it
     {

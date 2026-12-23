@@ -1840,7 +1840,7 @@ void PassController::kinStart(double since) {
     kinB_ = kinVt_ - vcEnd;
     kinB_.y = 0;
     if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
-        std::fprintf(stderr, "kinStart %s t=%.3f ok=%d end=(%.2f %.2f) clip COM end=(%.2f %.2f) dp0=(%.3f %.3f) A=(%.2f %.2f) tilt err=%.1f deg tc=%.3f\n", skillName(id()), x.t,
+        std::fprintf(stderr, "kinStart %s (%s) t=%.3f ok=%d end=(%.2f %.2f) clip COM end=(%.2f %.2f) dp0=(%.3f %.3f) A=(%.2f %.2f) tilt err=%.1f deg tc=%.3f\n", skillName(id()), c->skill.c_str(), x.t,
                      (int)guideEndOk_, vx, vz, vcEnd.x, vcEnd.z, kinDp0_.x, kinDp0_.z, kinA_.x, kinA_.z,
                      deg(2 * std::acos(std::min(1.0, kinD_.w))), kinTc_);
     // joints start from the actual touchdown pose and speed; what differs from
@@ -3613,8 +3613,26 @@ double PassController::whipUp(double vx, double vz) {
     return 0.5 * 9.81 * T - whipDrop(cur_ + 1 == aim_.n || salto(cur_ + 1)) / T;
 }
 
+// A personal style: high or low whips ("whipHeight": times the usual speed up at
+// the takeoff, 0.85 to 1.5). The way along the track stays what it is, so that a
+// pass still fits: a high one is longer in the air and slower along. For the next
+// skill he has the speed of a usual one.
+void PassController::whipStyle(double& vx, double& vz) {
+    const double h = std::clamp(pd("whipHeight", 1.0), 0.85, 1.5), g = 9.81;
+    if (h == 1) return;
+    const int n = cur_ + 1;
+    const double drop = whipDrop(n == aim_.n || (n < (int)pass_.size() && skillSomersaults(real(n)) >= 1));
+    auto flight = [&](double up) { return (up + std::sqrt(up * up + 2 * g * drop)) / g; };
+    const double up = h < 1 ? vz * h : std::max(vz, std::min(vz, 1.82) * h);   // (one out of a bad landing is high already)
+    styleVx_ = flight(vz) / flight(up);
+    whipQuick_ = std::max(whipQuick_, whipQuick_ * styleVx_);
+    vx *= styleVx_;
+    vz = up;
+}
+
 void PassController::installGuide(bool hands) {
     clearGuide();
+    if (!hands) styleVx_ = 1;
     if (!guided || std::getenv("TUMBLE_NOGUIDE") || (recordIdx_ >= 0 && cur_ >= recordIdx_) || id() == SkillId::Landing) return;
     if (cur_ == 0 && id() != SkillId::RoundOff) return;   // isolated element tests start from start* values
     const std::string key = guideKey(cur_);
@@ -3740,7 +3758,10 @@ void PassController::installGuide(bool hands) {
             const double gift = byLevel("levelVx", 0.0, 0.1, 0.24) * (cur_ > 0 && skillSomersaults(real(cur_ - 1)) >= 1 ? 2.5 : 1.0);
             vxEnd = std::clamp(vxEnd + pd("whipCarry", 0.6) * ds + pd("whipBonus", 0.6) * (q - pd("whipBonusQ0", 0.75)) + gift, pd("whipVxMin", 3.6), pd("whipVxMax", 5.3));
         }
-        if (!hands && real(cur_) == SkillId::Whip) vzEnd = whipUp(vxEnd, vzEnd);
+        if (!hands && real(cur_) == SkillId::Whip) {
+            vzEnd = whipUp(vxEnd, vzEnd);
+            whipStyle(vxEnd, vzEnd);
+        }
         const double dvx = vxEnd - r2->v.back().x;
         const double dvz = vzEnd - r2->v.back().z;
         const double dLy = LyEnd - r2->L.back().y;
@@ -4086,7 +4107,8 @@ void PassController::beginSkill(int idx) {
     tContactStart_ = sim_->state().t;
     phase_ = Phase::FeetContact;
     onFeetTouchdown();
-    vxArrive_ = sim_->state().vcom.x;
+    vxArrive_ = sim_->state().vcom.x / styleVx_;
+    styleVx_ = 1;
     if (isFree(cur_)) {
         flyAs(shapeSkill(held_));   // (what he holds by now is how he takes off)
         if (cur_ > 0 && skillSomersaults(real(cur_ - 1)) >= 1) params_[cur_] = buildParams(cur_, overrides_[cur_]);   // (how high he has come down from is known only now)
