@@ -176,7 +176,10 @@ def play(root, seq, script, dump=None):
 def run(job):
     root, seq, label, plan, takeoff, keep, joint, at = job
     dump = os.path.join(keep, re.sub(r'[^\w.]+', '_', label) + '.txt')
-    keys = sorted([(takeoff + 0.01 + a, k, 1) for k, a, b in plan] + [(takeoff + 0.01 + b, k, 0) for k, a, b in plan])
+    # keys of one instant come up before others go down, each in the order they are written: with Left+Down, Left is
+    # let go first, so the kick-out comes out of the pike (Down let go first leaves Left alone for a moment, and the
+    # engine then names the double a tucked one)
+    keys = sorted([(takeoff + 0.01 + a, k, 1) for k, a, b in plan] + [(takeoff + 0.01 + b, k, 0) for k, a, b in plan], key=lambda x: (x[0], x[2]))
     script = ','.join('%.3f:%s:%d' % x for x in keys)
     text = play(root, seq, script, dump); el = [(m.group(1), float(m.group(2)), float(m.group(4)), float(m.group(5)), float(m.group(3))) for m in ELEMENT.finditer(text)]
     end = re.search(r'Free play: *(.*)', text)

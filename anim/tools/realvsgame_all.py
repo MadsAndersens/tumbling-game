@@ -34,7 +34,10 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
 
 For each skill the pass round-off, five whips, the skill is played by script twice: once without pictures, to
 read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill (with
-the game's own texts switched off: --no-hud). Five
+the game's own texts switched off: --no-hud). A game that has --track-file and --cam-file (since 2026-12-23) is
+filmed with the tool's own side camera, which follows his centre of mass at one scale: the sheets then do not
+depend on how a build's own camera frames a high salto (it tilts and widens there), and builds stay comparable;
+that costs one more run without pictures. An older game is filmed with its own side camera. Five
 whips make the skill the last one of the pass, so that it lands as in the videos. The whip itself is taken from a
 pass of six whips. What the game printed is checked against that pass: a build's test player may use its list
 differently (the build of 2026-12-23 09:24, b072f91, drops the first entry), and then the list is lengthened or
@@ -92,7 +95,8 @@ UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-4
 BROADCAST = 'e8a6bcfb-3cee-4da4-ae77-48b2ac35a61b'             # the 2026 Worlds final among the uploads, 25 frames a second
 CUTS = dict(dl=(2680, 36), tb=(161, 40), ff=(2625, 36), mi=(1525, 38))      # the cut's first frame in that file and its number of frames (frame n of the track = file f_(n+1).png)
 ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)[^\n]*?(Missed|Auto)?[ \t]*$', re.M)      # the last word marks a whip the game filled in by itself
-GCROP = (330, 0, 1050, 720)
+GCROP = (330, 0, 1050, 720)             # the square cut out of the game's own side camera (builds without --cam-file)
+CAM_FOV, CAM_SIZE = 0.4135, 720         # the tool's own side camera: 2.6 m of picture height from 6.2 m away, square
 BEFORE = dict(whip='Whip', bhs='Back handspring')      # --before: what the game prints for it
 KICK = re.compile(r'^kick-out t=[\d.]+, [\d.]+ s to go: \S+, [-+][\d.]+ s off,.*? (clean|short|over|a fall)\s*$', re.M)      # the engine's word on a kick-out (TUMBLE_KIN_DEBUG)
 ON = ' After it the game goes on into a whip.'             # --whips under 5
@@ -148,6 +152,23 @@ def play(game_root, seq, shots, num, more=(), env=None):
     return text
 
 
+def close_camera(game_root, seq, script, shots, num, path):
+    """Writes a camera path for the game's --cam-file that stands where its side camera stands and keeps his centre
+    of mass in the middle of the picture at one scale, so that the sheets do not depend on how the game's own
+    camera frames a high salto (since 2026-12-23 it tilts and widens there). The path comes from a run without
+    pictures with --track-file. False when the build has no such option: then the game's own camera is used."""
+    track = path + '.track'
+    if os.path.exists(track):
+        os.remove(track)
+    play(game_root, seq, shots, num + 10, ['--fps', '0', '--track-file', track] + (['--script', script] if script else []))
+    if not os.path.exists(track) or os.path.getsize(track) == 0:
+        return False
+    with open(path, 'w') as f:
+        for t, x, y, z in np.loadtxt(track):
+            f.write('%.3f %.4f 6.2 %.4f %.4f 0 %.4f %.4f\n' % (t, x - 0.3, z + 0.05, x, z, CAM_FOV))
+    return True
+
+
 def elements(text):
     return [(m.group(1), float(m.group(2)), float(m.group(3)), m.group(4)) for m in ELEMENT.finditer(text)]
 
@@ -170,7 +191,8 @@ def plan_of(text):
 
 
 def plan_script(plan, takeoff):
-    return ','.join('%.3f:%s:%d' % x for x in sorted([(takeoff + 0.01 + a, k, 1) for k, a, b in plan] + [(takeoff + 0.01 + b, k, 0) for k, a, b in plan]))
+    return ','.join('%.3f:%s:%d' % x for x in sorted([(takeoff + 0.01 + a, k, 1) for k, a, b in plan] + [(takeoff + 0.01 + b, k, 0) for k, a, b in plan],
+                                                     key=lambda x: (x[0], x[2])))   # at one instant: keys come up before others go down, each in the order written
 
 
 def plan_words(plan):
@@ -237,10 +259,12 @@ def capture(job):
         info = '%s: takeoff %.3f s, flight %.2f s (filmed: %.2f s), %s' % (name, gto, gfl, fl, how) + (', ' + held if held else '')
     g0 = round(lo - 0.06, 2)
     # without the game's own texts: two of the nine pictures are shown mirrored, and the crop would cut the twist counter
-    text = play(game_root, seq, shots, num + 20, ['--fps', '50', '--from', '%.2f' % g0, '--to', '%.2f' % (hi + 0.06), '--size', '1280x720', '--cam', '0', '--no-hud'] + (['--script', script] if script else []))
+    cam = os.path.join(work, 'cam_%s.txt' % s['key']); own = close_camera(game_root, seq, script, shots, num, cam)
+    text = play(game_root, seq, shots, num + 20, ['--fps', '50', '--from', '%.2f' % g0, '--to', '%.2f' % (hi + 0.06), '--size', '%dx%d' % ((CAM_SIZE, CAM_SIZE) if own else (1280, 720)),
+                                                  '--cam', '0', '--no-hud'] + (['--cam-file', cam] if own else []) + (['--script', script] if script else []))
     if game_count(shots) < 10:
         sys.exit('%s: the game wrote no pictures into %s:\n%s' % (s['key'], shots, text[-600:]))
-    cap = dict(key=s['key'], shots=shots, g0=g0, gmap=gmap, info=info, held=held)
+    cap = dict(key=s['key'], shots=shots, g0=g0, gmap=gmap, info=info, held=held, gcrop=[0, 0, CAM_SIZE, CAM_SIZE] if own else list(GCROP))
     json.dump(cap, open(os.path.join(work, 'cap_%s.json' % s['key']), 'w'))          # for --reuse
     return cap
 
@@ -277,7 +301,7 @@ def make_sheet(job):
     track = json.load(open(os.path.join(paths.DATA, s['track'])))
     g = cap['gmap']         # a flight that is much longer or shorter than the filmed one: the rows share the point of the flight, not the instant
     sheet(pick, os.path.join(frames, s['dir']), track, s['half'], cap['shots'], cap['g0'], game_time(g), s['title'], out, mirror=s.get('mirror', False),
-          note=s['note'], zero=zero, source=s['src'], gcrop=GCROP, game=s.get('game', 'the game'),
+          note=s['note'], zero=zero, source=s['src'], gcrop=tuple(cap.get('gcrop', GCROP)), game=s.get('game', 'the game'),
           when='at the same point of the flight' if g[0] == 'flight' and abs(g[2] / g[3] - 1) > 0.04 else None)
     return out
 
@@ -302,7 +326,7 @@ def film_frames(job):
                 last = (i, real_crop(os.path.join(frames, s['dir']), ns[i], cen[i], s['half'], P))
             k = max(0, min(ng - 1, int(round((gt(tau) - cap['g0']) * 50))))
             if k != glast[0]:
-                glast = (k, game_crop(cap['shots'], k, GCROP, P, s.get('mirror', False)))
+                glast = (k, game_crop(cap['shots'], k, tuple(cap.get('gcrop', GCROP)), P, s.get('mirror', False)))
             F = Image.new('RGB', (1280, 720), (16, 16, 20)); d = ImageDraw.Draw(F); F.paste(last[1], (4, 60)); F.paste(glast[1], (644, 60))
             d.text((12, 12), s['title'], font=f1, fill=(255, 255, 255))
             # after the title, however long it is, and clear of the right picture's label, however long the source is
