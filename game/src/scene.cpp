@@ -719,7 +719,7 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     // ---- the lens and the picture
     ps.quality = quality_;
     ps.focus = length(centre - c.eye);
-    ps.dof = std::getenv("NO_DOF") ? 0.f : c.dof * std::min(1.f, 7.f / ps.focus);   // the far end camera sees everything sharp
+    ps.dof = std::getenv("NO_DOF") ? 0.f : c.dof * std::max(std::min(1.f, 7.f / ps.focus), std::clamp((c.dof - 1.f) * 1.2f, 0.f, 1.f));   // the far live camera sees everything sharp, a beauty shot (dof > 1) does not
     ps.znear = znear;
     ps.zfar = 200.f;
     ps.fovy = c.fovy;
