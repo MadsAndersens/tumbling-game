@@ -2,13 +2,15 @@
 """How a salto leaves the floor in the engine when it is picked early or late, next to its clip:
 
     pickcheck.py HARNESS ENGINE_CODE_DIR [--skills back_layout,full_twist,back_tuck,double_back_tuck]
-                 [--leads 0.45,0.35,0.25,0.15,0.10,0.06,0.02] [--whips 5] [--limit 18] [--legs 22] [--keep DIR]
-                 [--jobs 4]
+                 [--leads 0.45,0.35,0.25,0.15,0.10,0.06,0.02] [--whips 5] [--before whip|back_handspring]
+                 [--limit 18] [--legs 22] [--keep DIR] [--jobs 4]
 
 HARNESS is the compiled tools/twist_hold_test.cpp, ENGINE_CODE_DIR the engine's code/ folder (the harness runs
 there). Each run plays round_off, whips, the skill by the game's rule (a weak whip is planned after every element
 until the pick comes; the whips are picked early, 0.3 s before their touchdown) with the skill picked LEAD seconds
-before the feet come down for it, every press graded Perfect, and reads from the engine's frames:
+before the feet come down for it, every press graded Perfect, and reads from the engine's frames (--before
+back_handspring: the last of the whips is a back handspring, so the salto is picked out of a handspring, as in
+Mads's videos):
 
   at the touchdown   shoulder, hip and knee angle: is he prepared for the salto, or still in the whip's snap-down?
                      and the lean of the legs (minus = feet ahead of the hips, the block)
@@ -26,7 +28,14 @@ back than the clip for picks 0.35 s or more ahead and at the last moment, up to 
 no marks with the default limits. Engine dd5ae06 lost the preparation for picks in the last 0.15 s (shoulder 71,
 hip 67, legs -4 to -10, trunk 16 to 25 further back; 16 of 28 marked): in the game the layout was then 20 degrees
 ahead of the video through the first third of its flight, which is how it was found. The game's --seq test player
-and a Perfect press are both such late picks.
+and a Perfect press are both such late picks. Engine 34e689f: as dc588b0 again, no marks.
+
+Out of a handspring (--before back_handspring), engine 34e689f: the same pose at every pick time from 0.45 to
+0.10 s (shoulder 116, hip 50, knee 12, legs -23; trunk 3 to 7 degrees further back than the clip) and flights as
+out of a whip (layout 1.12 s; dc588b0 flew it 0.87 s). The pick 0.02 s before the feet is too late to prepare in a
+handspring's short second flight: shoulder 99, hip 63, legs -12, trunk 10 to 15 further back, and the block catches
+up on the floor (hips up to 1190 deg/s). It is marked for the legs: 4 of 28; dc588b0 had the same touchdown with
+the legs at -14, just inside the limit.
 
 --keep DIR keeps the frame dumps as <skill>_<lead>.json, ready for tools/clipsheet.py (--event feetDown --still)."""
 import sys, os, re, json, subprocess, tempfile, shutil
@@ -53,9 +62,9 @@ def measure(path):
 
 
 def run(job):
-    harness, code, skill, lead, whips, keep = job
+    harness, code, skill, lead, whips, keep, before = job
     out = os.path.join(keep, '%s_%.2f.json' % (skill, lead))
-    env = dict(os.environ, PASS=' '.join(['round_off'] + ['whip'] * whips + [skill]), ALL_PUNCH='1', AUTO_WHIP='1',
+    env = dict(os.environ, PASS=' '.join(['round_off'] + ['whip'] * (whips - 1) + [before, skill]), ALL_PUNCH='1', AUTO_WHIP='1',
                PICK_LEAD='0.3,' * (whips - 1) + '%g' % lead, REC_FROM=str(whips + 1))
     try:
         r = subprocess.run([harness, '0', '0', '1', 'whip', '-1', '1', out], cwd=code, env=env, capture_output=True, text=True, timeout=120)
@@ -73,7 +82,7 @@ def main():
     if len(args) < 2 or args[0].startswith('--'):
         print(__doc__); return 2
     harness, code = os.path.abspath(args[0]), os.path.abspath(args[1])
-    o = dict(skills='back_layout,full_twist,back_tuck,double_back_tuck', leads='0.45,0.35,0.25,0.15,0.10,0.06,0.02', whips=5, limit=18.0, legs=22.0, keep=None, jobs=4)
+    o = dict(skills='back_layout,full_twist,back_tuck,double_back_tuck', leads='0.45,0.35,0.25,0.15,0.10,0.06,0.02', whips=5, before='whip', limit=18.0, legs=22.0, keep=None, jobs=4)
     i = 2
     while i < len(args):
         k = args[i].lstrip('-')
@@ -83,11 +92,11 @@ def main():
     skills = o['skills'].split(','); leads = [float(x) for x in o['leads'].split(',')]
     keep = o['keep'] or tempfile.mkdtemp(prefix='pickcheck_'); os.makedirs(keep, exist_ok=True)
     with ThreadPool(o['jobs']) as pool:
-        got = {(s, l): (st, m) for s, l, st, m in pool.map(run, [(harness, code, s, l, o['whips'], keep) for s in skills for l in leads])}
+        got = {(s, l): (st, m) for s, l, st, m in pool.map(run, [(harness, code, s, l, o['whips'], keep, o['before']) for s in skills for l in leads])}
     bad = 0
     for s in skills:
         c = measure(os.path.join(paths.CLIPS, s + '.json'))
-        print('%s, after %d whips' % (s, o['whips']))
+        print('%s, after %d whips' % (s, o['whips']) if o['before'] == 'whip' else '%s, after %d whips and a %s' % (s, o['whips'] - 1, o['before'].replace('_', ' ')))
         print('  %-26s %8s %5s %5s %6s   %-22s %7s %10s' % ('at the touchdown:', 'shoulder', 'hip', 'knee', 'legs', '0.12 s later: trunk', 'flight', 'somersault'))
         print('  %-26s %8.0f %5.0f %5.0f %6.0f   %5.0f' % ('the clip', c['shoulder'], c['hip'], c['knee'], c['legs'], c['trunk']))
         for l in leads:

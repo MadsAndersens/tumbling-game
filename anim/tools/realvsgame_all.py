@@ -15,7 +15,8 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
 --work      scratch folder for the game's pictures and the film's frames (default /tmp/realvsgame)
 
 For each skill the pass round-off, five whips, the skill is played by script twice: once without pictures, to
-read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill. Five
+read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill (with
+the game's own texts switched off: --no-hud). Five
 whips make the skill the last one of the pass, so that it lands as in the videos. The whip itself is taken from a
 pass of six whips. What the game printed is checked against that pass: a build's test player may use its list
 differently (the build of 2026-12-23 09:24, b072f91, drops the first entry), and then the list is lengthened or
@@ -53,7 +54,7 @@ SKILLS = [
          note=MIRROR + ' In the air its time is stretched by its own flight.'),
 ]
 UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
-ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)[^\n]*?(Missed)?[ \t]*$', re.M)
+ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)[^\n]*?(Missed|Auto)?[ \t]*$', re.M)      # the last word marks a whip the game filled in by itself
 GCROP = (330, 0, 1050, 720)
 
 
@@ -101,8 +102,9 @@ def play(game_root, seq, shots, num, more=()):
 
 
 def find_pass(s, game_root, shots, num):
-    """The script that makes this build play the round-off, five whips the player chose, and then the skill as the
-    last element of the pass (for the whip: a sixth whip). Returns (script, what the game printed, its elements)."""
+    """The script that makes this build play the round-off, five whips the player chose (not ones the game filled in
+    by itself, which it prints as Missed or Auto), and then the skill as the last element of the pass (for the whip:
+    a sixth whip). Returns (script, what the game printed, its elements)."""
     text = ''
     for whips in (5, 6, 4, 7):
         seq = ','.join(['whip'] * whips + ['whip' if s['key'] == 'whip' else s['seq']])
@@ -130,7 +132,8 @@ def capture(job):
         out = re.search(r'Free play: (\w+)', text)
         info = '%s: takeoff %.3f s, flight %.2f s (filmed: %.2f s), %s' % (name, gto, gfl, fl, out.group(1) if out else '?')
     g0 = round(lo - 0.06, 2)
-    text = play(game_root, seq, shots, num + 20, ['--fps', '50', '--from', '%.2f' % g0, '--to', '%.2f' % (hi + 0.06), '--size', '1280x720', '--cam', '0'])
+    # without the game's own texts: two of the nine pictures are shown mirrored, and the crop would cut the twist counter
+    text = play(game_root, seq, shots, num + 20, ['--fps', '50', '--from', '%.2f' % g0, '--to', '%.2f' % (hi + 0.06), '--size', '1280x720', '--cam', '0', '--no-hud'])
     if game_count(shots) < 10:
         sys.exit('%s: the game wrote no pictures into %s:\n%s' % (s['key'], shots, text[-600:]))
     return dict(key=s['key'], shots=shots, g0=g0, gmap=gmap, info=info)
