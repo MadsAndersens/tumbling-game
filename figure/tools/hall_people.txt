@@ -1,0 +1,47 @@
+# avatar | floor: sharp texture, also stands round the floor; stands: spectators only | hem of the upper garment (m)
+# | sleeves: no bare arms, legs: bare thighs, covered: only the hands are bare
+business-female-01 floor 0.84 sleeves
+business-female-02 stands 0.88 sleeves
+business-female-04 floor 0.86 sleeves
+business-male-02 floor 0.80 sleeves
+business-male-03 floor 0.79 sleeves
+business-male-05 floor 0.79 sleeves
+business-male-06 floor 0.98 sleeves
+business-male-07 floor 0.98 sleeves
+sports-female-02 floor 0.92
+sports-male-04 floor 0.89 legs
+sports-male-02 floor 0.84 legs
+sports-male-03 floor 0.84 legs
+female-adult-01 stands 0.93
+female-adult-03 stands 0.81
+female-adult-04 stands 0.92 sleeves
+female-adult-05 stands 0.98 covered
+female-adult-06 stands 0.36 sleeves
+female-adult-07 stands 0.92 sleeves
+female-adult-08 floor 0.95
+female-adult-09 stands 0.74 sleeves
+female-adult-12 floor 0.93 sleeves
+female-adult-13 stands 0.95
+female-adult-14 floor 0.89 sleeves
+female-adult-15 stands 0.92 sleeves
+female-adult-17 stands 0.92
+female-party-02 stands 0.92 legs
+male-adult-01 stands 0.90
+male-adult-02 stands 0.92 sleeves
+male-adult-03 stands 0.80 sleeves
+male-adult-04 floor 0.91 sleeves
+male-adult-06 floor 0.89 sleeves
+male-adult-07 stands 0.87 covered
+male-adult-08 floor 0.88
+male-adult-09 stands 0.88
+male-adult-10 floor 0.90 sleeves
+male-adult-11 floor 0.92
+male-adult-12 stands 0.92 sleeves
+male-adult-14 stands 0.97 sleeves
+male-adult-16 floor 0.90
+male-adult-17 floor 0.89 sleeves
+male-adult-18 floor 0.89 sleeves
+male-adult-20 stands 0.90
+female-child-01 stands 0.74 sleeves
+male-child-01 stands 0.76 sleeves
+male-child-02 stands 0.66
