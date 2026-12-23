@@ -7,6 +7,7 @@
 // sequences of keys: twists in a single and in doubles, up to four of them, and
 // changes of the shape on the way. And how he takes off: the speed from the
 // whips and the moment of the press decide how high and how far he goes.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
