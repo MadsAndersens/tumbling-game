@@ -980,6 +980,8 @@ int capture(App& app) {
         app.cam.update(q, i == lead ? 10.0 : step);
         app.feelHall(q, step, out.crashed);
     }
+    const bool bench = std::getenv("TUMBLE_BENCH") != nullptr;   // time the drawing, write no pictures
+    std::vector<double> drawMs;
     for (; t0 + n * step <= t1 + 1e-9; ++n) {
         const double t = t0 + n * step;
         const Sample s = sampleAt(t);
@@ -987,13 +989,28 @@ int capture(App& app) {
         Camera c = app.cam.update(s, n == 0 && lead == 0 ? 10.0 : step);
         if (!camPath.empty()) c = cameraAt(camPath, t);
         app.feelHall(s, n || lead ? step : 0.0, out.crashed);
+        const auto w0 = std::chrono::steady_clock::now();
         app.renderer.draw(s, c);
+        if (bench) {
+            glFinish();
+            drawMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count());
+            app.shown = s;
+            continue;
+        }
         app.shown = s;
         for (auto q : app.twistCues(s)) cues.push_back({t - t0, q});
         if (app.opt.hud) app.drawHud();
         char path[512];
         std::snprintf(path, sizeof path, "%s/frame_%04d.png", app.opt.shotsDir.c_str(), n);
         app.saveShot(path);
+    }
+    if (bench && drawMs.size() > 2) {
+        std::printf("first frame %.0f ms\n", drawMs.front());
+        drawMs.erase(drawMs.begin());
+        std::sort(drawMs.begin(), drawMs.end());
+        std::printf("%s, %dx%d, quality %d: median %.1f ms, 95%% %.1f ms, worst %.1f ms (%zu frames)\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
+                    app.renderer.width(), app.renderer.height(), app.renderer.quality(), drawMs[drawMs.size() / 2], drawMs[drawMs.size() * 95 / 100], drawMs.back(), drawMs.size());
+        return 0;
     }
     std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());
     // sound track in video time (slow motion stretches it)

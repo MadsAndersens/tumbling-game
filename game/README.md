@@ -272,4 +272,5 @@ src/gfx.*            math and GL helpers
   window; in live play it steps down by itself when the machine cannot keep up.
 - Tests: `TUMBLE_QUALITY=0..2`, `NO_DOF=1`, `NO_BLUR=1`, `TUMBLE_EXPOSURE`, `TUMBLE_GLCHECK=1` (reports GL errors),
   `CROWD_QUICK=1` (faster start of captures), `CROWD_CHEER=0..1`.
+- Speed: `TUMBLE_BENCH=1 ./build/tumbling_game --demo "back_tuck" --size 2560x1600 --shots /tmp` prints the time per frame.
 - Hall textures: `tools/make_hall_textures.py`. People: `figure/tools/hall_people.py` (Microsoft Rocketbox, MIT).
