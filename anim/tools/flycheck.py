@@ -3,13 +3,16 @@
 numbers, next to the filmed clips measured the same way:
 
     flycheck.py GAME_ROOT [--keys left|left+down|up|shift|none] [--holds 0.2,0.25,...] [--clips a,b] [--whips 5]
-                [--jobs 3] [--keep DIR]
+                [--body all|0.6,0.65] [--jobs 3] [--keep DIR]
 
 GAME_ROOT is a built copy of the game with those controls (GAME_ROOT/build/tumbling_game, needs xvfb-run). Each
 run plays round-off, whips, salto by script with the keys going down 0.01 s after the takeoff and up HOLD seconds
 later, and reads the figure's joints from the game's own pose dump (TUMBLE_POSE_DUMP, 120 a second):
 
-  what he landed       the skill the game names, stuck / landed / FALL, the flight, the somersaults at the landing
+  what he landed       the skill the game names, how the pass ended (stuck / landed / FALL: with five whips the
+                       salto is the last element, with fewer the game goes on with whips), the flight, the
+                       somersaults at the landing; in brackets the engine's own word on the kick-out (how much too
+                       late or too early he let go; clean, short, over or a fall), where it prints one
   closes               when the knees (Left) or hips (Left+Down) bend past 90 degrees
   opens                when they come back under 90 degrees, and how many somersaults he has done by then
   open                 when they are under 30 degrees (hips: 40), and the somersaults by then
@@ -26,6 +29,11 @@ that of the published clip of the skill he landed (the twists' last tenths follo
 filmed one). Plus = the game is ahead of the film at that point of the flight. The salto does not fly as long as
 each filmed skill, so the same tenth is not the same moment. --keys none (nothing held: the layout) and --keys
 shift (the twists) have no shape to time and print only this table.
+
+--body all, or a list of hold times: for those runs a third table, the body at each twentieth of the flight as
+the game minus the clip of the skill he landed: knees and hips (0 = straight), arms (the upper arm from the trunk:
+0 = down along the body, 180 = overhead), elbows, and the spin in somersaults a second. It shows where in the
+flight the game's shape or turning leaves the film's.
 
 What to expect (engine 99b1969, five whips): the filmed double back tuck opens at 0.84 s after 1.42 somersaults
 and is open for the last 0.30 s; the holds that stick (0.50 to 0.65 s) open at 0.61 to 0.75 s after 1.00 to 1.44
@@ -45,6 +53,7 @@ import paths
 from tumble_body import Body, S
 
 ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+([-\d.]+)\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)', re.M)
+KICK = re.compile(r'^kick-out t=[\d.]+, [\d.]+ s to go: \S+, ([-+][\d.]+) s off,.*? (clean|short|over|a fall)\s*$', re.M)
 FILM = {'left': ['double_back_tuck', 'triple_back_tuck', 'back_tuck'], 'left+down': ['back_pike'], 'up': []}     # keys with a shape to time: the clips on top
 HOLDS = {'left': [0.2, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0],
          'left+down': [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], 'up': [0.2, 0.4, 0.6, 0.7, 0.8, 0.9, 1.0],
@@ -52,7 +61,8 @@ HOLDS = {'left': [0.2, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.8
 HELD = {'left': 'Left', 'left+down': 'Left+Down', 'up': 'Up', 'shift': 'Shift', 'none': 'nothing'}
 CLIP_OF = {'Back layout': 'back_layout', 'Half twist': 'half_twist', 'Full twist': 'full_twist', 'Double full': 'double_full', 'Back tuck': 'back_tuck', 'Back pike': 'back_pike',
            'Double back tuck': 'double_back_tuck', 'Triple back tuck': 'triple_back_tuck', 'Double layout': 'double_layout'}     # what the game prints: the published clip
-TENTHS = np.linspace(0, 1, 11)
+TENTHS = np.linspace(0, 1, 11); TWENTIETHS = np.linspace(0, 1, 21)
+PARTS = ['knees', 'hips', 'arms', 'elbows', 'spin']
 B = Body()
 
 
@@ -86,6 +96,19 @@ def lean(t, o, flight):
     return np.interp(TENTHS * flight, t, a)
 
 
+def body(t, o, flight):
+    """Knees, hips, arms, elbows (deg) and spin (somersaults a second) at each twentieth of the flight."""
+    side = lambda a, b: 0.5 * (o[:, S[a]] + o[:, S[b]])
+    hip, knee, ankle, neck = side('thigh_l', 'thigh_r'), side('shank_l', 'shank_r'), side('foot_l', 'foot_r'), o[:, S['head']]
+    arm = lambda x: (angle(o[:, S['forearm_' + x]] - o[:, S['upperarm_' + x]], hip - neck), angle(o[:, S['forearm_' + x]] - o[:, S['upperarm_' + x]], o[:, S['hand_' + x]] - o[:, S['forearm_' + x]]))
+    (al, el), (ar, er) = arm('l'), arm('r')
+    a = np.unwrap(np.arctan2((neck - hip)[:, 0], (neck - hip)[:, 2])) / (2 * np.pi)
+    a = a * (np.sign(a[int(np.argmin(abs(t - 0.5 * flight)))] - a[int(np.argmin(abs(t)))]) or 1)
+    at = TWENTIETHS * flight; spin = (np.interp(at + 0.03, t, a) - np.interp(at - 0.03, t, a)) / 0.06
+    f = lambda v: np.interp(at, t, v)
+    return dict(knees=f(angle(knee - hip, ankle - knee)), hips=f(angle(neck - hip, hip - knee)), arms=f(0.5 * (al + ar)), elbows=f(0.5 * (el + er)), spin=spin)
+
+
 def clip_frames(name):
     d = json.load(open(os.path.join(paths.CLIPS, name + '.json'))); ev = d['events']
     t = np.array([f['t'] for f in d['frames']]) - ev['takeoff']
@@ -102,7 +125,7 @@ def play(root, seq, script, dump=None):
     d = tempfile.mkdtemp(prefix='flycheck_')
     cmd = ['xvfb-run', '-a', os.path.join(root, 'build', 'tumbling_game'), '--live', '--free', '--seq', seq, '--fps', '0', '--shots', d] + (['--script', script] if script else [])
     try:
-        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=300, env=dict(os.environ, **({'TUMBLE_POSE_DUMP': dump} if dump else {})))
+        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=300, env=dict(os.environ, TUMBLE_KIN_DEBUG='1', **({'TUMBLE_POSE_DUMP': dump} if dump else {})))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     return r.stdout + r.stderr
@@ -115,9 +138,12 @@ def run(job):
     text = play(root, seq, script, dump); el = [(m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))) for m in ELEMENT.finditer(text)]
     end = re.search(r'Free play: *(.*)', text)
     if len(el) <= at or not os.path.exists(dump):
-        return hold, None, 'not played', None, None
+        return hold, None, 'not played', None, None, None
     name, som, tk, fl = el[at]; m = np.loadtxt(dump); t, o = m[:, 0] - tk, m[:, 1:].reshape(len(m), 16, 3)
-    return hold, (name, som, fl), end.group(1).strip() if end else '?', shape(t, o, fl, joint or 'knee'), lean(t, o, fl)
+    end = end.group(1).strip() if end else '?'; kick = KICK.findall(text)       # the engine's own word on the kick-out, where it prints one
+    if kick:
+        end += ' (%s s: %s)' % kick[-1]
+    return hold, (name, som, fl), end, shape(t, o, fl, joint or 'knee'), lean(t, o, fl), body(t, o, fl)
 
 
 def line(label, what, flight, m, joint):
@@ -132,7 +158,7 @@ def main():
     args = sys.argv[1:]
     if not args or args[0].startswith('--'):
         print(__doc__); return 2
-    root = os.path.abspath(args[0]); o = dict(keys='left', holds='', clips='', whips=5, jobs=3, keep=None); i = 1
+    root = os.path.abspath(args[0]); o = dict(keys='left', holds='', clips='', whips=5, jobs=3, keep=None, body=''); i = 1
     while i < len(args):
         k = args[i].lstrip('-')
         if k not in o or i + 1 >= len(args):
@@ -161,12 +187,12 @@ def main():
                 fl, m = clip_shape(c, joint); print(line('', c, fl, m, joint))
     print('the game: Space, then %s held from the takeoff (%d whips before it, takeoff at %.3f s)' % (HELD[keys], o['whips'], takeoff))
     if keys in FILM:
-        for hold, e, end, m, ln in got:
+        for hold, e, end, m, ln, bd in got:
             print('  %-13s %s' % (label(hold), end) if e is None else line(label(hold), '%s, %s' % (e[0], end), e[2], m, joint))
     print("the trunk's lean from the vertical (deg) at each tenth of the flight: the published clip, then the game minus that clip")
     print('  %-13s %-44s %6s   %s' % ('', '', 'flight', ' '.join('%5.1f' % x for x in TENTHS)))
     shown = None
-    for hold, e, end, m, ln in got:
+    for hold, e, end, m, ln, bd in got:
         name = CLIP_OF.get(e[0].split(' - ')[0]) if e else None
         if name is None:
             print('  %-13s %s' % (label(hold), end if e is None else '%s, %s: no clip to compare with' % (e[0], end))); continue
@@ -174,6 +200,23 @@ def main():
         if name != shown:
             print('  %-13s %-44s %4.2f s   %s' % ('the clip', name, cfl, ' '.join('%5d' % round(x) for x in c))); shown = name
         print('  %-13s %-44s %4.2f s   %s' % (label(hold), '%s, %s' % (e[0], end), e[2], ' '.join('%+5d' % round(x) for x in ln - c)))
+    want = None if o['body'] == 'all' else [float(x) for x in o['body'].split(',')] if o['body'] else []
+    if want is None or want:
+        print('the body at each twentieth of the flight (knees, hips, arms, elbows in deg; spin in somersaults a second): the published clip, then the game minus that clip')
+        print('  %-13s %-26s %-7s %s' % ('', '', '', ' '.join('%5.2f' % x for x in TWENTIETHS)))
+        row = lambda k, v, d: ' '.join((('%+5.1f' if d else '%5.1f') % x) if k == 'spin' else (('%+5d' if d else '%5d') % round(x)) for x in v)
+        shown = None
+        for hold, e, end, m, ln, bd in got:
+            name = CLIP_OF.get(e[0].split(' - ')[0]) if e else None
+            if name is None or (want is not None and not any(abs(hold - w) < 1e-6 for w in want)):
+                continue
+            ct, co, cfl = clip_frames(name); c = body(ct, co, cfl)
+            if name != shown:
+                for i, k in enumerate(PARTS):
+                    print('  %-13s %-26s %-7s %s' % ('the clip' if i == 0 else '', name if i == 0 else '', k, row(k, c[k], False)))
+                shown = name
+            for i, k in enumerate(PARTS):
+                print('  %-13s %-26s %-7s %s' % (label(hold) if i == 0 else '', ('%s, %s' % (e[0], end))[:26] if i == 0 else '', k, row(k, bd[k] - c[k], True)))
     if not o['keep']:
         shutil.rmtree(keep, ignore_errors=True)
     return 0
