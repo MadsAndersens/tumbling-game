@@ -139,7 +139,7 @@ function dots(f) {
 new ResizeObserver(() => { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }).observe(view);
 
 // ---- neighbours: every skill is its own clip, so its first and last pose have to fit the skills around it
-const SALTOS = ['back_tuck', 'back_layout', 'half_twist', 'full_twist', 'one_half_twist', 'double_full'], BIG = ['double_back_tuck', 'double_layout', 'full_full_tuck', 'full_full_layout', 'miller', 'triple_back_tuck'];
+const SALTOS = ['back_tuck', 'back_pike', 'back_layout', 'half_twist', 'full_twist', 'one_half_twist', 'double_full'], BIG = ['double_back_tuck', 'double_layout', 'full_full_tuck', 'full_full_layout', 'miller', 'triple_back_tuck'];
 const AFTER = { round_off: ['whip_first', 'handspring_link'], whip_first: ['whip', 'back_handspring'], whip_last: [...BIG, ...SALTOS], handspring_link: [...SALTOS, ...BIG],
   whip: ['whip', 'whip_last', 'back_handspring', ...BIG], back_handspring: ['whip', 'whip_last', ...SALTOS] };
 const before = n => Object.keys(AFTER).filter(k => AFTER[k].includes(n)).sort((a, b) => (b === n) - (a === n));
