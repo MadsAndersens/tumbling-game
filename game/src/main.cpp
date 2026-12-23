@@ -351,6 +351,32 @@ struct App {
         return h;
     }
 
+    // speed meter (bottom left): horizontal speed now, the gain or loss at
+    // the last takeoff, and the distance left to the landing mat
+    void drawSpeed(int W, float s, float low, double vNow, double dv) {
+        (void)W;
+        const float bw = 220 * s / 2, bh = 10 * s / 2, bx = 18 * s / 2 + 6, by = low - 40 * s;
+        const double v = std::max(0.0, vNow);
+        hud.panel(bx - 4, by - 16 * s / 2 - 4, bw + 8, bh + 16 * s / 2 + 8, 0.02f, 0.03f, 0.06f, 0.45f);
+        hud.panel(bx, by, float(bw * std::min(1.0, v / 7.5)), bh, 0.3f, 0.85f, 1.0f, 0.9f);
+        char sp[64];
+        std::snprintf(sp, sizeof sp, "SPEED %.1f m/s", v);
+        hud.text(bx, by - 14 * s / 2, sp, s * 0.9f, 0.85f, 0.95f, 1.0f);
+        if (std::fabs(dv) >= 0.05) {
+            char d[32];
+            std::snprintf(d, sizeof d, "%+.1f", dv);
+            hud.text(bx + hud.textWidth(sp, s * 0.9f) + 8 * s, by - 14 * s / 2, d, s * 1.1f, dv > 0 ? 0.4f : 1.0f, dv > 0 ? 1.0f : 0.45f, dv > 0 ? 0.5f : 0.4f);
+        }
+        const double toMat = renderer.layout.trackEnd - shown.com.x;
+        if (toMat > -0.5) {
+            char m[48];
+            std::snprintf(m, sizeof m, toMat > 0.3 ? "MAT IN %.0f m" : "ON THE MAT", toMat);
+            const float mw = hud.textWidth(m, s * 0.9f);
+            hud.panel(bx + bw - mw - 4, by + bh + 2 * s, mw + 8, 10 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+            hud.text(bx + bw - mw, by + bh + 4 * s, m, s * 0.9f, toMat < 4 ? 1.0f : 0.8f, toMat < 4 ? 0.85f : 0.85f, toMat < 4 ? 0.3f : 0.9f);
+        }
+    }
+
     void drawHud() {
         const int W = renderer.width(), H = renderer.height();
         const float s = std::max(1.5f, H / 450.f);
@@ -414,22 +440,10 @@ struct App {
             hud.text(cx, cy, cue, cs, asked ? 0.4f : 1.0f, asked ? 1.0f : 1.0f, asked ? 0.5f : 1.0f);
         }
         if (state == State::Live && live && live->isFreePlay() && t >= 0) {
-            // speed meter (bottom left): horizontal speed now; whips should build it
-            const float bw = 220 * s / 2, bh = 10 * s / 2, bx = 18 * s / 2 + 6, by = low - 40 * s;
-            const double v = std::max(0.0, live->speed());
-            hud.panel(bx - 4, by - 16 * s / 2 - 4, bw + 8, bh + 16 * s / 2 + 8, 0.02f, 0.03f, 0.06f, 0.45f);
-            hud.panel(bx, by, float(bw * std::min(1.0, v / 7.0)), bh, 0.3f, 0.85f, 1.0f, 0.9f);
-            char sp[64];
-            std::snprintf(sp, sizeof sp, "SPEED %.1f m/s", v);
-            hud.text(bx, by - 14 * s / 2, sp, s * 0.9f, 0.85f, 0.95f, 1.0f);
-            // gain or loss at the last takeoff (whips build speed, big skills spend it)
             double at = -1;
             const double dv = live->speedChange(&at);
-            if (at >= 0 && live->time() - at < 1.5 && std::fabs(dv) >= 0.05) {
-                char d[32];
-                std::snprintf(d, sizeof d, "%+.1f", dv);
-                hud.text(bx + hud.textWidth(sp, s * 0.9f) + 8 * s, by - 14 * s / 2, d, s * 1.1f, dv > 0 ? 0.4f : 1.0f, dv > 0 ? 1.0f : 0.45f, dv > 0 ? 0.5f : 0.4f);
-            }
+            drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0);
+            const float bh = 10 * s / 2;
             // punch cue (bottom centre): fills as the next contact comes; green
             // in the Perfect window (0.10 s before touchdown until takeoff)
             const double ttd = live->inContactNow() ? 0.0 : live->timeToTouchdown();
@@ -461,6 +475,29 @@ struct App {
             if (shown.twistHeld) hud.text(cx, cy, txt, cs, 1.0f, 0.85f, 0.3f);
             else hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
         }
+        // videos and replays: the element strip and speed meter from the finished pass
+        if ((state == State::DemoPlay || state == State::Replay) && !lastOutcome.elements.empty() && t <= lastTimeline.t1() + 0.3) {
+            const auto& el = lastOutcome.elements;
+            int cur = -1;
+            for (int i = 0; i < int(el.size()); ++i) if (el[i].tTakeoff > 0 && el[i].tTakeoff - 0.15 <= t) cur = i;
+            const int first = std::max(0, cur + 1 - 9), last = std::min(int(el.size()), first + 10);
+            float x = 18 * s / 2 + 6, y = 18 * s / 2 + 6 + 40 * s;
+            float sw = 0;
+            for (int i = first; i < last; ++i) sw = std::max(sw, hud.textWidth("88 " + el[i].name + "  Perfect", s * 0.9f));
+            if (t < lastTimeline.t1() - 0.6) {
+                hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, (last - first) * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+                for (int i = first; i < last; ++i) {
+                    const bool done = i < cur, now = i == cur;
+                    std::string nm = std::to_string(i + 1) + " " + (i <= cur ? el[i].name : std::string("-"));
+                    if (i <= cur && !el[i].timing.empty()) nm += "  " + el[i].timing;
+                    hud.text(x, y, nm, s * 0.9f, done ? 0.95f : now ? 1.0f : 0.5f, done ? 0.95f : now ? 0.85f : 0.5f, done ? 0.95f : now ? 0.3f : 0.55f);
+                    y += 10 * s;
+                }
+            }
+            double dv = 0;
+            if (cur >= 1 && t - el[cur].tTakeoff < 1.5 && el[cur - 1].tTakeoff > 0) dv = el[cur].vx - el[cur - 1].vx;
+            if (t >= 0) drawSpeed(W, s, low, shown.vcom.x, dv);
+        }
         if (timeScale < 1.0 && state != State::Idle) hud.text(W - hud.textWidth("SLOW 0.4x", s * 1.2f) - 20, 20, timeScale < 0.39 ? "SLOW 0.35x" : "SLOW 0.4x", s * 1.2f, 1, 0.8f, 0.3f);
         // result panel
         if ((state == State::Result || state == State::DemoPlay || state == State::Replay) && !lastOutcome.elements.empty() &&
@@ -468,7 +505,11 @@ struct App {
             std::vector<std::string> lines;
             for (const auto& e : lastOutcome.elements) {
                 char b[200];
-                std::snprintf(b, sizeof b, "%-22s %.2f som  %.2f tw  peak COM %.2f m  %s", e.name.c_str(), e.somersault, std::fabs(e.twist), e.peakCom, e.timing.c_str());
+                // compact: name, rotation (and twist), height, grade - the panel must stay clear of the gymnast
+                if (std::fabs(e.twist) >= 0.25)
+                    std::snprintf(b, sizeof b, "%-20s %.1f/%.1f  %.2f m  %s", e.name.c_str(), e.somersault, std::fabs(e.twist), e.peakCom, e.timing.c_str());
+                else
+                    std::snprintf(b, sizeof b, "%-20s %.1f      %.2f m  %s", e.name.c_str(), e.somersault, e.peakCom, e.timing.c_str());
                 lines.push_back(b);
             }
             std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : "Landed (step)");
@@ -486,7 +527,9 @@ struct App {
                 const double vin = i > 0 ? lastOutcome.elements[i - 1].vx : e.vx;
                 why += std::string(why.empty() ? "" : ", ") + (vin >= 4.4 ? "fast in" : "slow in");
                 why += std::string(" -> ") + (e.peakCom >= 2.0 ? "high" : "lower") + (e.distance >= 3.2 ? " and long" : "");
-                std::snprintf(b, sizeof b, "%s: height %.2f m, length %.2f m, speed in %.1f m/s  %s", e.name.c_str(), e.peakCom, e.distance, vin, why.c_str());
+                std::snprintf(b, sizeof b, "%s: %.2f m high, %.2f m long", e.name.c_str(), e.peakCom, e.distance);
+                lines.push_back(b);
+                std::snprintf(b, sizeof b, "speed in %.1f m/s: %s", vin, why.c_str());
                 lines.push_back(b);
                 break;
             }
@@ -496,7 +539,7 @@ struct App {
                 if (graded) lines.push_back("Timing " + std::to_string(lastOutcome.timingScore) + " / " + std::to_string(2 * graded));
             }
             float wmax = 0;
-            const float ts = s * 0.72f;   // smaller, at the left: the gymnast stands in the middle
+            const float ts = s * 0.9f;   // smaller, at the left: the gymnast stands in the middle
             for (auto& l : lines) wmax = std::max(wmax, hud.textWidth(l, ts));
             const float ph = (lines.size() * 12 + 10) * ts;
             const float px = 10 * s, py = 44 * s;   // top left, below the status box: keeps the gymnast and the landing visible

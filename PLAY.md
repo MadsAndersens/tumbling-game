@@ -49,19 +49,28 @@ a half twist (he lands facing forward) or a fall also ends it.
 ## What works (checked headless on Linux, built on macOS in CI)
 
 - Run-up, round-off, whips and handsprings from the video clips.
-- Any skill after any skill: 151 of 156 combinations of the 12 elements
-  land (see `game` notes in project files, combo_matrix_58a717a.md).
-- Big skills mid-pass and at the end: double layout, triple back, full-full,
-  Miller, double back, also straight out of the round-off.
-- Speed builds with good whips and drops after big skills.
+- Decide at each landing: Space in the air picks the skill that takes off
+  from the coming landing (press as the feet come down).
+- Any skill after any skill: all 156 combinations of the 12 elements (each
+  into each, then a whip and a layout) land in a scripted Perfect run; in 24
+  of them the twist amount differs from the name (see below).
+- Big skills mid-pass and at the end: double layout, triple back, Miller,
+  double back, also straight out of the round-off.
+- Speed builds with good whips and drops after big skills; an early miss in a
+  double layout comes down short into a higher whip, a late one over-rotates
+  into a handspring.
 - Hold-to-twist with the counter and sound; Coach rounds to whole turns.
+- On screen: element strip, speed with the gain or loss per takeoff, distance
+  to the landing mat, result panel; also in replays and videos.
 
 ## Known not working yet
 
-- A Miller followed directly by another big skill falls.
-- A double full without holding Shift often ends on 1 1/2 (named so).
-- Half twists land facing forward and usually bounce (pass ends there).
+- Full-full (tuck) as the last skill falls on the landing (after 2 or 5 whips).
+- Full-full (straight) as the last skill lands but with about 1.7 twists.
+- Without holding Shift, a double full or full twist mid-pass often ends on
+  1 1/2 or 1/2 (named so); half twists land facing forward and the pass ends.
 - A badly timed last takeoff at high speed can bounce on the mat.
+- After 5 whips the last skill lands just short of the mat (on the track).
 - Not tested on a real graphics card or with live keyboard play by a person
-  yet (all checks are scripted and rendered headless); the new figure and
-  the sound have only run on the build machine.
+  yet (all checks are scripted and rendered headless); the new figure, the
+  lighting change and the sound have only run on the build machine.
