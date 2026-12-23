@@ -12,6 +12,7 @@ its own scripts. The parts below come from elsewhere.
 | glad, cgltf, stb, miniaudio | `game/third_party/` | Their authors | Permissive; the terms are in each file |
 | GLFW | downloaded when building | glfw.org | zlib/libpng |
 | Hall textures, boards, scoreboards | `game/assets/hall/` | Drawn by `game/tools/make_*_textures.py`; events and sponsors are invented | GPL-3.0, this project |
+| Impact sounds | `game/sounds/` | Cut from a 2025 World Championships broadcast by `game/tools/cut_hits.py` | **Not ours and not covered by the GPL.** To be replaced; do not reuse them |
 | Body and tumbling measurements | `code/`, `tumbling_reference_data.json` | Published papers, cited where they are used | Facts and figures, cited |
 
 ## Movement data

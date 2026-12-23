@@ -1,14 +1,12 @@
-# Play the power tumbling MVP
+# Play the tumbling game
 
 ## Start it on a Mac
 
 Once (if not done before): `xcode-select --install` and `brew install cmake`.
 
 ```bash
-cd tumbling-game                       # your clone
-git fetch origin
-git checkout claude/twist-hold         # the playable build (main has not been updated yet)
-git pull
+git clone https://github.com/MadsAndersens/tumbling-game.git
+cd tumbling-game
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/tumbling_game
