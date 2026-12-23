@@ -1605,7 +1605,7 @@ TwistRun finishTwist(double rate, double left, double T) {
 bool canFinish(double rate, double left, double T, double most) {
     if (left <= 0) return false;
     const double Te = std::max(0.6 * T, T - 0.05), p = rate * Te / left - 1;
-    if (p >= 1) return Te * (1 - std::pow(0.5, 1 / p)) >= 0.07;   // (time for the spin to come down to half)
+    if (p >= 1) return Te * (1 - std::pow(0.5, 1 / p)) >= 0.05;   // (time for the spin to come down to half)
     return finishTwist(rate, left, T).most <= most;
 }
 
@@ -3066,11 +3066,12 @@ double PassController::armAt(double s) const {
 }
 
 // The twists he ends up with if Shift is let go now: the next half turn he can
-// still open for.
+// still open for. (Just one half only where it was tapped, a half ends the pass.)
 double PassController::twistNow() const {
     const double T = flyT0_ + flyT_ - sim_->state().t, made = psi_ - psiTakeoff_ + facing0_;
     const double rate = twistRate(sim_->xstate().q, sim_->xstate().w0);
-    for (double n = holdLeast_; n < holdMost_ - 0.1; n += 0.5)
+    const bool tap = sim_->state().t - holdT0_ < pd("holdTap", 0.13);
+    for (double n = tap ? holdLeast_ : std::max(1.0, holdLeast_); n < holdMost_ - 0.1; n += 0.5)
         if (canFinish(rate, n * 2 * kPi - made, T, pd("holdSpin", kTwistMost))) return n;
     return holdMost_;
 }
