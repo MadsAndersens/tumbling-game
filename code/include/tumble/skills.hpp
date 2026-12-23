@@ -135,7 +135,18 @@ public:
     // he is in. A landing gives him longer (kLateLanding): a pass that seemed to
     // end there goes on.
     bool canChoose(int idx) const;
+    // Element idx is a back handspring he can't get out of: he came over-rotated
+    // out of the double before it (Mads: that forces one, and it costs speed).
+    // Nothing else is taken there but the landing on the mat; a pick is for the
+    // element after it. Known from the takeoff of the double.
+    bool forcedHandspring(int idx) const { return exitKind_ > 0 && idx == exitIdx_ + 1 && idx >= cur_; }
     static constexpr double kLateChoice = 0.045, kLateLanding = 0.08;
+    // He stands on his feet (the contact of an element, or the landing).
+    bool onFeet() const { return phase_ == Phase::FeetContact; }
+    // Seconds until his feet come down, where the next element starts: what a
+    // press is timed against. 0 on the feet; over the hands and down from them
+    // in a round-off or a back handspring.
+    double timeToLanding() const;
     SkillId nextSkill() const { return cur_ + 1 < (int)variant_.size() ? variant_[cur_ + 1] : SkillId::Landing; }
     const std::vector<SkillId>& pass() const { return variant_; }
     bool autopilot = true;          // issue inputs automatically
@@ -288,6 +299,7 @@ private:
     double peakGrf_ = 0;
     double tContactStart_ = 0;
     double vxArrive_ = 0;            // speed down the track at the last touchdown of the feet
+    double handsKeep_ = 0;           // what he kept of it over the hands in the last back handspring (0: no clip)
     int clipPhase_ = -1;
     bool legsPrescribed_ = false;            // phase of the skill's clip being followed (-1: none)
     double tClipPhase_ = 0, clipDur_ = 1, tNextClip_ = 0;
