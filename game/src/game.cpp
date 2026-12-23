@@ -700,7 +700,7 @@ void LiveRun::apply(const KeyEvent& e) {
             if (!e.down || e.arg < 0) break;
             if (clock_ < 0) {
                 go_ = true;
-                if (SkillId(e.arg) == chooseElement(false, false, false, false, 1)) break;   // no keys held: keep the element picked at the start
+                if (SkillId(e.arg) == chooseElement(false, false, false, false, 1) || SkillId(e.arg) == chooseFly(false, false, false, false, 1)) break;   // no keys held: keep the element picked at the start
             }
             chooseNext(SkillId(e.arg));
             break;
@@ -796,6 +796,7 @@ void LiveRun::flyShapeChanged() {
     const Shape sh = flyLeft_ && flyDown_ ? Shape::Pike : flyLeft_ ? Shape::Tuck : flyUp_ ? Shape::Tight : Shape::Open;
     if (int(sh) == flyShape_) return;
     flyShape_ = int(sh);
+    if (std::getenv("FLY_DBG")) std::fprintf(stderr, "hold %d t %.3f cur %d\n", int(sh), sim_.time(), pc_.currentSkill());
     pc_.hold(sh);
 #endif
 }

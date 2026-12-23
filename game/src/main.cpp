@@ -638,7 +638,7 @@ std::vector<KeyEvent> parseScript(const std::string& s) {
             // free play: "space+ctrl+left" = Space with those keys held
             auto has = [&](const char* m) { return ks.find(m) != std::string::npos; };
             ev.push_back({Key::Space, d != 0, t, int(chooseFly(has("+up"), has("+down"), has("+left"), has("+shift"), has("+3") ? 3 : (has("+2") || has("+ctrl")) ? 2 : 1))});
-        } else if (ks == "space") ev.push_back({Key::Space, d != 0, t, int(chooseElement(false, false, false, false, false))});
+        } else if (ks == "space") ev.push_back({Key::Space, d != 0, t, int(chooseFly(false, false, false, false, 1))});
         else if (km.count(ks)) ev.push_back({km.at(ks), d != 0, t});
     }
     return ev;

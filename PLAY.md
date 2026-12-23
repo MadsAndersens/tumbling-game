@@ -22,36 +22,25 @@ complains after a pull, delete `build/` and run the three lines again.
 | When | Keys | What happens |
 |---|---|---|
 | Ready | Space | start the run-up |
-| Run-up | Space | ask for the round-off (he does it at the next step that fits; keys held with it pick the skill after it, nothing = whip). No press: two more steps, then the round-off anyway |
-| Each landing | Space + Down | whip |
-| | Space + Up | back handspring |
-| | Space | back layout (straight) |
-| | Space + Left | back tuck |
-| | Space + Left + Down | back pike |
-| | Space + Shift | full twist (keep Shift held for a double full) |
-| | Space + 2 (or Ctrl) | double layout |
-| | Space + 2 + Left | double back tuck |
-| | Space + 2 + Shift | full-full (straight) |
-| | Space + 2 + Left + Shift | full-full (tuck) |
-| | Space + 3 | triple back tuck |
-| | Space + 3 + Shift | Miller (double straight, three twists) |
-| In the air (doubles) | hold Shift | after Space+2 (straight) or 2+Left (tuck): let go early = one twist (full-in), hold = full-full, hold long in a high flight = Miller (straight). Shift pressed late in the air = full-out |
-| In the air | hold Shift | twist on a straight salto; let go and he opens on the next turn (counter top right shows what letting go gives). Coach rounds a 1 1/2 up to the double full; a quick tap from a layout is a half twist, which ends the pass |
-| Any time | A | assist: Coach (default: a released twist is rounded to whole turns) / Elite (no rounding) |
-| | P / T / C / R / H / Esc | replay at 0.35x / slow motion 0.4x / camera (5 views) / back to ready / help / quit |
+| Run-up | Space | round-off at the next step that fits (no press: two more steps, then he goes anyway) |
+| Whips | nothing | whips run by themselves and build speed |
+| Before a landing | Space | take off into a salto from that landing |
+| | Space + Up | back handspring instead |
+| In the salto | nothing | layout: he opens and kills the rotation (a single) |
+| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6 s, triple at about 0.9 s (needs speed) |
+| | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.8 s (needs 3 whips) |
+| | hold Left + Down | pike |
+| | hold Shift | twist (on a layout: half / full / double by how long; on top of a tuck or tight double: full-in, full-out, full-full, Miller) |
+| | KICK OUT cue | let go then: mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
+| Any time | A | assist Coach / Elite (twist rounding) |
+| | P / T / C / R / H / Esc | replay at 0.35x / slow motion / camera / back to ready / help / quit |
 | | F1-F8 | demo passes |
 
-Timing: press Space as the feet come down (Perfect: up to 0.10 s before to
-about 0.02 s after the touchdown; a little later is Good, then Late: a late salto
-over-rotates, with little speed it comes up short). Perfect whips add speed, a late or missed press
-gives a weak whip (shown as Late / Missed) and costs speed. A big skill
-pressed too late is not lost: the weak whip goes first and the skill is
-taken at the next landing ("Late: Double layout next"), unless that
-landing is the mat ("No room for ..."). Speed in decides
-how high the next big skill goes. The pass goes on until the landing mat,
-also after a salto (no press = a weak whip, until about two whips before the
-mat, where he comes in to stand); a half twist (he lands facing forward) or
-a fall also ends it.
+Kick-out: on the beat = clean (best speed after). Too early = short: a high,
+wobbly whip and less speed. Too late = over: a forced back handspring. Far
+off = a fall. The counter top right shows the somersaults so far and what he
+lands if you let go now. The pass ends on the landing mat, on a half twist or
+a fall. (The old pick-at-Space keys with 2/3: TUMBLE_PICK_AT_SPACE=1.)
 
 ## What works (checked headless on Linux, built on macOS in CI)
 
