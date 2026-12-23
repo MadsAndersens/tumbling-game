@@ -389,7 +389,7 @@ void Frontend::drawLessons(Hud& h) {
     const float u = h.height() / 1080.f, x = 90 * u;
     shade(h);
     h.type(x, 190 * u, "Learn the controls", 120 * u, Face::Display, kChalk);
-    list(h, x + 54 * u, 262 * u, 50 * u, 12 * u, 700 * u);
+    list(h, x + 54 * u, 250 * u, 48 * u, 11 * u, 700 * u);
     for (size_t i = 0; i < rects_.size(); ++i) {   // number, or a tick when done
         const Rect& r = rects_[i];
         const float cx = x + 10 * u, cy = r.y + r.h / 2;
@@ -644,7 +644,9 @@ void Frontend::drawReplay(Hud& h, const Sample& s) {
 
 void Frontend::drawReady(Hud& h) {
     const float u = h.height() / 1080.f, W = float(h.width()), x = 90 * u;
-    h.shade(0, 0, W * 0.66f, float(h.height()), kNight.alpha(0.94f), kNight.alpha(0.0f));
+    // solid behind the text, then out to the track
+    h.shade(0, 0, W * 0.30f, float(h.height()), kNight.alpha(0.88f), kNight.alpha(0.84f));
+    h.shade(W * 0.30f, 0, W * 0.34f, float(h.height()), kNight.alpha(0.84f), kNight.alpha(0.0f));
     float y = 190 * u;
     auto lines = [&](const std::string& s, Ink c) { for (const auto& l : h.wrap(s, 720 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, c); y += 44 * u; } };
     if (mode_ == Mode::Lesson) {
@@ -666,7 +668,7 @@ void Frontend::drawReady(Hud& h) {
         y += 26 * u;
         const std::pair<std::vector<const char*>, const char*> keys[] = {
             {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist, for as long as you hold it"},
-            {{"Left", "Shift"}, "Twisting tuck: early full-in, late full-out, held full-full"}, {{"Up", "Shift"}, "Twisting straight: full-full; let go of Up = Miller"}};
+            {{"Left", "Shift"}, "Twisting tuck. Let go of Shift early: full-in"}, {{"Up", "Shift"}, "Twisting straight. Hold both: full-full"}};
         for (const auto& k : keys) {
             float kx = x;
             for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, c, false) + 10 * u;
