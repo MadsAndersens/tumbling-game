@@ -302,6 +302,11 @@ private:
     double kinT0_ = 0, kinTc_ = 0;   // the clip's contact: its start and length
     double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
     double kinTr_ = 0;               // how long the body takes from there onto the clip's path
+    double kinLate_ = 0;             // how long he stays on the floor from here, where that is not as long as in the clip (0: it is)
+    double kinLate0_ = 0;            // where in the clip he begins (picked just after the touchdown)
+    bool downLate_ = false;          // the next element was picked too late to come down for it (setElement)
+    double kinSlow_ = 1;             // the clip's speed there against its own (back to 1 by the takeoff)
+    double kinFade_ = 0.06, kinFootFade_ = 0.04;   // how long the joints and the feet take onto the clip
     double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
     double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
     double landSlow_ = 1;            // ... and how much longer he takes to stand up
@@ -315,7 +320,9 @@ private:
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
     Quat kinD_;                      // direction of the pelvis at the start, against the clip's
     Vec3 kinDw_;                     // and its turning speed against the clip's
-    double kinKeep_ = 0;             // part of kinD_ that he still has at the takeoff
+    Vec3 kinEnd_;                    // what of it he still has at the takeoff (axis * angle)
+    bool kinEven_ = false;           // the COM's way over the feet: place and speed along the track at its start and end
+    double kinX0_ = 0, kinXv0_ = 0, kinX1_ = 0, kinXv1_ = 0;
     // foot IK in kinematic contact: the ball of each foot stays where it was
     // put down (x, y), its height and the foot's direction are the clip's;
     // legs solved for it each step. In a handspring's hand contact the same
@@ -337,7 +344,10 @@ private:
     Simulator::FlightPlan flyPlan_;   // how he turns in it; empty once an input changes the flight
     struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
     bool landTarget(LandTarget& g) const;
-    void planFlight(bool takeoff, double lack = 0, int pass = 0);
+    double landAhead_ = 0;         // how much further round than in the next element's clip he comes down (rad)
+    double aheadFor(int n, double v0) const;
+    double leaveSpeed(int n, double v0) const;
+    void planFlight(bool takeoff, double lack = 0, int pass = 0, const Quat* down = nullptr);
     std::shared_ptr<Clip> fallClip() const;
     bool canFall() const;
     void armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose) const;
@@ -357,6 +367,7 @@ private:
     bool clipDrivesHands() const;   // the current element (a handspring) plays its hand contact from its clip
     Pose kinPose0_, kinRate0_;   // joints at touchdown against the clip's start: angles and rates
     void kinStart(double since = 0);
+    void kinEvenPath();
     void kinStep(double dt);
     void kinFinish();
     bool kinRoot(double t, Vec3& p, Quat& q, bool corr = true) const;

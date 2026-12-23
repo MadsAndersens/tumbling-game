@@ -23,6 +23,7 @@ struct Play {
     double shift = -1;             // Shift goes down this long after he takes off for `last` (s; 0: before it; negative: not used)
     double letGo = 9;              // ... and is let go this long after the takeoff (9: held to the end)
     double dir = -1;               // which way a badly timed press goes: early (-1) or late (+1)
+    bool brief = false;            // only until he has taken off for `last`, with a weak whip after it, as in the game
 };
 
 struct Result {
@@ -38,6 +39,7 @@ struct Result {
     double back = 0;         // fastest turn against the twist (rad/s)
     double hip = 0, knee = 0, shoulder = 0;   // fastest over 5 ms, from 0.15 s before the touchdown before `last` to 0.12 s after it (deg/s)
     double peak = 0;         // height of the COM in `last` (m)
+    double in = 0, out = 0, slowest = 99, fastest = 0;   // speed along the track: coming down for `last`, leaving the floor for it, and in between (m/s)
 };
 
 static Result play(const Play& a) {
@@ -50,7 +52,7 @@ static Result play(const Play& a) {
     for (int i = 1; i < at; ++i) pc.setElement(i, a.before[i - 1], good);
     if (!a.afterLanding) pc.setElement(at, SkillId::Whip, weak);
     Result r;
-    bool pressed = false;
+    bool pressed = false, filled = false;
     double touch = -1, land = -1, off = -1, turned = 0;
     bool shift = false, letGo = false;
     struct Moving { double t, hip, knee, shoulder; };
@@ -61,6 +63,16 @@ static Result play(const Play& a) {
         const double t = sim.state().t;
         const int cur = pc.currentSkill();
         if (cur >= at && touch < 0) touch = t;
+        if (touch < 0) r.in = sim.state().vcom.x;
+        else if (cur == at && r.out == 0) {
+            r.slowest = std::min(r.slowest, sim.state().vcom.x);
+            r.fastest = std::max(r.fastest, sim.state().vcom.x);
+            if ((int)pc.reports().size() > at && pc.reports()[at].tTakeoff > 0) r.out = sim.state().vcom.x;
+        }
+        if (a.brief) {
+            if (touch >= 0 && pressed && !filled) filled = pc.setElement(at + 1, SkillId::Whip, weak);
+            if (touch >= 0 && t - touch > 0.2) break;
+        }
         if (cur >= at - 1 && (touch < 0 || t - touch < 0.12)) {
             Pose q;
             for (int j : {HipL, HipR, KneeL, KneeR, ShoulderL, ShoulderR}) q[j] = {sim.jointAngle(j, 0), sim.jointAngle(j, 1), sim.jointAngle(j, 2)};
@@ -186,7 +198,12 @@ int main() {
         for (const auto& s : kSaltos)
             if (std::fmod(s.twists, 1.0) == 0)
                 for (SkillId next : {SkillId::Whip, SkillId::BackLayout})
-                    for (double at : {-0.25, -0.1, -0.06, -0.02}) { auto b = run; b.push_back(s.id); jobs.push_back({b, next, at, 1.0, true}); }
+                    for (double at : {-0.25, -0.1, -0.06, -0.02}) {
+                        Play a{run, next, at, 1.0, true};
+                        a.before.push_back(s.id);
+                        a.brief = true;
+                        jobs.push_back(a);
+                    }
         const auto res = playAll(jobs);
         int calm = 0;
         for (size_t i = 0; i < res.size(); ++i) {
@@ -196,6 +213,32 @@ int main() {
             if (!ok) std::printf("     %s, then %s picked %.2f s before the landing: hip %.0f, knee %.0f, shoulder %.0f deg/s\n", skillName(jobs[i].before.back()), skillName(jobs[i].last), -jobs[i].at, r.hip, r.knee, r.shoulder);
         }
         check(calm == (int)res.size(), "picked 0.25 to 0.02 s before a landing: he isn't folded or stretched in one picture");
+    }
+    // ... and he goes over his feet evenly, neither pulled along nor stopping on them
+    {
+        using S = SkillId;
+        const std::vector<double> when = {-0.25, -0.06, -0.02, 0.005, 0.03, 0.044};
+        std::vector<Play> jobs;
+        for (S from : {S::Whip, S::BackLayout, S::DoubleBackTuck, S::DoubleLayout, S::Miller})
+            for (S to : {S::Whip, S::BackTuck, S::DoubleLayout, S::FullOutTuck, S::FullFullTuck, S::TripleBackTuck})
+                for (double at : when) {
+                    Play a{run, to, at};
+                    a.before.push_back(from);
+                    a.brief = true;
+                    jobs.push_back(a);
+                }
+        const auto res = playAll(jobs);
+        int even = 0, calm = 0;
+        for (size_t i = 0; i < res.size(); ++i) {
+            const auto &r = res[i], &early = res[i - i % when.size()];
+            const bool e = r.taken && r.slowest > 0.4 * std::min(r.in, r.out) && r.fastest < 1.6 * std::max(r.in, r.out);
+            const bool c = r.taken && r.hip < std::max(1100.0, 1.5 * early.hip) && r.knee < std::max(1700.0, 1.5 * early.knee) && r.shoulder < std::max(1750.0, 1.5 * early.shoulder);
+            even += e; calm += c;
+            if (!e || !c) std::printf("     %s, then %s picked %.3f s %s the landing: comes in at %.2f m/s, %.2f to %.2f over his feet, leaves at %.2f; hip %.0f, knee %.0f, shoulder %.0f deg/s\n", skillName(jobs[i].before.back()), skillName(jobs[i].last),
+                                      std::fabs(jobs[i].at), jobs[i].at < 0 ? "before" : "after", r.in, r.slowest, r.fastest, r.out, r.hip, r.knee, r.shoulder);
+        }
+        check(even == (int)res.size(), "picked 0.25 s before to 0.044 s after a landing, " + std::to_string(res.size() / when.size()) + " pairs: he goes over his feet evenly");
+        check(calm == (int)res.size(), "... and no joint goes much faster than when he knows it early");
     }
     // a big skill in the middle spends speed
     {
