@@ -6,7 +6,10 @@
 
 A clip counts as the same when every number in it equals the published one. Building blocks that other clips are
 made from (double_back_tuck, whip, whip_to_salto, round_off and the big skills' ways down) are read from the
-published clips folder, not from out/, so one changed builder does not silently change the rest."""
+published clips folder, not from out/, so one changed builder does not silently change the rest.
+
+After the comparison every rebuilt clip is searched for one-frame jumps (tools/snapcheck.py --steps): a joint that
+turns much further in one frame than in the frames around it. There should be none."""
 import sys, os, json, subprocess
 import numpy as np
 from paths import ANIM, OUT, CLIPS
@@ -66,4 +69,15 @@ if __name__ == '__main__':
             open(OUT + 'log_%s%s.txt' % (script[:-3], ''.join(a.replace('--', '_').replace('-', '_') for a in args if a.startswith('--') and a != '--out')), 'w').write(r.stdout)
             if r.returncode:
                 print(r.stdout[-2000:]); sys.exit('%s failed' % script)
-    sys.exit(1 if compare() else 0)
+    bad = compare()
+    sys.path.insert(0, ANIM + 'tools')
+    from snapcheck import steps
+    jumps = 0
+    for n in CLIP_NAMES:
+        a = OUT + OUT_NAME.get(n, os.path.basename(n)) + '.json'
+        c = json.load(open(a)) if os.path.exists(a) else {}
+        if isinstance(c.get('frames'), list) and c['frames'] and 'a' in c['frames'][0]:
+            for seg, t, ang, nb in steps(c):
+                print('%-38s JUMP: %s turns %.1f deg in one frame at %.3f s, %.1f in the frames around it' % (n, seg, ang, t, nb)); jumps += 1
+    print('one-frame jumps in the rebuilt clips: %s' % (jumps or 'none'))
+    sys.exit(1 if bad or jumps else 0)

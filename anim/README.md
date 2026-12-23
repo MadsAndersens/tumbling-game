@@ -22,7 +22,8 @@ runs every builder in the order they need each other, writes the clips to `anim/
 published clip in `clips/`. Every line should read `same file` or `same numbers`. As of 2026-12-23 all 32 clips
 and the engine table of the fall do, in a fresh clone: 30 clips byte for byte; `whip` and `double_back_tuck` hold
 the same numbers, but the builders now write one more meta entry and a `0.0` where the published text has
-`-0.0`. The run takes about a minute.
+`-0.0`. The run takes about a minute. Its last line counts one-frame jumps in the rebuilt clips (a joint that
+turns much further in one frame than in the frames around it); it should read `none`.
 
 After a change to a builder, the lines of the clips it touches read `DIFFERENT` with the largest difference of
 any number. Look at those clips (`tools/clipsheet.py`, `tools/snapcheck.py`, the video checks below), copy them
@@ -129,7 +130,7 @@ The rule for every clip: draw it on the game figure and look at it next to the r
 | `surface.py clip.json` | lowest point of the skin per frame |
 | `tools/engine_vs_clip.py` | what the engine played against the clip it was given |
 | `tools/twist_hold_test.cpp` | engine harness for Shift held in the air: twist at touchdown and stick or fall per press and release time; plays any pass with each skill picked early or late, as a player does (`PASS`, `PICK_LEAD`); can dump the frames the engine played. Needs the engine with clip playback and hold-to-twist (the round-off branch, PR 1, or later); build it against `code/` and run it from there |
-| `tools/snapcheck.py` | how fast each joint swings in a clip or in such a frame dump, against the fastest swing in the published clips |
+| `tools/snapcheck.py` | how fast each joint swings in a clip or in such a frame dump, against the fastest swing in the published clips; with `--steps`, one-frame jumps: a joint that turns much further in one frame than in the frames around it |
 | `tools/snapsweep.py` | plays every pair of skills in the engine with the second one picked early, at the last moment and just after landing, and lists the hand-overs where a joint is moved faster than the clips ever move it |
 | `tools/videocheck.py` | a clip, and the engine's frame dump of it, against the video's 2D track in numbers: lean of trunk and legs, hip and knee bend at every video frame |
 | `tools/clipoverlay.py` | the clip's stick figure drawn over the real frames, fitted on the trunk: shows how far legs, arms and head are from the athlete's |
