@@ -1,6 +1,11 @@
 """The shoulder shape we want, for a set of arm poses (numpy corrective smooth, relax_np.py; no Blender).
 
-    relax_shoulder.py <figure.glb> <work dir> <set>      set: clip:step (e.g. whip:4) or rand1, rand2, rand3
+    relax_shoulder.py <figure.glb> <work dir> <set>      set: clip:step (e.g. whip:4), rand1, rand2, rand3,
+                                                         or game1 / game2 (the halves of clips/game_poses.npz)
+
+clips/game_poses.npz: 56 frames picked for arm-pose spread from the game's own passes (whips, double back,
+handspring, twists, the salute after landing; segment frames as the game dumps them), so the correction is
+trained on the arm poses the game really shows (2026-12-23: the salute's arms-up V was outside the random sets).
 
 A corrective smooth bound to the bind pose relaxes the skinned body round the shoulders; the singlet is laid
 on the relaxed skin. Written to pose_<set>.npz as bind-space offsets of position and normal.
@@ -29,6 +34,10 @@ def smooth_field(P, X, passes):
 
 
 def poses(which):
+    if which.startswith('game'):
+        z = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clips', 'game_poses.npz'))
+        k = int(which[4:]) - 1
+        return [(R.astype(float), o.astype(float)) for R, o in zip(z['R'][k::2], z['o'][k::2])]
     if ':' in which:
         name, step = which.split(':')
         return clip_frames(name)[::int(step)]

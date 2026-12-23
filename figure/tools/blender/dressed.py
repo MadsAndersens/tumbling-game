@@ -48,9 +48,11 @@ class Dressed:
         self.N = vertex_normals(self.V, self.F)
         D = dense(self.J, self.W)
         self.kit = {n: Garment(os.path.join(work, f'kit_{n}.npz'), self.V, self.F, self.N, D) for n in ('singlet', 'shorts')}
-        # the correction works in a ball round each shoulder: full to 13 cm, gone at 21 cm, never on the head
+        # the correction works in a ball round each shoulder: full to RELAX_BALL[0], gone at RELAX_BALL[1]
+        # (default 17 / 26 cm; 13 / 21 left a fold at the front armpit with the arms up), never on the head
+        full, gone = (float(x) for x in os.environ.get('RELAX_BALL', '.17,.26').split(','))
         d = np.min([np.linalg.norm(self.V - (BIND_O[S['upperarm_' + s]] + [0, y, -.06]), axis=1)
                     for s, y in (('l', -.02), ('r', .02))], axis=0)
-        self.mask = np.clip((.21 - d) / .08, 0, 1) * (self.J[:, 0] != S['head'])
+        self.mask = np.clip((gone - d) / (gone - full), 0, 1) * (self.J[:, 0] != S['head'])
         self.sel = np.nonzero(self.mask > 0)[0]
         self.singlet_sel = np.nonzero(np.isin(self.kit['singlet'].tri, self.sel).any(1))[0]
