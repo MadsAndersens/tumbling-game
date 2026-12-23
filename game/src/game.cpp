@@ -807,7 +807,7 @@ LiveRun::AirView LiveRun::air() const {
     const int cur = pc_.currentSkill();
     if (cur >= int(pass_.size()) || pass_[cur] != SkillId::Salto) return v;
     const auto a = pc_.air();
-    v.valid = true; v.som = a.som; v.toBest = a.toBest; v.landsAs = displayName(a.landsAs);
+    v.valid = true; v.som = a.som; v.toBest = a.kickOut; v.valid = a.salto && !a.out; v.landsAs = displayName(a.landsAs);
 #endif
     return v;
 }

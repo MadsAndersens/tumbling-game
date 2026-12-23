@@ -353,7 +353,9 @@ struct App {
     // what the salto keys give in this build (big skills switch on as the engine gets them)
     static const std::string& saltoHelp() {
         static const std::string h = [] {
-            std::string t = "Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller";
+            std::string t = LiveRun::flyControls()
+                ? "Space = take off into a salto (Space+Up = handspring).  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike; let go = kick out.  Whips run by themselves"
+                : "Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller";
             return t;
         }();
         return h;
