@@ -22,7 +22,7 @@ complains after a pull, delete `build/` and run the three lines again.
 | When | Keys | What happens |
 |---|---|---|
 | Ready | Space | start the run-up |
-| Run-up | Space | ask for the round-off (he does it at the next step that fits) |
+| Run-up | Space | ask for the round-off (he does it at the next step that fits; keys held with it pick the skill after it, nothing = whip). No press: two more steps, then the round-off anyway |
 | Each landing | Space + Down | whip |
 | | Space + Up | back handspring |
 | | Space | back layout (straight) |
@@ -37,12 +37,12 @@ complains after a pull, delete `build/` and run the three lines again.
 | | Space + 3 + Shift | Miller (double straight, three twists) |
 | In the air (doubles) | hold Shift | after Space+2 (straight) or 2+Left (tuck): let go early = one twist (full-in), hold = full-full, hold long in a high flight = Miller (straight). Shift pressed late in the air = full-out |
 | In the air | hold Shift | twist on a straight salto; let go and he opens on the next turn (counter top right shows what letting go gives). Coach rounds a 1 1/2 up to the double full; a quick tap from a layout is a half twist, which ends the pass |
-| Any time | A | assist: Coach (default) / Elite |
-| | P / T / C / R / H | replay slow / slow motion / camera / reset / help |
+| Any time | A | assist: Coach (default: a released twist is rounded to whole turns) / Elite (no rounding) |
+| | P / T / C / R / H / Esc | replay at 0.35x / slow motion 0.4x / camera (5 views) / back to ready / help / quit |
 | | F1-F8 | demo passes |
 
-Timing: press Space as the feet come down (Perfect: about 0.08 s before to
-0.02 s after the touchdown; a little later is Good, then Late: a late salto
+Timing: press Space as the feet come down (Perfect: up to 0.10 s before to
+about 0.02 s after the touchdown; a little later is Good, then Late: a late salto
 over-rotates, with little speed it comes up short). Perfect whips add speed, a late or missed press
 gives a weak whip (shown as Late / Missed) and costs speed. A big skill
 pressed too late is not lost: the weak whip goes first and the skill is
