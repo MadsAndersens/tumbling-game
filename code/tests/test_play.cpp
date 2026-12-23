@@ -18,13 +18,15 @@ struct Play {
     SkillId last;                  // picked at `at`
     double at = -0.06;             // s after the touchdown before it (negative: before)
     double punch = 1.0;            // timing of that press: 1 perfect, 0.6 good, 0.2 early or late
-    bool afterLanding = false;     // nothing was picked, so that touchdown is a landing (else a weak whip)
+    bool afterLanding = false;     // nothing was picked, so that touchdown is a landing (else a weak whip), as in the game after a salto
 };
 
 struct Result {
     bool taken = false, crashed = false, stuck = false, finished = false;
     std::string why;
     double som = 0, twist = 0, yaw = 0, roll = 0;
+    double twistBefore = 0;  // twists of the element before
+    int done = 0;            // elements after the round-off
     double pelvisLow = 9;    // lowest pelvis after the last touchdown (m)
     double under = 0;        // how far a hand, knee, elbow, hip or the head was under the floor by then (m)
     double after = 0;        // s from the last touchdown to the end
@@ -68,6 +70,8 @@ static Result play(const Play& a) {
     r.why = pc.crashReason();
     r.stuck = !r.crashed && pc.reports().back().stuck;
     r.after = land < 0 ? 0 : sim.state().t - land;
+    for (const auto& rep : pc.reports()) r.done += rep.id != SkillId::RoundOff && rep.id != SkillId::Landing;
+    if ((int)pc.reports().size() >= at) r.twistBefore = pc.reports()[at - 1].twist;
     if ((int)pc.reports().size() > at) {
         const auto& rep = pc.reports()[at];
         r.som = rep.somersault; r.twist = rep.twist; r.yaw = rep.yawLand; r.roll = rep.rollLand;
@@ -126,6 +130,26 @@ int main() {
         check(square == n, "... land square to the track");
         check(stuck == n, "... stuck with well-timed presses");
         check(floor == n, "... nothing but the feet goes under the floor");
+    }
+    // he comes in to stand, as nothing is picked yet, and is sent on into a whip or a salto at the last moment
+    {
+        std::vector<Play> jobs; std::vector<std::pair<const Salto*, SkillId>> what;
+        for (const auto& s : kSaltos)
+            if (std::fmod(s.twists, 1.0) == 0)   // (a half and a 1 1/2 end the pass)
+                for (SkillId next : {SkillId::Whip, SkillId::DoubleBackTuck}) {
+                    auto b = run; b.push_back(s.id);
+                    jobs.push_back({b, next, -0.06, 1.0, true});
+                    what.push_back({&s, next});
+                }
+        const auto res = playAll(jobs);
+        int good = 0;
+        for (size_t i = 0; i < res.size(); ++i) {
+            const auto& r = res[i]; const Salto& s = *what[i].first;
+            const bool ok = r.taken && r.done == 4 && !r.crashed && std::fabs(r.twistBefore - s.twists) < 0.15 && (what[i].second == SkillId::Whip || r.stuck);
+            good += ok;
+            if (!ok) std::printf("     %s, then %s: taken %d, %d elements, %.2f twists in the first, stuck %d %s\n", skillName(s.id), skillName(what[i].second), r.taken, r.done, r.twistBefore, r.stuck, r.why.c_str());
+        }
+        check(good == (int)res.size(), "picked 0.06 s before the landing of a salto: the pass goes on, that salto still counts as itself");
     }
     // how late a pick still counts
     {
