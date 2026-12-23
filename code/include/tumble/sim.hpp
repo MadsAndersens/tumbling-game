@@ -171,7 +171,7 @@ private:
     struct Deriv { Vec3 dp, dv, dw; Quat dq; std::vector<double> dqf, dqfd, dqce; double dsMat = 0; };
     // Kinematics for state x. withPrescribedRates=false zeroes the motor's joint
     // rates (used for Jacobian columns). Pose angles always from motor+state.
-    void kinAt(const XState& x, bool withPrescribedRates, Kinematics& k) const;
+    void kinAt(const XState& x, bool withPrescribedRates, Kinematics& k, bool points = true) const;   // points: the contact points as well
     Deriv deriv(const XState& x, std::vector<Vec3>* forcesOut = nullptr, std::vector<double>* tauOut = nullptr) const;
     void contactForces(const Kinematics& k, double sMat, std::vector<Vec3>& F) const;
     void footSolve(const Kinematics& k, double sMat, std::vector<double>& f, double& sDep, double& vFloor) const;

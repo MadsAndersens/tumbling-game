@@ -101,6 +101,9 @@ Pose MotorProgram::pose(double t) const {
     for (int j = 1; j < kNumSeg; ++j) for (int c = 0; c < 3; ++c) p[j][c] = dof(j, c, t);
     return p;
 }
+void MotorProgram::both(double t, Pose& p, Pose& v) const {
+    for (int j = 1; j < kNumSeg; ++j) for (int c = 0; c < 3; ++c) eval(*active(j * 3 + c, t), t, p[j][c], v[j][c]);
+}
 Pose MotorProgram::velocity(double t) const {
     Pose p;
     for (int j = 1; j < kNumSeg; ++j) for (int c = 0; c < 3; ++c) p[j][c] = dofRate(j, c, t);

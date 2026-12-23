@@ -40,6 +40,7 @@ public:
 
     Pose pose(double t) const;
     Pose velocity(double t) const;  // analytic joint rates
+    void both(double t, Pose& angles, Pose& rates) const;   // the two in one go
     double dof(int joint, int comp, double t) const;
     double dofRate(int joint, int comp, double t) const;
 

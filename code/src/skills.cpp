@@ -1524,8 +1524,8 @@ double airVz(const Body& body, const ClipPhase& air, double z0) {
 // knees instead, as far as knees and hips can bend and stretch again in that
 // time: `pace` times their speed at ease. Returned is by how much less it gives,
 // per square of how much deeper it is than `from` at the start (1/m).
-struct LegAt { double deep, knee, hip; };   // (deeper than at the start, m; joint angles)
-double lessDeep(const Body& body, const std::vector<LegAt>& legs, double from, double dt, double some, double most, double pace) {
+struct LegAt { double t, deep, knee, hip; };   // (deeper than at the start, m; joint angles)
+double lessDeep(const Body& body, const std::vector<LegAt>& legs, double from, double some, double most, double pace) {
     double deep = 0;
     for (const auto& l : legs) deep = std::max(deep, l.deep);
     const double over = from + deep - some, more = most - some;
@@ -1538,7 +1538,8 @@ double lessDeep(const Body& body, const std::vector<LegAt>& legs, double from, d
             const double c = std::sqrt(a * a + b * b + 2 * a * b * std::cos(l.knee)) - less * l.deep * l.deep;   // hip to ankle
             const double knee = std::acos(std::clamp((c * c - a * a - b * b) / (2 * a * b), -1.0, 1.0));
             const double hip = l.hip + std::atan2(b * std::sin(knee), a + b * std::cos(knee)) - std::atan2(b * std::sin(l.knee), a + b * std::cos(l.knee));
-            if (i > 0) top = std::max({top, std::fabs(knee - knee0) / (dt * pace * jointPace(KneeL)), std::fabs(hip - hip0) / (dt * pace * jointPace(HipL))});
+            const double T = i > 0 ? pace * (l.t - legs[i - 1].t) : 1.0;
+            if (i > 0) top = std::max({top, std::fabs(knee - knee0) / (T * jointPace(KneeL)), std::fabs(hip - hip0) / (T * jointPace(HipL))});
             knee0 = knee; hip0 = hip;
         }
         return top;
@@ -1893,10 +1894,12 @@ void PassController::kinStart(double since) {
         s2.extForce = s2.extTorque = s2.guideForce = s2.guideTorque = nullptr;
         Simulator* save = sim_;
         sim_ = &s2; kinDry_ = true;
-        const double dt = 4e-4;
-        while (s2.state().t < kinT0_ + kinTc_ - 1e-9) {
-            kinStep(dt);
-            if (it == 0) legs.push_back({std::max(0.0, -landDeep_ - from), s2.jointAngle(KneeL, 0), s2.jointAngle(HipL, 0)});
+        // (in steps of 2 ms, so that the picture doesn't wait for it: the speed he
+        // leaves with is that of the last few, which are the contact's own)
+        const double dt = 4e-4, end = kinT0_ + kinTc_ - 1e-9;
+        while (s2.state().t < end) {
+            kinStep(s2.state().t < end - 8 * dt ? 5 * dt : dt);
+            if (it == 0) legs.push_back({s2.state().t, std::max(0.0, -landDeep_ - from), s2.jointAngle(KneeL, 0), s2.jointAngle(HipL, 0)});
         }
         const Vec3 ve = s2.state().vcom;
         if (handspring) kinVt_.z = airVz(s2.body(), *air, s2.state().com.z);
@@ -1907,7 +1910,7 @@ void PassController::kinStart(double since) {
         kinB_.x += kinVt_.x - ve.x;
         kinB_.z += kinVt_.z - ve.z;
         kinEvenPath();
-        if (it == 0) landDeep_ = lessDeep(sim_->body(), legs, from, dt, pd("sinkSome", 0.14), pd("sinkMost", 0.155), pd("sinkPace", 1.5));
+        if (it == 0) landDeep_ = lessDeep(sim_->body(), legs, from, pd("sinkSome", 0.14), pd("sinkMost", 0.155), pd("sinkPace", 1.5));
     }
 }
 
