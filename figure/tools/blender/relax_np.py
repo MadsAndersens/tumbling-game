@@ -19,7 +19,8 @@ from scipy import sparse
 
 UNCRUMPLE_LO = float(os.environ.get("UNCRUMPLE_LO", .85))
 UNCRUMPLE_SPAN = float(os.environ.get("UNCRUMPLE_SPAN", .35))
-UNCRUMPLE_IT = int(os.environ.get("UNCRUMPLE_IT", 40))
+UNCRUMPLE_IT = int(os.environ.get("UNCRUMPLE_IT", 80))
+UNFOLD_COS = float(os.environ.get("UNFOLD_COS", .5))     # triangles more than ~60 deg off the smoothed surface
 
 
 def _vertex_area(V, F):
@@ -68,10 +69,22 @@ class Relax:
         t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
         return np.stack([t, np.cross(N, t), N], 1)
 
-    def _uncrumple(self, X):
+    def _uncrumple(self, X, S=None):
         ratio = _vertex_area(X, self.F) / np.maximum(self.area0, 1e-12)
         w = np.clip((UNCRUMPLE_LO - ratio) / UNCRUMPLE_SPAN, 0, 1) * self.mask
-        for _ in range(4):                                   # spread a few rings so the edge is soft
+        if S is not None:
+            # folded skin: triangles turned against the smoothed surface (the front armpit fold with
+            # the arms up in a V) are not squashed, so the area test misses them
+            f = self.F
+            nx = np.cross(X[f[:, 1]] - X[f[:, 0]], X[f[:, 2]] - X[f[:, 0]])
+            ns = np.cross(S[f[:, 1]] - S[f[:, 0]], S[f[:, 2]] - S[f[:, 0]])
+            c = (nx * ns).sum(1) / np.maximum(np.linalg.norm(nx, axis=1) * np.linalg.norm(ns, axis=1), 1e-18)
+            bad = np.clip((UNFOLD_COS - c) / .4, 0, 1)
+            wf = np.zeros(len(X))
+            for k in range(3):
+                np.maximum.at(wf, f[:, k], bad)
+            w = np.maximum(w, wf * self.mask)
+        for _ in range(6):                                   # spread a few rings so the edge is soft
             w = np.maximum(w, .7 * (self.P @ w))
         w = .5 * w[:, None]
         for _ in range(UNCRUMPLE_IT):
@@ -80,4 +93,4 @@ class Relax:
 
     def __call__(self, X):
         S = self._smooth(np.asarray(X, float))
-        return self._uncrumple(S + np.einsum('nij,ni->nj', self._frames(S), self.d))
+        return self._uncrumple(S + np.einsum('nij,ni->nj', self._frames(S), self.d), S)

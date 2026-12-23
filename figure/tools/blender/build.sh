@@ -9,7 +9,7 @@ mkdir -p "$out" "$work"
 if [ "$src" -ef "$out/gymnast.glb" ]; then echo "input and output are the same file" >&2; exit 1; fi
 "$py" "$here/cut_kit.py" "$src" "$work"
 pids=()
-for set in round_off:5 whip:4 double_back_tuck:5 rand1 rand2 rand3; do
+for set in round_off:5 whip:4 double_back_tuck:5 rand1 rand2 rand3 game1 game2; do
   "$py" "$here/relax_shoulder.py" "$src" "$work" "$set" & pids+=($!)
   if [ ${#pids[@]} -ge 3 ]; then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
 done
