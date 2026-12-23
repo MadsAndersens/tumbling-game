@@ -761,7 +761,7 @@ void LiveRun::flash(const std::string& g) {
 }
 
 void LiveRun::autoFillAfter(int cur) {
-    if (!free_ || cur >= int(pass_.size()) || isSalto(pass_[cur]) || pass_[cur] == SkillId::Landing) return;
+    if (!free_ || cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) return;
     if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
     Params ov; ov["punch"] = 0.2; ov["punchDir"] = 1.0;   // no press in time = late
     if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
@@ -893,6 +893,15 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             autoSeqFor_ != cur) {
             autoSeqFor_ = cur;
             chooseNext(autoSeq_[autoSeqAt_++]);
+        }
+        // After a salto the filled-in whip is only for going on (Mads: only the
+        // mat ends a pass): with less than about two whips of track left he
+        // comes in to stand, so a big finish just short of the mat still ends there.
+        if (free_ && cur < int(pass_.size()) && isSalto(pass_[cur]) && tookOff() && !sim_.inContact() && cur + 1 < int(autoFill_.size()) && autoFill_[cur + 1] &&
+            sim_.state().com.x + sim_.state().vcom.x * (predictedLead() + 1.05) + 0.3 >= trackEnd_ && pc_.setElement(cur + 1, SkillId::Landing)) {
+            pass_.resize(cur + 1); pass_.push_back(SkillId::Landing);
+            pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size()); autoFill_.resize(pass_.size());
+            autoFill_[cur + 1] = 0; pressGrade_[cur + 1].clear();
         }
         // The end mat ends the pass: an element whose landing reaches the mat
         // is the last one, whatever was chosen after it.

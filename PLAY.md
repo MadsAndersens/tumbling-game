@@ -49,8 +49,10 @@ gives a weak whip (shown as Late / Missed) and costs speed. A big skill
 pressed too late is not lost: the weak whip goes first and the skill is
 taken at the next landing ("Late: Double layout next"), unless that
 landing is the mat ("No room for ..."). Speed in decides
-how high the next big skill goes. The pass goes on until the landing mat;
-a half twist (he lands facing forward) or a fall also ends it.
+how high the next big skill goes. The pass goes on until the landing mat,
+also after a salto (no press = a weak whip, until about two whips before the
+mat, where he comes in to stand); a half twist (he lands facing forward) or
+a fall also ends it.
 
 ## What works (checked headless on Linux, built on macOS in CI)
 
@@ -74,9 +76,7 @@ a half twist (he lands facing forward) or a fall also ends it.
 
 ## Known not working yet
 
-- One combination (back tuck into back tuck) is named "Half twist": a stray
-  half turn in the second tuck.
-- A final salto after 5 whips lands on the track about 3 m before the mat
+- A final salto after 5 whips lands on the track about 2 m before the mat
   (the pass ends there, stuck); 6 whips reach the mat.
 - A badly timed last takeoff at high speed can bounce on the mat.
 - Not tested on a real graphics card or with live keyboard play by a person
