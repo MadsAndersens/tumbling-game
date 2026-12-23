@@ -338,7 +338,8 @@ def film_frames(job):
             d.text((12, 12), s['title'], font=f1, fill=(255, 255, 255))
             # after the title, however long it is, and clear of the right picture's label, however long the source is
             d.text((max(36 + int(d.textlength(s['title'], font=f1)), min(330, 580 - int(d.textlength(s['src'], font=f2)))), 20), s['src'], font=f2, fill=(200, 200, 200))
-            d.text((652, 20), s.get('game', 'the game'), font=f2, fill=(200, 200, 200)); d.text((1060, 16), label, font=f3, fill=(255, 220, 0))
+            d.text((652, 20), s.get('game', 'the game'), font=f2, fill=(200, 200, 200))
+            d.text((1270 - int(d.textlength(label, font=f3)), 64), label, font=f3, fill=(255, 220, 0))     # in the picture's corner: a plan of two keys fills the header
             d.text((12, 66), '%+.2f s from %s' % (tau, zero), font=f2, fill=(255, 255, 0)); d.text((12, 696), s['note'], font=f4, fill=(200, 200, 200))
             d.text((652, 66), '%+.2f s' % (gt(tau) - gt(0.0)), font=f2, fill=(255, 255, 0))      # the game's own time: its flight can be longer or shorter
             save(F); tau += 0.04 / slow
