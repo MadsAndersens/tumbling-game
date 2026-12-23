@@ -1,0 +1,438 @@
+{
+ "format": "tumble-shapes/1",
+ "made_by": "anim/shapes.py",
+ "units": "rad; a = tumble::Pose {flex, abd, rot} per segment in Seg order (row 0, the pelvis, is unused); joints = the same by joint name",
+ "seg": [
+  "pelvis",
+  "abdomen",
+  "thorax",
+  "head",
+  "upperarm_l",
+  "forearm_l",
+  "hand_l",
+  "upperarm_r",
+  "forearm_r",
+  "hand_r",
+  "thigh_l",
+  "shank_l",
+  "foot_l",
+  "thigh_r",
+  "shank_r",
+  "foot_r"
+ ],
+ "direction": "the wrap is for a twist to the athlete's left (as all clips twist); for the other way swap the arms",
+ "shapes": {
+  "tight_wrap": {
+   "what": "straight body, both forearms folded up onto the chest with the palms side by side on the upper chest and the elbows down by the ribs: the wrap for three and four twists",
+   "film": "Arms: the Worlds 2026 broadcast (men's tumbling final). The close slow replay from the end of the track at 75.9-76.4 s shows the twist starting with one arm dropped straight down the side and the other bent on the chest, then both forearms folded on the chest; the rear replay at 113.4-113.6 s (the straight full-full) shows fists on the upper chest with the elbows down by the ribs. Body line: Mads's 2/1 twist video at its fastest twist (0.42-0.64 s after takeoff), straight within 2 deg.",
+   "built": "No triple or quadruple twist is in the films, so this is the filmed fold pulled as tight as the figure allows: the elbows held in by the ribs (9-12 deg out; the full-full wrap of the clips holds them 29 deg out), the palms laid on the skin of the chest (they may press 2 cm in), the wrists bent to lie flat. The same on both sides.",
+   "a": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.01745,
+     0.0,
+     0.0
+    ],
+    [
+     0.03491,
+     0.0,
+     0.0
+    ],
+    [
+     -0.06981,
+     0.0,
+     0.0
+    ],
+    [
+     0.20024,
+     0.20117,
+     -0.57973
+    ],
+    [
+     2.41225,
+     0.0,
+     -0.8965
+    ],
+    [
+     0.59723,
+     0.0,
+     0.0
+    ],
+    [
+     0.20024,
+     0.20117,
+     -0.57973
+    ],
+    [
+     2.41225,
+     0.0,
+     -0.8965
+    ],
+    [
+     0.59723,
+     0.0,
+     0.0
+    ],
+    [
+     0.05236,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.83776,
+     0.0,
+     0.0
+    ],
+    [
+     0.05236,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.83776,
+     0.0,
+     0.0
+    ]
+   ],
+   "joints": {
+    "Lumbar": [
+     0.01745,
+     0.0,
+     0.0
+    ],
+    "Thoracic": [
+     0.03491,
+     0.0,
+     0.0
+    ],
+    "Neck": [
+     -0.06981,
+     0.0,
+     0.0
+    ],
+    "ShoulderL": [
+     0.20024,
+     0.20117,
+     -0.57973
+    ],
+    "ElbowL": [
+     2.41225,
+     0.0,
+     -0.8965
+    ],
+    "WristL": [
+     0.59723,
+     0.0,
+     0.0
+    ],
+    "ShoulderR": [
+     0.20024,
+     0.20117,
+     -0.57973
+    ],
+    "ElbowR": [
+     2.41225,
+     0.0,
+     -0.8965
+    ],
+    "WristR": [
+     0.59723,
+     0.0,
+     0.0
+    ],
+    "HipL": [
+     0.05236,
+     0.0,
+     0.0
+    ],
+    "KneeL": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "AnkleL": [
+     0.83776,
+     0.0,
+     0.0
+    ],
+    "HipR": [
+     0.05236,
+     0.0,
+     0.0
+    ],
+    "KneeR": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "AnkleR": [
+     0.83776,
+     0.0,
+     0.0
+    ]
+   },
+   "inertia": {
+    "somersault": 9.387,
+    "twist": 0.7655
+   },
+   "palm_off_target_m": {
+    "palm_l": 0.0233,
+    "palm_r": 0.0233
+   },
+   "through_m": {
+    "hand_l in thorax": 0.0261,
+    "hand_r in thorax": 0.027,
+    "forearm_l in thorax": 0.005,
+    "forearm_r in thorax": 0.0021,
+    "forearm_l in abdomen": 0.0167,
+    "forearm_r in abdomen": 0.0169,
+    "hand_l in head": 0.0,
+    "hand_r in head": 0.0,
+    "hand_l in hand_r": 0.0294
+   }
+  },
+  "tight_pike": {
+   "what": "the tight pike of a double pike: legs straight and together, chest on the thighs, hands holding the back of the calves under the knees",
+   "film": "Mads's pike video ('Baglaens salto', standing back pike, 8.0-10.1 s) for the order of the fold (hips first, a round lower back) and for the hands on the back of the legs. No piked double was found in the Worlds broadcast.",
+   "built": "Folded on from the filmed standing pike (hips 98, lower back 30 deg, knees bent 14 deg there) to where the chest meets the thighs on the figure's skin: the hand-made fold of engine 9e8cbcf is already there (6 mm between chest and thighs), so the fold is that one. New here: knees straight, feet pointed, the hands placed on the calves under the knees by the arm solver (in the hand-made pose they hang below the legs), elbows close to the legs.",
+   "a": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.57596,
+     0.0,
+     0.0
+    ],
+    [
+     0.38397,
+     0.0,
+     0.0
+    ],
+    [
+     0.06981,
+     0.0,
+     0.0
+    ],
+    [
+     0.69623,
+     0.22422,
+     -0.19052
+    ],
+    [
+     1.96904,
+     0.0,
+     -0.52575
+    ],
+    [
+     0.24101,
+     0.0,
+     0.0
+    ],
+    [
+     0.69623,
+     0.22422,
+     -0.19052
+    ],
+    [
+     1.96904,
+     0.0,
+     -0.52575
+    ],
+    [
+     0.24101,
+     0.0,
+     0.0
+    ],
+    [
+     2.12058,
+     0.0,
+     0.0
+    ],
+    [
+     0.03491,
+     0.0,
+     0.0
+    ],
+    [
+     0.83776,
+     0.0,
+     0.0
+    ],
+    [
+     2.12058,
+     0.0,
+     0.0
+    ],
+    [
+     0.03491,
+     0.0,
+     0.0
+    ],
+    [
+     0.83776,
+     0.0,
+     0.0
+    ]
+   ],
+   "skin_gap_to_legs_m": {
+    "thorax": 0.004,
+    "head": 0.0549
+   },
+   "joints": {
+    "Lumbar": [
+     0.57596,
+     0.0,
+     0.0
+    ],
+    "Thoracic": [
+     0.38397,
+     0.0,
+     0.0
+    ],
+    "Neck": [
+     0.06981,
+     0.0,
+     0.0
+    ],
+    "ShoulderL": [
+     0.69623,
+     0.22422,
+     -0.19052
+    ],
+    "ElbowL": [
+     1.96904,
+     0.0,
+     -0.52575
+    ],
+    "WristL": [
+     0.24101,
+     0.0,
+     0.0
+    ],
+    "ShoulderR": [
+     0.69623,
+     0.22422,
+     -0.19052
+    ],
+    "ElbowR": [
+     1.96904,
+     0.0,
+     -0.52575
+    ],
+    "WristR": [
+     0.24101,
+     0.0,
+     0.0
+    ],
+    "HipL": [
+     2.12058,
+     0.0,
+     0.0
+    ],
+    "KneeL": [
+     0.03491,
+     0.0,
+     0.0
+    ],
+    "AnkleL": [
+     0.83776,
+     0.0,
+     0.0
+    ],
+    "HipR": [
+     2.12058,
+     0.0,
+     0.0
+    ],
+    "KneeR": [
+     0.03491,
+     0.0,
+     0.0
+    ],
+    "AnkleR": [
+     0.83776,
+     0.0,
+     0.0
+    ]
+   },
+   "inertia": {
+    "somersault": 3.5845,
+    "twist": 1.3221
+   },
+   "palm_off_target_m": {
+    "palm_l": 0.0094,
+    "palm_r": 0.0094
+   },
+   "through_m": {
+    "thorax in thigh_l": 0.0001,
+    "thorax in thigh_r": 0.0,
+    "head in thigh_l": 0.0,
+    "head in shank_l": 0.0,
+    "hand_l in thigh_l": 0.0,
+    "hand_l in shank_l": 0.0235,
+    "hand_r in thigh_r": 0.0,
+    "hand_r in shank_r": 0.0235,
+    "forearm_l in thigh_l": 0.0,
+    "forearm_l in shank_l": 0.0,
+    "forearm_l in thorax": 0.0,
+    "upperarm_l in thigh_l": 0.0
+   }
+  }
+ },
+ "compare": {
+  "standing straight, arms down": [
+   9.075,
+   0.7103
+  ],
+  "full-full wrap (clip at 0.40 s)": [
+   9.342,
+   0.8071
+  ],
+  "Mads's 2/1 wrap (clip at 0.50 s)": [
+   9.566,
+   1.0017
+  ],
+  "double layout (clip at 0.40 s)": [
+   8.864,
+   1.2072
+  ],
+  "Mads's standing pike (clip at 0.42 s)": [
+   5.135,
+   2.772
+  ],
+  "double back tuck (clip at 0.50 s)": [
+   4.211,
+   1.705
+  ],
+  "triple back tuck (clip at 0.60 s)": [
+   3.452,
+   1.8179
+  ],
+  "engine 9e8cbcf's hand-made pike": [
+   3.675,
+   1.4267
+  ]
+ },
+ "figure": {
+  "glb": "gymnast_game.glb",
+  "bytes": 40777164,
+  "sha256": "e00b691a745fb10e"
+ }
+}

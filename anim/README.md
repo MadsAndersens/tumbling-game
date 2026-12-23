@@ -54,6 +54,7 @@ big skills' exits) are read from `clips/`, not from `out/`. After changing one o
 | `dbt.py --ends` | `double_back_tuck_to_link`, `_to_whip`, `_short`, `_over` | same names | the double back tuck going on mid-pass; the last three join the big skills' exits |
 | `parts.py --out out/` | `parts.json`, `twist_poses.json` | same names | cut out of the published clips, nothing drawn by hand |
 | `fall.py` | `fall_over.json`, `exit_over__landing.clip` | same names | over-rotated last landing. Made by hand from keyed curves: there is no video example |
+| `shapes.py [--glb figure.glb] [--sheet]` | `shapes/shapes.json`, `shapes.txt`, `shapes.jpg` (in `anim/shapes/`, not `out/`) | not published as clips: single poses for the engine's salto | the tight wrap for three and four twists (arm fold from two replays of the Worlds broadcast, pulled tight by hand: no such twist is filmed) and the tight pike of a double pike (Mads's standing pike folded on to where the chest meets the thighs). Hands are put on the figure's skin; the text lists what passes through what and the inertia next to the shapes the engine uses |
 
 Shared modules: `tumble_body.py` (Python copy of the engine's body model and forward kinematics), `clip.py`
 (frames from feature curves, planted feet, free-fall flight, export, self-checks), `skill.py`, `fit.py`, `sag.py`
