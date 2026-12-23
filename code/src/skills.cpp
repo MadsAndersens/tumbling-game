@@ -401,6 +401,14 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     }
     if (idx - 1 == cur_) {
         const Params fresh = buildParams(cur_, overrides_[cur_]);
+        // Set right at the touchdown (the game does, before the player has
+        // picked anything): the contact is planned again, as a last salto
+        // takes off steeper than one he goes on from.
+        if (phase_ == Phase::FeetContact && kin_ && sim_->state().t - tContactStart_ < 1.5e-3) {
+            bool other = false;
+            for (auto& kv : fresh) if (kv.first.rfind("kin.", 0) == 0) { const auto was = params_[cur_].find(kv.first); other |= was == params_[cur_].end() || was->second != kv.second; }
+            if (other) { params_[cur_] = fresh; startContact(sim_->state().t - tContactStart_); return true; }
+        }
         auto it = tech(std::string(skillName(pass_[cur_])) + "__" + skillName(next));
         if (it)
             for (auto& kv : (*it))
