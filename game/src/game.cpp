@@ -538,28 +538,37 @@ bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there
     const int cur = pc_.currentSkill();
-    // On the floor (before the current element's takeoff) Space picks the
-    // element after it; in its flight the engine refuses that (44f0b99), so
-    // Space picks the one after the next contact - the punch of that contact
-    // is what the press is timed against (Early far ahead, Perfect near it).
-    const int idx = tookOff() ? cur + 2 : cur + 1;
-    // Just after a takeoff (< 0.15 s) a press is late for the contact that
-    // just ended, not early for the next one: that element (the game's weak
-    // whip) is marked Late. A whip press is used up; any other element is
-    // still taken for the contact after, also graded Late.
+    // Late choice (engine canChoose): in the air Space picks the element that
+    // takes off from the coming landing (cur + 1); in the first ~0.045 s of a
+    // contact it still picks the one taking off from it (cur). After that the
+    // press is Late: the element (the game's weak whip, if nothing was
+    // pressed) is kept and the press is used up.
+    auto markLate = [&](int i) {
+        if (i < 0) return false;
+        pressGrade_.resize(std::max<size_t>(pressGrade_.size(), i + 1));
+        if (i < int(autoFill_.size()) && autoFill_[i]) pressGrade_[i] = "Late";
+        lastGrade_ = "Late"; lastGradeAt_ = sim_.time();
+        return true;
+    };
     bool late = false;
-    if (tookOff() && cur < int(pc_.reports().size()) && sim_.time() - pc_.reports()[cur].tTakeoff < 0.15) {
-        const int prev = cur;   // the element whose contact the press missed is cur (it chose cur+1 at its contact)
-        if (prev + 1 < int(autoFill_.size()) && autoFill_[prev + 1]) {
-            pressGrade_.resize(std::max<size_t>(pressGrade_.size(), prev + 2));
-            pressGrade_[prev + 1] = "Late";
-            lastGrade_ = "Late"; lastGradeAt_ = sim_.time();
+    int idx;
+    if (sim_.inContact() && !tookOff()) {
+        if (!pc_.canChoose(cur)) return markLate(cur);
+        idx = cur;
+    } else {
+        idx = cur + 1;
+        if (!pc_.canChoose(idx)) return false;
+        // just after a takeoff (< 0.15 s) a press is late for the contact that
+        // ended, not early for the next: the element that left is marked Late;
+        // a whip press is used up, any other element is still taken (Late)
+        if (cur < int(pc_.reports().size()) && pc_.reports()[cur].tTakeoff > 0 &&
+            sim_.time() - pc_.reports()[cur].tTakeoff < 0.15 && cur < int(autoFill_.size()) && autoFill_[cur]) {
+            markLate(cur);
             if (next == SkillId::Whip) return true;
             late = true;
         }
     }
     if (idx >= kMaxElements) return false;   // pass full
-    if (idx == cur + 2 && (int(pass_.size()) <= cur + 1 || pass_[cur + 1] == SkillId::Landing)) return false;
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces that element and cuts the pass after it.
     // the same element pressed again: keep the first press (and its punch)
@@ -593,6 +602,7 @@ bool LiveRun::chooseNext(SkillId next) {
     pressT_.resize(pass_.size(), -1.0);
     pressGrade_.resize(pass_.size());
     if (!same) { pressT_.back() = std::max(0.0, sim_.time()); pressGrade_.back() = grade; }   // re-pressing the same element keeps its first timing
+    if (idx == cur) autoFillAfter(cur);   // setElement cut what followed: aim again for a (weak) whip after it
     return true;
 #else
     (void)next;
@@ -702,6 +712,18 @@ double LiveRun::addRunSteps() {
     return longer;
 }
 
+void LiveRun::autoFillAfter(int cur) {
+    if (!free_ || cur >= int(pass_.size()) || isSalto(pass_[cur]) || pass_[cur] == SkillId::Landing) return;
+    if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
+    Params ov; ov["punch"] = 0.2;
+    if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
+        pass_.push_back(SkillId::Whip);
+        pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
+        autoFill_.resize(pass_.size(), 0); autoFill_[cur + 1] = 1;
+        pressGrade_[cur + 1] = "Missed";
+    }
+}
+
 double LiveRun::twistDone() const { return std::fabs(pc_.twistAngle() - psiTo_) / (2 * kPi); }
 void LiveRun::releaseTwist() {
     pc_.input(Input::TwistRelease);
@@ -762,20 +784,9 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             pc_.autopilot = true;
             // A whip, handspring or round-off can't be landed: with nothing
             // chosen after it yet, a weak whip is set now ("Missed"). A press
-            // during this contact replaces it; a late or missing press keeps it,
-            // so the pass goes on (the end mat stops it).
-            if (free_ && cur < int(pass_.size()) && !isSalto(pass_[cur]) && pass_[cur] != SkillId::Landing &&
-                int(pass_.size()) <= cur + 1 && cur + 1 < kMaxElements) {
-                Params ov; ov["punch"] = 0.2;
-                if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
-                    pass_.push_back(SkillId::Whip);
-                    pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
-                    autoFill_.resize(pass_.size(), 0); autoFill_[cur + 1] = 1;
-                    pressGrade_[cur + 1] = "Missed";
-                }
-            }
-            if (free_ && autoSeqAt_ < autoSeq_.size() && cur >= 1 && cur < int(pass_.size()) && pass_[cur] != SkillId::Landing)
-                chooseNext(autoSeq_[autoSeqAt_++]);
+            // replaces it; a late or missing press keeps it, so the pass goes
+            // on (the end mat stops it).
+            autoFillAfter(cur);
         }
         if (!wasTookOff_ && tookOff()) {
             wasTookOff_ = true;
@@ -794,6 +805,12 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         // forward: no backward element can follow, so that landing ends the
         // pass. Decided once the amount is fixed (release, or the engine's own
         // release ~0.2 s before the landing).
+        // test driver (--seq): a Perfect press just before each touchdown
+        if (free_ && autoSeqAt_ < autoSeq_.size() && tookOff() && !sim_.inContact() && predictedLead() < 0.06 &&
+            autoSeqFor_ != cur) {
+            autoSeqFor_ = cur;
+            chooseNext(autoSeq_[autoSeqAt_++]);
+        }
         // The end mat ends the pass: an element whose landing reaches the mat
         // is the last one, whatever was chosen after it.
         if (free_ && landsOnMat() && int(pass_.size()) > cur + 1 && pass_[cur + 1] != SkillId::Landing &&

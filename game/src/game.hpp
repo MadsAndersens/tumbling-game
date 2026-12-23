@@ -178,6 +178,7 @@ public:
 
 private:
     void releaseTwist();
+    void autoFillAfter(int cur);   // weak whip after a whip / handspring / round-off with nothing chosen
     void apply(const KeyEvent& e);
     double addRunSteps();        // two more steps before the round-off; returns the time they take
     void record();
@@ -212,6 +213,7 @@ private:
     std::vector<double> touchT_;   // per element: touchdown that started it
     std::vector<tumble::SkillId> autoSeq_;
     size_t autoSeqAt_ = 0;
+    int autoSeqFor_ = -1;
     std::vector<char> autoFill_;   // per element: set by the game (no press in time), a press may replace it
     std::vector<std::string> pressGrade_;   // per element: timing grade at the press (sent as the punch)
     std::string lastGrade_;
