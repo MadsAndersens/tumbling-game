@@ -203,6 +203,21 @@ int main() {
         const auto r = playAll({{{S::Whip, S::Whip, S::Whip, S::Whip}, S::DoubleBackTuck, -0.2}, {{S::Whip, S::Whip, S::DoubleLayout}, S::DoubleBackTuck, -0.2},
                                 {{S::Whip, S::Whip, S::DoubleLayout}, S::TripleBackTuck, -0.2}, {{S::Whip, S::Whip, S::FullInLayout}, S::TripleBackTuck, -0.2}, {{S::Whip, S::Whip, S::FullOutLayout}, S::TripleBackTuck, -0.2}});
         check(r[0].peak > r[1].peak + 0.1, "a double back after four whips goes higher than after two whips and a double straight");
+        // (the game plans a weak whip after every element right at its touchdown)
+        double along[2];
+        for (int go : {0, 1}) {
+            Body body; Simulator sim(body);
+            PassController pc(sim, {S::RoundOff, S::Whip, S::Whip, S::DoubleLayout});
+            pc.reset(5.4);
+            Params weak; weak["punch"] = 0.2; weak["punchDir"] = 1.0;
+            bool set = false;
+            while ((int)pc.reports().size() < 5 && !pc.finished()) {
+                pc.step(4e-4);
+                if (go && !set && pc.currentSkill() == 3) set = pc.setElement(4, S::Whip, weak);
+            }
+            along[go] = pc.reports()[3].vTakeoff.x;
+        }
+        check(along[1] > along[0] + 0.5 && along[1] > 3.0 && along[1] < 4.0, "a double straight he goes on from travels faster than a last one");
         check(std::fabs(r[2].peak - r[3].peak) < 0.05 && std::fabs(r[2].peak - r[4].peak) < 0.05, "a triple goes as high after a straight full-in or full-out as after a double straight");
     }
     // how late a pick still counts
