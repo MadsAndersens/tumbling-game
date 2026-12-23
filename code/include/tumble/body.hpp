@@ -83,6 +83,7 @@ public:
     // Angular velocity of child relative to parent, expressed in PARENT frame,
     // for anatomical angles a and their rates ad.
     static Vec3 jointAngVel(int j, const Vec3& a, const Vec3& ad);
+    static void jointTurn(int j, const Vec3& a, const Vec3& ad, Mat3& R, Vec3& w);   // the two in one go
 
     // Forward kinematics in the ROOT (pelvis) frame.
     struct Frame {

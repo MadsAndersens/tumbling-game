@@ -72,8 +72,9 @@ void Simulator::setJointFree(int j, bool free) {
 }
 
 Pose Simulator::currentPose(const XState& x, Pose* rates, bool withPrescribedRates) const {
-    Pose p = motor_.pose(x.t);
-    if (rates) *rates = withPrescribedRates ? motor_.velocity(x.t) : Pose{};
+    Pose p;
+    if (rates && withPrescribedRates) motor_.both(x.t, p, *rates);
+    else { p = motor_.pose(x.t); if (rates) *rates = Pose{}; }
     for (size_t i = 0; i < free_.size(); ++i) {
         p[free_[i]].x = x.qf[i];
         if (rates) (*rates)[free_[i]].x = x.qfd[i];
@@ -90,7 +91,7 @@ double Simulator::jointRate(int j, int c) const {
     return motor_.dofRate(j, c, x_.t);
 }
 
-void Simulator::kinAt(const XState& x, bool withPrescribedRates, Kinematics& k) const {
+void Simulator::kinAt(const XState& x, bool withPrescribedRates, Kinematics& k, bool points) const {
     const auto& segs = body_.segments();
     Pose pd;
     const Pose p = currentPose(x, &pd, withPrescribedRates);
@@ -102,8 +103,10 @@ void Simulator::kinAt(const XState& x, bool withPrescribedRates, Kinematics& k) 
         const Vec3 arm = k.R[par] * segs[i].jointPos;
         k.origin[i] = k.origin[par] + arm;
         vo[i] = vo[par] + cross(k.segOmega[par], arm);
-        k.R[i] = k.R[par] * Body::jointRotation(i, p[i]);
-        k.segOmega[i] = k.segOmega[par] + k.R[par] * Body::jointAngVel(i, p[i], pd[i]);
+        Mat3 R; Vec3 w;
+        Body::jointTurn(i, p[i], pd[i], R, w);
+        k.R[i] = k.R[par] * R;
+        k.segOmega[i] = k.segOmega[par] + k.R[par] * w;
     }
     const double M = body_.totalMass();
     Vec3 com, vcom;
@@ -120,6 +123,7 @@ void Simulator::kinAt(const XState& x, bool withPrescribedRates, Kinematics& k) 
         I += k.R[i] * segs[i].inertia * k.R[i].transpose() + pointInertia(segs[i].mass, k.segCom[i] - k.com);
     k.inertia = I;
     k.omegaRoot = x.w0;
+    if (!points) return;
     const auto& cps = body_.contacts();
     k.cp.resize(cps.size());
     k.cpVel.resize(cps.size());
@@ -353,7 +357,7 @@ Vec3 Simulator::jointMomentum(const XState& x, Mat3& I) const {
     XState y = x;
     y.v0 = {}; y.w0 = {};
     Kinematics k;
-    kinAt(y, true, k);
+    kinAt(y, true, k, false);
     const auto& segs = body_.segments();
     Vec3 v, L;
     for (int i = 0; i < kNumSeg; ++i) v += k.segVel[i] * segs[i].mass;

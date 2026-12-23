@@ -83,6 +83,13 @@ Vec3 Body::jointAngVel(int j, const Vec3& a, const Vec3& ad) {
     return Vec3{0, s[0] * ad.x, 0} + Ry * Vec3{s[1] * ad.y, 0, 0} + RyRx * Vec3{0, 0, s[2] * ad.z};
 }
 
+void Body::jointTurn(int j, const Vec3& a, const Vec3& ad, Mat3& R, Vec3& w) {
+    const double* s = kSign[j];
+    const Mat3 Ry = rotY(s[0] * a.x), RyRx = Ry * rotX(s[1] * a.y);
+    R = RyRx * rotZ(s[2] * a.z);
+    w = Vec3{0, s[0] * ad.x, 0} + Ry * Vec3{s[1] * ad.y, 0, 0} + RyRx * Vec3{0, 0, s[2] * ad.z};
+}
+
 Body::Body(const BodyParams& p) : params_(p) {
     const double M = p.mass;
     const double s = p.height / kRefStature;
