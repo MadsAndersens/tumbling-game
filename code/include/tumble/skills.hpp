@@ -29,7 +29,9 @@ enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullT
                      // piked single salto (on the back tuck's technique)
                      BackPike,
                      // clip keys only: a big skill's missed exit (exit_short, exit_over)
-                     ExitShort, ExitOver };
+                     ExitShort, ExitOver,
+                     // straight doubles with one full twist in the 1st / 2nd salto
+                     FullInLayout, FullOutLayout };
 SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
 double skillSomersaults(SkillId id);  // 1, 2 or 3 (0 for links)
 double skillTwists(SkillId id);
@@ -227,20 +229,21 @@ private:
     double twistTarget_ = 0;
     bool twistHeld_ = false, twistReleased_ = false, twistSettle_ = false;
     void installTwistSettle();
-    // hold-to-twist on a straight single salto (see holdTwist)
+    // hold-to-twist (see holdTwist)
     enum class Hold { None, On, Off };             // Shift not used in this salto, held, let go
     enum class TwistBy { Clip, Start, Finish };    // he twists along with the clip, goes into the twist, lets it run out
     Hold hold_ = Hold::None;
     TwistBy twistBy_ = TwistBy::Clip;
     double twistPicked_ = 0;                       // the twists decided in the air (0: as planned at the takeoff)
     double holdLeast_ = 0, holdMost_ = 2;          // twists if it is let go at once, and if it is held to the end
-    double holdT0_ = 0;                            // since when the arms go in for the twist
+    double holdT0_ = 0, holdIn_ = 0;               // since when the arms go in for the twist, and how long that takes them
+    bool holdLate_ = false;                        // ... too late for a twist in the first of two somersaults
     double facing0_ = 0;                           // how far he had turned already as he left the track (rad)
     std::vector<std::pair<double, double>> armWay_;   // the arms go their own way through the clip: when the body is at .first they are at .second (empty: together)
     double armBlend_ = 0.1;                        // time they take to get onto it (s)
     double armAt(double s) const;
     double twistNow() const;
-    static bool twistFamily(SkillId s);
+    double planSpin() const;
     void flyAs(SkillId v);
     void holdTwist(Input in);
     void pickTwist(double n, TwistBy by, double armBlend);
@@ -326,6 +329,7 @@ private:
     // the planned flight: since when, how long, from where in the clip's air phase
     double flyT0_ = 0, flyT_ = 1, flyS0_ = 0;
     double flyShort_ = 0;          // turn (rad) that a badly timed takeoff misses
+    double flyMiss_ = 0;           // ... the part of it that goes by how hard the element is
     bool flyToClip_ = false;       // it ends in the first pose of the next element's clip
     bool flyTwist_ = false;        // the clip brings the twist with it (the autopilot starts none)
     Simulator::FlightPlan flyPlan_;   // how he turns in it; empty once an input changes the flight

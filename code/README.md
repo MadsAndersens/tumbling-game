@@ -52,15 +52,26 @@ See [VALIDATION.md](VALIDATION.md). In short:
 - **Other movements:** `motionFromTable()` turns any table made by `clip2inc.py` into the same `RefMotion`; the game's run-up uses it.
 - **Change it:** edit the clip (JSON, the format is in `motion.hpp`), then run `python3 tools/clip2inc.py round_off.json src/round_off_motion.inc RoundOff`.
 
+## How a pass is played
+
+The game plays every element from a clip and works out the flight between two contacts (`PassController` in `skills.cpp`). The older simulated techniques still exist; they run where there is no clip, and `test_physics` and VALIDATION.md are mostly about them.
+
+- **Clips (`clips/*.clip`):** one per skill, plus one per join where a skill ends or starts differently next to another (`<skill>__to__<next>`, `<previous>__<skill>`; `__to__salto` = into any salto, `__to__exit_short` / `__to__exit_over` = a big skill that comes down short or turns too far). `clipFor2()` picks the one that fits. After adding or changing one, run `python3 tools/clips2inc.py`.
+- **Contacts** follow the clip, with the planted feet or hands held on the floor by inverse kinematics (`kinStart`, `kinStep`, `kinFinish`).
+- **Flights (`planFlight`)** follow the clip's joint angles, stretched to the time the takeoff speed gives. The turn is worked out so that he lands in the first pose of the next element: from momentum conservation for untwisted saltos (`planeTurn`), and along the clip's own somersault, lean and twist for twisting ones (`clipTurn`). A tumbler has only so much somersault momentum (`LyMax`): with too little height he comes down short.
+- **Free choice:** `setElement()` may be called until just after the landing before that element (0.045 s into a whip's contact, 0.08 s into a salto's landing). The flight is planned again for it; in the air the spin can change only a little (`lateSpin`).
+- **Timing:** `punch` (1 perfect, 0.2 bad) and `punchDir` (-1 early, +1 late) cost height and turn the salto short or over, more for harder ones (`gradeRot`). On the mat he sticks, takes a step, or falls: down on hands and knees when short, sitting down and rolling back when over.
+- **Hold to twist (`holdTwist`):** `TwistHold` starts the twist and it goes on until `TwistRelease`; then the arms open and he ends on the next number of twists he can stop for. Half turns in single straight saltos (a half ends the pass), whole ones in doubles, straight (full-in, full-out, full-full, Miller) and tucked. Never fewer than were picked at the takeoff. Pressed in the second somersault it is a full-out; pressed too late it does nothing.
+- **Test:** `tests/test_play.cpp` plays passes the way a player does.
+
 ## Known limitations
 
-1. **Takeoffs are about 8% short of the best measured values.** Layout takeoff is 4.69 m/s vertical against 5.06 m/s measured, and peak track force is about 5 kN against 6.9–8.4 kN. This matches Yeadon & King's own torque-driven model of the same layout, which also got 4.69 m/s. Contact time matches (0.13 s against 0.12 s).
-2. **The round-off is played, not simulated.** From the first hand touching to the feet landing the body follows a traced movement (next section), and the physics takes over when the feet land. `roMotion=0` in the round-off's parameters brings back the older simulated version, which starts with the hands on the floor.
-3. **Chained passes still fail at the back handspring.** All five saltos land when started from measured touchdown states, and a handspring started from its own nominal state can lead into a layout. But after the round-off the handspring collapses: its technique works only in a narrow band of entry states (37 of 1,000 random techniques complete it), and the look-ahead search can't find a working variation. The round-off now hands over nearly the right speed and rotation, with less leftover cartwheel spin than before. The handspring technique needs rebuilding with feedback during the hand support. See the pass table in VALIDATION.md.
-4. **The autopilot is slow.** Look-ahead simulations cost about 1 s of CPU per landing and 1–3 s per linking element, so it isn't real-time yet.
+1. **Takeoffs of the simulated technique are about 8% short of the best measured values.** Layout takeoff is 4.69 m/s vertical against 5.06 m/s measured, and peak track force is about 5 kN against 6.9–8.4 kN. This matches Yeadon & King's own torque-driven model of the same layout, which also got 4.69 m/s. Contact time matches (0.13 s against 0.12 s).
+2. **Contacts are played, not simulated.** The joint loads and ground forces of a played contact are not limited by strength.
+3. **Some help in the air.** The spin may change by up to 1.5 rad/s when another element is picked in flight, and up to 2.7 rad/s when a twist is.
+4. **No video example** for the full-ins and full-outs, the tucked full-full, and the falls: those clips were made by hand.
 5. **Guessed values** are marked `[GUESS]` in the code. The main ones are segment widths, hand and sole stiffness, strength limits, round-off entry, and the back-tuck takeoff target.
 6. **Male athlete only.** de Leva's female table is in the research data and isn't wired in yet.
-7. **No game front end yet.** `PassController::input()` and `autopilot = false` are the hooks for real-time play. The HTML viewer replays simulated passes.
 
 ## Layout
 
@@ -69,7 +80,8 @@ include/tumble/   math, body, motor, sim, loads, skills, clip, motion, io header
 src/              implementation (+ tuned_params.inc generated by tools/apply_tuned.py,
                   round_off_motion.inc generated by tools/clip2inc.py)
 apps/             tumble_cli (run a pass), tune (technique optimiser), validate
-tests/            physics unit tests (ctest)
+tests/            physics unit tests, free play, passes played as a player does (ctest)
+clips/            the movements, one text file per skill and per join
 tools/            render.py, make_viewer.py + viewer_template.html, tune_all.sh, apply_tuned.py,
-                  clip2inc.py
+                  clip2inc.py, clips2inc.py
 ```
