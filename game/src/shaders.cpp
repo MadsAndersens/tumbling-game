@@ -343,20 +343,21 @@ out vec3 vPos; out vec3 vNrm; out vec3 vCol;
 out vec2 vUV; out vec4 vTan;
 
 uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
-uniform vec4 uTurn;         // forearm turn left, right (rad), 1 / forearm length
-uniform vec3 uElbow[2];     // elbows in the bind pose
-uniform vec3 uForeAxis[2];  // forearm axis in the bind pose, wrist to elbow
+uniform vec4 uTurn;         // turn of the forearm left, right and the upper arm left, right (rad)
+uniform vec4 uTurnFrom[4]; // bind pose: where the turn starts (elbow, shoulder), 1 / length it grows over
+uniform vec3 uTurnAxis[4]; // bind pose: the bone's long axis, pointing back up the arm
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
 vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
-// The forearm bone comes without its turn (palm up / palm down). On a real arm
-// the skin follows the two forearm bones: no turn at the elbow, all of it at
-// the wrist. Adds the share that belongs at bind-pose point P.
-void turnForearm(int side, vec3 P, inout vec4 r, inout vec4 d) {
-    float u = clamp(dot(uElbow[side] - P, uForeAxis[side]) * uTurn.z, 0.0, 1.0);
-    float h = 0.5 * uTurn[side] * u;
-    vec4 q = vec4(uForeAxis[side] * sin(h), cos(h));
-    vec3 t = uElbow[side] - qrot(q, uElbow[side]);
+// The forearm bones come without their turn (palm up / palm down) and the upper arm
+// bones without a part of theirs. On a real arm the skin does not turn at one
+// joint: none of it at the upper end, all of it at the lower. Adds the share that
+// belongs at bind-pose point P.
+void turnBone(int n, vec3 P, inout vec4 r, inout vec4 d) {
+    float u = clamp(dot(uTurnFrom[n].xyz - P, uTurnAxis[n]) * uTurnFrom[n].w, 0.0, 1.0);
+    float h = 0.5 * uTurn[n] * u;
+    vec4 q = vec4(uTurnAxis[n] * sin(h), cos(h));
+    vec3 t = uTurnFrom[n].xyz - qrot(q, uTurnFrom[n].xyz);
     vec4 e = 0.5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz));
     d = qmul(r, e) + qmul(d, q);
     r = qmul(r, q);
@@ -370,8 +371,10 @@ void dqBlend(vec4 j, vec4 w, vec3 P, out vec4 r, out vec4 d) {
     r = vec4(0.0); d = vec4(0.0);
     for (int k = 0; k < 4; ++k) {
         vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
-        if (b[k] == 5) turnForearm(0, P, rk, dk);         // forearm_l
-        else if (b[k] == 8) turnForearm(1, P, rk, dk);    // forearm_r
+        if (b[k] == 5) turnBone(0, P, rk, dk);         // forearm_l
+        else if (b[k] == 8) turnBone(1, P, rk, dk);    // forearm_r
+        else if (b[k] == 4) turnBone(2, P, rk, dk);    // upperarm_l
+        else if (b[k] == 7) turnBone(3, P, rk, dk);    // upperarm_r
         float wk = w[k];
         r += wk * rk; d += wk * dk;
     }
@@ -472,20 +475,21 @@ uniform vec4 uHand;
 uniform mat4 uLightVP;
 
 uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
-uniform vec4 uTurn;         // forearm turn left, right (rad), 1 / forearm length
-uniform vec3 uElbow[2];     // elbows in the bind pose
-uniform vec3 uForeAxis[2];  // forearm axis in the bind pose, wrist to elbow
+uniform vec4 uTurn;         // turn of the forearm left, right and the upper arm left, right (rad)
+uniform vec4 uTurnFrom[4]; // bind pose: where the turn starts (elbow, shoulder), 1 / length it grows over
+uniform vec3 uTurnAxis[4]; // bind pose: the bone's long axis, pointing back up the arm
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
 vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
-// The forearm bone comes without its turn (palm up / palm down). On a real arm
-// the skin follows the two forearm bones: no turn at the elbow, all of it at
-// the wrist. Adds the share that belongs at bind-pose point P.
-void turnForearm(int side, vec3 P, inout vec4 r, inout vec4 d) {
-    float u = clamp(dot(uElbow[side] - P, uForeAxis[side]) * uTurn.z, 0.0, 1.0);
-    float h = 0.5 * uTurn[side] * u;
-    vec4 q = vec4(uForeAxis[side] * sin(h), cos(h));
-    vec3 t = uElbow[side] - qrot(q, uElbow[side]);
+// The forearm bones come without their turn (palm up / palm down) and the upper arm
+// bones without a part of theirs. On a real arm the skin does not turn at one
+// joint: none of it at the upper end, all of it at the lower. Adds the share that
+// belongs at bind-pose point P.
+void turnBone(int n, vec3 P, inout vec4 r, inout vec4 d) {
+    float u = clamp(dot(uTurnFrom[n].xyz - P, uTurnAxis[n]) * uTurnFrom[n].w, 0.0, 1.0);
+    float h = 0.5 * uTurn[n] * u;
+    vec4 q = vec4(uTurnAxis[n] * sin(h), cos(h));
+    vec3 t = uTurnFrom[n].xyz - qrot(q, uTurnFrom[n].xyz);
     vec4 e = 0.5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz));
     d = qmul(r, e) + qmul(d, q);
     r = qmul(r, q);
@@ -499,8 +503,10 @@ void dqBlend(vec4 j, vec4 w, vec3 P, out vec4 r, out vec4 d) {
     r = vec4(0.0); d = vec4(0.0);
     for (int k = 0; k < 4; ++k) {
         vec4 rk = uDQ[b[k] * 2], dk = uDQ[b[k] * 2 + 1];
-        if (b[k] == 5) turnForearm(0, P, rk, dk);         // forearm_l
-        else if (b[k] == 8) turnForearm(1, P, rk, dk);    // forearm_r
+        if (b[k] == 5) turnBone(0, P, rk, dk);         // forearm_l
+        else if (b[k] == 8) turnBone(1, P, rk, dk);    // forearm_r
+        else if (b[k] == 4) turnBone(2, P, rk, dk);    // upperarm_l
+        else if (b[k] == 7) turnBone(3, P, rk, dk);    // upperarm_r
         float wk = w[k];
         r += wk * rk; d += wk * dk;
     }
@@ -536,21 +542,22 @@ uniform vec4 uDQNow[64], uDQPrev[64];
 uniform vec4 uTurnNow, uTurnPrev;
 out vec4 vNow; out vec4 vPrev;
 
-uniform vec3 uElbow[2];     // elbows in the bind pose
-uniform vec3 uForeAxis[2];  // forearm axis in the bind pose, wrist to elbow
+uniform vec4 uTurnFrom[4]; // bind pose: where the turn starts (elbow, shoulder), 1 / length it grows over
+uniform vec3 uTurnAxis[4]; // bind pose: the bone's long axis, pointing back up the arm
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
 vec3 dqTrans(vec4 r, vec4 d) { return 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz)); }
-// The forearm bone comes without its turn (palm up / palm down). On a real arm
-// the skin follows the two forearm bones: no turn at the elbow, all of it at
-// the wrist. Adds the share that belongs at bind-pose point P.
+// The forearm bones come without their turn (palm up / palm down) and the upper arm
+// bones without a part of theirs. On a real arm the skin does not turn at one
+// joint: none of it at the upper end, all of it at the lower. Adds the share that
+// belongs at bind-pose point P.
 vec4 gTurn; int gPrev;
 vec4 bone(int i) { return gPrev == 1 ? uDQPrev[i] : uDQNow[i]; }
-void turnForearm(int side, vec3 P, inout vec4 r, inout vec4 d) {
-    float u = clamp(dot(uElbow[side] - P, uForeAxis[side]) * gTurn.z, 0.0, 1.0);
-    float h = 0.5 * gTurn[side] * u;
-    vec4 q = vec4(uForeAxis[side] * sin(h), cos(h));
-    vec3 t = uElbow[side] - qrot(q, uElbow[side]);
+void turnBone(int n, vec3 P, inout vec4 r, inout vec4 d) {
+    float u = clamp(dot(uTurnFrom[n].xyz - P, uTurnAxis[n]) * uTurnFrom[n].w, 0.0, 1.0);
+    float h = 0.5 * gTurn[n] * u;
+    vec4 q = vec4(uTurnAxis[n] * sin(h), cos(h));
+    vec3 t = uTurnFrom[n].xyz - qrot(q, uTurnFrom[n].xyz);
     vec4 e = 0.5 * vec4(t * q.w + cross(t, q.xyz), -dot(t, q.xyz));
     d = qmul(r, e) + qmul(d, q);
     r = qmul(r, q);
@@ -564,8 +571,10 @@ void dqBlend(vec4 j, vec4 w, vec3 P, out vec4 r, out vec4 d) {
     r = vec4(0.0); d = vec4(0.0);
     for (int k = 0; k < 4; ++k) {
         vec4 rk = bone(b[k] * 2), dk = bone(b[k] * 2 + 1);
-        if (b[k] == 5) turnForearm(0, P, rk, dk);         // forearm_l
-        else if (b[k] == 8) turnForearm(1, P, rk, dk);    // forearm_r
+        if (b[k] == 5) turnBone(0, P, rk, dk);         // forearm_l
+        else if (b[k] == 8) turnBone(1, P, rk, dk);    // forearm_r
+        else if (b[k] == 4) turnBone(2, P, rk, dk);    // upperarm_l
+        else if (b[k] == 7) turnBone(3, P, rk, dk);    // upperarm_r
         float wk = w[k];
         r += wk * rk; d += wk * dk;
     }

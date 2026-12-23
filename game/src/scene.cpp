@@ -476,8 +476,11 @@ void Renderer::draw(const Sample& s, const Camera& c) {
         turn[side] = float(a);
         k.R[fa] = s.R[fa] * tumble::rotZ(-a);
     }
-    turn[2] = float(1.0 / tumble::norm(bind_.o[tumble::HandL] - bind_.o[tumble::ForearmL]));
-    const auto sk = tumble_figure::skinMatrices(k, bind_);
+    // A part of the upper arm's turn is given back the same way, from the shoulder to the elbow.
+    tumble_figure::ArmTurn armTurn;
+    const auto sk = tumble_figure::skinMatrices(k, bind_, 0.0, nullptr, &armTurn);
+    turn[2] = float(armTurn.l);
+    turn[3] = float(armTurn.r);
     // Skin matrices are rigid (rotation + translation): convert each to a unit
     // dual quaternion (real = rotation, dual = 0.5 * t * real).
     float mats[tumble_figure::kNumBones * 16];
@@ -517,23 +520,10 @@ void Renderer::draw(const Sample& s, const Camera& c) {
             const float* a = bones + p * 8;
             float* b = bones + i * 8;
             float full[4];
-            if (i == tumble::HandL || i == tumble::HandR) {   // the hand agrees with the fully turned end of its forearm
-                const int side = i == tumble::HandR;
+            const int n = i == tumble::HandL ? 0 : i == tumble::HandR ? 1 : i == 18 ? 2 : i == 19 ? 3 : -1;
+            if (n >= 0) {   // hands and elbows agree with the fully turned end of the bone above
                 const tumble::Vec3 ax = bind_.R[p].col(2);
-                const float h = 0.5f * turn[side], sn = std::sin(h), q[4] = {float(ax.x) * sn, float(ax.y) * sn, float(ax.z) * sn, std::cos(h)};
-                full[0] = a[3] * q[0] + q[3] * a[0] + a[1] * q[2] - a[2] * q[1];
-                full[1] = a[3] * q[1] + q[3] * a[1] + a[2] * q[0] - a[0] * q[2];
-                full[2] = a[3] * q[2] + q[3] * a[2] + a[0] * q[1] - a[1] * q[0];
-                full[3] = a[3] * q[3] - a[0] * q[0] - a[1] * q[1] - a[2] * q[2];
-                a = full;
-            }
-            if (i == 16 || i == 17) {
-                // The shoulder turns through more than 180 deg (arm from behind the back to past
-                // the ears). Compared with the chest, the blend would jump to the other way round
-                // as the arm passes vertical; compared with an arm held forward (flexion 1.5,
-                // abduction 0.3, turn -0.6 rad, chest to shoulder helper, xyzw) it never does.
-                const float m = i == 16 ? 1.f : -1.f;
-                const float q[4] = {-0.05143691f * m, -0.36460352f, -0.14696713f * m, 0.91805183f};
+                const float h = 0.5f * turn[n], sn = std::sin(h), q[4] = {float(ax.x) * sn, float(ax.y) * sn, float(ax.z) * sn, std::cos(h)};
                 full[0] = a[3] * q[0] + q[3] * a[0] + a[1] * q[2] - a[2] * q[1];
                 full[1] = a[3] * q[1] + q[3] * a[1] + a[2] * q[0] - a[0] * q[2];
                 full[2] = a[3] * q[2] + q[3] * a[2] + a[0] * q[1] - a[1] * q[0];
@@ -586,20 +576,25 @@ void Renderer::draw(const Sample& s, const Camera& c) {
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glUseProgram(shadowSkinProg_);
-    const tumble::Vec3 elb[2] = {bind_.o[tumble::ForearmL], bind_.o[tumble::ForearmR]};
-    const tumble::Vec3 fax[2] = {bind_.R[tumble::ForearmL].col(2), bind_.R[tumble::ForearmR].col(2)};
-    const float elbow[6] = {float(elb[0].x), float(elb[0].y), float(elb[0].z), float(elb[1].x), float(elb[1].y), float(elb[1].z)};
-    const float foreAxis[6] = {float(fax[0].x), float(fax[0].y), float(fax[0].z), float(fax[1].x), float(fax[1].y), float(fax[1].z)};
+    float turnFrom[16], turnAxis[12];   // forearm l, r, upper arm l, r
+    for (int n = 0; n < 4; ++n) {
+        const int bone = (n % 2 ? tumble::UpperArmR : tumble::UpperArmL) + (n < 2 ? 1 : 0);
+        const tumble::Vec3 from = bind_.o[bone], axis = bind_.R[bone].col(2);
+        const double reach = tumble::norm(bind_.o[bone + 1] - from) * (n < 2 ? 1.0 : tumble_figure::kArmTurnReach);
+        const float f[4] = {float(from.x), float(from.y), float(from.z), float(1.0 / reach)}, a[3] = {float(axis.x), float(axis.y), float(axis.z)};
+        std::memcpy(turnFrom + n * 4, f, sizeof f);
+        std::memcpy(turnAxis + n * 3, a, sizeof a);
+    }
     auto setTurn = [&](GLuint p) {
         glUniform4fv(glGetUniformLocation(p, "uTurn"), 1, turn);
-        glUniform3fv(glGetUniformLocation(p, "uElbow"), 2, elbow);
-        glUniform3fv(glGetUniformLocation(p, "uForeAxis"), 2, foreAxis);
+        glUniform4fv(glGetUniformLocation(p, "uTurnFrom"), 4, turnFrom);
+        glUniform3fv(glGetUniformLocation(p, "uTurnAxis"), 4, turnAxis);
     };
     setTurn(shadowSkinProg_);
     glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uHand"), 1, hand);
     glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
-    setF(shadowSkinProg_, "uDQMix", 1.f);   // same shape as the body, forearm turn included
+    setF(shadowSkinProg_, "uDQMix", 1.f);   // same shape as the body, arm turns included
     auto drawFigure = [&] {
         for (const auto& part : figure_.parts) {
             glBindVertexArray(part.vao);
@@ -732,8 +727,8 @@ void Renderer::draw(const Sample& s, const Camera& c) {
             glUniform4fv(glGetUniformLocation(velProg_, "uTurnNow"), 1, turn);
             glUniform4fv(glGetUniformLocation(velProg_, "uTurnPrev"), 1, prevTurn_);
             glUniform4fv(glGetUniformLocation(velProg_, "uHand"), 1, hand);
-            glUniform3fv(glGetUniformLocation(velProg_, "uElbow"), 2, elbow);
-            glUniform3fv(glGetUniformLocation(velProg_, "uForeAxis"), 2, foreAxis);
+            glUniform4fv(glGetUniformLocation(velProg_, "uTurnFrom"), 4, turnFrom);
+            glUniform3fv(glGetUniformLocation(velProg_, "uTurnAxis"), 4, turnAxis);
             drawFigure();
         }
         // the shutter is open for 1/170 s, as on a sports camera

@@ -1,4 +1,4 @@
-"""The game's skinning in numpy: the 28 bones of bone_pose.hpp, the forearm turn and dual quaternions.
+"""The game's skinning in numpy: the 28 bones of bone_pose.hpp, the arm turns and dual quaternions.
 
 Mirrors game/src/scene.cpp; keep the two in step. World and bind space are the physics frame
 (x travel, y left, z up, metres). Quaternions are (w, x, y, z).
@@ -96,10 +96,13 @@ CLAVICLES = [(S['upperarm_l'], 1, np.array([-.0246, .0379, .1641])),
              (S['upperarm_r'], -1, np.array([-.0246, -.0379, .1641]))]                                # bones 26-27
 BONE_PARENT = [-1, 0, 1, 2, 16, 18, 5, 17, 19, 8, 20, 22, 11, 21, 23, 14, 2, 2, 4, 7, 0, 0, 10, 13, 12, 15, 2, 2]
 PARENT_FIRST = [0, 1, 2, 3, 16, 17, 4, 7, 18, 19, 5, 8, 6, 9, 20, 21, 10, 13, 22, 23, 11, 14, 12, 15, 24, 25, 26, 27]
-SHOULDERS = (16, 17)
-# Shoulder helper relative to the thorax with the arm held forward (flex 1.5, abd 0.3, rot -0.6). Which way
-# round the shoulder blends is judged from here, not from the chest: otherwise it flips past vertical.
-SHOULDER_REF = np.array([[.91805183, m * -.05143691, -.36460352, m * -.14696713] for m in (1, -1)])
+TURNED = [S[n] for n in ('forearm_l', 'forearm_r', 'upperarm_l', 'upperarm_r')]
+# The upper arm turns up to ~160 deg about its own axis with the arms overhead. ARM_TURN_SPREAD of that is taken
+# off the bone and given back along the arm, from the shoulder (none) to ARM_TURN_REACH of the way to the elbow.
+ARM_TURN_SPREAD, ARM_TURN_REACH = .55, .9
+# Upper arm since the bind pose, held forward (flex 1.5, abd 0.3, rot -0.6), left and right: which way round the
+# turn is counted is judged from here.
+ARM_REF = np.array([[.77644886, m * -.09767681, -.58787811, m * .20490419] for m in (1, -1)])
 
 
 def qmul(a, b):
@@ -122,6 +125,15 @@ def half_swing(D):
         h = -h
     h[0] += 1
     return quat_mat(qmul(h / np.linalg.norm(h), twist))
+
+
+def arm_turn(k, R_thorax, R_arm):
+    """Turn of the upper arm (0 left, 1 right) about its long axis since the bind pose."""
+    rel = BIND_R[S['thorax']].T @ BIND_R[S[('upperarm_l', 'upperarm_r')[k]]]
+    d = mat_quat(rel.T @ R_thorax.T @ R_arm)
+    if d @ ARM_REF[k] < 0:
+        d = -d
+    return 2 * np.arctan2(d[3], d[0])
 
 
 def toe_bend(ball, tip, R, o):
@@ -150,7 +162,7 @@ def clavicle(side, R_thorax, R_arm):
 
 
 def bones(R, o):
-    """Skin transforms: q[28,4], t[28,3] and the forearm turn of the left and right arm."""
+    """Skin transforms: q[28,4], t[28,3] and the turns given back along the bones (TURNED)."""
     R, turn = R.copy(), []
     for side, inward in (('l', -1), ('r', 1)):
         fa = S['forearm_' + side]
@@ -162,6 +174,8 @@ def bones(R, o):
             a -= inward * 2 * np.pi
         R[fa] = R[fa] @ axis_mat([0, 0, 1], -a)
         turn.append(a)
+    whole = [arm_turn(k, R[S['thorax']], R[S['upperarm_' + side]]) for k, side in enumerate('lr')]
+    turn += [ARM_TURN_SPREAD * a for a in whole]
 
     rs, ts = [], []
 
@@ -170,10 +184,16 @@ def bones(R, o):
         ts.append(at - r @ bind_at)
 
     for i in range(16):
-        add(R[i] @ BIND_R[i].T, o[i], BIND_O[i])
-    for p, c in HELPERS:
+        Ri = R[i]
+        if i in TURNED[2:]:
+            Ri = Ri @ axis_mat([0, 0, 1], -turn[TURNED.index(i)])
+        add(Ri @ BIND_R[i].T, o[i], BIND_O[i])
+    for k, (p, c) in enumerate(HELPERS):
         rel = BIND_R[p].T @ BIND_R[c]
-        add(R[p] @ rel @ half_swing(rel.T @ R[p].T @ R[c]) @ BIND_R[c].T, o[c], BIND_O[c])
+        H = R[p] @ rel @ half_swing(rel.T @ R[p].T @ R[c])
+        if k < 2:                                        # the shoulder takes half of the turn left on the upper arm
+            H = H @ axis_mat([0, 0, 1], -(1 - .5 * (1 - ARM_TURN_SPREAD)) * whole[k])
+        add(H @ BIND_R[c].T, o[c], BIND_O[c])
     for s, ball, tip in TOES:
         add(axis_mat(R[s][:, 1], toe_bend(ball, tip, R[s], o[s])) @ R[s] @ BIND_R[s].T,
             o[s] + R[s] @ ball, BIND_O[s] + BIND_R[s] @ ball)
@@ -187,16 +207,14 @@ def bones(R, o):
         if p < 0:
             continue
         ref = q[p]
-        if i in SHOULDERS:
-            ref = qmul(ref, SHOULDER_REF[i - 16])
-        if i in (S['hand_l'], S['hand_r']):
-            ref = qmul(ref, axis_quat(BIND_R[p][:, 2], turn[int(i == S['hand_r'])]))
+        if p in TURNED:                                  # hands and elbows agree with the turned end of the bone above
+            ref = qmul(ref, axis_quat(BIND_R[p][:, 2], turn[TURNED.index(p)]))
         if q[i] @ ref < 0:
             q[i] = -q[i]
     return q, np.array(ts), turn
 
 
-FOREARM = np.linalg.norm(BIND_O[S['hand_l']] - BIND_O[S['forearm_l']])
+TURN_LENGTH = [np.linalg.norm(BIND_O[b + 1] - BIND_O[b]) * r for b, r in zip(TURNED, (1, 1, ARM_TURN_REACH, ARM_TURN_REACH))]
 
 
 def blend(V, J, W, bn):
@@ -206,12 +224,12 @@ def blend(V, J, W, bn):
     real, dual = np.zeros((len(V), 4)), np.zeros((len(V), 4))
     for k in range(4):
         rk, dk = q[J[:, k]].copy(), d[J[:, k]].copy()
-        for side, f in enumerate((S['forearm_l'], S['forearm_r'])):
+        for n, f in enumerate(TURNED):
             m = (J[:, k] == f) & (W[:, k] > 0)
             if not m.any():
                 continue
-            ax = BIND_R[f][:, 2]                         # the turn grows from the elbow to the wrist
-            h = .5 * turn[side] * np.clip((BIND_O[f] - V[m]) @ ax / FOREARM, 0, 1)
+            ax = BIND_R[f][:, 2]                         # the turn grows down the bone
+            h = .5 * turn[n] * np.clip((BIND_O[f] - V[m]) @ ax / TURN_LENGTH[n], 0, 1)
             tq = np.c_[np.cos(h), ax * np.sin(h)[:, None]]
             tt = BIND_O[f] - qrot(tq, np.broadcast_to(BIND_O[f], (m.sum(), 3)))
             td = .5 * qmul(np.c_[np.zeros(len(tt)), tt], tq)

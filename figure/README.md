@@ -104,6 +104,13 @@ The v4 notes below describe the MakeHuman build.
   as `tumble_figure::bindPose()`.
 * **Helper bones** (8, not in the physics): shoulders, elbows, hips and knees
   take half the limb's swing and the full twist.
+  In the game the shoulder is different: with the arms overhead the upper arm is
+  turned up to ~160 deg about its own axis, and all of that at one joint wrings
+  the skin into a thin neck. `skinMatrices(..., &armTurn)` therefore takes 55% of
+  the turn off the upper arm bone; the vertex shader gives it back from the
+  shoulder (none) to 90% of the way to the elbow (all), and the shoulder helper
+  takes half of the rest. `tools/blender/game_skin.py` mirrors it: change both,
+  then rebuild the shoulder correction.
 * **glb contract** (agreed with the game): primitives body, singlet, shorts,
   hair, eyes; each has TEXCOORD_0, TANGENT (B = w cross(N,T), points up the
   image, OpenGL green-up normal maps), baseColor (sRGB), normal, and one ORM
