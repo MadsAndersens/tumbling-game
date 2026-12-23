@@ -3,7 +3,7 @@
 one still sheet per skill and one film.
 
     realvsgame_all.py GAME_ROOT OUT_DIR [--tag TEXT] [--only whip,back_layout,...] [--no-film]
-                      [--before whip|bhs] [--fly] [--frames DIR] [--uploads DIR] [--work DIR] [--jobs 3]
+                      [--before whip|bhs] [--fly] [--reuse] [--frames DIR] [--uploads DIR] [--work DIR] [--jobs 3]
 
 GAME_ROOT   a built copy of the game, with GAME_ROOT/build/tumbling_game (needs xvfb-run)
 OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
@@ -13,12 +13,16 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
             --uploads with ffmpeg (about 1 GB); whip/ and dbt/ are the two cuts of the Worlds broadcast the tracks
             were made from, copied from anim/ref_frames in the shared project folder.
 --work      scratch folder for the game's pictures and the film's frames (default /tmp/realvsgame)
+--reuse     do not play the game again: use the pictures the last run left in --work (same game, same options),
+            to remake the sheets or the film after a change to how they are drawn
 --before    bhs: the last of the five whips is a back handspring, so each salto comes out of a handspring, as the
             layout and the twists do in Mads's videos (the whip itself is still taken from a pass of whips)
 --fly       the game's controls of 2026-12-23 instead of named skills: Space takes off into a salto and the keys held
-            in the air shape it. Layout (nothing held), back tuck and double back tuck (Left held), back pike
-            (Left+Down held). For each the tool tries a list of hold times from the takeoff, takes the middle one of
-            those the game lands as that skill, and prints it; it needs a game built with those controls.
+            in the air shape it. Layout (nothing held), half, full and double twist (Shift held), back tuck and
+            double back tuck (Left held), back pike (Left+Down held). For each the tool tries a list of hold times
+            from the takeoff, takes the middle one of those the game lands as that skill, and prints it; it needs a
+            game built with those controls. The whip (played by the game itself) and the 1 1/2 twist (not reached
+            by holding Shift from the takeoff with the coach on) are left out.
 
 For each skill the pass round-off, five whips, the skill is played by script twice: once without pictures, to
 read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill (with
@@ -51,10 +55,13 @@ SKILLS = [
     dict(key='whip', title='Whip', seq='whip', dir='whip', track='whip.json', worlds=('whip', 69), touchdown=0.975, period=0.53, half=105, mirror=True, src=WORLDS, note=MIRROR),
     dict(key='back_layout', title='Back layout', seq='layout', dir='laym', track='laym.json', takeoff=88.5, land=116.4, half=260, src=MADS, note=SOFT,
          fly=('', 'Back layout', [0.0])),
-    dict(key='half_twist', title='Half twist', seq='half', dir='twm', track='twm_p1.json', takeoff=64.5, land=92.4, half=260, src=MADS, note=SOFT),
-    dict(key='full_twist', title='Full twist', seq='full', dir='twm', track='twm_p2.json', takeoff=247.5, land=275.25, half=260, src=MADS, note=LEAN),
+    dict(key='half_twist', title='Half twist', seq='half', dir='twm', track='twm_p1.json', takeoff=64.5, land=92.4, half=260, src=MADS, note=SOFT,
+         fly=('shift', 'Half twist', [0.05, 0.10])),
+    dict(key='full_twist', title='Full twist', seq='full', dir='twm', track='twm_p2.json', takeoff=247.5, land=275.25, half=260, src=MADS, note=LEAN,
+         fly=('shift', 'Full twist', [0.15, 0.20, 0.25, 0.30, 0.35, 0.40])),
     dict(key='one_half_twist', title='One and a half twist', seq='onehalf', dir='twm', track='twm_p3.json', takeoff=415.5, land=443.5, half=260, src=MADS, note=SOFT),
-    dict(key='double_full', title='Double twist', seq='dfull', dir='twm', track='twm_p4.json', takeoff=579.5, land=606.5, half=260, src=MADS, note=LEAN),
+    dict(key='double_full', title='Double twist', seq='dfull', dir='twm', track='twm_p4.json', takeoff=579.5, land=606.5, half=260, src=MADS, note=LEAN,
+         fly=('shift', 'Double full', [0.45, 0.50, 0.55, 0.60])),
     dict(key='back_tuck', title='Back tuck', seq='tuck', dir='tuckm', track='tuckm_r1.json', takeoff=47.2, land=70.1, half=300, src=MADS + ' (a standing salto)', note=STAND % 'tuck',
          fly=('left', 'Back tuck', [0.15, 0.20, 0.25, 0.30, 0.35])),
     dict(key='back_pike', title='Back pike', seq='pike', dir='tuckm', track='tuckm_r2.json', takeoff=214.7, land=235.8, half=300, src=MADS + ' (a standing salto)', note=STAND % 'pike',
@@ -66,7 +73,7 @@ UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-4
 ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)[^\n]*?(Missed|Auto)?[ \t]*$', re.M)      # the last word marks a whip the game filled in by itself
 GCROP = (330, 0, 1050, 720)
 BEFORE = dict(whip='Whip', bhs='Back handspring')      # --before: what the game prints for it
-KEYS = {'': 'nothing', 'left': 'Left', 'left+down': 'Left+Down', 'up': 'Up'}
+KEYS = {'': 'nothing', 'left': 'Left', 'left+down': 'Left+Down', 'up': 'Up', 'shift': 'Shift'}
 
 
 def ensure_frames(root, uploads):
@@ -178,7 +185,9 @@ def capture(job):
     text = play(game_root, seq, shots, num + 20, ['--fps', '50', '--from', '%.2f' % g0, '--to', '%.2f' % (hi + 0.06), '--size', '1280x720', '--cam', '0', '--no-hud'] + (['--script', script] if script else []))
     if game_count(shots) < 10:
         sys.exit('%s: the game wrote no pictures into %s:\n%s' % (s['key'], shots, text[-600:]))
-    return dict(key=s['key'], shots=shots, g0=g0, gmap=gmap, info=info, held=held)
+    cap = dict(key=s['key'], shots=shots, g0=g0, gmap=gmap, info=info, held=held)
+    json.dump(cap, open(os.path.join(work, 'cap_%s.json' % s['key']), 'w'))          # for --reuse
+    return cap
 
 
 def game_time(gmap):
@@ -187,26 +196,38 @@ def game_time(gmap):
     return flight_map(gmap[1], gmap[2], gmap[3])
 
 
+def as_flown(s, cap, sheet_note=False):
+    """For --fly: says on the sheet and in the film which keys were held. The sheet's note also says so where the
+    game's salto flies longer or shorter than the filmed one and its time in the air is therefore stretched (the
+    film prints the game's own time on its picture instead)."""
+    if not cap.get('held'):
+        return s
+    s = dict(s, game='the game (Space, %s)' % cap['held']); g = cap['gmap']
+    if sheet_note and g[0] == 'flight' and abs(g[2] / g[3] - 1) > 0.04 and 'stretched' not in s['note']:
+        s['note'] = "The game's salto flies %.2f s, the filmed one %.2f s: in the air the game's time is stretched so that both land together (its own times are on its pictures).\n" % (g[2], g[3]) + s['note']
+    return s
+
+
 def make_sheet(job):
     s, cap, frames, out = job
-    if cap.get('held'):
-        s = dict(s, game='the game (Space, %s)' % cap['held'])
+    s = as_flown(s, cap, True)
     real, zero, fl = real_frames(s)
     if s['key'] == 'whip':
         pick = [r for r in real if -0.06 <= r[1] <= 0.56]
     else:
         pick = [r for r in real if -0.11 <= r[1] <= fl + 0.37][::2]
     track = json.load(open(os.path.join(paths.DATA, s['track'])))
-    sheet(pick, os.path.join(frames, s['dir']), track, s['half'], cap['shots'], cap['g0'], game_time(cap['gmap']), s['title'], out, mirror=s.get('mirror', False),
-          note=s['note'], zero=zero, source=s['src'], gcrop=GCROP, game=s.get('game', 'the game'))
+    g = cap['gmap']         # a flight that is much longer or shorter than the filmed one: the rows share the point of the flight, not the instant
+    sheet(pick, os.path.join(frames, s['dir']), track, s['half'], cap['shots'], cap['g0'], game_time(g), s['title'], out, mirror=s.get('mirror', False),
+          note=s['note'], zero=zero, source=s['src'], gcrop=GCROP, game=s.get('game', 'the game'),
+          when='at the same point of the flight' if g[0] == 'flight' and abs(g[2] / g[3] - 1) > 0.04 else None)
     return out
 
 
 def film_frames(job):
     """One skill's frames of the film: real video left, game right; at real speed, then four times slower."""
     s, cap, frames, folder, index = job
-    if cap.get('held'):
-        s = dict(s, game='the game (Space, %s)' % cap['held'])
+    s = as_flown(s, cap)
     real, zero, fl = real_frames(s); ns = [n for n, _ in real]; ts = np.array([t for _, t in real]); gt = game_time(cap['gmap'])
     cen = centres(json.load(open(os.path.join(paths.DATA, s['track']))), ns, steady=True); ng = game_count(cap['shots']); P = 632
     f1, f2, f3, f4 = font(30, True), font(20), font(22, True), font(17); count = 0; last = (-1, None); glast = (-1, None)
@@ -230,6 +251,7 @@ def film_frames(job):
             d.text((max(36 + int(d.textlength(s['title'], font=f1)), min(330, 580 - int(d.textlength(s['src'], font=f2)))), 20), s['src'], font=f2, fill=(200, 200, 200))
             d.text((652, 20), s.get('game', 'the game'), font=f2, fill=(200, 200, 200)); d.text((1060, 16), label, font=f3, fill=(255, 220, 0))
             d.text((12, 66), '%+.2f s from %s' % (tau, zero), font=f2, fill=(255, 255, 0)); d.text((12, 696), s['note'], font=f4, fill=(200, 200, 200))
+            d.text((652, 66), '%+.2f s' % (gt(tau) - gt(0.0)), font=f2, fill=(255, 255, 0))      # the game's own time: its flight can be longer or shorter
             save(F); tau += 0.04 / slow
         for _ in range(8 if slow == 1 else 12):                 # a short hold after each pass
             save(F)
@@ -239,7 +261,7 @@ def film_frames(job):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('game_root'); ap.add_argument('out_dir'); ap.add_argument('--tag', default='game'); ap.add_argument('--only')
-    ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames'); ap.add_argument('--before', default='whip', choices=sorted(BEFORE)); ap.add_argument('--fly', action='store_true')
+    ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames'); ap.add_argument('--before', default='whip', choices=sorted(BEFORE)); ap.add_argument('--fly', action='store_true'); ap.add_argument('--reuse', action='store_true')
     ap.add_argument('--uploads', default='/mnt/project-files/uploads/hearth'); ap.add_argument('--work', default='/tmp/realvsgame'); ap.add_argument('--jobs', type=int, default=3)
     a = ap.parse_args()
     skills = [s for s in SKILLS if (not a.only or s['key'] in a.only.split(',')) and (not a.fly or 'fly' in s)]
@@ -248,8 +270,12 @@ def main():
     if a.fly:                                               # the salto has one takeoff for all of them, and it is a high one
         skills = [dict(s, note=s['note'].replace("The game's %s is punched out of a whip and flies longer" % s['title'].split()[-1], "The game's salto is punched out of a whip and flies longer")) for s in skills]
     os.makedirs(a.out_dir, exist_ok=True); os.makedirs(a.work, exist_ok=True); ensure_frames(a.frames, a.uploads)
-    with ThreadPoolExecutor(a.jobs) as ex:
-        caps = list(ex.map(capture, [(s, os.path.abspath(a.game_root), a.work, 150 + i, a.before, a.fly) for i, s in enumerate(skills)]))
+    kept = [os.path.join(a.work, 'cap_%s.json' % s['key']) for s in skills]
+    if a.reuse and all(os.path.exists(k) for k in kept):
+        caps = [json.load(open(k)) for k in kept]
+    else:
+        with ThreadPoolExecutor(a.jobs) as ex:
+            caps = list(ex.map(capture, [(s, os.path.abspath(a.game_root), a.work, 150 + i, a.before, a.fly) for i, s in enumerate(skills)]))
     for c in caps:
         print('%-18s %s' % (c['key'], c['info']))
     with ProcessPoolExecutor(a.jobs) as ex:

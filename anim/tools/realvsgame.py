@@ -73,21 +73,24 @@ def game_crop(shots, k, gcrop, size, mirror):
 
 
 def sheet(real, frames_dir, track, half, shots, gfrom, gmap, title, out, gfps=50.0, cols=10, cell=200, mirror=False, note=None,
-          gcrop=(300, 0, 1020, 720), zero='takeoff', source='real video', game='the game'):
-    """real: [(frame number, time from the zero instant)], one column each. gmap: that time -> game time."""
+          gcrop=(300, 0, 1020, 720), zero='takeoff', source='real video', game='the game', when=None):
+    """real: [(frame number, time from the zero instant)], one column each. gmap: that time -> game time. when: what
+    the title says the two rows share (default: the same instants after the zero instant)."""
+    when = when or 'at the same instants after the %s' % zero
     cen = centres(track, [n for n, _ in real]); ng = game_count(shots); fb, fs = font(22, True), font(17)
     nb = (len(real) + cols - 1) // cols; band = 34
-    S = Image.new('RGB', (cols * cell, nb * (2 * cell + band) + (band if note else 0)), (18, 18, 22)); d = ImageDraw.Draw(S)
+    lines = note.split('\n') if note else []               # a note may have more than one line
+    S = Image.new('RGB', (cols * cell, nb * (2 * cell + band) + (10 + 24 * len(lines) if lines else 0)), (18, 18, 22)); d = ImageDraw.Draw(S)
     for i, (n, t) in enumerate(real):
         bx, by = (i % cols) * cell, (i // cols) * (2 * cell + band)
         if i % cols == 0:
-            d.text((8, by + 5), '%s: %s (top) and %s at the same instants after the %s (bottom)' % (title, source, game, zero), font=fb, fill=(255, 255, 255))
+            d.text((8, by + 5), '%s: %s (top) and %s %s (bottom)' % (title, source, game, when), font=fb, fill=(255, 255, 255))
         S.paste(real_crop(frames_dir, n, cen[i], half, cell), (bx, by + band)); d.text((bx + 5, by + band + 3), '%+.2f s' % t, font=fs, fill=(255, 255, 0))
         k = max(0, min(ng - 1, int(round((gmap(t) - gfrom) * gfps))))
         S.paste(game_crop(shots, k, gcrop, cell, mirror), (bx, by + band + cell))
         d.text((bx + 5, by + band + cell + 3), '%+.2f s' % (gfrom + k / gfps - gmap(0.0)), font=fs, fill=(255, 255, 0))
-    if note:
-        d.text((8, nb * (2 * cell + band) + 6), note, font=fs, fill=(210, 210, 210))
+    for j, text in enumerate(lines):
+        d.text((8, nb * (2 * cell + band) + 6 + 24 * j), text, font=fs, fill=(210, 210, 210))
     S.save(out, quality=90)
     return S.size
 
