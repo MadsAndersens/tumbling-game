@@ -3,7 +3,7 @@
 one still sheet per skill and one film.
 
     realvsgame_all.py GAME_ROOT OUT_DIR [--tag TEXT] [--only whip,back_layout,...] [--no-film]
-                      [--frames DIR] [--uploads DIR] [--work DIR] [--jobs 3]
+                      [--before whip|bhs] [--frames DIR] [--uploads DIR] [--work DIR] [--jobs 3]
 
 GAME_ROOT   a built copy of the game, with GAME_ROOT/build/tumbling_game (needs xvfb-run)
 OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
@@ -13,6 +13,8 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
             --uploads with ffmpeg (about 1 GB); whip/ and dbt/ are the two cuts of the Worlds broadcast the tracks
             were made from, copied from anim/ref_frames in the shared project folder.
 --work      scratch folder for the game's pictures and the film's frames (default /tmp/realvsgame)
+--before    bhs: the last of the five whips is a back handspring, so each salto comes out of a handspring, as the
+            layout and the twists do in Mads's videos (the whip itself is still taken from a pass of whips)
 
 For each skill the pass round-off, five whips, the skill is played by script twice: once without pictures, to
 read the takeoff time and the flight the game prints, and once with 50 pictures a second around the skill (with
@@ -56,6 +58,7 @@ SKILLS = [
 UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
 ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)[^\n]*?(Missed|Auto)?[ \t]*$', re.M)      # the last word marks a whip the game filled in by itself
 GCROP = (330, 0, 1050, 720)
+BEFORE = dict(whip='Whip', bhs='Back handspring')      # --before: what the game prints for it
 
 
 def ensure_frames(root, uploads):
@@ -101,27 +104,28 @@ def play(game_root, seq, shots, num, more=()):
     return text
 
 
-def find_pass(s, game_root, shots, num):
+def find_pass(s, game_root, shots, num, before='whip'):
     """The script that makes this build play the round-off, five whips the player chose (not ones the game filled in
     by itself, which it prints as Missed or Auto), and then the skill as the last element of the pass (for the whip:
-    a sixth whip). Returns (script, what the game printed, its elements)."""
-    text = ''
+    a sixth whip). before='bhs': the fifth whip is a back handspring. Returns (script, what the game printed, its
+    elements)."""
+    text = ''; last = 'whip' if s['key'] == 'whip' else before
     for whips in (5, 6, 4, 7):
-        seq = ','.join(['whip'] * whips + ['whip' if s['key'] == 'whip' else s['seq']])
+        seq = ','.join(['whip'] * (whips - 1) + [last, 'whip' if s['key'] == 'whip' else s['seq']])
         text = play(game_root, seq, shots, num, ['--fps', '0'])
         el = [(m.group(1), float(m.group(2)), float(m.group(3)), m.group(4)) for m in ELEMENT.finditer(text)]
         names = [e[0] for e in el]
-        ok = names[:6] == ['Round-off'] + ['Whip'] * 5 and not any(e[3] for e in el[1:6])
+        ok = names[:6] == ['Round-off'] + ['Whip'] * 4 + [BEFORE[last]] and not any(e[3] for e in el[1:6])
         if ok and (len(el) >= 7 and names[6] == 'Whip' if s['key'] == 'whip' else len(el) == 7 and names[6] != 'Whip'):
             return seq, text, [e[:3] for e in el]
-    sys.exit('%s: the game did not play round-off, five whips, the skill as the last element. Its last answer:\n%s' % (s['key'], text[-900:]))
+    sys.exit('%s: the game did not play round-off, four whips, a %s, the skill as the last element. Its last answer:\n%s' % (s['key'], BEFORE[last].lower(), text[-900:]))
 
 
 def capture(job):
     """Plays the skill's pass; returns what the sheet and the film need to find the game's picture for a real time."""
-    s, game_root, work, num = job
+    s, game_root, work, num, before = job
     real, zero, fl = real_frames(s); shots = os.path.join(work, 'shots_' + s['key']); shutil.rmtree(shots, ignore_errors=True)
-    seq, text, el = find_pass(s, game_root, shots, num)
+    seq, text, el = find_pass(s, game_root, shots, num, before)
     if s['key'] == 'whip':
         g_td = el[2][1] + el[2][2]; ratio = (el[4][1] - el[3][1]) / s['period']
         gmap = ('whip', g_td, ratio); lo, hi = g_td + real[0][1] * ratio, g_td + real[-1][1] * ratio
@@ -154,7 +158,7 @@ def make_sheet(job):
         pick = [r for r in real if -0.11 <= r[1] <= fl + 0.37][::2]
     track = json.load(open(os.path.join(paths.DATA, s['track'])))
     sheet(pick, os.path.join(frames, s['dir']), track, s['half'], cap['shots'], cap['g0'], game_time(cap['gmap']), s['title'], out, mirror=s.get('mirror', False),
-          note=s['note'], zero=zero, source=s['src'], gcrop=GCROP)
+          note=s['note'], zero=zero, source=s['src'], gcrop=GCROP, game=s.get('game', 'the game'))
     return out
 
 
@@ -182,7 +186,7 @@ def film_frames(job):
             d.text((12, 12), s['title'], font=f1, fill=(255, 255, 255))
             # after the title, however long it is, and clear of the right picture's label, however long the source is
             d.text((max(36 + int(d.textlength(s['title'], font=f1)), min(330, 580 - int(d.textlength(s['src'], font=f2)))), 20), s['src'], font=f2, fill=(200, 200, 200))
-            d.text((652, 20), 'the game', font=f2, fill=(200, 200, 200)); d.text((1060, 16), label, font=f3, fill=(255, 220, 0))
+            d.text((652, 20), s.get('game', 'the game'), font=f2, fill=(200, 200, 200)); d.text((1060, 16), label, font=f3, fill=(255, 220, 0))
             d.text((12, 66), '%+.2f s from %s' % (tau, zero), font=f2, fill=(255, 255, 0)); d.text((12, 696), s['note'], font=f4, fill=(200, 200, 200))
             save(F); tau += 0.04 / slow
         for _ in range(8 if slow == 1 else 12):                 # a short hold after each pass
@@ -193,13 +197,15 @@ def film_frames(job):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('game_root'); ap.add_argument('out_dir'); ap.add_argument('--tag', default='game'); ap.add_argument('--only')
-    ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames')
+    ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames'); ap.add_argument('--before', default='whip', choices=sorted(BEFORE))
     ap.add_argument('--uploads', default='/mnt/project-files/uploads/hearth'); ap.add_argument('--work', default='/tmp/realvsgame'); ap.add_argument('--jobs', type=int, default=3)
     a = ap.parse_args()
     skills = [s for s in SKILLS if not a.only or s['key'] in a.only.split(',')]
+    if a.before == 'bhs':                                   # said on the sheets and in the film
+        skills = [s if s['key'] == 'whip' else dict(s, game='the game out of a handspring', note=s['note'].replace('punched out of a whip', 'punched out of a handspring')) for s in skills]
     os.makedirs(a.out_dir, exist_ok=True); os.makedirs(a.work, exist_ok=True); ensure_frames(a.frames, a.uploads)
     with ThreadPoolExecutor(a.jobs) as ex:
-        caps = list(ex.map(capture, [(s, os.path.abspath(a.game_root), a.work, 150 + i) for i, s in enumerate(skills)]))
+        caps = list(ex.map(capture, [(s, os.path.abspath(a.game_root), a.work, 150 + i, a.before) for i, s in enumerate(skills)]))
     for c in caps:
         print('%-18s %s' % (c['key'], c['info']))
     with ProcessPoolExecutor(a.jobs) as ex:
