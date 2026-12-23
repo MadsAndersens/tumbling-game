@@ -582,10 +582,6 @@ static std::shared_ptr<Clip> clipFor2(int prev, SkillId sk, int next = -1) {
             if (prev < 0 || !get(1000 + 64 * prev + (int)sk))
                 if (auto c = get(toKey(-1, (int)sk, next))) return c;
         }
-        // (the tucked double back has the landing traced from the video, the other
-        // doubles and the triples reach further and share the straight double's)
-        if (sk == SkillId::Landing && prev >= 0 && prev != (int)SkillId::DoubleBackTuck && skillSomersaults((SkillId)prev) >= 2 && !get(1000 + 64 * prev + (int)sk))
-            if (auto c = get(1000 + 64 * (int)SkillId::DoubleLayout + (int)sk)) return c;
         auto c = usual(prev, (int)sk);
         // into a salto: the ending that is nearer to where that salto's clip starts
         auto block = prev >= 0 ? get(toKey(prev, (int)sk, kAnySalto)) : nullptr;
@@ -691,16 +687,6 @@ bool PassController::canFall() const {
 // A landing that needs saving: one foot steps, then the other (s after the touchdown, s each)
 static constexpr double kStepAt = 0.20, kStepTime = 0.22;
 
-double PassController::kinTau(double t) const {
-    double s = t - kinT0_;
-    if (landSlow_ != 1 && id() == SkillId::Landing) {   // the way down keeps its time, standing up takes longer (or shorter)
-        constexpr double t0 = 0.2, T = 0.15;
-        const double u = std::clamp((s - t0) / T, 0.0, 1.0);
-        s += (1 / landSlow_ - 1) * (T * u * u * u * (1 - u / 2) + std::max(0.0, s - t0 - T));
-    }
-    return s / kinTc_;
-}
-
 bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     // Clip root moved rigidly so its feet at touchdown sit where the actual
     // feet are (kinTm_), then turned about the feet by the touchdown
@@ -712,12 +698,11 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     const auto& c = kinClip_;
     if (!c || clipPhase_ < 0) return false;
     const auto& ph = c->phases[clipPhase_];
-    const double tau = std::clamp(kinTau(t), 0.0, 1.0);
+    const double tau = std::clamp((t - kinT0_) / kinTc_, 0.0, 1.0);
     Vec3 pc; Quat qc;
     ph.rootAt(tau, pc, qc);
     const double Tr = std::max(1e-3, kinTr_), v = std::clamp((t - kinTs_) / Tr, 0.0, 1.0);
-    // (what is left of the turn: stopped at once in a fall, slowest when he lands to stand)
-    const double Tw = std::min(Tr, falling_ ? 0.05 : id() == SkillId::Landing ? pd("landTurn", 0.25) : 0.12), vw = std::clamp((t - kinTs_) / Tw, 0.0, 1.0);
+    const double Tw = std::min(Tr, falling_ ? 0.05 : 0.12), vw = std::clamp((t - kinTs_) / Tw, 0.0, 1.0);
     const Vec3 e = qAngVel({}, kinD_, 1.0) * (kinKeep_ + (1 - kinKeep_) * ((2 * v - 3) * v * v + 1)) + kinDw_ * (((vw - 2) * vw + 1) * vw * Tw);
     const double turn = norm(e);
     const Quat D = turn > 1e-9 ? Quat::fromAxisAngle(e, turn) : Quat{};
@@ -733,15 +718,6 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     if (landStep_ != 0) {   // the body goes along with the feet
         const double w = std::clamp((t - kinT0_ - kStepAt) / (2 * kStepTime), 0.0, 1.0);
         p.x += landStep_ * w * w * (3 - 2 * w);
-    }
-    if (landDeep_ != 0 && corr) {
-        // Hard landing: the hips go down further, a little later the chest drops
-        // forward and the hips back, so that he stays over his feet (soft: less of it).
-        auto bump = [&](double T) { const double w = std::clamp((t - kinT0_) / T, 0.0, 1.0); return w * w * (1 - w) * (1 - w) * (1 - w) / 0.03456; };   // 1 at 0.4 T
-        const double lean = pd("landLean", 1.6) * landDeep_ * bump(0.75 * landSlow_);
-        p.z -= landDeep_ * bump(0.6 * landSlow_);
-        p += landFront_ * (-0.17 * lean);
-        q = (Quat::fromAxisAngle(cross({0, 0, 1}, landFront_), lean) * q).normalized();
     }
     return true;
 }
@@ -864,7 +840,7 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
     const auto& c = kinClip_;
     if (!c || clipPhase_ < 0) return;
     const auto& ph = c->phases[clipPhase_];
-    const double tau = std::clamp(kinTau(t), 0.0, 1.0);
+    const double tau = std::clamp((t - kinT0_) / kinTc_, 0.0, 1.0);
     const double bl = std::clamp((t - kinTs_) / 0.04, 0.0, 1.0), fade = 1 - bl * bl * (3 - 2 * bl);
     Vec3 pc; Quat qc;
     ph.rootAt(tau, pc, qc);
@@ -1037,16 +1013,7 @@ void PassController::kinStart(double since) {
     kinT0_ = x.t - tau0 * kinTc_;
     const bool mat = id() == SkillId::Landing;
     kinTr_ = falling_ ? 0.2 : mat ? 0.35 : kinTc_ * (1 - tau0);
-    landStep_ = landDeep_ = 0;
-    landSlow_ = 1;
-    if (mat && !falling_) {
-        // The harder he comes down, the deeper the crouch and the longer he takes to get up
-        const double hard = -sim_->state().vcom.z - pd("landVz", 5.0);
-        landDeep_ = std::clamp(pd("landDeep", 0.07) * hard, -0.07, 0.14);
-        landSlow_ = std::clamp(1 + pd("landSlow", 0.2) * hard, 0.8, 1.4);
-        landFront_ = x.q.toMat().col(0); landFront_.z = 0;
-        landFront_ = normalized(landFront_);
-    }
+    landStep_ = 0;
     kinHands_ = ph.kind == "hands";
     // actual feet (hands): mean of their contact points
     {
@@ -1137,8 +1104,7 @@ void PassController::kinStart(double since) {
         const double most = pd("landMost", 0.35), stick = pd("landStick", 0.12);
         if (off > stick && !falling_) landStep_ = (shrt >= 0 ? -1.0 : 1.0) * (0.15 + 0.4 * std::min(1.0, (off - stick) / (most - stick)));
         if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
-            std::fprintf(stderr, "   landing: %.1f deg short, %.1f deg off in all, step %.2f m, comes down at %.2f m/s: %.3f m deeper, stands up in %.2f x the time, turning on at (%.2f %.2f %.2f)\n", deg(shrt), deg(off), landStep_,
-                         -sim_->state().vcom.z, landDeep_, landSlow_, kinDw_.x, kinDw_.y, kinDw_.z);
+            std::fprintf(stderr, "   landing: %.1f deg short, %.1f deg off in all, step %.2f m\n", deg(shrt), deg(off), landStep_);
         return;
     }
     // The foot IK changes the legs' motion, so the takeoff COM velocity is
@@ -1167,7 +1133,7 @@ void PassController::kinStep(double dt) {
     const auto& c = kinClip_;
     if (!c || clipPhase_ < 0) { kin_ = false; sim_->step(dt); return; }
     const auto& ph = c->phases[clipPhase_];
-    const double tau = kinTau(t);
+    const double tau = (t - kinT0_) / kinTc_;
     // joints: the clip, plus what the body brought along at touchdown (angles
     // and speeds against the clip's), faded out over kinBlend s without a
     // jump in speed; legs corrected so the feet stay put
