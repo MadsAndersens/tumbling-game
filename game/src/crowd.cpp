@@ -3,6 +3,7 @@
 #include "shaders.hpp"
 #include <stb_image.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -221,6 +222,7 @@ const char* kBakeFS = R"GLSL(
 in vec3 vN; in vec3 vUV;
 uniform sampler2DArray uCol;
 uniform sampler2DArray uMask;
+uniform vec4 uPlain;                    // a = 1: this colour instead of the photo (telephones)
 layout(location = 0) out vec4 oCol;
 layout(location = 1) out vec4 oNrm;
 void main() {
@@ -229,6 +231,7 @@ void main() {
     vec3 n = normalize(vN); if (n.z < 0.0) n = -n;
     oCol = vec4(t.rgb, 1.0);
     oNrm = vec4(n.xy * 0.5 + 0.5, texture(uMask, vUV).rg);
+    if (uPlain.a > 0.5) { oCol = uPlain; oNrm.zw = vec2(0.0); }
 }
 )GLSL";
 const char* kCopyVS = "out vec2 vUV; void main() { vUV = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(vUV * 2.0 - 1.0, 0.0, 1.0); }\n";
@@ -236,17 +239,29 @@ const char* kCopyFS = R"GLSL(
 in vec2 vUV;
 uniform sampler2D uSrc;
 uniform vec4 uCell;                     // origin and size in the big picture, texture coordinates
-uniform vec2 uStep;                     // half the distance between two taps
+uniform vec2 uStep;                     // half a texel
+uniform sampler2D uCover;               // colour picture: where there is somebody
+uniform int uGrow;                      // normals and masks: spread them past the outline
 out vec4 o;
 void main() {
-    vec2 p = uCell.xy + vUV * uCell.zw; o = vec4(0.0);
-    for (int y = 0; y < 2; ++y) for (int x = 0; x < 2; ++x) o += texture(uSrc, p + (vec2(x, y) * 2.0 - 1.0) * uStep);
-    o *= 0.25;
+    if (uGrow == 1) {
+        vec4 sum = vec4(0.0); float w = 0.0;
+        for (int k = 0; k < 2 && w < 0.02; ++k) {
+            float d = k == 0 ? 2.0 : 5.0; int r = k + 1;                 // four taps between texels, a wider ring outside
+            for (int y = -r; y < r; ++y) for (int x = -r; x < r; ++x) {
+                vec2 q = clamp(uCell.xy + vUV * uCell.zw + (vec2(x, y) + 0.5) * d * uStep, uCell.xy + uStep, uCell.xy + uCell.zw - uStep);
+                float a = texture(uCover, q).a; sum += texture(uSrc, q) * a; w += a;
+            }
+        }
+        o = w > 0.02 ? sum / w : vec4(0.5, 0.5, 0.0, 0.0);
+        return;
+    }
+    o = texture(uSrc, uCell.xy + vUV * uCell.zw);      // twice as large: between four texels
 }
 )GLSL";
 
 // Spectators. All the life is computed here from time, cheer and each person's seed.
-constexpr int kPoses = 8, kViews = 5;   // sit, sit + hands on something, 2 x clap, 2 x standing clap, 2 x arms up
+constexpr int kPoses = 9, kViews = 5;   // sit, sit with folded arms or thinking, sit and film, 2 x clap, 2 x standing clap, 2 x arms up
 constexpr float kViewStep = 35.f * kPi / 180.f;
 const char* kStandVS = R"GLSL(
 layout(location = 0) in vec4 iPos;      // seat centre on the row floor, yaw
@@ -277,16 +292,17 @@ void main() {
     float spell = floor(uTime / (5.0 + 4.0 * s1) + s3 * 7.0);              // now and then somebody claps
     float calm = step(h1(seed * 3.0 + spell), 0.05);
     float clap = max(calm, step(0.06 + 0.5 * s1 * iMisc.z, uCheer));
-    float pose = clap > 0.5 ? (beat < 0.45 ? 2.0 : 3.0) : (h1(seed + 9.0) < 0.5 ? 0.0 : 1.0);
+    float kind = h1(seed + 9.0), film = step(0.93 - 0.10 * uCheer, h1(seed + 21.0));
+    float pose = film > 0.5 ? 2.0 : clap > 0.5 ? (beat < 0.45 ? 3.0 : 4.0) : (kind < 0.55 ? 0.0 : 1.0);
     float lift = up * 0.42;
     if (up > 0.5) {
         bool arms = h1(seed + 11.0 + floor(uTime / 3.0 + s2 * 5.0)) < 0.25 + 0.45 * uCheer;
         float wave = fract(uTime * (1.3 + s2) + s3);
-        pose = arms ? (wave < 0.5 ? 6.0 : 7.0) : (beat < 0.45 ? 4.0 : 5.0);
+        pose = arms ? (wave < 0.5 ? 7.0 : 8.0) : (beat < 0.45 ? 5.0 : 6.0);
         lift = (up - 1.0) * 0.35;
         lift += 0.05 * uCheer * s1 * abs(sin(uTime * (4.0 + 2.0 * s2) + s3 * 6.3));    // bouncing
     }
-    bool standing = pose > 3.5;
+    bool standing = pose > 4.5;
     float W = standing ? STAND_W : SIT_W, H = standing ? STAND_H : SIT_H, z0 = -0.06;
     float size = iWho.y;
     vec2 c = aCorner;
@@ -312,15 +328,18 @@ in vec3 vPos; in vec3 vUV; in vec3 vRight; in vec3 vTo; in float vH;
 flat in vec4 vUpper; flat in vec4 vLower; flat in vec4 vMisc;
 uniform sampler2DArray uCol;
 uniform sampler2DArray uNrm;
+uniform int uDepthOnly;
 out vec4 fragColor;
 void main() {
     vec4 t = texture(uCol, vUV);
+    if (uDepthOnly == 1) { if (t.a < 0.55) discard; fragColor = vec4(0.0); return; }
     float a = clamp((t.a - 0.5) * 1.25 + 0.5, 0.0, 1.0);
     if (a < 0.03) discard;
-    vec4 g = texture(uNrm, vUV) / max(t.a, 0.05);
+    vec4 g = texture(uNrm, vUV);
     vec2 n = clamp(g.xy * 2.0 - 1.0, -1.0, 1.0);
     vec3 N = normalize(vRight * n.x + vec3(0.0, 0.0, n.y) + vTo * sqrt(max(1.0 - dot(n, n), 0.03)));
-    vec3 alb = dress(t.rgb / t.a, clamp(g.zw, 0.0, 1.0), vUpper, vLower, vMisc.xy) * vMisc.w;
+    vec3 alb = dress(t.rgb / t.a, g.zw, vUpper, vLower, vMisc.xy) * vMisc.w;
+    alb = mix(vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722))), alb, 0.85);
     float ao = mix(0.35, 1.0, smoothstep(0.1, 1.05, vH));                  // deep between the rows
     fragColor = vec4(hallLight(vPos, N, alb * mix(0.6, 1.0, ao), 0.85, ao) * a, a);
 }
@@ -467,7 +486,9 @@ void addCylinder(MeshBuilder& b, V3 a, V3 c, float ra, float rc, V3 col, int n =
         const float p = 2 * kPi * i / n, q = 2 * kPi * (i + 1) / n;
         const V3 d0 = u * std::cos(p) + w * std::sin(p), d1 = u * std::cos(q) + w * std::sin(q);
         b.quad(a + d0 * ra, a + d1 * ra, c + d1 * rc, c + d0 * rc, col);
-        b.quad(c, c + d0 * rc, c + d1 * rc, c, col);
+        const unsigned at = unsigned(b.v.size());                       // front cap
+        for (const V3& e : {c, c + d0 * rc, c + d1 * rc}) { Vertex v{}; v.p[0] = e.x; v.p[1] = e.y; v.p[2] = e.z; v.n[0] = ax.x; v.n[1] = ax.y; v.n[2] = ax.z; v.c[0] = col.x; v.c[1] = col.y; v.c[2] = col.z; b.v.push_back(v); }
+        for (unsigned k = 0; k < 3; ++k) b.i.push_back(at + k);
     }
 }
 void addBox(MeshBuilder& b, V3 c, V3 fwd, float l, float w, float h, V3 col) {   // turned box
@@ -545,7 +566,7 @@ int Crowd::poseRow(int av, const std::string& clipName, int* frames, float* fps)
         }
     }
     float dz = -low;                                         // soles on the ground
-    const bool sits = full.find("-sit") != std::string::npos || full.find("-table") != std::string::npos;
+    const bool sits = full.find("-sit") != std::string::npos || full.find("-table") != std::string::npos || full.find("-think") != std::string::npos;
     if (sits) dz = std::max(dz, 0.565f - pelvis);            // a child: on the seat, feet in the air
     float* out = bones_.data() + size_t(row) * kRowTexels * 4;
     for (auto& m : skin) { m.m[11] += dz; std::memcpy(out, m.m, 48); out += 12; }
@@ -556,7 +577,7 @@ int Crowd::poseRow(int av, const std::string& clipName, int* frames, float* fps)
 namespace {
 struct Kit { V3 upper, lower; };
 V3 mixV(V3 a, V3 b, float t) { return lerp(a, b, t); }
-const V3 kRed = srgb(0.74f, 0.07f, 0.09f), kRoyal = srgb(0.08f, 0.24f, 0.68f), kNavy = srgb(0.07f, 0.10f, 0.24f), kWhite = srgb(0.88f, 0.88f, 0.88f),
+const V3 kRed = srgb(0.68f, 0.09f, 0.11f), kRoyal = srgb(0.13f, 0.26f, 0.60f), kNavy = srgb(0.07f, 0.10f, 0.24f), kWhite = srgb(0.88f, 0.88f, 0.88f),
          kBlack = srgb(0.09f, 0.09f, 0.10f), kGreen = srgb(0.03f, 0.40f, 0.22f), kSky = srgb(0.35f, 0.60f, 0.85f), kYellow = srgb(0.92f, 0.76f, 0.10f), kGreyC = srgb(0.45f, 0.46f, 0.48f);
 void setCol(float* o, V3 c, float amount) { o[0] = c.x; o[1] = c.y; o[2] = c.z; o[3] = amount; }
 }  // namespace
@@ -580,8 +601,8 @@ void Crowd::placeFloor() {
     // The mixed zone in front of the stage wall: teams stand in clumps, everybody watches the
     // track, some talk. A clump is a country: one tracksuit colour, a coach or two among them.
     static const Kit teams[] = {{kRed, kBlack}, {kRoyal, kRoyal}, {kNavy, kNavy}, {kWhite, kRoyal}, {kBlack, kBlack}, {kRed, kWhite}, {kGreen, kBlack}, {kRoyal, kBlack}, {kWhite, kNavy}, {kNavy, kGreyC}};
-    static const char* track[] = {"male-adult-10", "male-adult-17", "male-adult-04", "female-adult-12", "male-adult-18", "male-adult-06", "female-adult-14"};
-    static const char* gym[] = {"sports-male-04", "sports-female-02", "sports-male-02", "male-adult-16", "male-adult-11", "female-adult-08", "sports-male-03"};
+    static const char* track[] = {"male-adult-10", "male-adult-17", "female-adult-12", "male-adult-04", "male-adult-20", "female-adult-14", "male-adult-18", "male-adult-06", "male-adult-12", "male-adult-02"};
+    static const char* gym[] = {"sports-male-04", "sports-female-02", "sports-male-02", "male-adult-16", "female-adult-17", "male-adult-11", "female-adult-08", "sports-male-03", "female-adult-13"};
     static const char* staff[] = {"business-male-02", "business-female-01", "business-male-06", "business-male-05", "business-female-04", "business-male-03", "male-adult-08", "business-male-07"};
     static const char* calm[] = {"idle1", "idle2", "look", "wait1", "listen", "fold", "hips", "talk1", "fold", "clap1", "idle2", "hips"};
     struct Clump { float x, y; int n; int team; };
@@ -600,14 +621,16 @@ void Crowd::placeFloor() {
         taken.push_back({x, y, 0});
         const float look = std::atan2(-y * 0.7f, 30.f - x) + r.in(-0.45f, 0.45f);
         Kit k = teams[c.team];
+        if (r() < 0.22f) k = teams[r.pick(10)];           // guests
+        k.upper = k.upper * r.in(0.8f, 1.1f);
         const float who = r();
         const char* clip = calm[nCalm++ % 12];
         const bool chat = std::strcmp(clip, "talk1") == 0 || r() < 0.18f;
         const float yaw = chat ? std::atan2(c.y - y, c.x - x) + r.in(-0.3f, 0.3f) : look;
         if (chat) clip = r() < 0.5f ? "talk1" : r() < 0.5f ? "talk2" : "listen";
         Person* p;
-        if (who < 0.50f) p = &add(track[nTrack++ % 7], clip, x, y, fz, yaw, &k, 0.95f, 0.9f);
-        else if (who < 0.80f) { if (r() < 0.6f) k.lower = r() < 0.5f ? k.upper : kBlack; p = &add(gym[nGym++ % 7], clip, x, y, fz, yaw, &k, 0.95f, 0.85f); }
+        if (who < 0.50f) p = &add(track[nTrack++ % 10], clip, x, y, fz, yaw, &k, 0.95f, 0.9f);
+        else if (who < 0.80f) { if (r() < 0.6f) k.lower = r() < 0.5f ? k.upper : kBlack; p = &add(gym[nGym++ % 9], clip, x, y, fz, yaw, &k, 0.95f, 0.85f); }
         else p = &add(staff[nStaff++ % 8], clip, x, y, fz, yaw, nullptr, 0, 0);
         if (r() < 0.75f) cheers(*p, r() < 0.45f ? "up1" : r() < 0.6f ? "clap1" : "clap2", r.in(0.08f, 0.8f));
     }
@@ -693,7 +716,8 @@ void Crowd::placeStands() {
         else if (p < 0.95f) c = mixV(srgb(0.25f, 0.42f, 0.70f), srgb(0.50f, 0.68f, 0.82f), r());
         else if (p < 0.975f) c = mixV(srgb(0.85f, 0.62f, 0.20f), srgb(0.80f, 0.40f, 0.18f), r());
         else c = mixV(srgb(0.72f, 0.40f, 0.52f), srgb(0.45f, 0.30f, 0.50f), r());
-        return c;
+        const float g = dot(c, V3{0.21f, 0.72f, 0.07f});
+        return mixV(c, V3{g, g, g}, 0.25f) * 0.85f;
     };
     auto trousers = [&]() -> V3 { const float p = r(); return p < 0.45f ? mixV(srgb(0.12f, 0.16f, 0.25f), srgb(0.30f, 0.38f, 0.50f), r()) : p < 0.85f ? mixV(kBlack, srgb(0.2f, 0.2f, 0.22f), r()) : srgb(0.48f, 0.43f, 0.36f); };
     // supporters of one country sit together
@@ -718,7 +742,8 @@ void Crowd::placeStands() {
             int who = 0;
             for (int t = 0; t < 12; ++t) {
                 who = r.pick(nCast);
-                if (d.avatars[castStand_[who]].name.find("child") != std::string::npos && r() < 0.35f) continue;   // fewer children
+                const std::string& nm = d.avatars[castStand_[who]].name;
+                if (r() < (nm == "female-adult-06" ? 0.8f : nm.find("child") != std::string::npos ? 0.5f : 0.f)) continue;   // easy to recognise: rarer
                 if (who != lastWho && who != last2 && prev[row * 200 + col] != who && (row + 1 >= kStandRows || (prev[(row + 1) * 200 + col] != who && (col == 0 || prev[(row + 1) * 200 + col - 1] != who) && prev[(row + 1) * 200 + col + 1] != who))) break;
             }
             prev[row * 200 + col] = who; last2 = lastWho; lastWho = who;
@@ -731,7 +756,7 @@ void Crowd::placeStands() {
             const Block* bl = nullptr;
             for (const Block& b : blocks)
                 if (b.side == side && row >= b.row && row < b.row + b.rows && std::fabs(x - b.x) < b.w * (0.75f + 0.35f * std::sin(row * 2.1f + b.x)) && r() < 0.78f) bl = &b;
-            if (bl) { const V3 c = r() < 0.72f ? bl->a : bl->b; setCol(s.upper, c * r.in(0.75f, 1.1f), 0.92f); setCol(s.lower, trousers(), r() < 0.5f ? 0.8f : 0.f); }
+            if (bl) { const V3 c = r() < 0.72f ? bl->a : bl->b; const float g = dot(c, V3{0.21f, 0.72f, 0.07f}); setCol(s.upper, mixV(c, V3{g, g, g}, r.in(0.05f, 0.35f)) * r.in(0.45f, 1.0f), 0.92f); setCol(s.lower, trousers(), r() < 0.5f ? 0.8f : 0.f); }
             else {
                 setCol(s.upper, wear(), r() < 0.72f ? 0.9f : 0.f);
                 setCol(s.lower, trousers(), r() < 0.6f ? 0.85f : 0.f);
@@ -819,8 +844,20 @@ void Crowd::bakeImpostors() {
     impNrm_ = arrayTex(GL_RGBA8, pw / 2, ph / 2, layers);
     glEnable(GL_FRAMEBUFFER_SRGB);
     glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
-    static const char* pose[kPoses] = {"sit1", "sit2", "sitclap", "sitclap", "clap1", "clap1", "up1", "up2"};
-    static const char* alt[kPoses] = {"sit3", "sit4", "sitclap", "sitclap", "clap2", "clap2", "up2", "up1"};
+    const auto t0 = std::chrono::steady_clock::now();
+    auto lap2 = [&](const char* w) { if (std::getenv("CROWD_STATS")) { glFinish(); std::fprintf(stderr, "  bake %.2f s %s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), w); } };
+    int still = 0;
+    for (const auto& k : rows_) if (k.first == "still") still = k.second;
+    GLuint box, boxV, boxI;
+    glGenVertexArrays(1, &box); glGenBuffers(1, &boxV); glGenBuffers(1, &boxI);
+    glBindVertexArray(box);
+    glBindBuffer(GL_ARRAY_BUFFER, boxV);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 4, GL_SHORT, GL_FALSE, 0, nullptr);
+    static const uint8_t cube[36] = {0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3};
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, boxI);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof cube, cube, GL_STATIC_DRAW);
+    static const char* pose[kPoses] = {"sit1", "sitfold", "sitfilm", "sitclap", "sitclap", "clap1", "clap1", "up1", "up2"};
+    static const char* alt[kPoses] = {"sit2", "think", "sitfilm", "sitclap", "sitclap", "clap2", "clap2", "up1", "up2"};
     for (int c = 0; c < nCast; ++c) {
         const int av = castStand_[c];
         const auto& a = data_->avatars[av];
@@ -835,7 +872,15 @@ void Crowd::bakeImpostors() {
         bindAt(kUnitB, GL_TEXTURE_2D_ARRAY, texMask_[a.sharp ? 0 : 1], bake, "uMask");
         bindAt(kUnitBones, GL_TEXTURE_2D, bonesTex_, bake, "uBones");
         setF(bake, "uLayer", float(layer_[av]));
+        glUniform4f(glGetUniformLocation(bake, "uPlain"), 0, 0, 0, 0);
         glBindVertexArray(vao_);
+        auto wrist = [&](int row, int bone) {
+            const float* m = bones_.data() + (size_t(row) * kRowTexels + bone * 3) * 4;
+            const Mat34& i = a.inv[bone];
+            V3 j;
+            j.x = -(i.m[0] * i.m[3] + i.m[4] * i.m[7] + i.m[8] * i.m[11]); j.y = -(i.m[1] * i.m[3] + i.m[5] * i.m[7] + i.m[9] * i.m[11]); j.z = -(i.m[2] * i.m[3] + i.m[6] * i.m[7] + i.m[10] * i.m[11]);
+            return V3{m[0] * j.x + m[1] * j.y + m[2] * j.z + m[3], m[4] * j.x + m[5] * j.y + m[6] * j.z + m[7], m[8] * j.x + m[9] * j.y + m[10] * j.z + m[11]};
+        };
         for (int p = 0; p < kPoses; ++p) {
             const std::string clip = c % 2 ? alt[p] : pose[p];
             int n = 1;
@@ -843,20 +888,14 @@ void Crowd::bakeImpostors() {
             if (clip.find("clap") != std::string::npos) {     // hands together and hands apart
                 int lo = 0, hi = 0; float dl = 1e9f, dh = -1;
                 for (int f = 0; f < n; ++f) {
-                    const float *L = bones_.data() + (size_t(row + f) * kRowTexels + bHandL * 3) * 4, *R = bones_.data() + (size_t(row + f) * kRowTexels + bHandR * 3) * 4;
-                    const Mat34 &il = a.inv[bHandL], &ir = a.inv[bHandR];
-                    float e = 0;
-                    for (int k = 0; k < 3; ++k) {
-                        float s = L[k * 4 + 3] - R[k * 4 + 3];
-                        for (int j = 0; j < 3; ++j) s += -L[k * 4 + j] * (il.m[j] * il.m[3] + il.m[4 + j] * il.m[7] + il.m[8 + j] * il.m[11]) + R[k * 4 + j] * (ir.m[j] * ir.m[3] + ir.m[4 + j] * ir.m[7] + ir.m[8 + j] * ir.m[11]);
-                        e += s * s;
-                    }
+                    const V3 d = wrist(row + f, bHandL) - wrist(row + f, bHandR);
+                    const float e = dot(d, d);
                     if (e < dl) { dl = e; lo = f; }
                     if (e > dh) { dh = e; hi = f; }
                 }
-                row += p % 2 ? hi : lo;
+                row += (p % 2) == (p < 5) ? lo : hi;
             } else row += (p * 7 + c * 5) % n;
-            const bool standing = p >= 4;
+            const bool standing = p >= 5;
             const float W = standing ? kStandW : kSitW, H = standing ? kStandH : kSitH, fwd = standing ? 0.f : kSitFwd;
             setI(bake, "uRow", row);
             for (int v = 0; v < kViews; ++v) {
@@ -866,8 +905,26 @@ void Crowd::bakeImpostors() {
                 glUniform4f(glGetUniformLocation(bake, "uRect"), right.x * fwd, kPicZ0, W, H);
                 glViewport(v * pw * ss, p * ph * ss, pw * ss, ph * ss);
                 glDrawElements(GL_TRIANGLES, lod_[0][av].count, GL_UNSIGNED_INT, reinterpret_cast<void*>(size_t(lod_[0][av].first) * 4));
+                if (p != 2) continue;
+                // the telephone he films with
+                const V3 c = (wrist(row, bHandL) + wrist(row, bHandR)) * 0.5f + V3{0.07f, 0, 0.055f};
+                glUniform4f(glGetUniformLocation(bake, "uPlain"), 0.012f, 0.012f, 0.014f, 1);
+                setI(bake, "uRow", still);
+                glBindVertexArray(box);
+                glVertexAttrib4f(4, 1, 0, 0, 0); glVertexAttribI4ui(3, 0, 0, 0, 0);
+                glVertexAttrib2f(2, 0, 0); glVertexAttrib3f(1, 1, 0, 0);
+                std::vector<int16_t> q;
+                const float h[3] = {0.005f, 0.078f, 0.038f};
+                for (int k = 0; k < 8; ++k) for (int m = 0; m < 4; ++m) q.push_back(m == 3 ? int16_t(0) : int16_t((((k >> m) & 1 ? 1 : -1) * h[m] + (m == 0 ? c.x : m == 1 ? c.y : c.z)) * 1e4f));
+                glBindBuffer(GL_ARRAY_BUFFER, boxV);
+                glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(q.size() * 2), q.data(), GL_STREAM_DRAW);
+                glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_BYTE, nullptr);
+                glBindVertexArray(vao_);
+                glUniform4f(glGetUniformLocation(bake, "uPlain"), 0, 0, 0, 0);
+                setI(bake, "uRow", row);
             }
         }
+        if (c == nCast - 1) lap2("avatars drawn");
         // smooth copies into the layers (transparent black outside: premultiplied edges)
         glDisable(GL_DEPTH_TEST);
         glUseProgram(copy);
@@ -876,9 +933,11 @@ void Crowd::bakeImpostors() {
         glDrawBuffer(GL_COLOR_ATTACHMENT0);
         for (int i = 0; i < 2; ++i) {
             bindAt(kUnitA, GL_TEXTURE_2D, big[i], copy, "uSrc");
+            bindAt(kUnitB, GL_TEXTURE_2D, big[0], copy, "uCover");
+            setI(copy, "uGrow", i);
             const int w = i ? pw / 2 : pw, h = i ? ph / 2 : ph;
             glViewport(0, 0, w, h);
-            glUniform2f(glGetUniformLocation(copy, "uStep"), i ? 1.f / bw : 0.5f / bw, i ? 1.f / bh : 0.5f / bh);
+            glUniform2f(glGetUniformLocation(copy, "uStep"), 0.5f / bw, 0.5f / bh);
             const GLint loc = glGetUniformLocation(copy, "uCell");
             for (int p = 0; p < kPoses; ++p) for (int v = 0; v < kViews; ++v) {
                 glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, i ? impNrm_ : impCol_, 0, (c * kPoses + p) * kViews + v);
@@ -888,9 +947,11 @@ void Crowd::bakeImpostors() {
         }
     }
     glDisable(GL_FRAMEBUFFER_SRGB);
+    lap2("copied");
     for (GLuint t : {impCol_, impNrm_}) { glBindTexture(GL_TEXTURE_2D_ARRAY, t); glGenerateMipmap(GL_TEXTURE_2D_ARRAY); }
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
     glDeleteTextures(2, big); glDeleteRenderbuffers(1, &depth); glDeleteFramebuffers(2, fbo); glDeleteVertexArrays(1, &emptyVao);
+    glDeleteVertexArrays(1, &box); glDeleteBuffers(1, &boxV); glDeleteBuffers(1, &boxI);
     glDeleteProgram(bake); glDeleteProgram(copy);
     glBindFramebuffer(GL_FRAMEBUFFER, GLuint(oldFbo));
     glViewport(oldVp[0], oldVp[1], oldVp[2], oldVp[3]);
@@ -899,6 +960,11 @@ void Crowd::bakeImpostors() {
 
 // ---------------------------------------------------------------- start-up
 bool Crowd::init(std::string* err) {
+    const auto t0 = std::chrono::steady_clock::now();
+    auto lap = [&](const char* what) {
+        static const bool on = std::getenv("CROWD_STATS") != nullptr;
+        if (on) { glFinish(); std::fprintf(stderr, "crowd start: %.2f s %s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), what); }
+    };
     try {
         data_ = std::make_unique<PeopleData>();
         const std::string glb = FIGURE_GLB;
@@ -910,6 +976,7 @@ bool Crowd::init(std::string* err) {
             for (unsigned k = 0; k < n; ++k) th.emplace_back([&av, k, n] { for (size_t i = k; i < av.size(); i += n) PeopleData::decode(av[i]); });
             for (auto& t : th) t.join();
         }
+        lap("file and pictures read");
         const std::string sk = kSkinCommon, common = std::string(kCommon) + kDress;
         prog_ = compileProgram(sk + kFloorVS, common + kFloorFS);
         depthProg_ = compileProgram(sk + kFloorVS, kFloorDepthFS);
@@ -935,6 +1002,7 @@ bool Crowd::init(std::string* err) {
             glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
             glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
         }
+        lap("textures");
         // meshes: all avatars in one buffer
         std::vector<PeopleVertex> v;
         std::vector<unsigned> idx;
@@ -962,16 +1030,22 @@ bool Crowd::init(std::string* err) {
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(idx.size() * 4), idx.data(), GL_STATIC_DRAW);
 
         for (const char* n : {"female-adult-01", "male-adult-02", "female-adult-08", "male-adult-12", "business-male-07", "female-adult-05", "male-adult-09", "female-adult-13", "male-adult-14", "female-child-01",
-                              "male-adult-16", "female-adult-17", "male-adult-04", "female-adult-07", "male-adult-11", "female-adult-04", "male-adult-01", "female-adult-15", "male-adult-20", "female-adult-14",
-                              "male-child-01", "female-adult-06", "male-adult-07", "female-adult-03", "male-adult-08", "female-adult-09", "male-adult-17", "female-adult-12"})
+                              "male-adult-16", "female-adult-17", "male-adult-04", "female-adult-07", "male-adult-11", "female-adult-04", "female-adult-09", "male-adult-01", "female-adult-15", "male-adult-08",
+                              "male-child-01", "female-adult-06", "male-adult-07", "female-adult-03"})
             castStand_.push_back(data_->avatar(n));
         GLint maxLayers = 256;
         glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &maxLayers);
         if (int(castStand_.size()) * kPoses * kViews > maxLayers) castStand_.resize(size_t(maxLayers / (kPoses * kViews)));
 
         placeFloor();
-        static const char* poses[] = {"sit1", "sit2", "sit3", "sit4", "sitclap", "clap1", "clap2", "up1", "up2"};
+        static const char* poses[] = {"sit1", "sit2", "sitfold", "think", "sitfilm", "sitclap", "clap1", "clap2", "up1", "up2"};
         for (size_t c = 0; c < castStand_.size(); ++c) for (const char* p : poses) poseRow(castStand_[c], p, nullptr, nullptr);
+        {   // one row that moves nothing
+            const size_t o = bones_.size();
+            rows_.push_back({"still", int(o / (kRowTexels * 4))});
+            bones_.resize(o + kRowTexels * 4, 0.f);
+            for (int b = 0; b < kBones * 3; ++b) bones_[o + size_t(b) * 4 + b % 3] = 1.f;
+        }
         const int texels = int(bones_.size() / 4), h = (texels + kBonesTexW - 1) / kBonesTexW;
         bones_.resize(size_t(h) * kBonesTexW * 4);
         glGenTextures(1, &bonesTex_);
@@ -980,7 +1054,9 @@ bool Crowd::init(std::string* err) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         placeStands();
+        lap("everybody placed");
         bakeImpostors();
+        lap("spectators photographed");
         glDeleteTextures(1, &texCol_[1]); glDeleteTextures(1, &texMask_[1]);     // only the pictures needed them
         texCol_[1] = texMask_[1] = 0;
         glGenVertexArrays(1, &flashVao_); glGenBuffers(1, &flashVbo_);
@@ -1100,9 +1176,18 @@ void Crowd::draw(const FrameCtx& ctx) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glBindVertexArray(standVao_);
+    // colour from the far rows to the near ones without depth, so that soft edges never cut a
+    // neighbour; then their depth, for what the picture still gets (haze, depth of field)
+    setI(standProg_, "uDepthOnly", 0);
+    glDepthMask(GL_FALSE);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 10, spectators_);
+    glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
-    ++drawCalls; triangles += 8 * spectators_;
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    setI(standProg_, "uDepthOnly", 1);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 10, spectators_);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    drawCalls += 2; triangles += 16 * spectators_;
     if (flags_) {
         glUseProgram(flagProg_);
         f.setLighting(flagProg_);
@@ -1140,7 +1225,7 @@ void Crowd::draw(const FrameCtx& ctx) {
     }
     glBindVertexArray(0);
     static const bool stats = std::getenv("CROWD_STATS") != nullptr;
-    if (stats) std::fprintf(stderr, "crowd: %d triangles, %d draw calls, %d spectators, %zu on the floor\n", triangles, drawCalls, spectators_, people_.size());
+    if (stats) std::fprintf(stderr, "crowd: %d triangles, %d draw calls, %d spectators, %zu on the floor, hall at x %.2f\n", triangles, drawCalls, spectators_, people_.size(), f.hallOff.x);
 }
 
 void Crowd::drawDepth(const M4& vp, const V3& hallOff) {

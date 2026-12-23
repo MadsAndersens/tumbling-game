@@ -115,6 +115,11 @@ def load_avatar(path):
         img = Image.open(io.BytesIO(B[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv["byteLength"]]))
         prims.append(dict(kind=m["name"].split("_")[-1], P=Pg, N=Ng, UV=acc(g, B, at["TEXCOORD_0"]).astype(float), J=o, W=w,
                           F=acc(g, B, p["indices"]).reshape(-1, 3).astype(np.uint32), img=img))
+    eyes = [(A @ np.linalg.inv(ibm[j2i[idx[e]]]))[:3, 3] for e in ("LEye", "REye")]
+    for p in prims:      # eyelash cards: only dark smudges at this size
+        if p["kind"] == "opacity":
+            c = p["P"][p["F"]].mean(1); p["F"] = p["F"][np.minimum(*[np.linalg.norm(c - e, axis=1) for e in eyes]) > 0.036]
+    prims = [p for p in prims if len(p["F"])]
     zmin = min(p["P"][:, 2].min() for p in prims)
     for p in prims: p["P"][:, 2] -= zmin
     bw = []
@@ -171,6 +176,10 @@ def clothing(prims, hem, flags, n=512):
     shoe = ok & (z < 0.09)
     up = ok & ~skin & ~shoe & ((z >= hem) | (arm + hand > 0.5)); lo = ok & ~skin & ~shoe & ~up
     M = np.stack([up, lo], -1).astype(np.float32)
+    if "plain" in flags:     # no print on the shirt: only its broad folds
+        k = up.astype(np.float32); g = lambda a: ndimage.gaussian_filter(a, 16)
+        soft = np.dstack([g(im[..., c] * k) for c in range(3)]) / np.maximum(g(k), 1e-3)[..., None]
+        im = np.where(up[..., None], soft * 0.75 + 0.25 * np.median(im[up], 0) + 0.08, im)
     # grow into the gutter so that filtering does not lose the edge
     i = ndimage.distance_transform_edt(~ok, return_distances=False, return_indices=True); M = M[i[0], i[1]]
     return ndimage.gaussian_filter(M, (0.6, 0.6, 0)), A, im
@@ -201,6 +210,7 @@ def pack_avatar(aid, floor, hem, flags, src, dbg):
             im4 = np.dstack([rgb, im4[..., 3]])
         small = np.dstack([np.asarray(Image.fromarray((im4[..., c] * 255).astype(np.uint8)).resize((w, h), Image.LANCZOS)) for c in range(4)]) / 255.0
         if kind != "opacity": small[..., 3] = 1
+        if kind == "body" and "plain" in flags: small[..., :3] = np.asarray(Image.fromarray((im * 255).clip(0, 255).astype(np.uint8)).resize((w, h), Image.LANCZOS)) / 255.0
         atlas[y:y + h, x:x + w] = small
         if kind == "opacity":     # cards tile past the edge in a few avatars
             uv = np.clip(uv, 0.002, 0.998)
@@ -307,6 +317,8 @@ class Clip:
         nm = s.name.encode()[:31].ljust(32, b"\0")
         return [nm, struct.pack("<If", n, s.fps), t.astype("<f4").tobytes(), np.round(q * 32767).astype("<i2").tobytes()]
 
+THINK = {"m": 173, "f": 85}     # frame with the hand at the chin
+
 def build_clips(src):
     out = []; cache = {}
     def get(n):
@@ -363,7 +375,8 @@ def build_clips(src):
         cl = f"{g}-sit-table-idle-neutral-02"; cut(f"{g}-table1", cl, calmest(cl, 90), 90)
         cl = f"{g}-sit-table-idle-neutral-01"; cut(f"{g}-table2", cl, 300, 90)
         # sitting and clapping / cheering: arms of one clip on the seated body of another
-        for nm, top in (("sitclap", f"{g}-clap1"), ("situp", f"{g}-up1")):
+        cl = f"{g}-sit-chair-gestic-thoughtful"; cut(f"{g}-think", cl, THINK[g] - 10, 10)
+        for nm, top in (("sitclap", f"{g}-clap1"), ("sitfold", f"{g}-fold"), ("sitfilm", f"{g}-photo")):
             s = next(c for c in out if c.name == f"{g}-sit1"); a = next(c for c in out if c.name == top); n = len(a.R)
             c = Clip(f"{g}-{nm}", a.fps, np.repeat(s.R[:1], n, 0), np.repeat(s.X[:1], n, 0), s.par); La = a.local()
             for b in range(NB):
