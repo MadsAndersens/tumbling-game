@@ -515,7 +515,8 @@ struct App {
         if (state == State::Live && live && live->isFreePlay() && t >= 0) {
             double at = -1;
             const double dv = live->speedChange(&at);
-            if (!live->passOver()) drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0, false);
+            const bool ending = live->passOver() || (live->currentElement() < int(live->elements().size()) && live->elements()[live->currentElement()] == tumble::SkillId::Landing);
+            if (!ending) drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0, false);
             // end with a salto: a hint while the last whips run towards the mat
             // and nothing big is picked yet (a pass ending in whips costs 2.0)
             if (live->isFreePlay() && !live->passOver()) {
@@ -524,9 +525,9 @@ struct App {
                 const double toMat = renderer.layout.trackEnd - shown.com.x;
                 const bool whipNow = c >= 1 && c < int(pe.size()) && pe[c] == tumble::SkillId::Whip;
                 const bool saltoNext = c + 1 < int(pe.size()) && pe[c + 1] != tumble::SkillId::Whip && pe[c + 1] != tumble::SkillId::BackHandspring && pe[c + 1] != tumble::SkillId::Landing;
-                if (whipNow && !saltoNext && toMat > 3.5 && toMat < 8.5) {
+                if (whipNow && !saltoNext && toMat > 3.5 && toMat < 13.0) {   // the last ~3 whips
                     const std::string h = "LAST SALTO: Space";
-                    const float hw = hud.textWidth(h, s * 1.4f), hy = H * 0.62f;
+                    const float hw = hud.textWidth(h, s * 1.4f), hy = H * 0.26f;   // above him, clear of hips and hands
                     hud.panel((W - hw) / 2 - 8 * s, hy - 5 * s, hw + 16 * s, 22 * s, 0.25f, 0.18f, 0.03f, 0.65f);
                     hud.text((W - hw) / 2, hy, h, s * 1.4f, 1.0f, 0.85f, 0.35f);
                 }
@@ -538,13 +539,13 @@ struct App {
             const bool perfect = ttd <= 0.10;
             const double fill = std::clamp(1.0 - ttd / 0.6, 0.0, 1.0);
             const float cw = 160 * s / 2, cx = (W - cw) / 2, cy = low - 34 * s;
-            if (!live->passOver()) hud.panel(cx - 4, cy - 4, cw + 8, bh + 8, 0.02f, 0.03f, 0.06f, 0.45f);
-            if (!live->passOver()) hud.panel(cx, cy, float(cw * fill), bh, perfect ? 0.3f : 0.9f, perfect ? 1.0f : 0.8f, perfect ? 0.4f : 0.3f, 0.9f);
+            if (!ending) hud.panel(cx - 4, cy - 4, cw + 8, bh + 8, 0.02f, 0.03f, 0.06f, 0.45f);
+            if (!ending) hud.panel(cx, cy, float(cw * fill), bh, perfect ? 0.3f : 0.9f, perfect ? 1.0f : 0.8f, perfect ? 0.4f : 0.3f, 0.9f);
             const auto& el = live->elements();
             const int cur = live->currentElement();
             const bool snap = cur >= 1 && cur < int(el.size()) && (el[cur] == tumble::SkillId::Whip || el[cur] == tumble::SkillId::BackHandspring);
             const std::string cue = snap ? "SNAP" : "PUNCH";
-            if (!live->passOver()) hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s / 2, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
+            if (!ending) hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
             // instant grade of the last press
             if (!live->lastGrade().empty() && live->time() - live->lastGradeAt() < 0.6) {
                 const std::string& g = live->lastGrade();
