@@ -271,7 +271,7 @@ struct App {
             case GLFW_KEY_H: showHelp = !showHelp; break;
             case GLFW_KEY_A:
                 opt.elite = !opt.elite;
-                say(opt.elite ? "Assist: Elite (you time the opening)" : "Assist: Coach (opening and landing assisted)");
+                say(opt.elite ? "Assist: Elite (a released twist is not rounded)" : "Assist: Coach (a released twist is rounded to whole turns)");
                 break;
             case GLFW_KEY_F12: saveShot("screenshot.png"); say("Saved screenshot.png"); break;
             default:
