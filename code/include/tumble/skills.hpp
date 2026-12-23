@@ -364,6 +364,7 @@ private:
         LandTarget goal;                 // where he comes down as long as nothing is decided, and when
         double due = 0;
     } fly_;
+    Fly lastShape_;                      // ... as it was in the shape he was in just before this one
     // What letting go of a shape has changed in the pass, to take it back when he
     // goes into a shape again.
     struct Decided {
@@ -386,6 +387,8 @@ private:
         double t0 = 0, from = 0, r0 = 0; // since when it goes as planned here, from which angle (rad since the takeoff), how fast then
         double in = 0.15, run = 0, out = 0.15, rate = 0, to = 0;   // speeds up to `rate`, keeps it, lets it run out at `to`
         double since = 0;                // when the arms started to come in for it
+        double with = 0, last = -1;      // the turns (rad) he was going to do as long as Shift and a shape were held together, and when the first of the two was let go ...
+        bool all = false;                // ... the other one just after it: that is one kick-out, he does them all
         double end() const { return t0 + in + run + out; }
         bool ends(double t) const { return on && t > end() - out; }   // the last turn runs out
     } twist_;
