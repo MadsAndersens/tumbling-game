@@ -203,6 +203,15 @@ void main() {
         float mark = step(1.2, mk.x) * step(mk.x, 1.8) * step(abs(mk.y), 0.025);
         albedo = mix(albedo, vec3(0.85), mark * 0.8);
         albedo = mix(albedo, vec3(0.86, 0.85, 0.82), max(max(lane, centre), cross));
+        // run-up area before the track: its own colour (blue felt), so the
+        // player sees where the red track starts and times the round-off there
+        if (vUV.x < 0.0) {
+            vec3 blue = vec3(0.10, 0.22, 0.52) * (0.82 + 0.3 * n) * (0.94 + 0.08 * weave);
+            blue = mix(blue, vec3(0.06, 0.12, 0.30), smoothstep(0.66, 0.67, abs(p.y)));
+            albedo = mix(blue, albedo, smoothstep(-0.02, 0.0, vUV.x));
+        }
+        // start line across the track where the red begins
+        albedo = mix(albedo, vec3(0.92, 0.92, 0.90), smoothstep(0.05, 0.04, abs(vUV.x - 0.05)) * step(abs(p.y), 0.9));
         rough = 0.95; sheen = 0.25;
     } else if (uMaterial == 2 && N.z > 0.5) {     // landing mat: vinyl cover, landing zone marked
         float n = fbm(p * 20.0);
@@ -703,20 +712,28 @@ void Renderer::buildEnvironment() {
     const float floorZ = -L.platform;
     const float hallX0 = x0 - 12, hallX1 = xm + 16, hallY = 22, hallH = 14;
 
-    // Track + run-up top surface: fine grid so it can dip under the feet.
+    // Track + run-up top surface: fine grid so it can dip under the feet. The
+    // run-up strip is narrower than the track (it is only run on) and has its
+    // own colour in the shader (uv.x < 0).
+    const float xs = x1 - L.trackLen, rw = L.runUpWid / 2;
     {
         MeshBuilder b;
-        const int nx = int((x1 - x0) / 0.05f), ny = 40;
-        b.gridZ(x0, x1, -1.0f, 1.0f, 0.0f, nx, ny, srgb(0.80f, 0.27f, 0.14f));
-        for (auto& v : b.v) { v.uv[0] = v.p[0] - (x1 - L.trackLen); v.uv[1] = v.p[1]; }
+        b.gridZ(xs, x1, -1.0f, 1.0f, 0.0f, int((x1 - xs) / 0.05f), 40, srgb(0.80f, 0.27f, 0.14f));
+        b.gridZ(x0, xs, -rw, rw, 0.0f, int((xs - x0) / 0.05f), 32, srgb(0.80f, 0.27f, 0.14f));
+        for (auto& v : b.v) { v.uv[0] = v.p[0] - xs; v.uv[1] = v.p[1]; }
         env_.push_back({b.build(), MatTrack, 0.9f});
     }
-    {   // track skirt (sides and start), red fabric
+    {   // track skirt (sides and start), red fabric; the run-up's in dark blue
         MeshBuilder b;
         const V3 c = srgb(0.55f, 0.12f, 0.10f);
-        b.quad({x0, -1, floorZ}, {x1, -1, floorZ}, {x1, -1, 0}, {x0, -1, 0}, c);
-        b.quad({x1, 1, floorZ}, {x0, 1, floorZ}, {x0, 1, 0}, {x1, 1, 0}, c);
-        b.quad({x0, 1, floorZ}, {x0, -1, floorZ}, {x0, -1, 0}, {x0, 1, 0}, c);
+        b.quad({xs, -1, floorZ}, {x1, -1, floorZ}, {x1, -1, 0}, {xs, -1, 0}, c);
+        b.quad({x1, 1, floorZ}, {xs, 1, floorZ}, {xs, 1, 0}, {x1, 1, 0}, c);
+        b.quad({xs, 1, floorZ}, {xs, rw, floorZ}, {xs, rw, 0}, {xs, 1, 0}, c);
+        b.quad({xs, -rw, floorZ}, {xs, -1, floorZ}, {xs, -1, 0}, {xs, -rw, 0}, c);
+        const V3 cb = srgb(0.08f, 0.14f, 0.32f);
+        b.quad({x0, -rw, floorZ}, {xs, -rw, floorZ}, {xs, -rw, 0}, {x0, -rw, 0}, cb);
+        b.quad({xs, rw, floorZ}, {x0, rw, floorZ}, {x0, rw, 0}, {xs, rw, 0}, cb);
+        b.quad({x0, rw, floorZ}, {x0, -rw, floorZ}, {x0, -rw, 0}, {x0, rw, 0}, cb);
         env_.push_back({b.build(), MatSkirt, 1.0f});
     }
     // Landing mat: top grid in mat-local uv (x from the track end, y across).

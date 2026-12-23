@@ -482,7 +482,7 @@ struct App {
         }
         // twist counter (top right): half turns done; yellow
         // while Shift holds the arms in, white with the landing amount after
-        if (shown.twist >= 0 && state != State::Idle) {
+        if (shown.twist >= 0 && state != State::Idle && shown.airSom < 0) {
             const float cs = 2.2f * s;
             std::string txt = "TWIST " + turnsText(shown.twist, 0.4);   // the measured turn lags the body: a half is shown 0.1 turn early
             if (shown.twistTarget > 0.25) txt += "  -> " + turnsText(shown.twistTarget);
@@ -496,13 +496,29 @@ struct App {
         if (state != State::Idle && shown.airSom >= 0) {
             struct { double som, toBest; } a{shown.airSom, shown.airToBest};
             {
-                const float cs = 1.6f * s;
+                // one panel for the whole salto: somersaults and twists side by
+                // side (a full-in reads as SALTO 1/2  TWIST 1), and below it what
+                // letting go now lands
+                const float cs = 1.8f * s, cs2 = 1.3f * s;
                 const bool falls = shown.airLands == -2;
-                std::string txt = "SALTO " + turnsText(a.som, 0.2) + " -> " + (falls ? std::string("fall") : displayName(SkillId(shown.airLands)) + (shown.airCame < 0 ? " (short)" : shown.airCame > 0 ? " (over)" : ""));
-                const float cw = hud.textWidth(txt, cs), cx = W - cw - 24 * s, cy = 70 * s;
-                hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
-                if (falls) hud.text(cx, cy, txt, cs, 1.0f, 0.45f, 0.4f);
-                else hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
+                const bool tw = shown.twist >= 0;
+                std::string top = "SALTO " + turnsText(a.som, 0.2);
+                if (tw) top += "   TWIST " + turnsText(shown.twist, 0.4);
+                std::string lands = falls ? std::string("fall") : displayName(SkillId(shown.airLands));
+                if (!falls && tw) {
+                    const double T = shown.twistTarget > 0.25 ? shown.twistTarget : std::round(shown.twist * 2) / 2;
+                    const int n = skillSomersaults(SkillId(shown.airLands));
+                    lands = std::string(n >= 3 ? "Triple" : n == 2 ? "Double" : "Single") + " salto, " + turnsText(T) + " twist";
+                }
+                if (!falls) lands += shown.airCame < 0 ? " (short)" : shown.airCame > 0 ? " (over)" : "";
+                const std::string bot = "-> " + lands;
+                const float cw = std::max({hud.textWidth(top, cs), hud.textWidth(bot, cs2), hud.textWidth("SALTO 2 1/2   TWIST 2 1/2", cs)});
+                const float cx = W - cw - 24 * s, cy = 84 * s;   // below the grade flash
+                hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 40 * s, 0.02f, 0.03f, 0.06f, 0.55f);
+                if (shown.twistHeld) hud.text(cx, cy, top, cs, 1.0f, 0.85f, 0.3f);
+                else hud.text(cx, cy, top, cs, 0.9f, 0.95f, 1.0f);
+                if (falls) hud.text(cx, cy + 20 * s, bot, cs2, 1.0f, 0.45f, 0.4f);
+                else hud.text(cx, cy + 20 * s, bot, cs2, 0.75f, 0.85f, 0.95f);
                 // a reaction takes ~0.2 s, so the cue comes early: yellow with a
                 // shrinking bar while it counts down, green in the clean window
                 if (a.som > 0.6 && a.toBest > -0.07 && a.toBest < 0.30) {   // not in the first half turn: a single's best release is right after takeoff
