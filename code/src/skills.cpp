@@ -3637,26 +3637,38 @@ double PassController::whipUp(double vx, double vz) {
     return 0.5 * 9.81 * T - whipDrop(cur_ + 1 == aim_.n || salto(cur_ + 1)) / T;
 }
 
-// A personal style: high or low whips ("whipHeight": times the usual speed up at
-// the takeoff, 0.85 to 1.5). The way along the track stays what it is, so that a
-// pass still fits: a high one is longer in the air and slower along. For the next
-// skill he has the speed of a usual one.
+// The rhythm of the whips. In the Worlds final the athletes take 0.56 s from one
+// landing to the next, 0.45 s of it in the air, and 0.62 s for the first one out of
+// a double (17 whips of four passes, 2026). The way along the track is planned with
+// the usual speed up (`whipUp`). Then he goes up faster than that and covers the
+// same way in the longer flight, so more slowly along. What counts for the next
+// skill is the speed of the plan (`pace`, `speedCarried`). A personal style
+// ("whipHeight", 0.8 to 1.3) makes low or high whips of them in the same way.
 void PassController::whipStyle(double& vx, double& vz) {
-    const double h = std::clamp(pd("whipHeight", 1.0), 0.85, 1.5), g = 9.81;
-    if (h == 1) return;
+    const double g = 9.81, usual = 1.82;
+    if (overrides_[cur_].count("guideVz")) return;   // (he has been told how high)
     const int n = cur_ + 1;
     const double drop = whipDrop(n == aim_.n || (n < (int)pass_.size() && skillSomersaults(real(n)) >= 1));
+    const double fell = cur_ > 0 ? std::clamp((-reports_[cur_ - 1].vLandVert - 2.6) / 3.4, 0.0, 1.0) : 0.0;   // (out of a double: 1)
+    const double h = (pd("whipFilm", 1.14) + pd("whipFilmOut", 0.12) * fell) * std::clamp(pd("whipHeight", 1.0), 0.8, 1.3);
     auto flight = [&](double up) { return (up + std::sqrt(up * up + 2 * g * drop)) / g; };
-    const double up = h < 1 ? vz * h : std::max(vz, std::min(vz, 1.82) * h);   // (one out of a bad landing is high already)
-    styleVx_ = flight(vz) / flight(up);
-    whipQuick_ = std::max(whipQuick_, whipQuick_ * styleVx_);
-    vx *= styleVx_;
+    const double up = vz + (h - 1) * std::min(vz, usual);   // (one out of a bad landing is high already)
+    pace_ = flight(vz) / flight(up);
+    whipQuick_ = std::max(whipQuick_, whipQuick_ * pace_);
+    vx *= pace_;
     vz = up;
+}
+
+double PassController::speedCarried() const {
+    double pace = pace_;
+    // (on the floor from the one to the other)
+    if (const size_t n = reports_.size(); n > 1 && reports_[n - 1].tTakeoff <= 0) pace = reports_[n - 2].pace + (pace_ - reports_[n - 2].pace) * std::clamp((sim_->state().t - tContactStart_) / 0.1, 0.0, 1.0);
+    return sim_->state().vcom.x / pace;
 }
 
 void PassController::installGuide(bool hands) {
     clearGuide();
-    if (!hands) styleVx_ = 1;
+    if (!hands) pace_ = 1;
     if (!guided || std::getenv("TUMBLE_NOGUIDE") || (recordIdx_ >= 0 && cur_ >= recordIdx_) || id() == SkillId::Landing) return;
     if (cur_ == 0 && id() != SkillId::RoundOff) return;   // isolated element tests start from start* values
     const std::string key = guideKey(cur_);
@@ -4131,8 +4143,8 @@ void PassController::beginSkill(int idx) {
     tContactStart_ = sim_->state().t;
     phase_ = Phase::FeetContact;
     onFeetTouchdown();
-    vxArrive_ = sim_->state().vcom.x / styleVx_;
-    styleVx_ = 1;
+    vxArrive_ = sim_->state().vcom.x / pace_;
+    pace_ = 1;
     if (isFree(cur_)) {
         flyAs(shapeSkill(held_));   // (what he holds by now is how he takes off)
         if (cur_ > 0 && skillSomersaults(real(cur_ - 1)) >= 1) params_[cur_] = buildParams(cur_, overrides_[cur_]);   // (how high he has come down from is known only now)
@@ -4328,6 +4340,7 @@ void PassController::onTakeoff() {
         r.contactTime = t - tContactStart_;
         r.peakGrf = peakGrf_;
         r.vTakeoff = sim_->state().vcom;
+        r.pace = pace_;
         r.LTakeoff = sim_->state().L;
         r.comTakeoff = sim_->state().com.z;
         thetaTakeoff_ = theta_;

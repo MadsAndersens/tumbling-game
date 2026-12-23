@@ -457,10 +457,10 @@ int main() {
     }
     // low and high whips, as a personal style: the same way along the track, and as much speed for the last salto
     {
-        const double high[] = {1, 0.9, 1.2, 1.4};
+        const double high[] = {1, 0.8, 1.15, 1.3};
         std::vector<std::vector<El>> jobs;
         for (double h : high) { El e = W; e.high = h; jobs.push_back({e, e, e, e, e, e, salto(Shape::Tuck, 2), END}); }
-        for (double h : {1.0, 1.4}) { El e = W; e.high = h; jobs.push_back({e, e, e, beat(salto(Shape::Tuck, 2), 0.04), e, e, END}); }   // (Space so late that he was going into a whip already)
+        for (double h : {1.0, 1.3}) { El e = W; e.high = h; jobs.push_back({e, e, e, beat(salto(Shape::Tuck, 2), 0.04), e, e, END}); }   // (Space so late that he was going into a whip already)
         const auto f = flyAll(jobs);
         note(f);
         bool same = true, order = true;
@@ -512,7 +512,7 @@ int main() {
         note(f);
         for (int i = 0; i < 12; ++i) tell(i < 6 && i != 4 ? "into a whip" : "on the mat", f[i], i == 11 ? 2 : 4);
         const auto next = [&](int i) { return f[i].r.size() > 5 ? f[i].r[5].id : SkillId::Landing; };
-        const auto speed = [&](int i, int k) { return (int)f[i].r.size() > 5 + k ? f[i].r[5 + k].vLandHoriz : 0.0; };
+        const auto speed = [&](int i, int k) { return (int)f[i].r.size() > 5 + k ? f[i].r[5 + k].vLandHoriz / f[i].r[5 + k].pace : 0.0; };
         check(f[0].r[4].came == 0 && f[1].r[4].came == 0 && next(0) == SkillId::Whip && next(1) == SkillId::Whip, "let go in time: he goes straight on");
         check(f[2].r[4].came == -1 && next(2) == SkillId::Whip && !f[2].crashed, "too early: he comes up short, into a high whip");
         check(f[3].r[4].came == 1 && next(3) == SkillId::BackHandspring && !f[3].crashed, "too late: he over-rotates, into a handspring");

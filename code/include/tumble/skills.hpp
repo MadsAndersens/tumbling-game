@@ -82,6 +82,7 @@ struct SkillReport {
     double comHands = 0;         // handsprings: COM height at hand contact
     double peakGrf = 0;          // peak vertical ground reaction during takeoff contact (N)
     Vec3 vTakeoff;               // COM velocity at takeoff
+    double pace = 1;             // a whip: vTakeoff.x / pace is the speed that counts for the next skill (see speedCarried)
     Vec3 LTakeoff;               // angular momentum about COM at takeoff
     double comTakeoff = 0;       // COM height at takeoff
     double flightTime = 0;       // final flight duration
@@ -206,6 +207,9 @@ public:
     // How far off that he will take off all the same (m, - short of x0, + past x1),
     // as it looked at his last touchdown for a whip.
     double aimMiss() const { return aimMiss_; }
+    // The speed along the track that counts for the next skill (m/s): what he has
+    // gathered over the whips. In a whip he goes along a little more slowly than that.
+    double speedCarried() const;
     // How far a whip goes by itself, from its touchdown to the next one (m), leaving
     // the floor at vx along the track and vz up; into a salto it comes down lower.
     // (An override "reach" of a whip sets how far it is to go: at most 0.45 m off that.)
@@ -480,8 +484,8 @@ private:
     Aim aim_;                        // where the pass is to end (see aimAt)
     double aimMiss_ = 0;
     double whipUp(double vx, double vz);   // how fast a whip leaves the floor upwards to come down where it should ...
-    void whipStyle(double& vx, double& vz);   // ... and in a personal style ("whipHeight")
-    double styleVx_ = 1;                   // a high whip as a personal style: how fast along against a usual one
+    void whipStyle(double& vx, double& vz);   // ... and at the rhythm of the film, or in a personal style ("whipHeight")
+    double pace_ = 1;                      // how fast along he goes in it against the speed that counts
     double whipQuick_ = 1;                 // ... and how much quicker than usual he turns over in it, when it is a short one
     double handsKeep_ = 0;           // what he kept of it over the hands in the last back handspring (0: no clip)
     int clipPhase_ = -1;
