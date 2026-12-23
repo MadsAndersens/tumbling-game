@@ -161,7 +161,8 @@ def film_frames(job):
             if k != glast[0]:
                 glast = (k, game_crop(cap['shots'], k, GCROP, P, s.get('mirror', False)))
             F = Image.new('RGB', (1280, 720), (16, 16, 20)); d = ImageDraw.Draw(F); F.paste(last[1], (4, 60)); F.paste(glast[1], (644, 60))
-            d.text((12, 12), s['title'], font=f1, fill=(255, 255, 255)); d.text((330, 20), s['src'], font=f2, fill=(200, 200, 200))
+            d.text((12, 12), s['title'], font=f1, fill=(255, 255, 255))
+            d.text((max(330, 36 + int(d.textlength(s['title'], font=f1))), 20), s['src'], font=f2, fill=(200, 200, 200))      # after the title, however long it is
             d.text((652, 20), 'the game', font=f2, fill=(200, 200, 200)); d.text((1060, 16), label, font=f3, fill=(255, 220, 0))
             d.text((12, 66), '%+.2f s from %s' % (tau, zero), font=f2, fill=(255, 255, 0)); d.text((12, 696), s['note'], font=f4, fill=(200, 200, 200))
             save(F); tau += 0.04 / slow
