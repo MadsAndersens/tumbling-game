@@ -28,7 +28,7 @@ find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
 
 add_executable(tumbling_game
-  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/scene.cpp src/game.cpp src/hud.cpp src/runup.cpp
+  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
   third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp
   src/score.cpp src/frontend.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)

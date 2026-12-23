@@ -3,16 +3,20 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "crowd.hpp"
+#include "env.hpp"
 #include "figure_mesh.hpp"
 #include "shoulder_fix.hpp"
 #include "game.hpp"
 #include "gfx.hpp"
+#include "post.hpp"
 #include "tumble_figure/bone_pose.hpp"
 
 struct Camera {
     gfx::V3 eye{0, 8, 1.6}, at{0, 0, 1.1};
     float fovy = 0.6f;
     float znear = 0.1f;   // everything nearer than this is cut away
+    float dof = 1.f;      // depth of field: 0 all sharp, 1 as the live camera, 2-3 for a beauty shot
 };
 
 struct Layout {
@@ -31,27 +35,57 @@ public:
     void resize(int w, int h);
     // Draw a frame for sample s seen from camera c into the default framebuffer.
     void draw(const Sample& s, const Camera& c);
+    // Set by the game each frame: seconds that run on while the game is open
+    // (the crowd moves with it), and how loud the crowd cheers, 0..1.
+    double time = -1;
+    float cheer = 0;
+    bool motionBlur = std::getenv("NO_BLUR") == nullptr;
+    bool autoScale = false;       // live play: draw fewer pixels when the machine cannot keep up
+    void setQuality(int q);       // 0 low, 1 medium, 2 high
+    int quality() const { return quality_; }
     int width() const { return w_; }
     int height() const { return h_; }
     Layout layout;
-    gfx::V3 keyDir = gfx::normalize(gfx::V3{0.15f, 0.45f, 1.0f});   // towards the overhead arena lights, a little on the camera side
+    gfx::V3 keyDir = gfx::normalize(gfx::V3{0.20f, 0.80f, 1.0f});   // towards the overhead arena lights, a little on the camera side
     void setLayout(const Layout& l) { layout = l; buildEnvironment(); }
     // Read the default framebuffer (RGB, bottom-up).
     std::vector<unsigned char> readPixels() const;
 
 private:
     void buildEnvironment();
-    void setFrameUniforms(GLuint prog, const Sample& s, const Camera& c, const gfx::M4& vp, const gfx::M4& lightVP);
+    void setFrameUniforms(GLuint prog, const Sample& s, const Camera& c, const gfx::M4& vp);
+    void resizeScene();
+    void watchSpeed();
+    void makeShadowMaps();
+    static GLuint makeNoise();
+    void drawEnv(GLuint prog, const gfx::V3& hallOff, bool depthOnly);
+    void drawHallShadow(const gfx::V3& hallOff);
+    void drawProbe(const gfx::V3& hallOff, const Sample& s);
     tumble::Body body_;
     tumble_figure::BindFrames bind_;
     FigureMesh figure_;
     ShoulderFix shoulderFix_;
-    struct Piece { gfx::Mesh mesh; int material; float roughness; };
-    std::vector<Piece> env_;
-    GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, postProg_ = 0, skyProg_ = 0;
-    float ambFig_ = std::getenv("TUMBLE_AMB") ? float(std::atof(std::getenv("TUMBLE_AMB"))) : 0.8f;   // figure ambient scale
-    gfx::Target hdr_, resolve_, shadow_;
-    GLuint fsVao_ = 0;
-    int w_ = 0, h_ = 0;
-    std::array<gfx::M4, tumble_figure::kNumBones> bones_;
+    std::vector<EnvPiece> env_, hall_;   // track and mats (follow the layout); the hall (built once)
+    Crowd crowd_;
+    GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, velProg_ = 0, hallDepthProg_ = 0;
+    gfx::Target hdr_, resolve_, hallShadow_;
+    Post post_;
+    GLuint shadowTex_ = 0, shadowFbo_[3] = {0, 0, 0}, samplers_[2] = {0, 0}, envTex_ = 0, noise_ = 0;
+    int shadowSize_ = 2048;
+    gfx::V3 lightDir_[3], sh_[9];
+    gfx::M4 lightVP_[3], hallVP_;
+    bool hallDirty_ = true;
+    int quality_ = 1;
+    int w_ = 0, h_ = 0;           // window
+    int rw_ = 0, rh_ = 0;         // the scene is drawn at this size
+    float scale_ = 1.f;
+    bool scaleLocked_ = false;
+    int frames_ = 0, slowFrames_ = 0;
+    double sumMs_ = 0, beforeMs_ = 0;
+    // last frame, for motion blur
+    bool havePrev_ = false;
+    double prevT_ = 0;
+    gfx::M4 prevVP_;
+    gfx::V3 prevEye_, prevAt_, prevCom_;
+    float prevBones_[tumble_figure::kNumBones * 8] = {}, prevTurn_[4] = {};
 };

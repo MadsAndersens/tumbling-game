@@ -261,6 +261,19 @@ struct App {
         if (v) glfwSetWindowMonitor(win, mon, 0, 0, v->width, v->height, v->refreshRate);
     }
     // One frame: the picture is a replay (also behind the menus), a pause, or the pass.
+    // How loud the hall is: a murmur, more for a big salto, up on their feet
+    // when he lands on the mat, a groan when he falls.
+    double cheerNow = 0, landedFor = 0;
+    void feelHall(const Sample& s, double dt, bool crashed) {
+        const bool onMat = s.com.x > renderer.layout.trackEnd && (s.sMat > 0.01f || s.com.z < 1.15);
+        landedFor = onMat ? landedFor + dt : 0;
+        double want = 0.03;
+        if (onMat && landedFor > 0.15) want = crashed ? 0.10 : 0.95 * std::exp(-std::max(0.0, landedFor - 3.0) / 5.0);
+        else if (s.com.z > 1.9) want = 0.35;
+        cheerNow += (want - cheerNow) * (1.0 - std::exp(-dt * (want > cheerNow ? 2.2 : 0.8)));
+        renderer.cheer = float(cheerNow);
+        renderer.time = (renderer.time < 0 ? 0 : renderer.time) + dt;
+    }
     Camera frame(double dt) {
         front.update(dt, live.get());
         if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt)); }
@@ -316,6 +329,12 @@ struct App {
             case GLFW_KEY_P:
                 if (!lastTimeline.s.empty()) { state = State::Replay; t = lastTimeline.t0(); timeScale = 0.35; say("Replay at 0.35x"); }
                 break;
+            case GLFW_KEY_G: {
+                static const char* q[] = {"Graphics: low", "Graphics: medium", "Graphics: high"};
+                renderer.setQuality((renderer.quality() + 1) % 3);
+                say(q[renderer.quality()]);
+                break;
+            }
             case GLFW_KEY_M: muted = !muted; audio::setMuted(muted); say(muted ? "Sound off" : "Sound on"); break;
             case GLFW_KEY_C: cam.mode = (cam.mode + 1) % CameraRig::kModes; say(std::string("Camera: ") + cam.name()); break;
             case GLFW_KEY_T:
@@ -959,20 +978,42 @@ int capture(App& app) {
     // The follow camera has a memory. Run it up from the start of the pass, so
     // that a pass rendered in pieces (--from, --to) fits together without a jump.
     const int lead = int((t0 - tl.t0()) / step);
-    for (int i = lead; i > 0; --i) app.cam.update(sampleAt(t0 - i * step), i == lead ? 10.0 : step);
+    for (int i = lead; i > 0; --i) {
+        const Sample q = sampleAt(t0 - i * step);
+        app.cam.update(q, i == lead ? 10.0 : step);
+        app.feelHall(q, step, out.crashed);
+    }
+    const bool bench = std::getenv("TUMBLE_BENCH") != nullptr;   // time the drawing, write no pictures
+    std::vector<double> drawMs;
     for (; t0 + n * step <= t1 + 1e-9; ++n) {
         const double t = t0 + n * step;
         const Sample s = sampleAt(t);
         app.t = t;
         Camera c = app.cam.update(s, n == 0 && lead == 0 ? 10.0 : step);
         if (!camPath.empty()) c = cameraAt(camPath, t);
+        app.feelHall(s, n || lead ? step : 0.0, out.crashed);
+        const auto w0 = std::chrono::steady_clock::now();
         app.renderer.draw(s, c);
+        if (bench) {
+            glFinish();
+            drawMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count());
+            app.shown = s;
+            continue;
+        }
         app.shown = s;
         for (auto q : app.twistCues(s)) cues.push_back({t - t0, q});
         if (app.opt.hud) app.drawHud();
         char path[512];
         std::snprintf(path, sizeof path, "%s/frame_%04d.png", app.opt.shotsDir.c_str(), n);
         app.saveShot(path);
+    }
+    if (bench && drawMs.size() > 2) {
+        std::printf("first frame %.0f ms\n", drawMs.front());
+        drawMs.erase(drawMs.begin());
+        std::sort(drawMs.begin(), drawMs.end());
+        std::printf("%s, %dx%d, quality %d: median %.1f ms, 95%% %.1f ms, worst %.1f ms (%zu frames)\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
+                    app.renderer.width(), app.renderer.height(), app.renderer.quality(), drawMs[drawMs.size() / 2], drawMs[drawMs.size() * 95 / 100], drawMs.back(), drawMs.size());
+        return 0;
     }
     std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());
     // sound track in video time (slow motion stretches it)
@@ -1162,6 +1203,7 @@ int main(int argc, char** argv) {
     app.planner = std::make_unique<PassPlanner>(livePasses());
     app.idle = passStartSample(livePasses().front());
     gApp = &app;
+    app.renderer.autoScale = true;
     audio::init();
     app.startFront();
     glfwSetKeyCallback(app.win, keyCb);
@@ -1180,6 +1222,7 @@ int main(int argc, char** argv) {
         const Sample& s = app.shown;
         for (auto q : app.twistCues(s)) if (!app.front.quiet()) audio::play(q);
         for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd)) if (!app.front.quiet()) audio::play(h);
+        app.feelHall(s, dt, app.live && app.live->outcome().crashed);
         app.renderer.draw(s, c);
         app.drawOverlay();
         glfwSwapBuffers(app.win);
