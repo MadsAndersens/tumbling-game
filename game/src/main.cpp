@@ -462,9 +462,11 @@ struct App {
             case State::DemoPlay: title = lastLabel; break;
             case State::Replay: title = "Replay  " + lastLabel; break;
         }
-        hud.panel(16 * s / 2, 16 * s / 2, std::max(hud.textWidth(title, s * 1.4f), hud.textWidth(line2, s)) + 20 * s / 2, 34 * s, 0.02f, 0.03f, 0.06f, 0.55f);
-        hud.text(18 * s / 2 + 6, 18 * s / 2 + 6, title, s * 1.4f, 1, 1, 1);
-        hud.text(18 * s / 2 + 6, 18 * s / 2 + 6 + 14 * s, line2, s, 0.75f, 0.85f, 1.0f);
+        if (state != State::Live) {   // in a pass the menu has said which mode it is
+            hud.panel(16 * s / 2, 16 * s / 2, std::max(hud.textWidth(title, s * 1.4f), hud.textWidth(line2, s)) + 20 * s / 2, 34 * s, 0.02f, 0.03f, 0.06f, 0.55f);
+            hud.text(18 * s / 2 + 6, 18 * s / 2 + 6, title, s * 1.4f, 1, 1, 1);
+            hud.text(18 * s / 2 + 6, 18 * s / 2 + 6 + 14 * s, line2, s, 0.75f, 0.85f, 1.0f);
+        }
         if (state == State::Live && live) {
             std::string shape = live->tucked() ? "TUCK" : "";
             if (live->twisting()) shape += shape.empty() ? "TWIST" : " + TWIST";
@@ -477,13 +479,19 @@ struct App {
             // free play: the last 10 (the pass runs until the end mat)
             const int first = live->isFreePlay() ? std::max(0, int(el.size()) + 1 - 10) : 0;
             const int slots = live->isFreePlay() ? std::min(10, int(el.size()) + 1) : int(el.size());
-            float x = 18 * s / 2 + 6, y = 18 * s / 2 + 6 + 40 * s;
-            float sw = 0;
-            for (int i = first; i < first + slots; ++i) sw = std::max(sw, hud.textWidth("8 " + (i < int(el.size()) ? pretty(el[i]) : std::string("-")) + "  Perfect", s * 0.9f));
-            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
+            float x = 18 * s / 2 + 6, y = 18 * s / 2 + 6;
             const PassOutcome lo = live->isFreePlay() ? live->outcome() : PassOutcome{};
+            // a landed skill by what it became (a salto decided in the air is "Salto" until then)
+            auto nameOf = [&](int i) -> std::string {
+                if (i >= int(el.size())) return "-";
+                if (i < cur && i < int(lo.elements.size()) && !lo.elements[i].name.empty()) return lo.elements[i].name;
+                return pretty(el[i]);
+            };
+            float sw = 0;
+            for (int i = first; i < first + slots; ++i) sw = std::max(sw, hud.textWidth("8 " + nameOf(i) + "  Perfect", s * 0.9f));
+            hud.panel(16 * s / 2, y - 5 * s, sw + 20 * s / 2, slots * 10 * s + 6 * s, 0.02f, 0.03f, 0.06f, 0.45f);
             for (int i = first; i < first + slots; ++i) {
-                std::string nm = i < int(el.size()) ? pretty(el[i]) : "-";
+                std::string nm = nameOf(i);
                 if (i < int(lo.elements.size()) && !lo.elements[i].timing.empty() && lo.elements[i].timing != "Auto") nm += "  " + lo.elements[i].timing;
                 float r = 0.5f, g = 0.5f, b = 0.55f;
                 if (i < int(el.size())) {
@@ -507,7 +515,7 @@ struct App {
         if (state == State::Live && live && live->isFreePlay() && t >= 0) {
             double at = -1;
             const double dv = live->speedChange(&at);
-            drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0, live->passOver());
+            if (!live->passOver()) drawSpeed(W, s, low, live->speed(), at >= 0 && live->time() - at < 1.5 ? dv : 0.0, false);
             const float bh = 10 * s / 2;
             // punch cue (bottom centre): fills as the next contact comes; green
             // in the Perfect window (0.10 s before touchdown until takeoff)
@@ -515,13 +523,13 @@ struct App {
             const bool perfect = ttd <= 0.10;
             const double fill = std::clamp(1.0 - ttd / 0.6, 0.0, 1.0);
             const float cw = 160 * s / 2, cx = (W - cw) / 2, cy = low - 34 * s;
-            hud.panel(cx - 4, cy - 4, cw + 8, bh + 8, 0.02f, 0.03f, 0.06f, 0.45f);
-            hud.panel(cx, cy, float(cw * fill), bh, perfect ? 0.3f : 0.9f, perfect ? 1.0f : 0.8f, perfect ? 0.4f : 0.3f, 0.9f);
+            if (!live->passOver()) hud.panel(cx - 4, cy - 4, cw + 8, bh + 8, 0.02f, 0.03f, 0.06f, 0.45f);
+            if (!live->passOver()) hud.panel(cx, cy, float(cw * fill), bh, perfect ? 0.3f : 0.9f, perfect ? 1.0f : 0.8f, perfect ? 0.4f : 0.3f, 0.9f);
             const auto& el = live->elements();
             const int cur = live->currentElement();
             const bool snap = cur >= 1 && cur < int(el.size()) && (el[cur] == tumble::SkillId::Whip || el[cur] == tumble::SkillId::BackHandspring);
             const std::string cue = snap ? "SNAP" : "PUNCH";
-            hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s / 2, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
+            if (!live->passOver()) hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s / 2, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
             // instant grade of the last press
             if (!live->lastGrade().empty() && live->time() - live->lastGradeAt() < 0.6) {
                 const std::string& g = live->lastGrade();
