@@ -227,6 +227,13 @@ private:
     double twistTarget_ = 0;
     bool twistHeld_ = false, twistReleased_ = false, twistSettle_ = false;
     void installTwistSettle();
+    // hold-to-twist on a straight single salto: Shift picks among the video
+    // twists (layout, 1/2, 1/1, 1 1/2, 2/1) and the flight is replanned
+    double lastPlanOff_ = 0;   // how far the last plan ends from where it should (rad)
+    bool holdPick_ = false, holdPicked_ = false, airSwitch_ = false;
+    static bool twistFamily(SkillId s);
+    void switchAir(SkillId v);
+    void holdTwist(Input in);
     std::vector<Input> pendingInputs_;
     std::vector<Params> overrides_;   // caller's param overrides per element
     double approachSpeed_ = 5.0;

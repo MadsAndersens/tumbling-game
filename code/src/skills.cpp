@@ -1190,6 +1190,23 @@ void PassController::kinFinish() {
     // before takeoff (early tuck, twist) act on top of it afterwards
     auto held = std::move(pendingInputs_);
     pendingInputs_.clear();
+    // Shift already down as he leaves on a straight salto: the most twisting
+    // of them is planned from the takeoff; the release picks the count later
+    if (!kinHands_ && twistFamily(real(cur_)) && pd("holdPicksClip", 1.0) > 0) {
+        bool down = false;
+        for (Input in : held) { if (in == Input::TwistHold || in == Input::Twist) down = true; if (in == Input::TwistRelease || in == Input::Unwrap) down = false; }
+        if (down) {
+            holdPick_ = true; twistHeld_ = true;
+            if (real(cur_) != SkillId::DoubleFull) {
+                variant_[cur_] = SkillId::DoubleFull; pass_[cur_] = baseSkill(SkillId::DoubleFull);
+                params_[cur_] = buildParams(cur_, overrides_[cur_]);
+                if (!reports_.empty()) reports_.back().id = SkillId::DoubleFull;
+            }
+            std::vector<Input> rest;
+            for (Input in : held) if (in != Input::TwistHold && in != Input::Twist && in != Input::TwistRelease && in != Input::Unwrap) rest.push_back(in);
+            held = rest;
+        }
+    }
     if (phase_ == Phase::FeetContact) onTakeoff();
     else if (phase_ == Phase::HandContact) onHandTakeoff();
     sim_->extTorque = nullptr;   // (steering is for the contact)
@@ -1463,10 +1480,15 @@ void PassController::planFlight(bool takeoff) {
     to.som -= flyShort_;
     to.tw = wantTw;
     to.count = takeoff;
+    if (airSwitch_) {   // a twist picked in the air: the rest of its count, counted from here
+        const double sg = wantTw >= 0 ? 1.0 : -1.0;
+        to.tw = sg * skillTwists(real(cur_)) * 2 * kPi - (psi_ - psiTakeoff_);
+        to.count = true;
+    }
     to.exact = toClip && (takeoff || !twisting_);   // (a twist of the player's own goes on as it is)
     to.q = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * endQ;
     to.most = takeoff ? pd("kinWMax", 16.0) : 0;
-    to.change = takeoff ? 1e9 : pd("lateSpin", 1.5);   // in the air the spin can only change a little
+    to.change = takeoff ? 1e9 : airSwitch_ ? pd("twistSwitchSpin", 12.0) : pd("lateSpin", 1.5);   // in the air the spin can only change a little (more for a twist picked in the air: Coach)
     // first guess: the clip's own spin, or what he brings along
     Turn turn;
     if (takeoff && air->hasRoot()) {
@@ -1508,7 +1530,9 @@ void PassController::planFlight(bool takeoff) {
                 std::fprintf(stderr, "   needs L.y %.0f, has %.0f: %.3f rev short\n", need, most, lack / (2 * kPi));
         }
     }
+    lastPlanOff_ = turn.off;
     if (takeoff) { planTw_ = turn.tw / (2 * kPi); planTwIdx_ = cur_; }
+    else if (airSwitch_) { planTw_ = ((psi_ - psiTakeoff_) + turn.tw) / (2 * kPi); planTwIdx_ = cur_; }
     sim_->place(com, qr, vcom, turn.w);
     flyPlan_ = {t, T / (turn.path.size() - 1), turn.path};
     if (!sim_->freeJoints().empty()) flyPlan_.q.clear();
@@ -1953,6 +1977,7 @@ void PassController::beginSkill(int idx) {
     r.tStart = sim_->state().t;
     reports_.push_back(r);
     tucked_ = opened_ = twisting_ = unwrapped_ = false;
+    holdPick_ = holdPicked_ = false;
     twistTarget_ = 0;
     twistHeld_ = twistReleased_ = false;
     if (twistSettle_) { sim_->extTorque = nullptr; twistSettle_ = false; }
@@ -2433,6 +2458,8 @@ void PassController::input(Input in) {
         return;
     }
     const SkillId sk = real(cur_);
+    if ((in == Input::TwistHold || in == Input::Twist || in == Input::TwistRelease || in == Input::Unwrap) && twistFamily(sk) &&
+        clipAirPlaying_ && pd("holdPicksClip", 1.0) > 0) { holdTwist(in); return; }
     if (in == Input::Tuck && flyToClip_ && (sk == SkillId::BackTuck || sk == SkillId::DoubleBackTuck || sk == SkillId::FullFullTuck || sk == SkillId::TripleBackTuck))
         return;   // he tucks already, as planned
     if (in != Input::Push) { flyPlan_.q.clear(); flyToClip_ = false; }   // from here on he turns as his new shape makes him, and the autopilot opens
@@ -2608,6 +2635,82 @@ void PassController::unwrapArms(double t) {
     unwrapped_ = true;
 }
 
+bool PassController::twistFamily(SkillId s) {
+    return s == SkillId::BackLayout || s == SkillId::HalfTwist || s == SkillId::FullTwist || s == SkillId::OneHalfTwist || s == SkillId::DoubleFull;
+}
+
+void PassController::switchAir(SkillId v) {
+    if (v == real(cur_)) return;
+    variant_[cur_] = v; pass_[cur_] = baseSkill(v);
+    params_[cur_] = buildParams(cur_, overrides_[cur_]);
+    if (!reports_.empty()) reports_.back().id = v;
+    airSwitch_ = true;
+    planFlight(false);
+    airSwitch_ = false;
+}
+
+// Hold-to-twist (Mads: holding Shift starts the twist, it goes on while held;
+// Coach snaps to half turns). The layout, 1/2, 1/1, 1 1/2 and double full are
+// one athlete with the same takeoff and flight in the videos, so the hold flies
+// the double full's clip and the release picks the one whose count the twist
+// reaches by the time the arms are open again; the flight is replanned onto it
+// (the spin may change by twistSwitchSpin: an assist). A half or 1 1/2 lands
+// facing forward and ends the pass.
+void PassController::holdTwist(Input in) {
+    if (in == Input::TwistHold || in == Input::Twist) {
+        if (holdPick_) return;
+        holdPick_ = true; twistHeld_ = true;
+        switchAir(SkillId::DoubleFull);
+        return;
+    }
+    if (!holdPick_ || holdPicked_) return;
+    holdPicked_ = true; twistHeld_ = false; twistReleased_ = true;
+    double reach, lead, done, tl;
+    twistReach(reach, lead, done, tl);
+    const auto k = sim_->kinematics();
+    const double rate = std::fabs(dot(k.omegaRoot, normalized(k.origin[Head] - k.origin[Pelvis])));
+    // what the twist still makes while the arms come out of the wrap
+    const double more = rate * pd("holdLead", 0.12) / (2 * kPi);
+    double tgt = std::clamp(std::ceil((done + more) * 2.0 - 1e-6) / 2.0, 0.5, 2.0);
+    if (tgt > reach + 0.25) tgt = std::clamp(std::round(reach * 2.0) / 2.0, 0.5, 2.0);   // as much as he still reaches
+    auto skillOf = [](double n) { return n <= 0.5 ? SkillId::HalfTwist : n <= 1.0 ? SkillId::FullTwist : n <= 1.5 ? SkillId::OneHalfTwist : SkillId::DoubleFull; };
+    // the nearest count whose flight still works out (the planned one first,
+    // then one more, one less, ...): each is planned from the same moment
+    const Vec3 com = sim_->state().com, vcom = sim_->state().vcom, w0 = sim_->xstate().w0;
+    const Quat q0 = sim_->xstate().q;
+    const double s0 = flyS0_, t0 = flyT0_, T0 = flyT_;
+    std::vector<double> tries = {tgt};
+    for (double d = 0.5; d <= 1.5; d += 0.5) { if (tgt + d <= 2.0) tries.push_back(tgt + d); if (tgt - d >= 0.5) tries.push_back(tgt - d); }
+    SkillId pick = skillOf(tgt);
+    double best = 1e9;
+    for (double n : tries) {
+        const SkillId v = skillOf(n);
+        sim_->place(com, q0, vcom, w0);
+        flyS0_ = s0; flyT0_ = t0; flyT_ = T0;
+        const SkillId was = real(cur_);
+        variant_[cur_] = was == v ? SkillId::BackLayout : was;   // (so switchAir replans even onto the same one)
+        switchAir(v);
+        if (lastPlanOff_ < best) { best = lastPlanOff_; pick = v; tgt = n; }
+        if (lastPlanOff_ < pd("holdPickOff", 0.12)) break;
+    }
+    if (real(cur_) != pick) {
+        sim_->place(com, q0, vcom, w0);
+        flyS0_ = s0; flyT0_ = t0; flyT_ = T0;
+        switchAir(pick);
+    }
+    twistTarget_ = tgt;
+    if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
+        std::fprintf(stderr, "hold-to-twist: released after %.2f turns (rate %.1f rad/s, %.2f s to go): %s\n", done, rate, tl, skillName(pick));
+    // (a forward landing ends the pass: the next element becomes the landing,
+    // and the flight is planned onto it)
+    if (std::fmod(tgt + 1e-9, 1.0) > 0.25 && cur_ + 1 < (int)variant_.size() && variant_[cur_ + 1] != SkillId::Landing) {
+        setElement(cur_ + 1, SkillId::Landing);
+        sim_->place(com, q0, vcom, w0);
+        flyS0_ = s0; flyT0_ = t0; flyT_ = T0;
+        airSwitch_ = true; planFlight(false); airSwitch_ = false;
+    }
+}
+
 void PassController::twistReach(double& reach, double& lead, double& done, double& tl) const {
     const auto& st = sim_->state();
     const auto k = sim_->kinematics();
@@ -2641,6 +2744,13 @@ void PassController::installTwistSettle() {
 }
 
 void PassController::twistSnapUpdate() {
+    // a hold that lasts to the end of the flight: the release is made for him
+    if (holdPick_ && !holdPicked_ && phase_ == Phase::Flight) {
+        double reach, lead, done, tl;
+        twistReach(reach, lead, done, tl);
+        if (tl < pd("holdAutoRelease", 0.3)) holdTwist(Input::TwistRelease);
+        return;
+    }
     // Twist assist (game "Coach" level): once the player has started a twist,
     // pick the nearest half turn the twist can still reach before the landing
     // and unwrap the arms at the right moment for it. Only the timing of the
@@ -2711,6 +2821,7 @@ void PassController::playStart(double approachSpeed) {
     r.leanHands = std::atan2(z.x, z.z);
     reports_.push_back(r);
     tucked_ = opened_ = twisting_ = unwrapped_ = false;
+    holdPick_ = holdPicked_ = false;
     twistTarget_ = 0;
     clipPhase_ = -1;
     kin_ = false;
