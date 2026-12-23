@@ -297,11 +297,13 @@ int main() {
         const SkillId ids[] = {SkillId::BackTuck, SkillId::DoubleBackTuck, SkillId::TripleBackTuck, SkillId::DoubleLayout, SkillId::BackPike};
         const int som[] = {1, 2, 3, 2, 1}, at[] = {4, 4, 7, 4, 4, 4, 4, 5, 4, 4};
         for (int i : {2, 7}) check(f[i].spin < 2.8, "a triple turns slower than the filmed one (2.95/s)");
+        check(f[1].spin < 2.6, "... and a double tuck on the way still slower");
         check(f[7].r[5].flightTime > 1.4, "... and goes higher (filmed: 1.30 s in the air)");
         for (int i = 0; i < 5; ++i) {
             tell("into a whip", f[i], at[i]); tell("on the mat", f[5 + i], at[5 + i]);
-            // (in the middle of the track even six whips don't quite take him high enough for three)
-            const bool on = round(f[i], at[i], ids[i], som[i]) && !f[i].crashed && f[i].r[at[i]].came == (som[i] == 3 ? -1 : 0) && f[i].r.size() > (size_t)at[i] + 1 && f[i].r[at[i] + 1].id == SkillId::Whip;
+            // (three are for the last one: on the way he comes down short even after six whips)
+            const bool on = som[i] == 3 ? f[i].r.size() > (size_t)at[i] && f[i].r[at[i]].came == -1
+                                        : round(f[i], at[i], ids[i], som[i]) && !f[i].crashed && f[i].r[at[i]].came == 0 && f[i].r.size() > (size_t)at[i] + 1 && f[i].r[at[i] + 1].id == SkillId::Whip;
             const bool mat = round(f[5 + i], at[5 + i], ids[i], som[i]) && !f[5 + i].crashed && f[5 + i].r.back().stuck;
             check(on && mat, std::string("let go at the right moment: a ") + skillName(ids[i]) + ", straight into a whip or stuck on the mat");
         }
@@ -479,9 +481,9 @@ int main() {
             {5, "up 0-0.6, shift 0-9", "Miller", 3, "Up let go of half-way, Shift held on: a Miller"},
             {5, "up 0-0.8, shift 0-0.1", "Full-in (straight)", 1, "Shift tapped at the takeoff of a double straight: a full-in"},
             {5, "up 0-0.95, shift 0.5-0.6", "Full-out (straight)", 1, "... tapped half-way: a full-out"},
-            {5, "left 0-0.68, shift 0-0.1", "Full-in (tuck)", 1, "... in a tuck: a full-in"},
+            {5, "left 0-0.76, shift 0-0.1", "Full-in (tuck)", 1, "... in a tuck: a full-in"},
             {5, "left 0-0.68, shift 0.5-0.6", "Full-out (tuck)", 1, "... and a full-out"},
-            {5, "left 0-0.66, shift 0-0.66", "Full-full (tuck)", 2, "Left and Shift: a full-full tucked"},
+            {5, "left 0-0.74, shift 0-0.74", "Full-full (tuck)", 2, "Left and Shift: a full-full tucked"},
             {5, "left 0-0.85, down 0-0.85, shift 0-0.2", "Full-in (pike)", 1, "a pike with Shift: straight for the twist, and then he folds"},
             {5, "left 0-0.85, down 0-0.85, shift 0.02-0.08", "Full-in (pike)", 1, "... Shift just tapped"},
             {5, "left 0-0.7, down 0-0.7, shift 0-0.7", "Triple full", 3, "... held all along: he stays straight and twists"},

@@ -2054,6 +2054,7 @@ void PassController::kinFinish() {
     sim_->extTorque = nullptr;   // (steering is for the contact)
     kinAir_ = true;
     fly_ = {};
+    fly_.last = cur_ + 1 >= (int)pass_.size() || pass_[cur_ + 1] == SkillId::Landing;
     decided_ = false;
     twist_ = {};
     fly_.pitch = fly_.pitch0 = pitchOf(qr);
@@ -2918,13 +2919,14 @@ double PassController::momentumIn(Shape s) const {
     return spin * std::min(pd("tuckLMax", 72.0), pd("tuckL", 63.5) * quick);
 }
 
-// The longer he holds a tuck the tighter he pulls it, when he is up long enough
-// for a triple: how far he has by `since` seconds after he went into it (0 to 1).
-// Just high enough for three he needs all he has, and at once; higher up he takes
-// his time over it and turns slower.
+// The longer he holds a tuck the tighter he pulls it, when it is the last one and
+// he is up long enough for a triple: how far he has by `since` seconds after he
+// went into it (0 to 1). Just high enough for three he needs all he has, and at
+// once; higher up he takes his time over it and turns slower.
 double PassController::tighter(double since) const {
+    if (!fly_.last) return 0;
     const double F = kinAirEnd_ - reports_.back().tTakeoff, high = smooth01((F - pd("tuckEaseT", 1.36)) / pd("tuckEaseOver", 0.12));
-    return smooth01((F - pd("tuckPullT", 1.2)) / 0.08) * (1 - pd("tuckEase", 0.88) * high) * smooth01((since - pd("tuckTighterAt", 0.45)) / (pd("tuckTighter", 0.3) + pd("tuckSlower", 0.35) * high));
+    return smooth01((F - pd("tuckPullT", 1.2)) / 0.08) * (1 - pd("tuckEase", 0.88) * high) * smooth01((since - pd("tuckTighterAt", 0.55)) / (pd("tuckTighter", 0.3) + pd("tuckSlower", 0.35) * high));
 }
 
 // ... and so much momentum it brings him
@@ -2938,7 +2940,7 @@ double PassController::momentumAt(double since) const {
 }
 
 // How far down he can take it for a single: he lays out and kills the rotation.
-double PassController::killTo(double L) const { return (fly_.shape == Shape::Tight ? pd("killTight", 0.5) : pd("killMost", 0.6)) * L; }
+double PassController::killTo(double L) const { return (fly_.shape == Shape::Tight ? pd("killTight", 0.5) : pd("killMost", 0.5)) * L; }
 
 // What is left of it after the kick-out for k somersaults, `since` seconds after
 // he went into the shape. Laying out he lets the arms out wide and slows down
@@ -3093,7 +3095,8 @@ void PassController::goInto(Shape s) {
         const double at = 0.5 * p.in * i / 16;
         const Pose q = a.at(at);
         double d = 0;
-        for (int j : {Lumbar, HipL, HipR, KneeL, KneeR, ShoulderL, ShoulderR}) d += dot(q[j] - now[j], q[j] - now[j]);
+        for (int j : {Lumbar, HipL, HipR, KneeL, KneeR}) d += dot(q[j] - now[j], q[j] - now[j]);
+        if (s != Shape::Pike) for (int j : {ShoulderL, ShoulderR}) d += dot(q[j] - now[j], q[j] - now[j]);   // (by the arms the hips would come in late, and all at once)
         if (d < least) { least = d; fly_.s0 = at; }
     }
     flyShape();
@@ -3254,7 +3257,7 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     const bool all = w.all && !w.held;
     w.key = w.all = false;
     if (!key || (!w.held && (!w.on || (w.ends(t) && !all)))) return w;   // (it goes on as planned)
-    if (!w.on) { w.on = true; w.t0 = w.since = t; w.in = w.run = w.out = w.from = w.r0 = w.to = 0; }
+    if (!w.on) { w.on = true; w.t0 = w.since = t; w.in = w.run = w.out = w.from = w.r0 = w.to = w.inBy = 0; }
     double r0 = 0;
     const double made = twistAt(w, t, &r0), end = T - std::min(pd("twistDone", 0.06), 0.3 * T);
     const bool still = r0 < 1.0;   // he doesn't twist yet
@@ -3289,7 +3292,7 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
 
 double PassController::wrapAt(const AirTwist& w, double t) const {
     if (!w.on) return 0;
-    return smooth01((t - w.since) / pd("wrapIn", 0.18)) * (1 - smooth01((t - (w.end() - w.out - 0.02)) / pd("wrapOut", 0.2)));
+    return (w.inBy + (1 - w.inBy) * smooth01((t - w.since) / pd("wrapIn", 0.18))) * (1 - smooth01((t - (w.end() - w.out - 0.02)) / pd("wrapOut", 0.2)));
 }
 
 // Shift goes down or is let go.
@@ -3299,7 +3302,7 @@ void PassController::airTwist(bool down) {
     if (w.held == down || (down && left < pd("twistLeast", 0.2))) return;
     if (down) {
         AirTwist n = w;
-        if (n.on && n.ends(t)) n.since = t - 0.05;
+        if (n.on && n.ends(t)) { n.inBy = wrapAt(w, t); n.since = t; }   // (the arms come in again from where they are by now)
         n.held = n.key = true;
         const bool open = !fly_.on || fly_.out || fly_.shape == Shape::Pike;
         if (open && planTwist(n, t, left, twistFast(true)).to <= w.to) return;   // (no time for another turn)
