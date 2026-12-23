@@ -106,6 +106,7 @@ struct SkillReport {
     double standAt = -1;         // landing: time from touchdown to the start of the stand-up
     // A salto decided in the air (SkillId::Salto; id is what it became)
     bool free = false;
+    Shape shape = Shape::Open;   // the shape he let go of (a piked double is a DoubleBackTuck by its id)
     double kickOut = 0;          // s he let go too late (+) or too early (-)
     int came = 0;                // how he came down: -1 short, 0 clean, +1 over-rotated
     std::array<double, kNumSeg> peakMoment{};
@@ -162,7 +163,9 @@ public:
         double som = 0, twist = 0; // somersaults and twists so far
         double spin = 0;           // somersaults a second
         SkillId landsAs = SkillId::BackLayout;   // what he lands if he lets go now
-        double off = 0;            // ... and how far over (+) or short (-) of the best landing (somersaults)
+        double off = 0;            // ... and how far over (+) or short (-) of a clean landing he would come by himself (somersaults)
+        int came = 0;              // ... so he lands: 0 clean, -1 short (into a high whip), +1 over (into a handspring)
+        bool falls = false;        // ... or that is too much: he falls, short or over
         double kickOut = 0;        // s to the best moment to let go (negative: past it)
         double left = 0;           // s until his feet are down
     };
@@ -334,20 +337,51 @@ private:
         double L0 = 0, L1 = 0, in = 0.25;   // his momentum about the cross axis then, what it goes to, and how long that takes (s)
         double pitch = 0;                // how far round he is, running on from the takeoff (rad)
         double best[4] = {};             // when to let go to land after 1, 2, 3 somersaults
+        static constexpr int kTries = 10;
+        double at[kTries] = {}, lands[4][kTries] = {};   // how far round (somersaults) he comes down by himself, let go at these moments: out of a single (he kills the rotation), a double, a triple
         double late = 0;                 // how much too late he let go (s)
         double ahead = 0;                // how much further round than he should he comes down for that (rad)
         int fall = 0;                    // it is too much to land: -1 he comes down short, +1 over-rotated
+        bool falls = false;              // ... and flyShort_ is how much shorter than that fall begins
+        double extra = 0;                // the spin (rad/s) that is added to land as planned, after letting go
     } fly_;
-    int nearest(double t) const;
+    // The twist in such a salto once a shape was held in it (nothing held: Shift
+    // twists him along with the clips, see holdTwist). While Shift is down he
+    // twists as fast as the shape lets him, for as many whole turns as there is
+    // time for; let go, he finishes the turn he is in.
+    struct AirTwist {
+        bool on = false, held = false;   // he twists or has twisted; Shift is down
+        bool key = false;                // ... it has just gone down or been let go
+        double t0 = 0, from = 0, r0 = 0; // since when it goes as planned here, from which angle (rad since the takeoff), how fast then
+        double in = 0.15, run = 0, out = 0.15, rate = 0, to = 0;   // speeds up to `rate`, keeps it, lets it run out at `to`
+        double since = 0;                // when the arms started to come in for it
+        int passed = 0;                  // the half turns he has done, and after how many somersaults each
+        double som[8] = {};
+        double end() const { return t0 + in + run + out; }
+    } twist_;
+    bool shift_ = false;                 // Shift is down, whatever element it is for
+    double twistAt(double t, double* rate = nullptr) const;
+    void planTwist(double T);
+    void airTwist(bool down);
+    double wrapAt(double t) const;       // how far the arms are in for the twist, 0 to 1
+    SkillId twisted(SkillId id, double half) const;
+    double offBy(int k, double t) const;
+    // What he gets for letting go at a moment: so many somersaults, let go so
+    // much too late (s), and he lands clean, short (-1) or over (+1), or falls
+    struct Outcome { int k = 1; double late = 0, off = 0; int came = 0; bool fall = false; };
+    Outcome outcome(double t, bool forced = false) const;
+    bool highTime(double t) const;
     void changeShape();
     void kickOut(bool forced = false);
     void flyShape();
     void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
     double momentumIn(Shape s) const;
     double momentumAt(double since) const;
-    double momentumOut(double L) const;
-    Pose heldPose(double since) const;
-    Pose openPose(double since, double T) const;
+    double momentumOut(double L, int k) const;
+    double killTo(double L) const;
+    double pull() const;
+    Pose heldPose(double since, double wrap) const;
+    Pose openPose(double since, double T, double wrap) const;
     double fallTime(const LandTarget& goal, const Quat& q) const;
     std::shared_ptr<Clip> clipOf(int i) const;   // the clip element i is played from (between its neighbours), if any
     bool likeOutOfWhip(int idx, bool late) const;
