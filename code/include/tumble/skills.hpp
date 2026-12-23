@@ -542,6 +542,7 @@ private:
     // the planned flight: since when, how long, from where in the clip's air phase
     double flyT0_ = 0, flyT_ = 1, flyS0_ = 0;
     double flyShort_ = 0;          // turn (rad) that a badly timed takeoff misses
+    double flySlow_ = 1;           // a handspring's flight: how much longer than the clip's
     double flyMiss_ = 0;           // ... the part of it that goes by how hard the element is
     bool flyToClip_ = false;       // it ends in the first pose of the next element's clip
     bool flyTwist_ = false;        // the clip brings the twist with it (the autopilot starts none)
