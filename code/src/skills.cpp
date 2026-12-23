@@ -67,6 +67,8 @@ const char* skillName(SkillId id) {
         case SkillId::FullFullTuck: return "full_full_tuck";
         case SkillId::TripleBackTuck: return "triple_back_tuck";
         case SkillId::Miller: return "miller";
+        case SkillId::HalfTwist: return "half_twist";
+        case SkillId::OneHalfTwist: return "one_half_twist";
         case SkillId::ExitShort: return "exit_short";
         case SkillId::ExitOver: return "exit_over";
     }
@@ -83,18 +85,21 @@ SkillId skillFromName(const std::string& n) {
 }
 
 std::vector<SkillId> bigSkills() {
-    return {SkillId::DoubleLayout, SkillId::FullFullLayout, SkillId::FullFullTuck, SkillId::TripleBackTuck, SkillId::Miller};
+    return {SkillId::DoubleLayout, SkillId::FullFullLayout, SkillId::FullFullTuck, SkillId::TripleBackTuck, SkillId::Miller,
+            SkillId::HalfTwist, SkillId::OneHalfTwist};
 }
 SkillId baseSkill(SkillId id) {
     switch (id) {
         case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck:
         case SkillId::TripleBackTuck: case SkillId::Miller: return SkillId::DoubleBackTuck;
+        case SkillId::HalfTwist: case SkillId::OneHalfTwist: return SkillId::FullTwist;
         default: return id;
     }
 }
 double skillSomersaults(SkillId id) {
     switch (id) {
-        case SkillId::BackTuck: case SkillId::BackLayout: case SkillId::FullTwist: case SkillId::DoubleFull: return 1;
+        case SkillId::BackTuck: case SkillId::BackLayout: case SkillId::FullTwist: case SkillId::DoubleFull:
+        case SkillId::HalfTwist: case SkillId::OneHalfTwist: return 1;
         case SkillId::DoubleBackTuck: case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck: case SkillId::Miller: return 2;
         case SkillId::TripleBackTuck: return 3;
         default: return 0;
@@ -102,7 +107,9 @@ double skillSomersaults(SkillId id) {
 }
 double skillTwists(SkillId id) {
     switch (id) {
+        case SkillId::HalfTwist: return 0.5;
         case SkillId::FullTwist: return 1;
+        case SkillId::OneHalfTwist: return 1.5;
         case SkillId::DoubleFull: case SkillId::FullFullLayout: case SkillId::FullFullTuck: return 2;
         case SkillId::Miller: return 3;
         default: return 0;
@@ -1205,6 +1212,9 @@ bool PassController::landTarget(LandTarget& g) const {
         const Pose q1 = ph.at(h / ph.duration);
         for (int j = 1; j < kNumSeg; ++j) g.rate[j] = (q1[j] - g.pose[j]) / h;
         g.q = low ? onMat : ph.rootQ.front();
+        // A half or 1 1/2 twist lands facing forward. The landings on the mat
+        // for them do; any other pose is turned half about his long axis.
+        if (std::fmod(skillTwists(real(cur_)) + 1e-9, 1.0) > 0.25 && g.q.toMat()(0, 0) < 0) g.q = g.q * Quat::fromAxisAngle({0, 0, 1}, kPi);
         g.comZ = sampleCom(sim_->body(), ph, 0).z;
         return true;
     }
@@ -1452,6 +1462,32 @@ void PassController::planFlight(bool takeoff) {
         if (takeoff && flyTwist_) { const Vec3 ax = qr.toMat().col(2); w0 += ax * (0.6 * wantTw / T - dot(w, ax)); }
         const Turn other = solveTurn(shape, qr, w, w0, to);
         if (turn.path.empty() || other.off < turn.off) turn = other;
+    }
+    // Too little height comes up short (Mads): he can't take off with more
+    // somersault momentum than a tumbler of his size makes (L.y about the
+    // COM, ~125 kg m2/s; a triple's tuck takeoff less). Where the plan needs
+    // more, he flies the somersault that momentum gives and the plan aims at
+    // that: he lands square but short, and the landing decides (a step, a
+    // fall, or a short contact into the next element).
+    if (takeoff && pd("LyMax", 125.0) > 0) {
+        const Mat3 R0 = qr.toMat(), Iw = R0 * shape.I[0] * R0.transpose();
+        const Vec3 L0 = R0 * shape.L[0];
+        auto Ly = [&](const Vec3& w2) { return (Iw * w2).y + L0.y; };
+        const double most = pd("LyMax", 125.0), need = Ly(turn.w);
+        if (need > most && Iw.m[1][1] > 1e-6) {
+            Vec3 wc = turn.w;
+            wc.y += (most - need) / Iw.m[1][1];
+            const Turn got = flyTurn(shape, qr, wc);
+            const double lack = std::max(0.0, to.som - got.som);
+            to.som -= lack;
+            to.q = Quat::fromAxisAngle({0, 1, 0}, -lack) * to.q;
+            to.most = std::min(to.most > 0 ? to.most : 1e9, wc.y + 1e-3);
+            Turn cut = solveTurn(shape, qr, w, wc, to);
+            if (!cut.path.empty()) turn = cut;
+            flyShort_ += lack;
+            if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
+                std::fprintf(stderr, "   needs L.y %.0f, has %.0f: %.3f rev short\n", need, most, lack / (2 * kPi));
+        }
     }
     sim_->place(com, qr, vcom, turn.w);
     flyPlan_ = {t, T / (turn.path.size() - 1), turn.path};

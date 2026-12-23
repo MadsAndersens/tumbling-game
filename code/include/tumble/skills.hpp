@@ -21,6 +21,9 @@ enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullT
                      // the double back's technique (baseSkill) with their own
                      // clip, somersault count and twist
                      DoubleLayout, FullFullLayout, FullFullTuck, TripleBackTuck, Miller,
+                     // half and 1 1/2 twists (single layouts on the full's technique):
+                     // they land facing forward, so they end the pass
+                     HalfTwist, OneHalfTwist,
                      // clip keys only: a big skill's missed exit (exit_short, exit_over)
                      ExitShort, ExitOver };
 SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
