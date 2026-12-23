@@ -267,9 +267,11 @@ private:
     std::vector<SkillId> pass_;      // technique of each element (baseSkill)
     std::vector<SkillId> variant_;   // the element itself (clip, name, somersaults, twists)
     int exitIdx_ = -1, exitKind_ = 0;   // element whose landing was a missed exit (-1 short, +1 over)
-    int clipPrev(int i) const { return i <= 0 ? -1 : (exitIdx_ == i - 1 && exitKind_ != 0 ? (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver) : (int)real(i - 1)); }
+    int asWhip_ = -1;                   // element that he goes into as out of a whip, whatever was before it (see setElement)
+    int clipPrev(int i) const { return i <= 0 ? -1 : (exitIdx_ == i - 1 && exitKind_ != 0 ? (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver) : i == asWhip_ ? (int)SkillId::Whip : (int)real(i - 1)); }
     SkillId real(int i) const { return i >= 0 && i < (int)variant_.size() ? variant_[i] : SkillId::Landing; }
     std::shared_ptr<Clip> clipOf(int i) const;   // the clip element i is played from (between its neighbours), if any
+    bool likeOutOfWhip(int idx, bool late) const;
     std::vector<Params> params_;
     std::vector<SkillReport> reports_;
     int cur_ = 0;

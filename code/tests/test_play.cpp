@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <initializer_list>
 #include <string>
 #include <thread>
@@ -35,6 +36,8 @@ struct Result {
     double under = 0;        // how far a hand, knee, elbow, hip or the head was under the floor by then (m)
     double after = 0;        // s from the last touchdown to the end
     double back = 0;         // fastest turn against the twist (rad/s)
+    double hip = 0, knee = 0, shoulder = 0;   // fastest over 5 ms, from 0.15 s before the touchdown before `last` to 0.12 s after it (deg/s)
+    double peak = 0;         // height of the COM in `last` (m)
 };
 
 static Result play(const Play& a) {
@@ -50,11 +53,22 @@ static Result play(const Play& a) {
     bool pressed = false;
     double touch = -1, land = -1, off = -1, turned = 0;
     bool shift = false, letGo = false;
+    struct Moving { double t, hip, knee, shoulder; };
+    std::vector<Moving> moving;
+    std::deque<Pose> last;
     while (!pc.finished() && sim.state().t < 14) {
         pc.step(4e-4);
         const double t = sim.state().t;
         const int cur = pc.currentSkill();
         if (cur >= at && touch < 0) touch = t;
+        if (cur >= at - 1 && (touch < 0 || t - touch < 0.12)) {
+            Pose q;
+            for (int j : {HipL, HipR, KneeL, KneeR, ShoulderL, ShoulderR}) q[j] = {sim.jointAngle(j, 0), sim.jointAngle(j, 1), sim.jointAngle(j, 2)};
+            last.push_back(q);
+            if (last.size() > 13) last.pop_front();
+            auto speed = [&](int j) { return norm(last.back()[j] - last.front()[j]) / 0.0048 * 57.2958; };
+            moving.push_back({t, std::max(speed(HipL), speed(HipR)), std::max(speed(KneeL), speed(KneeR)), std::max(speed(ShoulderL), speed(ShoulderR))});
+        }
         if (a.shift >= 0 && cur == at && pressed) {
             if (off < 0 && !sim.inContact() && (int)pc.reports().size() > at && pc.reports()[at].tTakeoff > 0) { off = t; turned = pc.twistAngle(); }
             if (!shift && (a.shift == 0 || (off >= 0 && t - off >= a.shift))) { shift = true; pc.input(Input::TwistHold); }
@@ -77,6 +91,8 @@ static Result play(const Play& a) {
             for (int s : std::initializer_list<int>{Head, ElbowL, ElbowR, HandL, HandR, KneeL, KneeR, HipL, HipR}) r.under = std::max(r.under, -k.origin[s].z);
         }
     }
+    for (const auto& m : moving)
+        if (m.t > touch - 0.15) { r.hip = std::max(r.hip, m.hip); r.knee = std::max(r.knee, m.knee); r.shoulder = std::max(r.shoulder, m.shoulder); }
     r.finished = pc.finished();
     r.crashed = pc.crashed();
     r.why = pc.crashReason();
@@ -86,7 +102,7 @@ static Result play(const Play& a) {
     if ((int)pc.reports().size() >= at) r.twistBefore = pc.reports()[at - 1].twist;
     if ((int)pc.reports().size() > at) {
         const auto& rep = pc.reports()[at];
-        r.id = rep.id; r.som = rep.somersault; r.twist = rep.twist; r.yaw = rep.yawLand; r.roll = rep.rollLand;
+        r.id = rep.id; r.som = rep.somersault; r.twist = rep.twist; r.yaw = rep.yawLand; r.roll = rep.rollLand; r.peak = rep.peakCom;
     }
     return r;
 }
@@ -163,6 +179,31 @@ int main() {
             if (!ok) std::printf("     %s, then %s: taken %d, %d elements, %.2f twists in the first, stuck %d %s\n", skillName(s.id), skillName(what[i].second), r.taken, r.done, r.twistBefore, r.stuck, r.why.c_str());
         }
         check(good == (int)res.size(), "picked 0.06 s before the landing of a salto: the pass goes on, that salto still counts as itself");
+    }
+    // no joint goes faster than a gymnast can, however late he learns what is next
+    {
+        std::vector<Play> jobs;
+        for (const auto& s : kSaltos)
+            if (std::fmod(s.twists, 1.0) == 0)
+                for (SkillId next : {SkillId::Whip, SkillId::BackLayout})
+                    for (double at : {-0.25, -0.1, -0.06, -0.02}) { auto b = run; b.push_back(s.id); jobs.push_back({b, next, at, 1.0, true}); }
+        const auto res = playAll(jobs);
+        int calm = 0;
+        for (size_t i = 0; i < res.size(); ++i) {
+            const auto& r = res[i];
+            const bool ok = r.taken && r.hip < 1300 && r.knee < 1500 && r.shoulder < 1900;
+            calm += ok;
+            if (!ok) std::printf("     %s, then %s picked %.2f s before the landing: hip %.0f, knee %.0f, shoulder %.0f deg/s\n", skillName(jobs[i].before.back()), skillName(jobs[i].last), -jobs[i].at, r.hip, r.knee, r.shoulder);
+        }
+        check(calm == (int)res.size(), "picked 0.25 to 0.02 s before a landing: he isn't folded or stretched in one picture");
+    }
+    // a big skill in the middle spends speed
+    {
+        using S = SkillId;
+        const auto r = playAll({{{S::Whip, S::Whip, S::Whip, S::Whip}, S::DoubleBackTuck, -0.2}, {{S::Whip, S::Whip, S::DoubleLayout}, S::DoubleBackTuck, -0.2},
+                                {{S::Whip, S::Whip, S::DoubleLayout}, S::TripleBackTuck, -0.2}, {{S::Whip, S::Whip, S::FullInLayout}, S::TripleBackTuck, -0.2}, {{S::Whip, S::Whip, S::FullOutLayout}, S::TripleBackTuck, -0.2}});
+        check(r[0].peak > r[1].peak + 0.1, "a double back after four whips goes higher than after two whips and a double straight");
+        check(std::fabs(r[2].peak - r[3].peak) < 0.05 && std::fabs(r[2].peak - r[4].peak) < 0.05, "a triple goes as high after a straight full-in or full-out as after a double straight");
     }
     // how late a pick still counts
     {
