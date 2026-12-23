@@ -67,6 +67,8 @@ const char* skillName(SkillId id) {
         case SkillId::FullFullTuck: return "full_full_tuck";
         case SkillId::TripleBackTuck: return "triple_back_tuck";
         case SkillId::Miller: return "miller";
+        case SkillId::ExitShort: return "exit_short";
+        case SkillId::ExitOver: return "exit_over";
     }
     return "?";
 }
@@ -74,6 +76,8 @@ const char* skillName(SkillId id) {
 SkillId skillFromName(const std::string& n) {
     for (auto id : allSkills()) if (n == skillName(id)) return id;
     for (auto id : bigSkills()) if (n == skillName(id)) return id;
+    if (n == "exit_short") return SkillId::ExitShort;
+    if (n == "exit_over") return SkillId::ExitOver;
     if (n == "landing") return SkillId::Landing;
     throw std::runtime_error("unknown skill: " + n);
 }
@@ -273,6 +277,9 @@ Params PassController::buildParams(int i, const Params& overrides) const {
             if (auto it = tech(std::string(skillName(variant_[i - 1])) + "__" + skillName(variant_[i])))
                 for (auto& kv : (*it)) if (kv.first.rfind("prev.", 0) != 0) d[kv.first] = kv.second;
     }
+    if (i > 0 && exitIdx_ == i - 1 && exitKind_ != 0)
+        if (auto it = tech(std::string(skillName(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver)) + "__" + skillName(variant_[i])))
+            for (auto& kv : (*it)) if (kv.first.rfind("prev.", 0) != 0) d[kv.first] = kv.second;
     if (i + 1 < (int)variant_.size() && variant_[i] != pass_[i])
         if (auto it = tech(std::string(skillName(variant_[i])) + "__" + skillName(variant_[i + 1])))
             for (auto& kv : (*it)) if (kv.first.rfind("prev.", 0) == 0) d[kv.first.substr(5)] = kv.second;
@@ -528,6 +535,17 @@ static double joinGap(const Clip& a, const Clip& b) {
     return d;
 }
 
+// only a "<prev>__<skill>__to__<next>" or "<skill>__to__<next>" clip
+static std::shared_ptr<Clip> clipTo(int prev, SkillId sk, int next) {
+    std::lock_guard<std::mutex> g(gClipMu);
+    for (auto* m : {&gClips, PassController::useDefaultClips ? &defaultClips() : nullptr}) {
+        if (!m) continue;
+        if (prev >= 0) { auto it = m->find(toKey(prev, (int)sk, next)); if (it != m->end()) return it->second; }
+        auto it = m->find(toKey(-1, (int)sk, next)); if (it != m->end()) return it->second;
+    }
+    return nullptr;
+}
+
 static std::shared_ptr<Clip> clipFor2(int prev, SkillId sk, int next = -1) {
     std::lock_guard<std::mutex> g(gClipMu);
     for (auto* m : {&gClips, PassController::useDefaultClips ? &defaultClips() : nullptr}) {
@@ -557,7 +575,9 @@ static std::shared_ptr<Clip> clipFor2(int prev, SkillId sk, int next = -1) {
 }
 
 std::shared_ptr<Clip> PassController::clipOf(int i) const {
-    return clipFor2(i > 0 ? (int)real(i - 1) : -1, real(i), i + 1 < (int)variant_.size() ? (int)real(i + 1) : -1);
+    if (exitIdx_ == i && exitKind_ != 0)   // missed exit: the clip that comes down short / over
+        if (auto c = clipTo(clipPrev(i), real(i), (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver))) return c;
+    return clipFor2(clipPrev(i), real(i), i + 1 < (int)variant_.size() ? (int)real(i + 1) : -1);
 }
 
 void PassController::clipEnter(const char* kind, double duration) {
@@ -1092,6 +1112,21 @@ void PassController::kinStep(double dt) {
 
 void PassController::kinFinish() {
     kin_ = false;
+    // Missed exit of a big skill into a whip (Mads 2026-12-22): a badly timed
+    // takeoff comes down short (a higher, wobblier whip follows) or, pressed
+    // late, over-rotated (forced into a back handspring that costs speed).
+    // punchDir: -1 early, +1 late (game); without it a miss is short.
+    if (real(cur_) != pass_[cur_] && cur_ + 1 < (int)variant_.size() && variant_[cur_ + 1] == SkillId::Whip &&
+        params_[cur_].count("punch") && p("punch") < pd("exitMissQ", 0.5)) {
+        const int kind = pd("punchDir", -1.0) > 0 ? 1 : -1;
+        if (clipTo(clipPrev(cur_), real(cur_), (int)(kind < 0 ? SkillId::ExitShort : SkillId::ExitOver))) {
+            exitIdx_ = cur_; exitKind_ = kind;
+            if (kind > 0) {   // the next element becomes a handspring
+                pass_[cur_ + 1] = variant_[cur_ + 1] = SkillId::BackHandspring;
+                for (int i = cur_ + 1; i < (int)pass_.size(); ++i) params_[i] = buildParams(i, overrides_[i]);
+            } else params_[cur_ + 1] = buildParams(cur_ + 1, overrides_[cur_ + 1]);
+        }
+    }
     const double t = sim_->state().t;
     // the clip's next air phase
     auto c = clipOf(cur_);
@@ -2539,14 +2574,26 @@ void PassController::twistSnapUpdate() {
         twistTarget_ = std::max(0.5, std::ceil((done + lead) * 2.0 - 1e-6) / 2.0);   // where a release now would end
         if (tl < 0.2) {   // landing close: release for the player
             twistHeld_ = false; twistReleased_ = true;
-            twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
+            // held to the end: never less than a release would have given
+            // so far, and the element's own twist count when it is in reach
+            // (Coach settles the rest: double full held to the end = 2)
+            const double nominal = skillTwists(real(cur_));
+            twistTarget_ = std::max(twistTarget_, std::max(0.5, std::round(reach * 2.0) / 2.0));
+            if (nominal > 0 && reach > nominal - pd("twistNominalReach", 0.6)) twistTarget_ = std::max(twistTarget_, nominal);
             installTwistSettle();
             unwrapArms(t);
         }
         return;
     }
-    if (!twistReleased_) twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
-    if (done >= twistTarget_ - lead || tl < 0.2) unwrapArms(t);
+    if (!twistReleased_) {
+        twistTarget_ = std::max(0.5, std::round(reach * 2.0) / 2.0);
+        const double nominal = skillTwists(real(cur_));   // autopilot: the element's own count when in reach
+        if (nominal > 0 && std::fabs(reach - nominal) < pd("twistNominalReach", 0.6)) twistTarget_ = nominal;
+    }
+    if (done >= twistTarget_ - lead || tl < 0.2) {
+        unwrapArms(t);
+        if (!twistSettle_) installTwistSettle();
+    }
 }
 
 Frame PassController::captureFrame() const {
@@ -2702,7 +2749,7 @@ void PassController::step(double dt) {
         r.v.push_back(v);
         r.L.push_back(L);
     }
-    {
+    if (!clipAirPlaying_) {   // (a clip's air phase sets the legs itself: planFlight rolled it out so)
         // legs squeezed together off the feet (flight, hand support), stance
         // width on the feet, knees free to part in the tuck (hands on shins)
         // (a clip has its own)
