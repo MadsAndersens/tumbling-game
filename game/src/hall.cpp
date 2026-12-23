@@ -265,12 +265,15 @@ void stageEnd(Parts& p) {
     {
         const float x = -47.6f, d = 0.16f, H = 5.6f;
         const int n = 180;
-        const V3 w{1, 1, 1}, rim = srgb(0.93f, 0.74f, 0.98f);
+        const V3 rim = srgb(0.93f, 0.74f, 0.98f);
         unsigned q[4] = {};
         for (int k = 0; k <= n; ++k) {
             const float t = float(k) / n, y = -14.f + 28.f * t, h = stageTop(y);
             const float sl = (stageTop(y + .01f) - stageTop(y - .01f)) / .02f;
             const V3 up = normalize({0, -sl, 1});
+            // darker and bluer straight behind the track, so that he stands out from the end camera
+            const float calm = std::exp(-y * y / 14.f);
+            const V3 w{1 - 0.72f * calm, 1 - 0.58f * calm, 1 - 0.45f * calm};
             const float vt = 1 - (h - 0.03f) / H;
             const unsigned a = p.wall.vert({x, y, F}, {1, 0, 0}, w, t, 1), b = p.wall.vert({x, y, F + h}, {1, 0, 0}, w, t, 1 - h / H);
             const unsigned c = p.wall.vert({x, y, F + h}, up, rim, t, vt), e = p.wall.vert({x - d, y, F + h}, up, rim, t, vt);
