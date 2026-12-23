@@ -294,6 +294,18 @@ RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "n
       "kit": os.environ.get("FIG_RB_KIT", "1") == "1",
       # a little more muscle on a fit but slim source man (QA: world-class tumbler, not a bodybuilder)
       "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
+FEMALE = "_female_" in RB["model"]
+if FEMALE:   # a gymnast's shoulders and legs on a slim source woman
+    RB["girth"] = {"upperarm": 1.10, "forearm": 1.05, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
+# toe joints and collarbones of the drawn bones: bone_pose.hpp has one table (kToes, kClavs), measured on
+# Sports_Male_01; any other body takes them from there instead of from its own mesh
+OWN_TABLES = RB["model"].startswith("sports_male_01")
+def header_table(kind):
+    """{side: rows of vectors} of kToes / kClavs in bone_pose.hpp (segment frame)."""
+    import re
+    hp = open(os.path.join(os.path.dirname(__file__), "..", "include", "tumble_figure", "bone_pose.hpp")).read()
+    pat = {"toes": r"\{tumble::Foot([LR]), \{([^}]*)\}, \{([^}]*)\}\}", "clavs": r"\{tumble::UpperArm([LR]), [+-]1, \{([^}]*)\}\}"}[kind]
+    return {m[0].lower(): [np.array([float(x) for x in v.split(",")]) for v in m[1:]] for m in re.findall(pat, hp)}
 
 # QA v7: with the arms overhead the top of the shoulder rose into a lump beside the head:
 # the avatar's skin between the neck and the shoulder joint follows the upper arm. Real
@@ -545,7 +557,7 @@ def kit_regions(segs):
         zt = head["o"][2]                         # base of the neck
         fr = np.clip(0.5 + x / 0.08, 0, 1)        # 1 front, 0 back
         nz = zt + 0.06 - fr * 0.035
-        nrz = 0.05 + fr * 0.055                   # front opening deeper
+        nrz = 0.05 + fr * (0.030 if FEMALE else 0.055)   # front opening deeper
         nry = 0.068 + 0.012 * fr
         neck = -(np.sqrt((y / nry) ** 2 + ((z - nz) / nrz) ** 2) - 1) * 0.06
         # armhole: outer edge of the strap, widening down to the side of the chest
@@ -854,6 +866,8 @@ def add_toes(V, J, W, segs, share, mtp):
         sel = t > 0.5
         tipx = V[sel][:, 0].max()
         tip = np.array([tipx, V[sel][:, 1].mean(), V[sel][:, 2].min()])
+        if not OWN_TABLES:
+            tip = foot["o"] + foot["R"] @ header_table("toes")[sd][1]
         TOES.append(dict(name="toe_" + sd, p=fi, R=foot["R"].copy(), o=np.asarray(mtp[sd], float),
                          jointPos=foot["R"].T @ (np.asarray(mtp[sd], float) - foot["o"]),
                          tipLocal=foot["R"].T @ (tip - foot["o"])))
@@ -1242,6 +1256,11 @@ def main():
         Wsub, settled = settle_shoulders(V, Wsub, segs)
         J, W, own, w_arm0, (J_kit, W_kit) = game_weights(V, Fc, segs, W0=Wsub)
         world_eyes = None
+        if not OWN_TABLES:
+            sg_ = {s_["name"]: s_ for s_ in segs}
+            for sd in "lr":
+                fr.LAST_TOE["mtp"][sd] = sg_["foot_" + sd]["o"] + sg_["foot_" + sd]["R"] @ header_table("toes")[sd][0]
+                fr.LAST_TOE["sc"][sd] = sg_["thorax"]["o"] + sg_["thorax"]["R"] @ header_table("clavs")[sd][0]
         J, W = add_toes(V, J, W, segs, toe_share, fr.LAST_TOE["mtp"])
         J, W = add_clavicles(V, Fc, J, W, segs, np.clip(clav_share + settled, 0, 1), fr.LAST_TOE["sc"])
     else:

@@ -9,7 +9,7 @@ pack=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/My gåmes ø" "$work/home" "$work/elsewhere" "${2:-$work/shots}"
+mkdir -p "$work/My gåmes ø" "$work/home" "$work/elsewhere" "$work/look" "${2:-$work/shots}"
 shots=$(cd "${2:-$work/shots}" && pwd)
 fail() { echo "FAILED: $*" >&2; exit 1; }
 cd "$work/My gåmes ø"
@@ -56,5 +56,10 @@ grep '^lesson' "$work/out.txt" | cut -c1-60
 [ "$(grep -c '^lesson.*done' "$work/out.txt")" -ge 8 ] || fail "lessons"
 game --live --free --seq "whip,whip,whip,db" --cam 0 --size 1280x720 --fps 2 --from 1 --to 3 --shots "$(rel "$shots")"
 ! grep -iE 'cannot|error|no shoulder|glfw' "$work/out.txt" || fail "messages above"
+for look in "head 1" "body 1,head 2"; do   # another tumbler: the files in figure/looks
+  clean+=("TUMBLE_TUMBLER=$look")
+  game --live --free --seq "whip,db" --cam 0 --size 640x360 --fps 1 --from 1 --to 1 --shots "$(rel "$work/look")"
+  ! grep -iE 'cannot|error|no shoulder|glfw' "$work/out.txt" || fail "tumbler $look"
+done
 ls "$shots"/*.png > /dev/null || fail "no pictures"
 echo "OK $(basename "$pack"): $(du -m "$pack" | cut -f1) MB"

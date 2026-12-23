@@ -1,0 +1,109 @@
+// The drawn style (src/style.cpp) over whole passes: nothing moves while he touches the floor,
+// no jumps from picture to picture, the centre of mass stays, shapes stay believable.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+#include "style.hpp"
+
+using namespace tumble;
+
+namespace {
+int bad = 0;
+void check(bool ok, const char* what, double v, double limit) {
+    if (!ok) ++bad;
+    std::printf("  %s %-58s %8.3f (limit %.3f)\n", ok ? "ok  " : "FAIL", what, v, limit);
+}
+double headToKnees(const Sample& s) {
+    const Vec3 head = s.o[Head] + s.R[Head] * Vec3{0.02, 0, 0.17}, knees = (s.o[ShankL] + s.o[ShankR]) * 0.5;
+    return norm(head - knees);
+}
+double fold(const Sample& s) {   // degrees at the hips between the lines to shoulders and knees
+    const Vec3 h = (s.o[ThighL] + s.o[ThighR]) * 0.5, a = (s.o[UpperArmL] + s.o[UpperArmR]) * 0.5 - h, b = (s.o[ShankL] + s.o[ShankR]) * 0.5 - h;
+    return std::acos(std::clamp(dot(a, b) / (norm(a) * norm(b)), -1.0, 1.0)) * 180 / kPi;
+}
+Timeline fly(std::vector<SkillId> seq, double height) {
+    LiveRun::whipHeight() = height;
+    auto run = LiveRun::freePlay(seq.front(), true);
+    seq.erase(seq.begin());
+    run->setAutoSequence(seq);
+    run->goAtOnce();
+    std::vector<KeyEvent> none;
+    while (!run->done() && run->time() < 15) run->advance(run->time() + 0.1, none, 1e9);
+    LiveRun::whipHeight() = 1;
+    return run->timeline();
+}
+}  // namespace
+
+int main() {
+    using S = SkillId;
+    const std::vector<std::pair<const char*, std::vector<S>>> passes = {
+        {"whips, layout, double layout", {S::Whip, S::Whip, S::BackLayout, S::Whip, S::Whip, S::Whip, S::DoubleLayout}},
+        {"tuck, pike, double tuck", {S::Whip, S::BackTuck, S::Whip, S::BackPike, S::Whip, S::Whip, S::DoubleBackTuck}},
+        {"handspring, full, triple tuck", {S::Whip, S::BackHandspring, S::FullTwist, S::Whip, S::Whip, S::Whip, S::TripleBackTuck}}};
+    std::vector<Timeline> tls;
+    for (const auto& p : passes) tls.push_back(fly(p.second, 1));
+    std::vector<std::pair<std::string, Style>> styles;
+    for (const auto& p : tumbler::presets()) styles.emplace_back(p.name, p.style);
+    for (int k = 0; k < 6; ++k)
+        for (float v : {-1.f, 1.f}) {
+            Style s;
+            static float Style::*const f[6] = {&Style::whipArch, &Style::layoutArch, &Style::pike, &Style::tuck, &Style::knees, &Style::arms};
+            static const char* const n[6] = {"whip arch", "layout arch", "pike", "tuck", "knees", "arms"};
+            s.*f[k] = v;
+            styles.emplace_back(std::string(n[k]) + (v < 0 ? " -1" : " +1"), s);
+        }
+    double usual = 0;   // the fastest a joint moves without a style, m/s against the centre of mass
+    for (const auto& st : styles) {
+        std::printf("%s\n", st.first.c_str());
+        double worstT = 0; int worstI = 0, worstP = 0; style::Shape shape_; double floor = 0, com = 0, extra = 0, head = 9, tight = 999, stretch = 0;
+        for (const Timeline& tl : tls) {
+            Sample p0, q0;
+            bool have = false;
+            for (double t = -0.2; t <= tl.t1(); t += 1 / 120.0) {
+                const Sample p = tl.at(t), q = style::apply(p, st.second);
+                double move = 0, f = 0;
+                for (int i = 0; i < kNumSeg; ++i) move = std::max(move, norm(q.o[size_t(i)] - p.o[size_t(i)]));
+                for (float c : p.cpForce) f += c;
+                if (f > 100) floor = std::max(floor, move);
+                const auto& seg = Body().segments();
+                Vec3 c;
+                double m = 0;
+                for (int i = 0; i < kNumSeg; ++i) { c = c + (q.o[size_t(i)] + q.R[size_t(i)] * seg[size_t(i)].com) * seg[size_t(i)].mass; m += seg[size_t(i)].mass; }
+                com = std::max(com, norm(c * (1 / m) - p.com));
+                for (int i : {int(ForearmL), int(HandL), int(ForearmR), int(HandR)})
+                    stretch = std::max(stretch, std::fabs(norm(q.o[size_t(i)] - q.o[size_t(i) - 1]) - norm(p.o[size_t(i)] - p.o[size_t(i) - 1])));
+                if (have)
+                    for (int i = 0; i < kNumSeg; ++i) {
+                        const double was = norm((p.o[size_t(i)] - p.com) - (p0.o[size_t(i)] - p0.com)) * 120, now = norm((q.o[size_t(i)] - q.com) - (q0.o[size_t(i)] - q0.com)) * 120;
+                        usual = std::max(usual, was);
+                        if (now - was > extra) { extra = now - was; worstT = t; worstI = i; worstP = int(&tl - tls.data()); shape_ = style::shapeOf(p); }
+                    }
+                const auto shape = style::shapeOf(p);
+                if (shape.pike > 0.9 && shape.air > 0.9) { head = std::min(head, headToKnees(q)); tight = std::min(tight, fold(q)); }
+                p0 = p; q0 = q; have = true;
+            }
+        }
+        check(floor < 0.012, "moved while on the floor (m)", floor, 0.012);
+        check(com < 0.02, "centre of mass moved (m)", com, 0.02);
+        check(stretch < 0.002, "arm got longer (m)", stretch, 0.002);
+        check(extra < 7, "a joint faster than without (m/s)", extra, 7);
+        std::printf("       pass %d, t %.3f, %s: air %.2f open %.2f pike %.2f tuck %.2f whip %.2f\n", worstP + 1, worstT, segName(worstI), shape_.air, shape_.open, shape_.pike, shape_.tuck, shape_.whip);
+        if (head < 9) check(head > 0.38, "head to knees in the pike (m)", head, 0.38), std::printf("       fold %.1f deg\n", tight);
+    }
+    std::printf("fastest joint without a style %.1f m/s\n", usual);
+    // the engine does the height
+    double top[3];
+    for (int k = 0; k < 3; ++k) {
+        Style s;
+        s.whipHeight = float(k - 1);
+        const Timeline tl = fly(std::vector<S>(7, S::Whip), style::whipHeight(s));
+        top[k] = 0;
+        for (double t = 0.3; t < 3.0; t += 0.01) top[k] = std::max(top[k], tl.at(t).com.z);
+    }
+    std::printf("top of the whips: low %.2f, normal %.2f, high %.2f m\n", top[0], top[1], top[2]);
+    if (!(top[0] < top[1] && top[1] + 0.1 < top[2])) { ++bad; std::printf("FAIL whip height\n"); }
+    std::printf(bad ? "%d FAILED\n" : "all ok\n", bad);
+    return bad ? 1 : 0;
+}

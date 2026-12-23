@@ -43,6 +43,7 @@ endif()
 install(DIRECTORY fonts assets DESTINATION ${DATA})
 set(FIGURE ${TUMBLE_FIGURE_DIR}/out)
 install(FILES ${FIGURE}/gymnast.glb ${FIGURE}/shoulder_correction.bin DESTINATION ${DATA}/figure)
+install(DIRECTORY ${FIGURE}/looks DESTINATION ${DATA}/figure)
 install(FILES ${FIGURE}/props/people.bin DESTINATION ${DATA}/figure/props)
 set(LEGAL .)
 if(APPLE)   # inside the app too: it is often moved without its folder

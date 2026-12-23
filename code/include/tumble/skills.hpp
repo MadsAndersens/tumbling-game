@@ -372,6 +372,7 @@ private:
         bool waits = false;              // ... only until the twist is done, the key for one is still down (he can't twist in a pike)
         double L0 = 0, L1 = 0, in = 0.25;   // his momentum about the cross axis then, what it goes to, and how long that takes (s)
         double Lopen = 1e9;              // ... and what it goes to at most once he is open
+        double Lheld = 0;                // ... and what he had in the shape
         double pitch = 0, pitch0 = 0;    // how far round he is, running on from the takeoff, and there (rad)
         double best[4] = {};             // when to let go to land after 1, 2, 3 somersaults
         static constexpr int kTries = 10;
@@ -419,6 +420,7 @@ private:
         double in = 0.15, run = 0, out = 0.15, rate = 0, to = 0;   // speeds up to `rate`, keeps it, lets it run out at `to`
         double since = 0, inBy = 0;      // when the arms started to come in for it, and how far in they were then (0 to 1)
         double with = 0, last = -1;      // the turns (rad) he was going to do as long as Shift and a shape were held together, and when the first of the two was let go ...
+        bool even = false;               // Up let go first in a double straight: the turns he still does are spread over the time that is left
         bool all = false;                // ... the other one just after it: that is one kick-out, he does them all
         double end() const { return t0 + in + run + out; }
         bool ends(double t) const { return on && t > end() - out; }   // the last turn runs out
@@ -444,6 +446,7 @@ private:
     void flyShape();
     struct Law { double L1, in; };       // his momentum goes to L1 within `in` s
     Outcome outcomeOpen(const AirTwist& w, double L, const Law& law) const;
+    Law evenLaw(const AirTwist& w, double L, const Law& other) const;
     struct Lands { double by[3]; };      // how far round he comes down (rad) with each of three such
     Lands comesRound(Simulator& s2, const LandTarget& goal, double t1, double T1, double pitch, double opened, const AirTwist& w, double L, const Law (&to)[3]) const;
     void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
@@ -477,6 +480,8 @@ private:
     Aim aim_;                        // where the pass is to end (see aimAt)
     double aimMiss_ = 0;
     double whipUp(double vx, double vz);   // how fast a whip leaves the floor upwards to come down where it should ...
+    void whipStyle(double& vx, double& vz);   // ... and in a personal style ("whipHeight")
+    double styleVx_ = 1;                   // a high whip as a personal style: how fast along against a usual one
     double whipQuick_ = 1;                 // ... and how much quicker than usual he turns over in it, when it is a short one
     double handsKeep_ = 0;           // what he kept of it over the hands in the last back handspring (0: no clip)
     int clipPhase_ = -1;

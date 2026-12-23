@@ -620,7 +620,7 @@ PassController::Air PassController::air() const {
         if (a.out && fly_.shape != Shape::Open) a.kickOut = -fly_.late;
         if (twist_.held && !twist_.ends(t) && fly_.shape != Shape::Open) {
             const double L = sim_->state().L.y;
-            const Outcome o = t - fly_.opened < pd("outTogether", 0.08) ? outcome(t) : outcomeOpen(off, L, {std::min(L, fly_.Lopen), 0.2});
+            const Outcome o = t - fly_.opened < pd("outTogether", 0.08) ? outcome(t) : outcomeOpen(off, L, off.even ? evenLaw(off, L, {std::min(L, fly_.Lopen), 0.2}) : Law{std::min(L, fly_.Lopen), 0.2});
             a.landsAs = shapeAs(fly_.shape, o.k);
             a.off = o.off / turn;
             a.came = o.came;
@@ -1840,7 +1840,7 @@ void PassController::kinStart(double since) {
     kinB_ = kinVt_ - vcEnd;
     kinB_.y = 0;
     if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
-        std::fprintf(stderr, "kinStart %s t=%.3f ok=%d end=(%.2f %.2f) clip COM end=(%.2f %.2f) dp0=(%.3f %.3f) A=(%.2f %.2f) tilt err=%.1f deg tc=%.3f\n", skillName(id()), x.t,
+        std::fprintf(stderr, "kinStart %s (%s) t=%.3f ok=%d end=(%.2f %.2f) clip COM end=(%.2f %.2f) dp0=(%.3f %.3f) A=(%.2f %.2f) tilt err=%.1f deg tc=%.3f\n", skillName(id()), c->skill.c_str(), x.t,
                      (int)guideEndOk_, vx, vz, vcEnd.x, vcEnd.z, kinDp0_.x, kinDp0_.z, kinA_.x, kinA_.z,
                      deg(2 * std::acos(std::min(1.0, kinD_.w))), kinTc_);
     // joints start from the actual touchdown pose and speed; what differs from
@@ -3108,12 +3108,13 @@ void PassController::goInto(Shape s) {
     if (fly_.out) flyAs(SkillId::BackLayout);   // (what it is shows when he opens)
     fly_.out = fly_.waits = false;
     fly_.shape = s;
+    twist_.even &= twist_.held && s == Shape::Tight;   // (Up again on the way through a Miller or a Killer: he goes for the somersault once more, and twists on as he does)
     fly_.t0 = t;
     fly_.L0 = sim_->state().L.y;
     fly_.L1 = momentumIn(s);
     if (fly_.L1 < fly_.L0) { fly_.L1 += pd("tuckTakes", 0.3) * (fly_.L0 - fly_.L1); fly_.in = 0.12; }   // (out of the straight shape into a tuck: with more momentum than he would get there otherwise)
     else fly_.in = pd("shapeIn", 0.25);
-    if (twist_.held) twist_.key = true;   // (another shape, another pace)
+    if (twist_.held) twist_.key = !twist_.even;   // (another shape, another pace)
     else if (twist_.on && std::fabs(std::remainder(twist_.to, 2 * kPi)) > 1) {   // (a half twist is for landing as he is: from here it takes a whole one)
         twist_.half = false;
         twist_.key = twist_.all = true;
@@ -3178,6 +3179,7 @@ void PassController::kickOut(bool forced) {
     const bool together = t - twist_.last < pd("outTogether", 0.08);
     if (!was && twist_.held) { twist_.with = twist_.to; twist_.last = t; twist_.key = true; twist_.all = forced; }
     else if (!was && twist_.on && together) twist_.key = twist_.all = true;   // (Shift went up just before)
+    if (!was) twist_.even = twist_.held && !forced && fly_.shape == Shape::Tight && (twist_.even || t - fly_.t0 >= pd("evenLeast", 0.15));
     if (forced && twist_.held) { twist_.held = false; twist_.key = true; }
     twist_ = planTwist(twist_, t, kinAirEnd_ - t, twistFast(true));
     twist_.held &= twist_.on;   // (no time left to begin with it)
@@ -3185,11 +3187,13 @@ void PassController::kickOut(bool forced) {
     Outcome o;
     if (!was && !spins) o = outcome(t, forced);
     const double since = t - fly_.t0;
+    if (!was) fly_.Lheld = std::max(sim_->state().L.y, std::min(fly_.L1, pd("evenMost", 120.0)));
     fly_.L0 = fly_.L1 = sim_->state().L.y;
     fly_.in = 0.2;
     if (!was) { fly_.opened = t; fly_.Lopen = momentumOut(fly_.L0, spins ? 2 : o.k, since); }
     fly_.L1 = std::min(fly_.L0, fly_.Lopen);
     if (!was && spins && fly_.shape == Shape::Tight) { fly_.L1 = pd("spinKeep", 0.57) * fly_.L0; fly_.in = pd("spinIn", 0.6); }
+    if (twist_.even) { const Law l = evenLaw(twist_, fly_.L0, {fly_.L1, fly_.in}); fly_.L1 = l.L1; fly_.in = l.in; }
     fly_.t0 = t;
     fly_.out = true;
     fly_.waits = !forced && held_ != Shape::Open;
@@ -3291,11 +3295,15 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     w.key = w.all = false;
     if (!key || (!w.held && (!w.on || (w.ends(t) && !all)))) return w;   // (it goes on as planned)
     if (!w.on) { w.on = true; w.t0 = w.since = t; w.in = w.run = w.out = w.from = w.r0 = w.to = w.inBy = 0; }
+    const double going = w.to;
     double r0 = 0;
-    const double made = twistAt(w, t, &r0), end = T - std::min(pd("twistDone", 0.06), 0.3 * T);
+    // (straight on after Up in a double: the turns are spread over the time that is
+    // left, and done a little earlier, as in the filmed doubles with three twists)
+    const double fourth = w.even ? pd("evenFour", 0.92) : 1.0;   // (the fourth one only when it takes less than his fastest)
+    const double made = twistAt(w, t, &r0), end = T - std::min(w.even ? pd("evenDone", 0.1) : pd("twistDone", 0.06), 0.3 * T);
     const bool still = r0 < 1.0;   // he doesn't twist yet
     // (a fast twist slows down only bit by bit when he goes for the somersault again)
-    const double out = std::min(0.13, 0.3 * end), in = std::min(still ? pd("twistIn", 0.2) : w.held && r0 > 1.2 * fast ? pd("twistSlows", 0.35) : 0.12, 0.35 * end);
+    const double out = std::min(0.13, 0.3 * end), in = std::min(still ? pd("twistIn", 0.2) : w.held && r0 > 1.2 * fast ? pd("twistSlows", 0.35) : w.even && w.held ? pd("evenIn", 0.2) : 0.12, 0.35 * end);
     // the rate that takes him to the angle `to` just in time
     auto needs = [&](double to) { return (to - made - 0.5 * r0 * in) / std::max(0.02, end - 0.5 * in - 0.5 * out); };
     double to = turn * std::max(1.0, std::ceil((made + 0.045 * r0) / turn - 1e-6));   // the first turn he can stop at
@@ -3303,7 +3311,8 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     if (w.half && made + 0.5 * r0 * out < 0.55 * turn) to = 0.5 * turn;
     // (in a shape a little faster if that makes two of it: Shift is never down right at the takeoff)
     const double hurry = fly_.on && !fly_.out && fly_.shape != Shape::Pike ? pd("twistHurry", 1.18) : 1.0;
-    if (w.held) while (to < (pd("twistMost", 4.0) - 0.5) * turn && needs(to + turn) <= fast * (to < 1.5 * turn ? hurry : 1.0)) to += turn;
+    if (w.held) while (to < (pd("twistMost", 4.0) - 0.5) * turn && needs(to + turn) <= fast * (to < 1.5 * turn ? hurry : to > 2.5 * turn ? fourth : 1.0)) to += turn;
+    if (w.even && w.held && going > to + 0.1 && needs(going) <= pd("evenKeeps", 1.1) * fast) to = going;   // (as many as he was going for)
     if (all && w.with > to + 0.1 && w.with - made < 1.25 * turn && needs(w.with) <= 1.25 * std::max(fast, r0)) to = w.with;
     if (needs(to) > (still ? 1.25 : 1.05) * std::max(fast, r0)) {   // no time left for it: he doesn't begin (straight he may still, that goes faster), or it runs out as planned
         w.on = made >= 0.1 || !still;
@@ -3312,7 +3321,8 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     w.in = in; w.out = out;
     w.t0 = t; w.from = made; w.r0 = r0; w.to = to;
     // As fast as he can, not as slowly as it would do; but no jerk for a rest of a turn
-    const double left = to - made, quick = std::max(needs(to), w.held ? 0.85 * fast : std::max(0.75 * fast, std::min(r0, fast)));
+    // (spread evenly: just as fast as it takes, and let go he goes on at the pace he has)
+    const double left = to - made, quick = std::max(needs(to), w.even ? (w.held ? 0.0 : std::min(r0, fast)) : w.held ? 0.85 * fast : std::max(0.75 * fast, std::min(r0, fast)));
     w.rate = quick;
     w.run = (left - 0.5 * (r0 + quick) * w.in - 0.5 * quick * w.out) / quick;
     if (w.run < 0) {   // (nearly there: he turns more slowly from now on, or just lets it run out)
@@ -3480,6 +3490,20 @@ void PassController::flyShape() {
 // Without a shape, as Shift goes down or is let go, or out of a shape with Shift
 // still held: he comes round as he is, turning on straight with the arms in or
 // open. He helps that along a good deal, to land what he is doing.
+// Up let go first with Shift still down: he goes on straight with the arms in, and
+// the somersault slows down only as far as it takes to come round twice, soon and
+// then no more, instead of all at the end. `other` when two are out of reach.
+PassController::Law PassController::evenLaw(const AirTwist& w, double L, const Law& other) const {
+    if (fly_.due <= 0) return other;
+    const double t = sim_->state().t, in = std::min(pd("evenSpinIn", 0.3), 0.5 * std::max(0.02, fly_.due - t)), lo = pd("spinKeep", 0.57) * fly_.Lheld, hi = fly_.Lheld;
+    Simulator s2 = *sim_;
+    const Law laws[3] = {{lo, in}, {hi, in}, {hi, in}};
+    const Lands a = comesRound(s2, fly_.goal, t, fly_.due - t, fly_.pitch, fly_.opened, w, L, laws);
+    const double want = pitchOf(fly_.goal.q) + 4 * kPi, f = (want - a.by[0]) / std::max(1e-3, a.by[1] - a.by[0]);
+    if (a.by[1] < want - pd("evenShort", 0.5)) return other;
+    return {lo + (hi - lo) * std::clamp(f, 0.0, 1.0), in};
+}
+
 PassController::Outcome PassController::outcomeOpen(const AirTwist& w, double L, const Law& law) const {
     if (fly_.shape == Shape::Open || fly_.due <= 0) return {};   // (nothing but Shift since the takeoff: that is always a single)
     const double t = sim_->state().t, T = fly_.due - t, g = pitchOf(fly_.goal.q), tol = byLevel("openClean", 0.7, 0.9, 1.2);
@@ -3613,8 +3637,26 @@ double PassController::whipUp(double vx, double vz) {
     return 0.5 * 9.81 * T - whipDrop(cur_ + 1 == aim_.n || salto(cur_ + 1)) / T;
 }
 
+// A personal style: high or low whips ("whipHeight": times the usual speed up at
+// the takeoff, 0.85 to 1.5). The way along the track stays what it is, so that a
+// pass still fits: a high one is longer in the air and slower along. For the next
+// skill he has the speed of a usual one.
+void PassController::whipStyle(double& vx, double& vz) {
+    const double h = std::clamp(pd("whipHeight", 1.0), 0.85, 1.5), g = 9.81;
+    if (h == 1) return;
+    const int n = cur_ + 1;
+    const double drop = whipDrop(n == aim_.n || (n < (int)pass_.size() && skillSomersaults(real(n)) >= 1));
+    auto flight = [&](double up) { return (up + std::sqrt(up * up + 2 * g * drop)) / g; };
+    const double up = h < 1 ? vz * h : std::max(vz, std::min(vz, 1.82) * h);   // (one out of a bad landing is high already)
+    styleVx_ = flight(vz) / flight(up);
+    whipQuick_ = std::max(whipQuick_, whipQuick_ * styleVx_);
+    vx *= styleVx_;
+    vz = up;
+}
+
 void PassController::installGuide(bool hands) {
     clearGuide();
+    if (!hands) styleVx_ = 1;
     if (!guided || std::getenv("TUMBLE_NOGUIDE") || (recordIdx_ >= 0 && cur_ >= recordIdx_) || id() == SkillId::Landing) return;
     if (cur_ == 0 && id() != SkillId::RoundOff) return;   // isolated element tests start from start* values
     const std::string key = guideKey(cur_);
@@ -3740,7 +3782,10 @@ void PassController::installGuide(bool hands) {
             const double gift = byLevel("levelVx", 0.0, 0.1, 0.24) * (cur_ > 0 && skillSomersaults(real(cur_ - 1)) >= 1 ? 2.5 : 1.0);
             vxEnd = std::clamp(vxEnd + pd("whipCarry", 0.6) * ds + pd("whipBonus", 0.6) * (q - pd("whipBonusQ0", 0.75)) + gift, pd("whipVxMin", 3.6), pd("whipVxMax", 5.3));
         }
-        if (!hands && real(cur_) == SkillId::Whip) vzEnd = whipUp(vxEnd, vzEnd);
+        if (!hands && real(cur_) == SkillId::Whip) {
+            vzEnd = whipUp(vxEnd, vzEnd);
+            whipStyle(vxEnd, vzEnd);
+        }
         const double dvx = vxEnd - r2->v.back().x;
         const double dvz = vzEnd - r2->v.back().z;
         const double dLy = LyEnd - r2->L.back().y;
@@ -4086,7 +4131,8 @@ void PassController::beginSkill(int idx) {
     tContactStart_ = sim_->state().t;
     phase_ = Phase::FeetContact;
     onFeetTouchdown();
-    vxArrive_ = sim_->state().vcom.x;
+    vxArrive_ = sim_->state().vcom.x / styleVx_;
+    styleVx_ = 1;
     if (isFree(cur_)) {
         flyAs(shapeSkill(held_));   // (what he holds by now is how he takes off)
         if (cur_ > 0 && skillSomersaults(real(cur_ - 1)) >= 1) params_[cur_] = buildParams(cur_, overrides_[cur_]);   // (how high he has come down from is known only now)

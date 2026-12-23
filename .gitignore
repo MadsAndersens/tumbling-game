@@ -15,6 +15,7 @@ figure/out/*
 !figure/out/shoulder_correction.bin
 !figure/out/skeleton.json
 !figure/out/props/
+!figure/out/looks/
 replays/
 
 # Python / editor

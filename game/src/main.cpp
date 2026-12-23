@@ -29,6 +29,7 @@
 #include "platform.hpp"
 #include "save.hpp"
 #include "scene.hpp"
+#include "style.hpp"
 #include "score.hpp"
 
 using namespace tumble;
@@ -302,6 +303,7 @@ struct App {
         h.muted = [this](bool on) { muted = on; audio::setMuted(on); };
         h.elite = [this](bool on) { opt.elite = on; };
         h.level = [this](int l) { LiveRun::level() = std::clamp(l, 0, 2); opt.elite = LiveRun::level() == 2; };
+        h.tumbler = [this](const Tumbler& t) { wear(t); };
         h.keyHelp = [this](bool on) { showHelp = on; };
         h.camera = [this](int mode, double zoom) {
             cam.mode = mode >= 0 && mode < CameraRig::kModes ? mode : 0;
@@ -338,15 +340,21 @@ struct App {
     Camera frame(double dt) {
         front.update(dt, live.get());
         if (opt.venue < 0) renderer.setVenue(front.venue());
-        if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt)); }
+        if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt), shown); }
         if (!front.frozen()) shown = update(dt * front.pace(live.get()));
-        return front.framed(cam.update(shown, front.frozen() ? 0.0 : dt));
+        return front.framed(cam.update(shown, front.frozen() ? 0.0 : dt), shown);
     }
     void drawOverlay() {
         if (front.gameHud()) drawHud();
         hud.begin(renderer.width(), renderer.height());
         front.draw(hud, live.get(), shown);
         hud.end();
+    }
+    void wear(const Tumbler& t) {
+        std::string err;
+        if (!renderer.setLook(t.look, &err)) std::fprintf(stderr, "look: %s\n", err.c_str());
+        renderer.tumblerStyle = t.style;
+        LiveRun::whipHeight() = style::whipHeight(t.style);
     }
     void startDemo(int i) {
         const auto pass = parsePass(kDemoKeys[i]);
@@ -1143,7 +1151,7 @@ int capture(App& app) {
 int runUi(App& app) {
     static const std::map<std::string, int> names = {
         {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
-        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}};
+        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"backspace", GLFW_KEY_BACKSPACE}};
     struct Ev { double t; bool pass; int key, act; bool done = false; };
     std::vector<Ev> ev;
     std::istringstream is(app.opt.ui);
@@ -1296,6 +1304,7 @@ int main(int argc, char** argv) {
     if (!app.renderer.init(&err) || !app.hud.init()) return fail("The game's files could not be read, or the graphics could not be set up. Unpack the whole download, and keep the program together with its files.\n\n" + err);
     int fbw, fbh;
     glfwGetFramebufferSize(app.win, &fbw, &fbh);
+    app.wear(tumbler::load());
     app.renderer.resize(fbw, fbh);
     app.renderer.setVenue(o.venue >= 0 ? o.venue : int(kWorlds));
     // the camera asked for, over the one used last (startFront brings that back)

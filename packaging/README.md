@@ -17,7 +17,7 @@ the files for 14 days as artifacts of the run. It does not publish anything: a r
 - Version: `project(... VERSION ...)` in `game/CMakeLists.txt`.
 - Source address in the read-me files: `TUMBLE_SOURCE_URL` in `package.cmake`.
 - What goes in: `package.cmake`. A file the game reads through `platform::gameFile` or
-  `platform::figureFile` must be installed there; `assets/` and `fonts/` go in whole.
+  `platform::figureFile` must be installed there; `assets/`, `fonts/` and `figure/out/looks/` go in whole.
 - Left out on purpose: `game/sounds/*.wav`, cut from a broadcast. Without them the game makes
   its own impact sounds (`thud` in `game/src/audio.cpp`).
 - New library, typeface or model: add it to `THIRD_PARTY.txt`.
