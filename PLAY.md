@@ -54,8 +54,9 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips) |
 | | hold Left + Down | pike (held long: double back pike) |
 | | hold Shift | twist (on a layout: half / full / double by how long; on top of a tuck or tight double: full-in, full-out, full-full, Miller) |
-| | KICK OUT cue | let go then: mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
+| | KICK OUT cue | a bar closes in from both sides; let go as it closes on the middle line (aim for it, don't wait for it): mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
 | Any time | A | assist Coach / Elite (twist rounding) |
+| | K | show the keys you hold, lit (checks that your keyboard sends every combination) |
 | | T / C / M / R / H / Esc | slow motion / camera / sound off and on / back to ready / help / pause |
 | | F1-F8 | demo passes |
 
