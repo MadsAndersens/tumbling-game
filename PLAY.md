@@ -56,8 +56,9 @@ a half twist (he lands facing forward) or a fall also ends it.
   from the coming landing (press as the feet come down).
 - Any skill after any skill: all 156 combinations of the 12 main elements
   (each into each, then a whip and a layout) land in a scripted Perfect run,
-  except a triple out of the round-off, which comes up short (too little
-  height, as in real life). 116 more pairs with the pike, full-in, full-out,
+  except a triple, Miller or straight full-full right out of the round-off:
+  those come up short (too little speed, as in real life) and he falls to
+  his knees. 116 more pairs with the pike, full-in, full-out,
   half and 1 1/2 twist all stick (full-in/out have no key yet).
 - Big skills mid-pass and at the end: double layout, triple back, full-full
   (straight and tuck), Miller, double back, also straight out of the round-off.
