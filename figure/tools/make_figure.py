@@ -321,7 +321,8 @@ def settle_shoulders(V, W, segs):
 # the skin photo, full-strength body normal map, a slightly sheenier and more tanned skin.
 LOOK = {"cavity": float(os.environ.get("FIG_CAVITY", 0.5)), "bulge": float(os.environ.get("FIG_BULGE", 0.0)),
         "detail": float(os.environ.get("FIG_DETAIL", 0.5)), "nrm": float(os.environ.get("FIG_BODY_NRM", 1.0)),
-        "rough": float(os.environ.get("FIG_ROUGH", 0.8)), "tan": float(os.environ.get("FIG_TAN", 0.7))}
+        "rough": float(os.environ.get("FIG_ROUGH", 0.8)), "tan": float(os.environ.get("FIG_TAN", 0.7)),
+        "head_ao": float(os.environ.get("FIG_HEAD_AO", 0.3))}
 
 CURV_REF = float(os.environ.get("FIG_CURV_REF", 40.0))   # 1/m: curvature counted as a full groove/belly
 
@@ -359,6 +360,10 @@ def rocketbox_maps(bk, ao, thick, size, curv=None):
     sss = smoothstep(0.07, 0.012, bk.interp(thick)[:, 0])
     a_img = np.asarray(Image.fromarray((bk.image(sss)[..., 0] * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
     ao_img = np.asarray(Image.fromarray((np.clip(bk.image(bk.interp(ao)[:, 0])[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
+    # the face photo already has its shading, and the coarse SDF bake put near-black AO in the eye
+    # sockets (black slabs over the eyes, dull eyeballs in close-ups): keep only part of it on the head
+    ao_img = ao_img.copy()
+    ao_img[:, 2048:] = (255 - (255 - ao_img[:, 2048:].astype(float)) * LOOK["head_ao"]).astype(np.uint8)
     sl = spec.astype(float).mean(2) / 255
     rough = np.clip(0.80 - 0.9 * sl, 0.48, 0.85)   # QA v7: shiny under the arena lights
     # QA v7: slightly orange and veiny: a touch less saturation and warmth, and a softer body
@@ -1166,6 +1171,10 @@ def main():
         fr.HAND_POSE.update(HAND_TARGETS["fist"]); Vfist = fr.fit(segs, scales, glb_src)[0]
         fr.HAND_POSE.clear(); fr.HAND_POSE.update(hp0)
         Vf, Tf, eyes_w, Wa, FUV, partf = fr.fit(segs, scales, glb_src)
+        # rounder deltoids and fuller upper arms (muscle_sculpt.py); the hand morph shapes get the same offsets
+        import muscle_sculpt
+        dV = muscle_sculpt.sculpt(Vf, uvmesh.vertex_normals(Vf, Tf), Wa, segs, Tf) - Vf
+        Vf, Vflat, Vfist = Vf + dV, Vflat + dV, Vfist + dV
         base = trimesh.Trimesh(Vf, Tf, process=False)
         G = VoxGrid(base, Wa, a.voxel)
         h = G.h
