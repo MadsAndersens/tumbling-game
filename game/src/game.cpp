@@ -808,7 +808,7 @@ LiveRun::AirView LiveRun::air() const {
     if (!flyControls() || !inFlight()) return v;
     if (cur >= int(pass_.size()) || pass_[cur] != SkillId::Salto) return v;
     const auto a = pc_.air();
-    v.valid = true; v.som = a.som; v.toBest = a.kickOut; v.valid = a.salto && !a.out; v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs); v.came = a.came; v.falls = a.falls;
+    v.valid = true; v.som = a.som; v.toBest = a.kickOut; v.valid = a.salto && (!a.out || a.falls);   // too late: the engine opens him itself, keep showing "fall" v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs); v.came = a.came; v.falls = a.falls;
 #endif
     return v;
 }
