@@ -54,7 +54,9 @@ a half twist (he lands facing forward) or a fall also ends it.
 - Decide at each landing: Space in the air picks the skill that takes off
   from the coming landing (press as the feet come down).
 - Any skill after any skill: all 156 combinations of the 12 elements (each
-  into each, then a whip and a layout) land in a scripted Perfect run; some
+  into each, then a whip and a layout) land in a scripted Perfect run, except a
+  triple straight out of the round-off, which comes up short (too little
+  height, as in real life); some
   single twists mid-pass end on a different amount (see below).
 - Big skills mid-pass and at the end: double layout, triple back, full-full
   (straight and tuck), Miller, double back, also straight out of the round-off.
@@ -67,7 +69,8 @@ a half twist (he lands facing forward) or a fall also ends it.
 
 ## Known not working yet
 
-- Round-off, handspring, full-full (straight) collapses on the landing mat.
+- A press just after a salto's landing ends the pass ("Too late: landed");
+  press before the feet come down. Engine change asked for.
 - Without holding Shift, a double full or full twist mid-pass often ends on
   1 1/2 or 1/2 (named so); half twists land facing forward and the pass ends.
 - A badly timed last takeoff at high speed can bounce on the mat.
