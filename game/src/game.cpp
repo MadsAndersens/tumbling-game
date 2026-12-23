@@ -776,7 +776,10 @@ void LiveRun::record() {
         auto& b = tl_.s.back();
         b.twist = float(twistDone());
         b.twistHeld = twistHeld_ || deferRelease_;
-        b.twistTarget = float(pc_.twistTarget());   // live while held: what letting go now gives
+        // live while held: what letting go now gives (Coach rounds an odd half above 1 up)
+        double T = pc_.twistTarget();
+        if (assist_ && !twistReleased_ && T > 1.0 && std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1) T = std::ceil(T);
+        b.twistTarget = float(T);
     } else if (!everTwisted_ && tookOff() && inFlight()) {
         // the twist picked at Space flies as planned: the counter shows it
         const int cur = pc_.currentSkill();
