@@ -200,7 +200,7 @@ struct App {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
             // nothing held: the round-off goes into a whip (the usual pass)
-            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : chooseElement(up, down, left, shift, saltos), !opt.elite);
+            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite);
             state = State::Live;
             t = live->startTime();
             pending.clear();
@@ -345,7 +345,7 @@ struct App {
             case GLFW_KEY_K: showKeys = !showKeys; say(showKeys ? "Keys shown" : "Keys hidden"); break;
             case GLFW_KEY_A:
                 opt.elite = !opt.elite;
-                say(opt.elite ? "Assist: Elite (a released twist is not rounded)" : "Assist: Coach (a released twist is rounded to whole turns)");
+                say(opt.elite ? "Assist: Elite (no kick-out cue, a released twist is not rounded)" : "Assist: Coach (a released twist is rounded to whole turns)");
                 break;
             case GLFW_KEY_F12: saveShot("screenshot.png"); say("Saved screenshot.png"); break;
             default:
@@ -429,7 +429,7 @@ struct App {
     // what the salto keys give in this build (big skills switch on as the engine gets them)
     static const std::string& saltoHelp() {
         static const std::string h = [] {
-            const bool hsDown = std::getenv("TUMBLE_HANDSPRING_DOWN") != nullptr;
+            const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
             std::string t = LiveRun::flyControls()
                 ? std::string(hsDown ? "Space = take off into a salto (Space+Down = handspring)." : "Space = take off into a salto (Space+Up = handspring).") +
                       "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike; let go = kick out.  Whips run by themselves"
@@ -629,7 +629,9 @@ struct App {
                 // about three quarters when aiming at the real moment.
                 // TUMBLE_OLD_KICK_CUE=1 = the old cue.
                 static const bool oldCue = std::getenv("TUMBLE_OLD_KICK_CUE") != nullptr;
-                if (!oldCue && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
+                // Elite: no cue, he is timed from his body (TUMBLE_ELITE_CUE=1 shows it)
+                static const bool eliteCue = std::getenv("TUMBLE_ELITE_CUE") != nullptr;
+                if (!oldCue && (!opt.elite || eliteCue) && a.som > 0.6 && a.toBest > -0.09 && a.toBest < 0.45) {
                     const std::string go = "KICK OUT";
                     const bool now = a.toBest < 0.07;   // inside the clean window
                     const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f, bw = std::max(gw, 160 * s), bx = (W - bw) / 2;
@@ -769,7 +771,7 @@ struct App {
         }
         if (showHelp) {
             const char* help[] = {
-                freePlayAvailable() ? "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land"
+                freePlayAvailable() ? (LiveRun::flyControls() ? (std::getenv("TUMBLE_HANDSPRING_UP") ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Up = handspring" : "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Down = handspring") : "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land")
                                     : "Space starts the pass: run-up, round-off, back handspring, salto.",
                 saltoHelp().c_str(),
                 "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  A: assist Coach/Elite",
