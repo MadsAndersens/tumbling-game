@@ -181,6 +181,8 @@ struct Lettering {
                       ring(m, ry, m, ry, 180, 360); ring(m, h - ry, m, ry, 0, 180); break;
             case 'M': { const float W = w * 1.3f; box(0, 0, s, h); box(W - s, 0, W, h);
                       q(s * .35f, h, W / 2 - s * .5f, h * .22f, W / 2 + s * .5f, h * .22f, s * 1.3f, h); q(W - s * 1.3f, h, W / 2 - s * .5f, h * .22f, W / 2 + s * .5f, h * .22f, W - s * .35f, h); adv = W; break; }
+            case 'W': { const float W = w * 1.35f; q(0, h, s, h, W * .3f + s * .5f, 0, W * .3f - s * .5f, 0); q(W, h, W - s, h, W * .7f - s * .5f, 0, W * .7f + s * .5f, 0);
+                      q(W * .5f - s * .45f, h * .8f, W * .5f + s * .45f, h * .8f, W * .3f + s * .5f, 0, W * .3f - s * .4f, 0); q(W * .5f - s * .45f, h * .8f, W * .5f + s * .45f, h * .8f, W * .7f + s * .4f, 0, W * .7f - s * .5f, 0); adv = W; break; }
             case 'N': box(0, 0, s, h); box(w - s, 0, w, h); q(0, h, w - s, 0, w, 0, s, h); break;
             case 'B': box(0, 0, s, h); bowl(0, h * 0.53f + bar * .25f); bowl(h * 0.53f - bar * .5f, h); break;
             case 'D': box(0, 0, s, h); bowl(0, h); break;
@@ -281,7 +283,7 @@ void stageEnd(Parts& p) {
     }
     // low stage, light-trail print on its front, grey-white steps, award blocks
     {
-        const float x0 = -47.45f, x1 = -45.4f, z = F + 0.36f;
+        const float x0 = -47.45f, x1 = kStageX1, z = kStageZ;
         const V3 top = srgb(0.62f, 0.58f, 0.55f);
         p.matt.padBox({x0, -12.6f, z - 0.05f}, {x1 + 0.03f, 12.6f, z}, 0.012f, top);
         p.dark.block({x0, -12.58f, F}, {x1 - 0.01f, 12.58f, z - 0.05f}, kCase);
@@ -300,7 +302,7 @@ void stageEnd(Parts& p) {
 void ribbon(Parts& p) {
     struct K { float y, z, w; };
     auto strand = [&](const std::vector<K>& k, float x, V3 a0, V3 a1, V3 b0, V3 b1) {
-        const int n = int(k.size()), sub = 10, total = (n - 1) * sub;
+        const int n = int(k.size()), sub = 20, total = (n - 1) * sub;
         auto cr = [&](float t, int f) {
             const int j = std::min(int(t), n - 2);
             const float u = t - j;
@@ -347,7 +349,7 @@ void ribbon(Parts& p) {
 // --------------------------------------------------------------- floor prints
 void floorPrints(Parts& p) {
     const float z = F + 0.003f, zm = F + kSideMatTop + 0.003f;
-    const V3 ink = srgb(0.36f, 0.35f, 0.35f), strip = srgb(0.47f, 0.46f, 0.46f), seam = srgb(0.60f, 0.585f, 0.56f);
+    const V3 ink = srgb(0.27f, 0.265f, 0.27f), strip = srgb(0.47f, 0.46f, 0.46f), seam = srgb(0.60f, 0.585f, 0.56f);
     // dark strips along the track
     for (float s : {-1.f, 1.f}) p.print.flat(kHallStart + 4.0f, s > 0 ? 1.02f : -1.62f, -2.05f, s > 0 ? 1.62f : -1.02f, zm, strip);
     // words: up = +y, read from the start of the track (left to right as in the photo)
@@ -442,7 +444,7 @@ void podium(Parts& p) {
     auto grip = [&](V3 c, V3 n) { p.matt.disc(c + n * 0.004f, n, 0.062f, ringC, 14); p.dark.disc(c + n * 0.007f, n, 0.034f, kBlack, 12); };
     for (float x = -42.f; x < -8.1f; x += 2.f) {
         grip({x + 0.45f, ya, F + 0.115f}, {0, 1, 0}); grip({x + 1.55f, ya, F + 0.115f}, {0, 1, 0});
-        letters(p.print, "TUMBLE", {x + 1.26f, ya + 0.003f, F + 0.075f}, {-1, 0, 0}, {0, 0, 1}, 0.07f, 0.085f, 0.28f, kWhite);
+        if (int(x) % 4 == 0) letters(p.print, "TUMBLE", {x + 1.26f, ya + 0.003f, F + 0.075f}, {-1, 0, 0}, {0, 0, 1}, 0.07f, 0.085f, 0.28f, kWhite);
     }
     for (float y : {-5.2f, -7.3f, -9.4f}) grip({-8.f, y, F + 0.115f}, {1, 0, 0});
     letters(p.print, "TUMBLE", {-7.997f, -6.4f, F + 0.075f}, {0, 1, 0}, {0, 0, 1}, 0.075f, 0.09f, 0.28f, kWhite);
@@ -638,8 +640,9 @@ void equipment(Parts& p) {
     // camera rail beside the track with a small remote head
     const float y = 3.42f, x0 = -38.f, x1 = 4.f;
     const V3 rail = srgb(.42f, .41f, .40f);
-    for (float s : {-1.f, 1.f}) p.steel.prism({x0, y + s * .085f - .014f, F + .035f}, {x1 - x0, 0, 0}, {0, .028f, 0}, {0, 0, .03f}, rail);
-    for (float x = x0 + .1f; x < x1; x += 0.5f) p.dark.block({x, y - .13f, F}, {x + .06f, y + .13f, F + .035f}, kBlack);
+    for (float s : {-1.f, 1.f}) p.steel.prism({x0, y + s * .060f - .012f, F + .035f}, {x1 - x0, 0, 0}, {0, .024f, 0}, {0, 0, .035f}, rail);
+    p.dark.block({x0, y - .045f, F + .012f}, {x1, y + .045f, F + .040f}, srgb(.16f, .16f, .17f));
+    for (float x = x0 + .5f; x < x1; x += 2.0f) p.dark.block({x, y - .125f, F}, {x + .10f, y + .125f, F + .034f}, kBlack);
     for (float x : {x0, x1}) p.dark.block({x - .05f, y - .12f, F}, {x + .05f, y + .12f, F + .10f}, kBlack);
     {
         const float x = -31.f;
@@ -688,6 +691,8 @@ void equipment(Parts& p) {
     sign({4.9f, -10.9f, F}, {-1.05f, .25f, 0}, .68f);
 }
 
+void truss(Parts& p, V3 a, V3 b);
+
 // ------------------------------------------------------------ end behind the mat
 void farEnd(Parts& p) {
     ledBoard(p, {15.4f, 13.f, F}, {15.4f, -12.5f, F}, 1);
@@ -701,6 +706,16 @@ void farEnd(Parts& p) {
     screen({x, 0, 5.3f}, 7.4f, kScore);
     screen({x + .1f, 8.2f, 4.7f}, 4.6f, kEvent);
     screen({x + .1f, -8.2f, 4.7f}, 4.6f, kEvent);
+    // upright trusses with light lines, flags at the sides
+    for (float y : {-12.2f, -4.6f, 4.6f, 12.2f}) {
+        truss(p, {x + .1f, y, F}, {x + .1f, y, kTrussZ + .3f});
+        p.screens.panel({x - .16f, y + .025f, 1.f}, {0, -.05f, 0}, {0, 0, 9.4f}, shot(1500, 700, 3, 3), srgb(.75f, .70f, 1.f));
+    }
+    for (int k = 0; k < 6; ++k) {
+        const float y = (k < 3 ? -1.f : 1.f) * (14.6f + 2.6f * (k % 3));
+        p.flags.panel({x + .3f, y + .8f, 5.2f}, {0, -1.6f, 0}, {0, 0, 4.48f}, shot(160.f * ((k * 2 + k / 3) % 6), 576, 160, 448));
+        p.dark.tube({x + .3f, y - .86f, 9.69f}, {x + .3f, y + .86f, 9.69f}, .025f, kBlack, 6);
+    }
     // riser with the light-trail print under the screens
     p.dark.padBox({16.6f, -12.f, F}, {18.4f, 12.f, F + .9f}, .02f, kCase);
     for (int k = 0; k < 4; ++k) p.screens.panel({16.594f, 12.f - 6.f * k, F + .06f}, {0, -6.f, 0}, {0, 0, .8f}, kTrail, srgb(.7f, .7f, .75f));
@@ -709,7 +724,7 @@ void farEnd(Parts& p) {
 // ---------------------------------------------------------------- roof and rig
 void truss(Parts& p, V3 a, V3 b) {
     const float w = 0.21f;
-    const V3 c = srgb(.20f, .20f, .22f), d = normalize(b - a), s = normalize(cross(d, {0, 0, 1})) * w, u{0, 0, w};
+    const V3 c = srgb(.20f, .20f, .22f), d = normalize(b - a), s = normalize(cross(d, std::fabs(d.z) > .9f ? V3{1, 0, 0} : V3{0, 0, 1})) * w, u = normalize(cross(s, d)) * w;
     const float len = length(b - a);
     const V3 o[4] = {s + u, s - u, -s - u, -s + u};
     auto bar = [&](V3 q0, V3 q1, float r) {                 // square bar, no ends
@@ -781,7 +796,9 @@ void rig(Parts& p) {
     }
     // flags along the back walls
     for (float s : {-1.f, 1.f}) for (int k = 0; k < 14; ++k) {
-        const float x = -43.f + 4.2f * k, w = 1.55f, h = 4.0f, z0 = 8.75f, y = s * 28.0f + (s > 0 ? .5f : 0.f);
+        const float x = -43.f + 4.2f * k;
+        if (std::fabs(x + 5.f) < 7.6f || std::fabs(x + 31.f) < 7.6f) continue;      // behind the screens
+        const float w = 1.55f, h = 4.0f, z0 = 8.95f, y = s * 28.0f + (s > 0 ? .5f : 0.f);
         const V3 r{s * w, 0, 0};
         const V3 o = V3{x, y, z0} - r * .5f;
         const int c = (k * 5 + (s > 0 ? 2 : 0)) % 6, m = 6;
@@ -842,7 +859,7 @@ void buildHall(std::vector<EnvPiece>& out) {
     shell(p);
 
     Geo floor;
-    floor.gridZ(-52.f, 25.f, -29.f, 29.f, F, 8, 8, srgb(0.74f, 0.725f, 0.70f));
+    floor.gridZ(-52.f, 25.f, -29.f, 29.f, F, 8, 8, srgb(0.70f, 0.685f, 0.66f));
 
     const GLuint boards = loadTexture("boards.jpg", true), screens = loadTexture("screens.jpg", false), vinyl = loadTexture("vinyl.jpg", true);
     auto add = [&](const Geo& g, int mat, float rough, bool twoSided, bool shadow, GLuint tex = 0, float emissive = 0) {
@@ -864,7 +881,7 @@ void buildHall(std::vector<EnvPiece>& out) {
     add(p.screens, MatTex, 0.30f, true, false, screens, 0.85f);
     add(p.ribbon, MatTex, 0.35f, true, false, vinyl, 0.30f);
     add(p.wall, MatTex, 0.70f, true, false, loadTexture("stage_wall.jpg", false), 0.50f);
-    add(p.curtain, MatTex, 0.95f, true, false, loadTexture("curtain.jpg", false), 0.40f);
+    add(p.curtain, MatTex, 0.95f, true, false, loadTexture("curtain.jpg", false), 0.60f);
     add(p.seats, MatPlain, 0.50f, false, false);
     add(p.stands, MatPlain, 0.90f, true, false);
     add(p.flags, MatTex, 0.85f, true, false, screens, 0.20f);

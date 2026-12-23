@@ -42,6 +42,9 @@ constexpr float kJudgeY = -12.4f;           // chair centres, facing +y
 constexpr float kDaisZ = 0.1f;              // dais top
 constexpr float kJudgeSeatZ = kDaisZ + 0.45f;
 
+// The low stage in front of the wave wall: x -47.4 .. kStageX1, |y| < 12.6.
+constexpr float kStageX1 = -45.4f, kStageZ = kFloorZ + 0.36f;
+
 // Top of the flat mats beside the track (|y| < 3, x -36..0) above the floor: the
 // strips and words there lie on them. Set to 0 if those mats are gone.
 constexpr float kSideMatTop = 0.05f;

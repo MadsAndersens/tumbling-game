@@ -198,9 +198,9 @@ def stage_wall():
     f1 = font(2.55 * px * 1.32, "InterDisplay-Black")
     d.text((X(-10.3), Z(0.72)), "2026", font=f1, fill=255, anchor="ls")
     yr = np.asarray(lay).astype(float) / 255
-    col = ramp(np.clip((u - 0.13) / 0.25, 0, 1), [(0, (255, 214, 224)), (.45, (244, 170, 214)), (.62, (232, 60, 150)), (1, (92, 120, 226))])
+    col = ramp(np.clip((u - 0.13) / 0.25, 0, 1), [(0, (255, 214, 224)), (.45, (250, 190, 226)), (.66, (246, 120, 190)), (1, (150, 178, 255))])
     base = np.asarray(im.convert("RGB")).astype(float) / 255
-    al = (yr * 0.62)[..., None]
+    al = (yr * 0.70)[..., None]
     im = to_img(base * (1 - al) + col * al).convert("RGBA")
     e = emblem(int(1.0 * px))
     im.alpha_composite(e, (int(X(-10.05)), int(Z(3.02))))
@@ -264,7 +264,7 @@ def curtain():
                       fill=int(255 * br * fall * (0.55 + 0.45 * o)), width=wd + 2)
     lay = lay.filter(ImageFilter.GaussianBlur(1.6))
     s = np.asarray(lay).astype(float) / 255
-    c += (s * (0.10 + 0.24 * pleat))[..., None] * np.array([0.92, 0.95, 1.0])
+    c += (s * (0.14 + 0.32 * pleat))[..., None] * np.array([0.92, 0.95, 1.0])
     # stage light spilling up the foot of the cloth: red and violet
     z = 13 * (1 - np.arange(h) / h)[:, None]
     glow = np.exp(-((z - 2) / 2.4) ** 2)
@@ -317,9 +317,10 @@ def boards():
     put(1, 830, 4, "TWIST", it)
     put(1, 1240, None, "POWER TUMBLING", e)
     put(1, 1770, 3, "STICK", it)
-    b = font(56, "InterDisplay-Bold")
-    put(2, 90, 5, "POWER TUMBLING CHAMPIONSHIPS 2026", b, 80, 22, (226, 232, 255))
-    put(2, 1420, None, "WHO STICKS IT?", font(56, "InterDisplay-ExtraBoldItalic"), 0, 0, (255, 150, 140))
+    b = font(50, "InterDisplay-Bold")
+    put(2, 160, 5, "POWER TUMBLING CHAMPIONSHIPS 2026", b, 66, 20, (196, 204, 238))
+    im.alpha_composite(mark(0, 50, (150, 156, 214)), (1500, 2 * rh + 39))
+    im.alpha_composite(mark(4, 50, (150, 156, 214)), (1760, 2 * rh + 39))
     for i, k in enumerate((5, 0, 5, 4, 5, 2, 5, 1)):
         im.alpha_composite(mark(k, 60, (150, 165, 215)), (90 + 256 * i, 3 * rh + 34))
     save(im, "boards.jpg", 90)
