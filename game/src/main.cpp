@@ -489,19 +489,23 @@ struct App {
         }
         // fly controls: somersaults so far, what letting go now lands, and the
         // moment to kick out
-        if (state == State::Live && live) {
-            const auto a = live->air();
-            if (a.valid) {
-                const float cs = 2.0f * s;
-                std::string txt = "SALTO " + turnsText(a.som, 0.2) + "  -> " + a.landsAs;
+        if (state != State::Idle && shown.airSom >= 0) {
+            struct { double som, toBest; } a{shown.airSom, shown.airToBest};
+            {
+                const float cs = 1.6f * s;
+                std::string txt = "SALTO " + turnsText(a.som, 0.2) + " -> " + displayName(SkillId(shown.airLands));
                 const float cw = hud.textWidth(txt, cs), cx = W - cw - 24 * s, cy = 70 * s;
                 hud.panel(cx - 8 * s, cy - 6 * s, cw + 16 * s, 24 * s, 0.02f, 0.03f, 0.06f, 0.5f);
                 hud.text(cx, cy, txt, cs, 0.9f, 0.95f, 1.0f);
-                if (a.toBest > -0.04 && a.toBest < 0.10) {
+                // a reaction takes ~0.2 s, so the cue comes early: yellow with a
+                // shrinking bar while it counts down, green in the clean window
+                if (a.som > 0.6 && a.toBest > -0.07 && a.toBest < 0.30) {   // not in the first half turn: a single's best release is right after takeoff
                     const std::string go = "KICK OUT";
-                    const float gw = hud.textWidth(go, s * 1.8f);
-                    hud.panel((W - gw) / 2 - 8 * s, 90 * s, gw + 16 * s, 28 * s, 0.05f, 0.25f, 0.08f, 0.7f);
-                    hud.text((W - gw) / 2, 96 * s, go, s * 1.8f, 0.5f, 1.0f, 0.5f);
+                    const bool now = a.toBest < 0.09;
+                    const float gw = hud.textWidth(go, s * 1.8f), gy = H * 0.72f;
+                    hud.panel((W - gw) / 2 - 8 * s, gy - 6 * s, gw + 16 * s, 28 * s, now ? 0.05f : 0.25f, now ? 0.25f : 0.2f, 0.05f, 0.7f);
+                    hud.text((W - gw) / 2, gy, go, s * 1.8f, now ? 0.5f : 1.0f, 1.0f, now ? 0.5f : 0.4f);
+                    if (!now) hud.panel((W - gw) / 2, gy + 20 * s, gw * float((a.toBest - 0.09) / 0.21), 3 * s, 1.0f, 0.9f, 0.4f, 0.9f);
                 }
             }
         }

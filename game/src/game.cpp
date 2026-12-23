@@ -53,6 +53,7 @@ Sample Timeline::at(double t) const {
     r.twist = (a.twist < 0 || b.twist < 0) ? (u < 0.5 ? a.twist : b.twist) : float(a.twist + (b.twist - a.twist) * u);
     r.twistTarget = u < 0.5 ? a.twistTarget : b.twistTarget;
     r.twistHeld = u < 0.5 ? a.twistHeld : b.twistHeld;
+    r.airSom = u < 0.5 ? a.airSom : b.airSom; r.airToBest = u < 0.5 ? a.airToBest : b.airToBest; r.airLands = u < 0.5 ? a.airLands : b.airLands;
     if (a.cp.size() == b.cp.size())
         for (size_t j = 0; j < r.cp.size(); ++j) {
             r.cp[j] = a.cp[j] + (b.cp[j] - a.cp[j]) * u;
@@ -803,11 +804,11 @@ void LiveRun::flyShapeChanged() {
 LiveRun::AirView LiveRun::air() const {
     AirView v;
 #ifdef TUMBLE_HAS_FLY
-    if (!flyControls() || !inFlight()) return v;
     const int cur = pc_.currentSkill();
+    if (!flyControls() || !inFlight()) return v;
     if (cur >= int(pass_.size()) || pass_[cur] != SkillId::Salto) return v;
     const auto a = pc_.air();
-    v.valid = true; v.som = a.som; v.toBest = a.kickOut; v.valid = a.salto && !a.out; v.landsAs = displayName(a.landsAs);
+    v.valid = true; v.som = a.som; v.toBest = a.kickOut; v.valid = a.salto && !a.out; v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs);
 #endif
     return v;
 }
@@ -850,6 +851,7 @@ void LiveRun::releaseTwist() {
 void LiveRun::record() {
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
     shiftSample(tl_.s.back(), 0, handX_);
+    if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.toBest); b.airLands = av.lands; }
     if (everTwisted_ && tookOff() && playerElement(pc_.currentSkill())) {
         auto& b = tl_.s.back();
         b.twist = float(twistDone());

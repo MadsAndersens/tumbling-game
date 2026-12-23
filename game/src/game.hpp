@@ -31,6 +31,9 @@ struct Sample {
     float twist = -1;                  // player twist: turns about the long axis since takeoff (-1 = not twisting)
     float twistTarget = 0;             // turns the twist will end on (0 while still open-ended)
     bool twistHeld = false;            // Shift held (arms wrapped)
+    float airSom = -1;                 // fly controls: somersaults so far in a salto decided in the air (-1 = none)
+    float airToBest = 0;               // seconds to the best kick-out
+    int airLands = -1;                 // SkillId it lands as if let go now
 };
 
 struct Timeline {
@@ -154,7 +157,7 @@ public:
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
     static bool flyControls();    // engine has Salto/hold (and not switched off)
-    struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; };
+    struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1; };
     AirView air() const;
     bool passOver() const { return pc_.finished(); }   // landed or fell (a fall may still be playing out)
     bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first
