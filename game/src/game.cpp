@@ -561,6 +561,10 @@ bool LiveRun::chooseNext(SkillId next) {
             if (cur < int(pass_.size()) && pass_[cur] != next && !isSaltoId(pass_[cur])) {
                 carry_ = next; carrying_ = true;
                 flash("Late: " + displayName(next) + " next");
+            } else if ((cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing || isSaltoId(pass_[cur])) && sim_.state().com.x < trackEnd_ - 0.3) {
+                // a salto's landing can't be turned into another element yet:
+                // say why the pass ended (press before the feet come down)
+                flash("Too late: landed");
             }
             return true;
         }
