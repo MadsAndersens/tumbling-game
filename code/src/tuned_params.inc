@@ -218,3 +218,4 @@
 {"back_pike__triple_back_tuck", {{"LyMax", 80}, {"gradeVz", 0.15}, {"kin.guideVx", 2.8}, {"kin.guideVz", 5.6}, {"kin.nomSpeedIn", 3.0}, {"kin.gradeSpeedVz", 3.0}, {"kin.gradeVzMax", 1.2}, {"kin.gradeMinVz", 0.88}}},
 {"double_back_tuck__back_pike", {{"kin.guideVx", 2.4}, {"kin.guideVz", 3.8}, {"kin.nomSpeedIn", 3.0}, {"kin.gradeSpeedVz", 3.0}, {"kin.gradeVzMax", 1.2}, {"kin.gradeMinVz", 0.88}, {"kin.saltoCarryVx", 0.0}}},
 {"triple_back_tuck__back_pike", {{"kin.guideVx", 2.4}, {"kin.guideVz", 3.8}, {"kin.nomSpeedIn", 3.0}, {"kin.gradeSpeedVz", 3.0}, {"kin.gradeVzMax", 1.2}, {"kin.gradeMinVz", 0.88}, {"kin.saltoCarryVx", 0.0}}},
+{"double_back_tuck__whip", {{"kin.guideVx", 5.4}, {"kin.guideVz", 1.8}, {"kin.nomSpeedIn", 3.4}, {"kin.whipCarry", 0.9}, {"kin.whipBonus", 0.6}, {"kin.whipBonusQ0", 0.6}, {"kin.whipVxMin", 4.0}, {"kin.whipVxMax", 7.2}}},
