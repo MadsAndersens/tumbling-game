@@ -2129,10 +2129,17 @@ void PassController::installGuide(bool hands) {
             // gives a landable salto), and the press timing scales it on top
             // in every case (Visual QA: early in a pass the floor hid it), so a
             // badly timed big skill can come up short (the L.y cap)
-            const double speedF = std::max(pd("gradeMinVz", 0.80), std::clamp(1.0 + gs * ds / std::max(1.0, vx0ref), 0.8, pd("gradeVzMax", 1.12)));
+            // (the floor rises a little with speed above gradeFloorVx, so every
+            // whip still adds height for skills that sit on the floor, QA)
+            const double rawF = std::min(1.0 + gs * ds / std::max(1.0, vx0ref), pd("gradeVzMax", 1.12)), floorF = pd("gradeMinVz", 0.80);
+            const double lowVx = pd("gradeFloorVx", 5.9);
+            const double speedF = std::max({rawF, floorF + std::max(0.0, vx0 - lowVx) * gs * pd("gradeSoftFloor", 0.35) / std::max(1.0, vx0ref)});
             const double fz = pd("gradeTimingOnTop", 1.0) > 0 ? speedF * (1.0 - gz + gz * q)
                                                                : std::max(pd("gradeMinVz", 0.80), (1.0 - gz + gz * q) * std::clamp(1.0 + gs * ds / std::max(1.0, vx0ref), 0.8, pd("gradeVzMax", 1.12)));
             vzEnd *= fz;
+            // top end eased (QA: 6 whips gave a double 1 m above the elite
+            // data): takeoff speed above vzSoft counts only vzSoftK of itself
+            if (vzEnd > pd("vzSoft", 4.9)) vzEnd = pd("vzSoft", 4.9) + (vzEnd - pd("vzSoft", 4.9)) * pd("vzSoftK", 0.5);
             // a lower salto has less time: it leaves with a little more
             // somersault momentum, so it is short on rotation (harder to
             // land) but still landable with the Coach landing
