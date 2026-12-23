@@ -610,11 +610,11 @@ int main() {
         note(g);
         std::vector<std::string> names;
         for (const auto& x : g) names.push_back(saltoName(x.r[x.r.size() - 2]));
-        std::printf("     four twists: %s, %s; pressed again: %s; later: %s; just tapped: %s; again for too long: %s; let go too late: %s\n", names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str());
+        std::printf("     four twists: %s, %s; pressed again: %s; later: %s; just tapped: %s; again for long: %s; let go too late: %s\n", names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str());
         bool four = true;
-        for (int i = 0; i < 4; ++i) four &= names[i] == (i < 2 ? "Killer" : "Miller") && !g[i].crashed && g[i].r[g[i].r.size() - 2].came == 0;
-        check(four, "the Killer: Up let go early, Shift all along; let go later, or pressed again on the way, a Miller");
-        check(names[4] == "Quad full" && names[5] == "Miller" && names[6] == "Miller", "... Up just tapped it is four twists in a single, let go later a Miller");
+        for (int i = 0; i < 4; ++i) four &= names[i] == (i < 3 ? "Killer" : "Miller") && !g[i].crashed && g[i].r[g[i].r.size() - 2].came == 0;
+        check(four, "the Killer: Up let go early, Shift all along, also with Up pressed again on the way; let go later, a Miller");
+        check(names[4] == "Quad full" && names[5] == "Killer" && names[6] == "Miller", "... Up just tapped it is four twists in a single; pressed again for long still a Killer; let go later a Miller");
         bool spread = names[7] == "Killer" && names[8] == "Killer" && names[9] == "Miller";
         for (int i = 7; i < 10; ++i) { const auto& x = g[i].r[g[i].r.size() - 2]; spread &= !g[i].crashed && x.came == 0 && std::fabs(x.twistFirst - 2) < 0.15; }
         check(spread, "... Up let go early the twists are spread as on film: two in the first somersault, then two (Killer) or one (Miller)");
