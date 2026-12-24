@@ -146,6 +146,24 @@ Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowe
     // upright only: trunk axis close to vertical and hips high
     const Vec3 up = s.R[Thorax] * Vec3{0, 0, 1};
     if (up.z < 0.8 || s.o[Pelvis].z < 0.7) return s;
+    if (lowerArms) {
+        // after a while the arms come down to the sides and he stands straight: the
+        // rotation of each segment relative to its parent is slerped to the standing
+        // pose's, so an arm ends untwisted (a world-space swing leaves it rolled 180 deg)
+        static const Sample stand = standingSample(0);
+        const double u = std::clamp((tSince - 1.2) / 0.9, 0.0, 1.0);
+        const double e = u * u * (3 - 2 * u);
+        const auto& segs = body.segments();
+        for (int i = Lumbar; e > 0 && i <= HandR; ++i) {   // (trunk, head and arms, each after its parent)
+            const int par = segs[i].parent;
+            const Mat3 cur = s.R[par].transpose() * s.R[i];
+            const Mat3 tgt = stand.R[par].transpose() * stand.R[i];
+            Vec3 axis; double ang;
+            logRot(cur.transpose() * tgt, axis, ang);
+            const Mat3 Rw = s.R[par] * (cur * axisAngle(axis, ang * e));
+            rotateSubtree(s, body, i, s.o[i], Rw * s.R[i].transpose());
+        }
+    }
     const Vec3 lat = s.R[Pelvis] * Vec3{0, 1, 0};       // body's left
     const double rate = 0.23 + 0.35 * effort;           // breaths per second
     const double ph = 2 * kPi * rate * tSince;
@@ -158,28 +176,8 @@ Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowe
     }
     // head: slow drift, a little nod with the breath
     const double nod = 0.02 * std::sin(2 * kPi * 0.11 * tSince) + 0.4 * br;
-    const double turn = 0.05 * std::sin(2 * kPi * 0.07 * tSince + 1.0);
+    const double turn = 0.05 * std::sin(2 * kPi * 0.07 * tSince + 1.0) * std::clamp(tSince / 1.5, 0.0, 1.0);   // (from where he looks to begin with)
     rotateSubtree(s, body, Head, s.o[Head], axisAngle(s.R[Thorax] * Vec3{0, 0, 1}, turn) * axisAngle(lat, nod));
-    if (lowerArms) {
-        // after the salute the arms come down to the sides: each arm segment's
-        // rotation relative to its parent is slerped to the standing pose's, so
-        // the arm ends untwisted (a world-space swing leaves it rolled 180 deg)
-        static const Sample stand = standingSample(0);
-        const double u = std::clamp((tSince - 1.2) / 0.9, 0.0, 1.0);
-        const double e = u * u * (3 - 2 * u);
-        const auto& segs = body.segments();
-        for (int arm : {UpperArmL, UpperArmR})
-            for (int i : {arm, arm + 1, arm + 2}) {
-                const int par = segs[i].parent;
-                const Mat3 cur = s.R[par].transpose() * s.R[i];
-                const Mat3 tgt = stand.R[par].transpose() * stand.R[i];
-                const Mat3 D = cur.transpose() * tgt;
-                Vec3 axis; double ang;
-                logRot(D, axis, ang);
-                const Mat3 Rw = s.R[par] * (cur * axisAngle(axis, ang * e));
-                rotateSubtree(s, body, i, s.o[i], Rw * s.R[i].transpose());
-            }
-    }
     return s;
 }
 

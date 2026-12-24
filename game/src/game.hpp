@@ -318,7 +318,7 @@ Sample sampleFrom(const tumble::Simulator& sim, int skill);
 std::vector<Sample> motionSamples(const tumble::Body& body, const tumble::RefMotion& clip, double t0, double t1, int skill = 0);
 // Small life on a standing body (visual only, no physics): breathing in the
 // chest and shoulders, a slow weight shift in the head, and after a pass the
-// arms come down from the salute. tSince: seconds since the pose was reached;
+// arms come down to his sides and he stands straight. tSince: seconds since the pose was reached;
 // effort 0 = rested, 1 = just finished a pass (deeper, faster breaths).
 // Feet are never moved. A body that isn't upright is left as it is.
 Sample secondaryMotion(const Sample& s, double tSince, double effort, bool lowerArms);

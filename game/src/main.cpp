@@ -436,17 +436,19 @@ struct App {
 
     // Advance the game by dt wall seconds; returns the sample to draw.
     Sample update(double dt) {
-        // standing still (idle or after a pass): breathing, head drift, arms down after the salute
-        if (state != lastState) { stillClock = 0; lastState = state; }
-        stillClock += dt;
-        if (state == State::Idle || state == State::DemoWait)
-            return secondaryMotion(updateCore(dt), stillClock + 3.0, 0.0, false);
-        if (state == State::Result)
-            return secondaryMotion(updateCore(dt), stillClock, std::exp(-stillClock / 6.0), true);
-        return updateCore(dt);
+        // standing still (idle or after a pass): breathing, head drift, and after a while his arms come down
+        const State was = state;
+        const Sample s = updateCore(dt);
+        switch (was) {
+            case State::Idle: case State::DemoWait: idleClock += dt; restClock = 0; return secondaryMotion(s, idleClock + 3.0, 0.0, false);
+            case State::Live: restClock = live && live->done() ? restClock + dt : 0; break;   // (from the moment he stands, not only once the result is up)
+            case State::DemoPlay: case State::Replay: restClock = std::max(0.0, t - lastTimeline.t1()); break;
+            case State::Result: restClock += dt; break;
+        }
+        idleClock = 0;
+        return restClock > 0 ? secondaryMotion(s, restClock, std::exp(-restClock / 6.0), true) : s;
     }
-    State lastState = State::Idle;
-    double stillClock = 0;
+    double idleClock = 0, restClock = 0;   // s since he stands there at all, since he stands still at the end of a pass
 
     Sample updateCore(double dt) {
         fade = std::max(0.0, fade - dt * 3.0);
