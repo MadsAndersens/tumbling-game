@@ -105,7 +105,7 @@ class Skin:
 
 
 def arm_ik(body, a, side, target, x0, normal=None, elbow=None, w_elbow=0.3, w_face=0.15, w_reg=0.01, max_elbow=145.0,
-           skin=None, clear=(), allow=(0.008, 0.02), w_clear=4.0, wrist=50.0):
+           skin=None, clear=(), allow=(0.008, 0.02), w_clear=4.0, wrist=50.0, straight=None):
     """Angles of one arm (shoulder flex, abd, rot, elbow flex, forearm turn, wrist flex) that put its palm point on
     target(R, o) (world point for the pose's own frames). x0: where to start, degrees (five or six numbers).
     normal(R, o): direction the back of the hand should face (the palm faces the other way, onto the body).
@@ -113,6 +113,10 @@ def arm_ik(body, a, side, target, x0, normal=None, elbow=None, w_elbow=0.3, w_fa
     clear: names of segments the hand's and forearm's skin must stay out of; allow: how deep (m) the hand and the
     forearm may press into them (muscle gives a little; the upper arm is not tested: its skin overlaps the
     shoulder's in any pose). wrist: how far the wrist may bend either way (deg).
+    straight: (deg, weight) keeps the elbow off its stop. A target just out of reach is otherwise met with a locked
+    elbow, and a locked elbow leaves its stop at once when the target comes nearer (the bend goes with the square
+    root of the distance). With it the hand stays short of such a target by a few millimetres more, and the elbow
+    keeps about `deg` of bend and moves smoothly.
     Returns the new a and the remaining distance (m)."""
     a = np.array(a, float).copy()
     iu, ie, ih = S['upperarm_' + side], S['forearm_' + side], S['hand_' + side]
@@ -140,6 +144,8 @@ def arm_ik(body, a, side, target, x0, normal=None, elbow=None, w_elbow=0.3, w_fa
             for c in clear:
                 d = np.maximum(d, skin.depth(R, o, S[c], w) - al)
             r += list(w_clear * np.sort(d)[-12:])                      # the twelve deepest points of each part
+        if straight is not None:
+            r.append(straight[1] * np.exp(-x[3] / (straight[0] * D2R)))
         return np.array(r + list(w_reg * (x - x0)))
 
     lo = np.array([-60, -30, -100, 0, -175, -wrist - 1e-3]) * D2R
