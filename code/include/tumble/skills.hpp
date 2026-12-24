@@ -128,7 +128,8 @@ std::string saltoName(const SkillReport& r);
 
 // What a tumbler can do, each from 0 (one from a club who has just begun with this) to 1
 // (world class: the one everything in here is tuned for). The difficulty (`level`) comes on
-// top. No skill is ever refused: with less he tries, and comes up short.
+// top. No skill is ever refused: with less he tries, and comes up short. [GUESS: how much
+// each one takes away at 0]
 #define TUMBLE_HAS_ATHLETE 1
 struct Athlete {
     double speed = 1;       // how fast he comes in, and how fast his whips get
@@ -137,6 +138,15 @@ struct Athlete {
     double technique = 1;   // how exactly Space and the kick-out have to be timed, and the speed he keeps in whips and out of saltos
     double style = 1;       // how clean his lines are
 };
+
+// What he tumbles on. The competition track gives 15 cm under him for a tenth of a second.
+// An air track is softer and slower: he sinks in deeper, stays on it half as long again and
+// gets more out of it. So he goes along more slowly and higher, turns slower, and has more
+// time for every key. [GUESS: by how much. Measured on an air floor, thinner than an air
+// track: 0.157 s on it instead of 0.138 in the takeoff for a back salto, at the same force;
+// Sands and others 2013]
+#define TUMBLE_HAS_AIR_TRACK 1
+enum class Surface { Track, AirTrack };
 
 struct Frame {
     double t;
@@ -246,7 +256,9 @@ public:
     // How far from the hands of his round-off he comes down for element n when there is nothing
     // but whips before it (m, his centre of mass): where the mat has to be. It plays the pass
     // to find out (0.1 s) and keeps nothing: any thread may ask for any tumbler.
-    static double wayTo(int n, const Athlete& a, double level);
+    static double wayTo(int n, const Athlete& a, double level, Surface on = Surface::Track);
+    // What the track is made of, up to the mat at its end: set it before reset(), too.
+    Surface surface = Surface::Track;
     bool autopilot = true;          // issue inputs automatically
     // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
     // variations of the contact technique in short look-ahead simulations and
@@ -329,11 +341,13 @@ private:
     double p(const char* key) const;
     double pd(const char* key, double def) const;   // optional param
     static double able(double v, double least) { return least + (1 - least) * (v < 0 ? 0 : v > 1 ? 1 : v); }   // (`least` for a beginner)
+    double on(const char* key, double track, double airTrack) const { return pd(key, surface == Surface::AirTrack ? airTrack : track); }
     int thisTime() const { return cur_ + 64 * (int)pd("pass", 0); }   // which flight it is: this element, of this pass
     double whipTop() const;
     double whipLoss(bool outOfSalto) const;
     double styleNow() const;
-    double window(const char* key, double hard, double medium, double easy) const { return byLevel(key, hard, medium, easy) * able(athlete.technique, pd("abTime", 0.75)); }
+    double handsGive(double u) const;
+    double window(const char* key, double hard, double medium, double easy) const { return byLevel(key, hard, medium, easy) * able(athlete.technique, pd("abTime", 0.75)) * on("airTime", 1.0, 1.5); }
     double byLevel(const char* key, double hard, double medium, double easy) const;   // ... with a default for each level ("level" 2, 1, 0; 2 if the game says nothing)
     Params buildParams(int i, const Params& overrides) const;
     static double wristSupport();

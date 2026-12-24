@@ -62,12 +62,12 @@ MotionState RefMotion::at(double t) const {
     return m;
 }
 
-void RefMotion::drive(Simulator& sim, double t, double dt, double rate) const {
+void RefMotion::drive(Simulator& sim, double t, double dt, double rate, double up, double upRate) const {
     MotionState m = at(t * rate);
     for (int j = 1; j < kNumSeg; ++j) m.ad[j] = m.ad[j] * rate;
     sim.setTime(t - dt);
     sim.motor().setPose(m.a, m.ad, t);
-    sim.stepKinematic(dt, m.p, m.v * rate, m.q, m.w * rate);
+    sim.stepKinematic(dt, m.p + Vec3{0, 0, up}, m.v * rate + Vec3{0, 0, upRate}, m.q, m.w * rate);
 }
 
 std::vector<double> contactLoads(const Body& body, const RefMotion& m, double t) {
