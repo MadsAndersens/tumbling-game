@@ -943,6 +943,42 @@ int main() {
         check(f[9].r[2].id == SkillId::BackTuck && f[9].r[2].came > 0 && skillSomersaults(f[10].r[2].id) == 2, "a forced handspring is taken back when he closes again: it becomes a double");
         for (int i : {10}) { bool hand = false; for (size_t k = 3; k < f[i].r.size(); ++k) hand |= f[i].r[k].id == SkillId::BackHandspring && f[i].r[2].came <= 0; check(!hand, "... and no handspring follows"); }
     }
+    // Keys tapped as fast as fingers can: he never turns faster than with the key held.
+    // (With Shift down every tap on Left once gave him the push of a twisting tuck
+    // anew: three somersaults a second, and a clean triple with four twists.)
+    {
+        auto tapped = [](const char* key, double every, double part, double from) {   // (down for that part of every so many seconds)
+            std::string k;
+            for (double t = from; t < 1.6; t += every) { char b[64]; std::snprintf(b, sizeof b, "%s%s %.3f-%.3f", k.empty() ? "" : ", ", key, std::max(0.0, t), t + part * every); k += b; }
+            return k;
+        };
+        std::vector<std::vector<El>> jobs;
+        std::vector<std::string> how;
+        auto add = [&](const std::string& k) { how.push_back(k); jobs.push_back(pass(6, {keys(k), END})); };
+        for (const auto& [every, part] : {std::pair{0.1, 0.5}, std::pair{0.14, 0.35}, std::pair{0.2, 0.65}}) {
+            add("shift 0-9, " + tapped("left", every, part, 0));
+            add(tapped("left", every, part, 0) + ", " + tapped("shift", every, part, 0));
+            add(tapped("left", every, part, 0) + ", " + tapped("shift", every, part, 0.5 * every));
+            add("left 0-9, " + tapped("shift", every, part, 0));
+            add("shift 0-9, " + tapped("up", every, part, 0));
+            add(tapped("left", every, part, 0) + ", " + tapped("up", every, part, 0.5 * every));
+            add("left 0-9, " + tapped("down", every, part, 0));
+        }
+        const auto f = flyAll(jobs);
+        note(f);
+        double fast = 0;
+        int three = 0;
+        for (size_t i = 0; i < f.size(); ++i) {
+            const auto& r = f[i].r[7];
+            const bool gift = skillSomersaults(r.id) == 3 && r.twist > 0.5 && !f[i].crashed;
+            if (f[i].spin > 2.8 || gift) std::printf("     %.60s ..: %.2f somersaults/s, %s %+d\n", how[i].c_str(), f[i].spin, saltoName(r).c_str(), r.came);
+            fast = std::max(fast, f[i].spin);
+            three += gift;
+        }
+        std::printf("     keys tapped fast, %zu ways: at most %.2f somersaults/s\n", how.size(), fast);
+        check(fast < 2.8, "keys tapped fast: he turns no faster than in a triple with Left held");
+        check(three == 0, "... and it makes no twisting triple");
+    }
     // what the screen says he gets for letting go now is what he gets
     {
         std::vector<std::vector<El>> jobs;
