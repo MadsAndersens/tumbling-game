@@ -170,7 +170,7 @@ public:
     // Run until the pass ends (landed and settled, crashed, or tMax).
     void run(double tMax = 12.0, double dt = 4e-4, std::vector<Frame>* frames = nullptr, double frameDt = 1.0 / 120);
     // Advance by one step (for interactive use).
-    void step(double dt);
+    void step(double dt) { advance(dt); if (!inRollout_) feetDown(dt); }
     void input(Input in);           // player input (Tuck/Twist before takeoff are held until the flight starts)
     // Free play: replace the element that starts at the next touchdown (any
     // skill or SkillId::Landing to end the pass); the pass is cut after it.
@@ -308,11 +308,19 @@ public:
     std::string crashReason() const { return crashReason_; }
     int currentSkill() const { return cur_; }
 
+    // His body as it is to be drawn: kinematics() of the simulator with the feet as a
+    // tumbler puts them down. They hang until the toes touch and roll down onto the
+    // heels, and in a deep squat the heels come up: an ankle bends only so far. Nothing
+    // but the feet is turned, about the ankles, and only here: heights, times and when
+    // he is down go by the flat feet of kinematics(), as ever.
+    Kinematics shown() const;
+
     // Somersault angle (rad, unwrapped, + = rotation in the direction of travel)
     double somersaultAngle() const { return theta_; }
     double twistAngle() const { return psi_; }
 
 private:
+    void advance(double dt);
     enum class Phase { PreContact, FeetContact, Flight1, HandContact, Flight, Done };
     void onFeetTouchdown();
     void onTakeoff();
@@ -326,6 +334,15 @@ private:
     void setupLanding();
     void landingBalance();
     void footFlatten();
+    // The feet of shown(), left and right (see feetDown)
+    struct Feet {
+        bool seen = false, air = false;   // there is something in here; he flies to his feet
+        double off = 0, down = -1e9; // since when, and when they come down; or did, the last time
+        double point = 0;            // how far he has come to pointing them after a takeoff (0 to 1)
+        double hang[2] = {0, 0};     // the furthest his toes have pointed down in that flight (rad, toes up +)
+        double ankle[2] = {0, 0}, turn[2] = {0, 0};   // the ankles in shown(); how much further down the toes point there than in the simulator
+    } feet_;
+    void feetDown(double dt);
     void applyOpen(MotorProgram& m, double t, double arms = -1) const;
     // round-off played from its reference motion (up to the feet landing)
     bool playing_ = false;

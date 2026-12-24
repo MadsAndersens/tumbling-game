@@ -325,6 +325,8 @@ std::vector<std::vector<tumble::SkillId>> livePasses();
 void judgeFinalPosture(const Timeline& tl, PassOutcome& o);
 std::string classify(const tumble::SkillReport& r, bool tucked, bool piked);
 Sample sampleFrom(const tumble::Simulator& sim, int skill);
+// ... with his body as k has it: PassController::shown() for one that is drawn
+Sample sampleFrom(const tumble::Simulator& sim, int skill, const tumble::Kinematics& k);
 // Samples of a reference clip from t0 to t1 (240 Hz, both ends included).
 std::vector<Sample> motionSamples(const tumble::Body& body, const tumble::RefMotion& clip, double t0, double t1, int skill = 0);
 // Small life on a standing body (visual only, no physics): breathing in the
