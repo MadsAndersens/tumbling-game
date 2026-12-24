@@ -238,6 +238,23 @@ static Off space(const std::vector<SkillId>& before, double at) {
     }
 }
 
+// Up goes down `at` s after his feet: how long he is on the floor for the double straight.
+static double lateUp(double at) {
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0; good["beat"] = -0.03;
+    for (int i = 1; i <= 4; ++i) pc.setElement(i, i < 4 ? SkillId::Whip : SkillId::Salto, good);
+    double down = -1;
+    while (!pc.finished() && sim.state().t < 25) {
+        if (down < 0 && pc.currentSkill() == 4) down = sim.state().t;
+        if (down > 0 && sim.state().t >= down + at) pc.hold(Shape::Tight);
+        pc.step(4e-4);
+        if (const auto& r = pc.reports(); (int)r.size() > 4 && r[4].tTakeoff > 0) return r[4].tTakeoff - down;
+    }
+    return 9;
+}
+
 // A pass with the keys pressed at random: whips and saltos, shapes and Shift going
 // down and up at any time.
 struct Wild {
@@ -417,6 +434,10 @@ int main() {
         }
         check(same, "Space from 0.1 s before to 0.04 s after the touchdown: as long on the floor, and the later the lower, without a jump");
         check(sound, "... no hip snaps, and too far over his feet he can't take off any more");
+        double least = 9, most = 0;
+        for (double x : {0.0, 0.012, 0.03, 0.048, 0.07}) { const double f = lateUp(x); least = std::min(least, f); most = std::max(most, f); }
+        std::printf("     Up 0 to 0.07 s after his feet: %.3f to %.3f s on the floor\n", least, most);
+        check(most < 0.135 && least > 0.115, "... nor is he on the floor longer when Up comes a moment after his feet");
     }
     // easier: higher, a mistimed Space costs less, and there is more room to let go
     {
