@@ -531,7 +531,7 @@ int main() {
         std::vector<std::vector<El>> jobs;
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), W, W, W, W, W}));
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), END}));
-        jobs[4] = jobs[10] = pass(3, {held(Shape::Tuck, 0.92), END});   // (let go half-way to a third one)
+        jobs[4] = jobs[10] = pass(3, {held(Shape::Tuck, 0.95), END});   // (let go half-way to a third one)
         jobs[11] = pass(1, {held(Shape::Tuck, 9), END});   // (never let go: not up long enough for that he turns over too far)
         const auto f = flyAll(jobs);
         note(f);
