@@ -253,6 +253,10 @@ src/gfx.*            math and GL helpers
   well off the floor, in handsprings and the round-off too.
 - **Tucks** are drawn with the knees a little apart in every style (about 38 cm; Mads finds the cowboy the most
   real), the cowboy widest at 58 cm. Going for a triple the engine opens them itself; the two don't add up.
+- **Straight with a twist** he is drawn without an arch in every style: the back flat from the first half turn
+  until just before he lands, and while his arms are in the shoulders rounded forward by about 18 degrees and the
+  chin down by 11 (Mads; how far is a guess). Only drawn: in the engine a rounder body turns faster, which moved the
+  moment to let go of a full-full by 0.07 s.
 - **How far it goes** in the career is `career::within`: the choice is saved in full, and his own tumbler wears it
   as far as his levels reach (`Frontend::dress`, before every pass). The table is `career::reaches`. Low whips are
   no way round the upgrades: at 0.85 to 1.2 the speed that counts, the height of the last salto and the marks are the same, only the pass is shorter or longer.

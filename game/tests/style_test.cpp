@@ -54,6 +54,28 @@ Timeline fly(std::vector<SkillId> seq, double height, bool air = false) {
     LiveRun::whipHeight() = 1;
     return run->timeline();
 }
+// Three whips, then Space 0.03 s before the feet and a salto by these keys (s after its takeoff).
+Timeline byKeys(const std::vector<KeyEvent>& keys) {
+    auto run = LiveRun::freePlay(SkillId::Whip, true, Athlete{});
+    run->goAtOnce();
+    bool pressed = false, off = false;
+    std::vector<KeyEvent> now;
+    while (!run->done() && run->time() < 15) {
+        const double t = run->time();
+        if (!pressed && run->currentElement() == 3 && !run->inContactNow() && run->timeToTouchdown() < 0.03) { now.push_back({Key::Space, true, t, int(chooseFly(false, false, false, false, 1))}); pressed = true; }
+        if (pressed && !off && run->currentElement() == 4 && !run->inContactNow()) { off = true; for (KeyEvent k : keys) { k.t += t; now.push_back(k); } }
+        run->advance(t + 1 / 120.0, now, 1e9);
+    }
+    return run->timeline();
+}
+double arched(const Sample& s) {   // how far his back is arched, from the hips to the chest (deg, below 0 = rounded forward)
+    const Vec3 up = s.R[Pelvis].transpose() * s.R[Thorax].col(2);
+    return -std::atan2(up.x, up.z) * 180 / kPi;
+}
+double chin(const Sample& s) {   // how far his head is bent forward (deg, below 0 = back)
+    const Vec3 up = s.R[Thorax].transpose() * s.R[Head].col(2);
+    return std::atan2(up.x, up.z) * 180 / kPi;
+}
 }  // namespace
 
 int main() {
@@ -64,6 +86,11 @@ int main() {
         {"handspring, full, triple tuck", {S::Whip, S::BackHandspring, S::FullTwist, S::Whip, S::Whip, S::Whip, S::TripleBackTuck}}};
     std::vector<Timeline> tls;
     for (const auto& p : passes) tls.push_back(fly(p.second, 1));
+    // saltos by keys: a double full, a full-full straight, a full-out straight, and one without a twist
+    const std::vector<Timeline> twists = {byKeys({{Key::Shift, true, 0.05}, {Key::Shift, false, 0.45}}), byKeys({{Key::Up, true, 0}, {Key::Shift, true, 0}, {Key::Shift, false, 0.8}, {Key::Up, false, 0.8}}),
+                                          byKeys({{Key::Up, true, 0}, {Key::Shift, true, 0.5}, {Key::Shift, false, 0.6}, {Key::Up, false, 0.8}})};
+    const Timeline layout = byKeys({});
+    tls.insert(tls.end(), twists.begin(), twists.end());
     std::vector<std::pair<std::string, Style>> styles;
     for (const auto& p : tumbler::presets()) styles.emplace_back(p.name, p.style);
     for (int k = 0; k < 6; ++k)
@@ -127,6 +154,31 @@ int main() {
         check(extra < 7, "a joint faster than without (m/s)", extra, 7);
         std::printf("       pass %d, t %.3f, %s: air %.2f open %.2f pike %.2f tuck %.2f whip %.2f\n", worstP + 1, worstT, segName(worstI), shape_.air, shape_.open, shape_.pike, shape_.tuck, shape_.whip);
         if (head < 9) check(head > 0.38, "head to knees in the pike (m)", head, 0.38), std::printf("       fold %.1f deg\n", tight);
+        // straight he twists without an arch, the shoulders rounded forward and the chin down, whatever his style
+        double arch = -99, down = 99;
+        for (const Timeline& tl : twists) {
+            double round = -99;
+            for (double t = 0; t <= tl.t1(); t += 1 / 120.0) {
+                const Sample p = tl.at(t);
+                if (p.twist < 0.4 || !p.twistHeld) continue;
+                const Sample q = style::apply(p, st.second);
+                arch = std::max(arch, arched(q)); round = std::max(round, -arched(q)); down = std::min(down, chin(q));
+            }
+            check(round > 12, "most rounded forward in a twist (deg)", round, 12);
+        }
+        check(arch < 3, "arched while he twists (deg)", arch, 3);
+        check(down > 0, "chin down while he twists (deg)", down, 0);
+    }
+    // ... and without a twist he keeps the arch of his style
+    {
+        double most[2] = {-99, -99};
+        for (int k : {0, 1}) {
+            Style s;
+            s.layoutArch = float(k);
+            for (double t = 0; t <= layout.t1(); t += 1 / 120.0) if (const Sample p = layout.at(t); p.airSom > 0.2f && p.airSom < 0.8f) most[k] = std::max(most[k], arched(style::apply(p, s)));
+        }
+        check(most[0] > 10, "a layout is arched (deg)", most[0], 10);
+        check(most[1] > most[0] + 15, "... and more so in an arched style (deg)", most[1], most[0] + 15);
     }
     // the tuck: knees a little apart in every style and never wider than the cowboy, hands still on the shins
     auto gap = [](const Sample& s, int l, int r) { return norm(s.o[size_t(l)] - s.o[size_t(r)]); };

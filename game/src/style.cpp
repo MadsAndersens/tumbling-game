@@ -83,8 +83,9 @@ Shape shapeOf(const Sample& s) {
     // seconds since the feet left the floor and until they are down, from the flight of the centre of mass
     const double z = s.com.z, vz = s.vcom.z;
     auto root = [&](double from) { return std::sqrt(std::max(0.0, vz * vz + 2 * kG * (z - from))); };
-    const double since = z > 0.90 || vz < 0 ? (root(0.90) - vz) / kG : 0, left = (vz + root(0.80)) / kG;
-    q.air = z < 0.80 && vz <= 0 ? 0 : ramp(0.02, 0.17, since) * ramp(0.06, 0.18, left);
+    const double since = z > 0.90 || vz < 0 ? (root(0.90) - vz) / kG : 0;
+    q.left = (vz + root(0.80)) / kG;
+    q.air = z < 0.80 && vz <= 0 ? 0 : ramp(0.02, 0.17, since) * ramp(0.06, 0.18, q.left);
     // and only well off the floor: ankles and hands
     q.air *= ramp(0.17, 0.42, std::min(s.o[FootL].z, s.o[FootR].z)) * ramp(0.06, 0.26, std::min(s.o[HandL].z, s.o[HandR].z));
     if (q.air <= 0) return q;
@@ -102,17 +103,28 @@ namespace {
 Sample shape(const Sample& s, const Style& st) {
     const double loose = 1 - std::clamp(double(s.form), 0.0, 1.0);
     const Shape q = shapeOf(s);
-    if (q.air <= 0.001 || (st.plain() && loose < 0.005 && q.tuck <= 0.001)) return s;
+    const double turned = ramp(0, 0.4, s.twist);
+    if (q.air <= 0.001 || (st.plain() && loose < 0.005 && q.tuck <= 0.001 && turned <= 0)) return s;
     std::array<Vec3, kNumSeg> a{};
     const auto& seg = body().segments();
     for (int i = 1; i < kNumSeg; ++i) a[size_t(i)] = Body::jointAngles(i, s.R[size_t(seg[size_t(i)].parent)].transpose() * s.R[size_t(i)]);
 
-    // back: positive = arched
-    const double arch = q.air * q.open * (q.whip * st.whipArch + (1 - q.whip) * st.layoutArch);
+    // back: positive = arched. Not in a salto with a twist: that goes as he begins to turn
+    const double arch = q.air * q.open * (1 - turned) * (q.whip * st.whipArch + (1 - q.whip) * st.layoutArch);
     const double back = arch > 0 ? arch * 1.0 : arch * 0.75;
     a[Lumbar].x -= back * 13 * kDeg;
     a[Thoracic].x -= back * 11 * kDeg;
     a[Neck].x -= back * 8 * kDeg;
+    // straight he twists without an arch, whatever the style: first the back goes flat, until just before he lands,
+    // then with the arms in the shoulders come forward and the chin goes down [Mads, 2026-12-25; how far: GUESS]
+    if (const double flat = q.air * q.open * turned * ramp(0.06, 0.35, q.left); flat > 0) {
+        const double in = ramp(0.1, 0.7, s.twist) * ramp(40 * kDeg, 110 * kDeg, 0.5 * (a[ElbowL].x + a[ElbowR].x));
+        const std::pair<int, double> forward[] = {{Lumbar, 4.5}, {Thoracic, 13}, {Neck, 11}};
+        for (const auto& [j, most] : forward) {
+            const double more = in * most * kDeg - a[size_t(j)].x;
+            a[size_t(j)].x += flat * 0.5 * (more + std::sqrt(more * more + 0.0025));   // (bent forward further already he stays)
+        }
+    }
     // legs: the thighs go behind in an arch, a little in front when hollow
     const double fold = q.air * (q.pike * st.pike * (st.pike > 0 ? 7 : 14) + q.tuck * st.tuck * (st.tuck > 0 ? 9 : 17));
     const double round = q.air * (q.pike * st.pike * (st.pike > 0 ? 3 : 5) + q.tuck * st.tuck * (st.tuck > 0 ? 6 : 8));

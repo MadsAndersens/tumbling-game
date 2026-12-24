@@ -13,7 +13,7 @@
 namespace style {
 
 // How much of each shape he is in, 0..1 (for tests and the preview).
-struct Shape { double air = 0, open = 0, pike = 0, tuck = 0, whip = 0; };
+struct Shape { double air = 0, open = 0, pike = 0, tuck = 0, whip = 0, left = 0; };   // (left: seconds until his feet are down)
 Shape shapeOf(const Sample& s);
 
 Sample apply(const Sample& s, const Style& st);
@@ -21,7 +21,8 @@ Sample apply(const Sample& s, const Style& st);
 double toeCurl(const Sample& s, int foot);
 
 // `s.form` is put on as well: below 1 his feet, knees and arms are looser (upgrade "Style").
-// Every tuck, the plain style's too, is drawn with the knees a little apart.
+// Every tuck, the plain style's too, is drawn with the knees a little apart, and every
+// straight salto with a twist without an arch, the shoulders forward and the chin down.
 double kneesOut(const Style& st);   // degrees each thigh is out to the side in a tuck
 // Height of the whips for the engine ("whipHeight", 1 = as usual).
 double whipHeight(const Style& st);
