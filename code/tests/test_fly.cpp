@@ -279,6 +279,46 @@ static Tucks tuckAt(double at, double until) {
     return o;
 }
 
+// The last salto, Up let go `until` s after the takeoff, and the landing after it: down
+// onto his hands and up again when he is clearly short.
+struct Hands {
+    double on = 9, off = 0, slid = 0;     // when they are on the mat (s after his feet), and how far they move there before he pushes off (m)
+    double hips = 9, knees = 9;           // how low his hips and his knees come (m)
+    double lean = 99, tall = 0;           // in the end: his trunk from upright (deg), and how high his hips are (m)
+    bool fell = true;
+    SkillReport r;
+};
+static Hands handsAt(double until, double level) {
+    Hands o;
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0; good["beat"] = -0.03; good["level"] = level;
+    int planned = 0;
+    double down = -1; Vec3 was;
+    while (!pc.finished() && sim.state().t < 25) {
+        const int cur = pc.currentSkill();
+        if (planned <= cur && planned <= 7) { ++planned; pc.setElement(planned, planned < 7 ? SkillId::Whip : planned == 7 ? SkillId::Salto : SkillId::Landing, planned > 7 ? Params{} : good); }
+        const auto& r = pc.reports();
+        if (cur == 7) pc.hold(r.back().tTakeoff > 0 && sim.state().t > r.back().tTakeoff + until ? Shape::Open : Shape::Tight);
+        if (cur > 7) {
+            if (down < 0) down = sim.state().t;
+            const double t = sim.state().t - down;
+            const auto k = sim.kinematics();
+            double palm = 9; Vec3 at;
+            for (const auto& cp : body.contacts()) if (cp.name == "palm_r") { at = k.origin[cp.seg] + k.R[cp.seg] * cp.local; palm = at.z; }
+            if (palm < 0.03) { if (o.on > t) o.on = t; else if (t < 0.38) o.slid += norm(at - was); o.off = t; }
+            was = at;
+            o.hips = std::min(o.hips, k.origin[Pelvis].z);
+            o.knees = std::min({o.knees, k.origin[KneeL].z, k.origin[KneeR].z});
+            o.lean = std::acos(std::clamp(k.R[Pelvis].col(2).z, -1.0, 1.0)) * 57.2958; o.tall = k.origin[Pelvis].z;
+        }
+        pc.step(4e-4);
+    }
+    o.fell = pc.crashed(); o.r = pc.reports().back();
+    return o;
+}
+
 // Up goes down `at` s after his feet: how he takes off for the double straight.
 static Off lateUp(double at) {
     Off o;
@@ -617,6 +657,15 @@ int main() {
         check(f[6].r.back().stuck && !f[8].crashed && !f[8].r.back().stuck && !f[9].crashed && !f[9].r.back().stuck, "on the mat: stuck, or a step when it was too early or too late");
         check(f[6].r.back().step == 0 && f[8].r.back().step > 0.15 && f[9].r.back().step > 0.15, "... and the report says how far he stepped");
         check(f[10].crashed && f[10].why == "came down short" && f[11].crashed && f[11].why == "over-rotated", "... or a fall");
+        check(!f[6].r.back().hands && !f[8].r.back().hands && !f[9].r.back().hands, "... a little short he doesn't need his hands");
+        bool all = true;
+        for (int level = 0; level < 3; ++level) {
+            const Hands h = handsAt(0.5, level);
+            std::printf("     clearly short, level %d: hands on the mat from %.2f to %.2f s, they move %.0f mm there, hips down to %.2f m, knees to %.2f; then the trunk %.0f deg from upright, hips at %.2f m\n",
+                        level, h.on, h.off, 1000 * h.slid, h.hips, h.knees, h.lean, h.tall);
+            all &= !h.fell && h.r.hands && !h.r.stuck && h.r.step > 0.2 && h.on > 0.07 && h.on < 0.2 && h.off > 0.35 && h.off < 0.55 && h.slid < 0.03 && h.hips > 0.42 && h.hips < 0.55 && h.knees > 0.1 && h.lean < 12 && h.tall > 0.85;
+        }
+        check(all, "clearly short: down onto his hands beside his feet, and up again");
         // (in between two of them he is short of the one or over the other, a fall only right in the middle)
         std::vector<std::vector<El>> any;
         for (Shape sh : {Shape::Tuck, Shape::Tight}) for (int i = 1; i <= 24; ++i) any.push_back(pass(3, {held(sh, 0.04 * i), W, W}));
