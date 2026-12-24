@@ -454,6 +454,7 @@ private:
         double folded = 0, before = 0;   // when he first went into a tuck or a pike; and how much of the time he has been in one counts for what he needs now
         double makesUp = 0;              // the momentum he has got on top for what he has lost in between
         double blend = 0;                // ... and what is missing to the momentum he had just before he went into it (it fades in 0.1 s)
+        double straight = 9;             // Up held from the floor on and let go with Shift still down: how much further round (rad) than to land a double straight would have come at best (short of it: negative)
         LandTarget goal;                 // where he comes down as long as nothing is decided, and when
         double due = 0;
     } fly_;
@@ -519,7 +520,7 @@ private:
     void goInto(Shape s);
     void kickOut(bool forced = false);
     void flyShape();
-    struct Law { double L1, in; };       // his momentum goes to L1 within `in` s
+    struct Law { double L1, in, lacks = 0; };   // his momentum goes to L1 within `in` s. (lacks: he is short of twice round all the same, and with more than 1 it is a fall)
     Outcome outcomeOpen(const AirTwist& w, double L, const Law& law) const;
     Law evenLaw(const AirTwist& w, double L, const Law& other) const;
     struct Lands { double by[3]; };      // how far round he comes down (rad) with each of three such

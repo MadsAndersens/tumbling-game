@@ -150,6 +150,37 @@ int main() {
         check(lands[32 * 5] && !lands[(32 + 3) * 5], "medium, everything at 0: a double tuck as the last skill, and no triple");
         check(lands[(32 + 16 + 3) * 5 + 4] && lands[(64 + 16 + 3) * 5 + 4], "everything at 1: the triple, on medium and hard");
     }
+    // the hard twists come later: Up let go early and Shift held on is a Miller or, a little later,
+    // a full-full. Who can't do a double straight goes for it all the same, and comes down short
+    {
+        const double at[] = {0.2, 0.3, 0.45, 0.7};
+        std::vector<Run> plain(11), f(44), best(12);
+        each(67, [&](size_t j) {
+            if (j < 11) plain[j] = run(all(0.1 * j), 1, {W, W, W, W, W, W, salto(Shape::Tight, 2)});
+            else if (j < 55) f[j - 11] = run(all(0.1 * ((j - 11) / 4)), 1, {W, W, W, W, W, W, held(Shape::Tight, at[(j - 11) % 4], true)});
+            else { const size_t i = j - 55; best[i] = run(all(1), (int)i / 4, {W, W, W, held(Shape::Tight, at[i % 4], true)}); }
+        });
+        // how well he lands it: 0 a fall, 1 short with a step or his hands on the mat, 2 clean
+        auto how = [](const Run& r) { return r.crashed ? 0 : r.last().came ? 1 : 2; };
+        int straight = 11, miller = 11;
+        bool goes = true, never = true, top = true;
+        for (int i = 10; i >= 0; --i) {
+            if (how(plain[i]) == 2) straight = i;
+            std::printf("     all at %.1f: double straight %d, Up let go after 0.2, 0.3, 0.45 and 0.7 s:", 0.1 * i, how(plain[i]));
+            for (int k = 0; k < 4; ++k) {
+                const Run& r = f[4 * i + k];
+                std::printf(" %s %d%s", saltoName(r.last()).c_str(), how(r), k < 3 ? "," : "\n");
+                goes &= std::lround(skillSomersaults(r.last().id)) == 2 && (how(r) > 0 || r.why == "came down short");
+                never &= i == 0 || how(r) >= how(f[4 * (i - 1) + k]);
+                if (r.last().twist > 2.5 && how(r) == 2) miller = i;
+            }
+        }
+        for (const Run& r : best) top &= how(r) == 2 && std::lround(skillSomersaults(r.last().id)) == 2 && r.last().twist > 1.9;
+        check(goes, "Up let go early with Shift held on: everyone goes for the double, and who is not good enough comes down short");
+        check(straight <= 5 && miller >= straight && miller <= 6, "... a Miller only for who can do a double straight");
+        check(never, "... the better he is, the better it goes");
+        check(top, "everything at 1: he lands it on every level, after three whips as well");
+    }
     // a double on the way held far too long, or never let go: what he turns too far takes him into
     // a handspring, what is missing into a high whip
     {

@@ -3709,13 +3709,15 @@ void PassController::kickOut(bool forced) {
     if (!was) { fly_.opened = t; fly_.Lopen = momentumOut(fly_.L0, spins ? 2 : o.k, since); }
     fly_.L1 = std::min(fly_.L0, fly_.Lopen);
     if (!was && spins && fly_.shape == Shape::Tight) { fly_.L1 = pd("spinKeep", 0.57) * fly_.L0; fly_.in = pd("spinIn", 0.6); }
-    if (twist_.even) { const Law l = evenLaw(twist_, fly_.L0, {fly_.L1, fly_.in}); fly_.L1 = l.L1; fly_.in = l.in; }
+    if (!was && twist_.even && fly_.t0 - reports_.back().tTakeoff < 0.1) fly_.straight = offBy(2, kinAirEnd_ - pd("autoOut", 0.18));
+    const Law l = twist_.even ? evenLaw(twist_, fly_.L0, {fly_.L1, fly_.in}) : Law{fly_.L1, fly_.in};
+    fly_.L1 = l.L1; fly_.in = l.in;
     fly_.t0 = t;
     fly_.out = true;
     fly_.waits = !forced && held_ != Shape::Open;
     // (the last key let go just after the others: that is all one kick-out)
     if (was && !spins && !on && fly_.shape != Shape::Open && t - fly_.opened < pd("outTogether", 0.08)) o = outcome(t);
-    else if (was || spins) o = outcomeOpen(twist_, fly_.L0, {fly_.L1, fly_.in});
+    else if (was || spins) o = outcomeOpen(twist_, fly_.L0, l);
     if (on && o.came == 0) o.late = std::max(o.late, 0.9 * window("outLate", 0.09, 0.12, 0.16));
     fly_.late = o.late;
     auto& r = reports_.back();
@@ -3729,6 +3731,7 @@ void PassController::kickOut(bool forced) {
     const bool mat = pass_[n] == SkillId::Landing;
     const double clean = o.late < 0 ? window("outEarly", 0.07, 0.1, 0.14) : window("outLate", 0.09, 0.12, 0.16), saved = o.late < 0 ? window("outShort", 0.17, 0.23, 0.3) : window("outOver", 0.19, 0.25, 0.32);
     const double off = o.came == 0 ? std::min(1.0, std::fabs(o.late) / clean)
+                     : l.lacks > 0 ? std::min(1.0, l.lacks)
                                    : std::clamp((std::fabs(o.late) - clean) / (saved - clean), 0.0, 1.0);   // 0 to 1
     r.kickOut = o.late;
     r.came = o.came;
@@ -3796,7 +3799,7 @@ double PassController::twistAt(const AirTwist& w, double t, double* rate) {
 // tuck not much more than that; straight with nothing but Shift held as fast as
 // he can, and the more he dares the higher he is up.
 double PassController::twistFast(bool open) const {
-    const double F = kinAirEnd_ - reports_.back().tTakeoff, can = able(athlete.rotation, pd("abTwist", 0.85)) * on("airTurn", 1.0, 0.92);
+    const double F = kinAirEnd_ - reports_.back().tTakeoff, can = able(athlete.rotation, open ? pd("abTwistFast", 0.7) : pd("abTwist", 0.85)) * on("airTurn", 1.0, 0.92);
     if (open) return can * (pd("spinFast", 21.0) + pd("spinFaster", 6.5) * std::clamp((F - 1.08) / 0.24, 0.0, 1.0));
     if (fly_.shape == Shape::Tight) return can * std::max(pd("twistTight", 12.2), 4 * kPi / (F - 0.26));
     return can * pd("twistTuck", 14.5);
@@ -4036,15 +4039,20 @@ void PassController::flyShape() {
 // Up let go first with Shift still down: he goes on straight with the arms in, and
 // the somersault slows down only as far as it takes to come round twice, soon and
 // then no more, instead of all at the end. `other` when two are out of reach.
+// It takes a flight that is good for a double straight, and a little more for each
+// twist after the second. A tumbler who hasn't got that and has held Up from the
+// floor on goes for it all the same, and comes down short.
 PassController::Law PassController::evenLaw(const AirTwist& w, double L, const Law& other) const {
     if (fly_.due <= 0) return other;
-    const double t = sim_->state().t, in = std::min(pd("evenSpinIn", 0.3), 0.5 * std::max(0.02, fly_.due - t)), lo = pd("spinKeep", 0.57) * fly_.Lheld, hi = fly_.Lheld;
+    const double t = sim_->state().t, in = std::min(pd("evenSpinIn", 0.3), 0.5 * std::max(0.02, fly_.due - t)), lo = pd("spinKeep", 0.57) * fly_.Lheld, hi = fly_.Lheld * able(athlete.rotation, pd("abEven", 0.9));
     Simulator s2 = *sim_;
     const Law laws[3] = {{lo, in}, {hi, in}, {hi, in}};
     const Lands a = comesRound(s2, fly_.goal, t, fly_.due - t, fly_.pitch, fly_.opened, w, L, laws);
     const double want = pitchOf(fly_.goal.q) + 4 * kPi, f = (want - a.by[0]) / std::max(1e-3, a.by[1] - a.by[0]);
-    if (a.by[1] < want - pd("evenShort", 0.5)) return other;
-    return {lo + (hi - lo) * std::clamp(f, 0.0, 1.0), in};
+    const double least = std::clamp(std::min({athlete.speed, athlete.strength, athlete.rotation, athlete.technique}), 0.0, 1.0);
+    if (a.by[1] < want - pd("evenShort", 0.5) - (fly_.straight < 9 ? pd("evenTry", 2.0) * (1 - least) : 0.0)) return other;
+    const double lacks = pd("evenTwist", 0.2) * std::max(0.0, w.to / (2 * kPi) - 2) - fly_.straight - window("outAngle", 0.2, 0.27, 0.35);
+    return {lo + (hi - lo) * std::clamp(f, 0.0, 1.0), in, std::max(0.0, lacks) / pd("evenFall", 0.2)};
 }
 
 PassController::Outcome PassController::outcomeOpen(const AirTwist& w, double L, const Law& law) const {
@@ -4053,6 +4061,7 @@ PassController::Outcome PassController::outcomeOpen(const AirTwist& w, double L,
     Simulator s2 = *sim_;
     const Law laws[3] = {law, {killTo(L), 0.2}, law};
     const Lands a = comesRound(s2, fly_.goal, t, T, fly_.pitch, fly_.opened, w, L, laws);
+    if (law.lacks > 0) return {2, 0, a.by[0] - g - 4 * kPi, -1, law.lacks > 1};   // (that has nothing to do with the moment he let go)
     const int all = fly_.shape == Shape::Tight ? 2 : 3;
     auto off = [&](int k) {   // (for a single he can kill the rotation)
         const double by = a.by[0] - g - 2 * kPi * k;
