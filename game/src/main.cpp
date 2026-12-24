@@ -792,7 +792,7 @@ struct App {
                     std::snprintf(b, sizeof b, "%-20s %.1f      %.2f m  %s", e.name.c_str(), e.somersault, e.peakCom, grade(e).c_str());
                 lines.push_back(b);
             }
-            std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : "Landed (step)");
+            std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : lastOutcome.hands ? "Landed (hands on the mat)" : "Landed (step)");
             lines.push_back(verdict);
             if (!lastOutcome.note.empty()) lines.push_back(lastOutcome.note);
             // final skill: height and length, and why

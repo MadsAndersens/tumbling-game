@@ -407,7 +407,7 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
     PassOutcome& o = res.outcome;
     o.finished = true; o.crashed = pc.crashed(); o.reason = pc.crashReason();
     for (const auto& r : pc.reports()) {
-        if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
+        if (r.id == SkillId::Landing) { o.stuck = r.stuck; o.step = r.step; o.hands = r.hands; continue; }
         ElementResult e;
         e.technique = skillName(r.id);
         e.name = classify(r, isTuckSkill(r.id), r.id == SkillId::BackPike);
@@ -1156,7 +1156,7 @@ PassOutcome LiveRun::outcome() const {
     const auto& reps = pc_.reports();
     for (size_t i = 0; i < reps.size(); ++i) {
         const auto& r = reps[i];
-        if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
+        if (r.id == SkillId::Landing) { o.stuck = r.stuck; o.step = r.step; o.hands = r.hands; continue; }
         ElementResult e;
         e.technique = skillName(r.id);
         const bool player = playerElement(int(i));

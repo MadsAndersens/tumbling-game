@@ -73,6 +73,8 @@ struct ElementResult {
 struct PassOutcome {
     std::vector<ElementResult> elements;
     bool finished = false, crashed = false, stuck = false;
+    double step = 0;           // the last landing: how far he had to step to save it (m); 0 = he stood it, or not known (old replays)
+    bool hands = false;        // ... or that he went down onto his hands and got up again
     std::string reason;
     std::string note;          // free play: short pass, landed off the mat
     int timingScore = 0;       // free play: 2 per Perfect, 1 per Good
