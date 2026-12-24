@@ -1,0 +1,49 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:   # a newer push to the same pull request stops the older run
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  game:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libglfw3-dev libgl1-mesa-dev
+      - name: Configure
+        run: cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Simulate the five fixed passes (no window)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb
+          for k in none left shift ctrl+left ctrl+shift; do
+            xvfb-run -a ./build/tumbling_game --live --takeoff $k --fps 0 --shots /tmp/x | grep -v figure | head -1 || true
+          done
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        run: sudo apt-get update && sudo apt-get install -y libglfw3-dev libgl1-mesa-dev
+      - name: Engine
+        run: cmake -S code -B build-code -DCMAKE_BUILD_TYPE=Release && cmake --build build-code -j 4
+      - name: Engine tests
+        run: ctest --test-dir build-code --output-on-failure -j 4
+      - name: Scoring and style tests
+        run: |
+          cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j 4 --target score_test style_test
+          ctest --test-dir build --output-on-failure

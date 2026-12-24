@@ -294,6 +294,18 @@ RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "n
       "kit": os.environ.get("FIG_RB_KIT", "1") == "1",
       # a little more muscle on a fit but slim source man (QA: world-class tumbler, not a bodybuilder)
       "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
+FEMALE = "_female_" in RB["model"]
+if FEMALE:   # a gymnast's shoulders and legs on a slim source woman
+    RB["girth"] = {"upperarm": 1.10, "forearm": 1.05, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
+# toe joints and collarbones of the drawn bones: bone_pose.hpp has one table (kToes, kClavs), measured on
+# Sports_Male_01; any other body takes them from there instead of from its own mesh
+OWN_TABLES = RB["model"].startswith("sports_male_01")
+def header_table(kind):
+    """{side: rows of vectors} of kToes / kClavs in bone_pose.hpp (segment frame)."""
+    import re
+    hp = open(os.path.join(os.path.dirname(__file__), "..", "include", "tumble_figure", "bone_pose.hpp")).read()
+    pat = {"toes": r"\{tumble::Foot([LR]), \{([^}]*)\}, \{([^}]*)\}\}", "clavs": r"\{tumble::UpperArm([LR]), [+-]1, \{([^}]*)\}\}"}[kind]
+    return {m[0].lower(): [np.array([float(x) for x in v.split(",")]) for v in m[1:]] for m in re.findall(pat, hp)}
 
 # QA v7: with the arms overhead the top of the shoulder rose into a lump beside the head:
 # the avatar's skin between the neck and the shoulder joint follows the upper arm. Real
@@ -316,7 +328,42 @@ def settle_shoulders(V, W, segs):
         settled[:, "lr".index(sd)] = mv
     return W, settled
 
-def rocketbox_maps(bk, ao, thick, size):
+# Body look (2026-12-22, Mads: "improve how good he looks", skin and muscle definition). Picked on
+# in-game close-ups: grooves between muscles darkened from the mesh's own curvature, wide unsharp mask on
+# the skin photo, full-strength body normal map, a slightly sheenier and more tanned skin.
+LOOK = {"cavity": float(os.environ.get("FIG_CAVITY", 0.5)), "bulge": float(os.environ.get("FIG_BULGE", 0.0)),
+        "detail": float(os.environ.get("FIG_DETAIL", 0.5)), "nrm": float(os.environ.get("FIG_BODY_NRM", 1.0)),
+        "rough": float(os.environ.get("FIG_ROUGH", 0.8)), "tan": float(os.environ.get("FIG_TAN", 0.7)),
+        "head_ao": float(os.environ.get("FIG_HEAD_AO", 0.3)),
+        # the body's SDF AO bake is dark everywhere (median 0.33: the coarse grid reads the skin itself as
+        # an occluder), and the game multiplies the hall's ambient light by it, so the body went dim next
+        # to the face, most of all on raised arms lit only at a grazing angle. Rescale it so open skin is 1
+        # (p95 -> 1) and keep body_ao of the remaining darkening
+        "body_ao": float(os.environ.get("FIG_BODY_AO", 0.6)),
+        "seam_level": os.environ.get("FIG_SEAM_LEVEL", "1") == "1",
+        # the arm skin photo is darker and redder than the face and chest (in game the arms read ~25% darker
+        # than the cheeks under the 2026-12-23 lighting): lift and desaturate it a little
+        "arm_lift": float(os.environ.get("FIG_ARM_LIFT", 1.3)), "arm_sat": float(os.environ.get("FIG_ARM_SAT", 0.88))}
+
+CURV_REF = float(os.environ.get("FIG_CURV_REF", 40.0))   # 1/m: curvature counted as a full groove/belly
+
+def mean_curvature(V, F, smooth=3):
+    """Signed mean curvature per vertex (1/m, + convex), from the uniform Laplacian along the normal,
+    lightly smoothed: muscle bellies come out positive, the grooves between them negative."""
+    from scipy import sparse
+    E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); E = np.vstack([E, E[:, ::-1]])
+    A = sparse.coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(V), len(V))).tocsr(); A.data[:] = 1
+    deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)
+    import uvmesh
+    N = uvmesh.vertex_normals(V, F)
+    L = (A @ V) / deg[:, None] - V
+    h2 = np.bincount(E[:, 0], np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1) ** 2, len(V)) / deg
+    k = -(L * N).sum(1) * 4 / np.maximum(h2, 1e-10)
+    for _ in range(smooth):
+        k = 0.5 * k + 0.5 * (A @ k) / deg
+    return k
+
+def rocketbox_maps(bk, ao, thick, size, curv=None, arm=None, z=None, seams=None):
     """Body+head atlas (4096 x 2048, body left, head right) from the avatar's own photo
     textures; AO and the subsurface/thinness mask are baked here (square bake, resized)."""
     from PIL import Image
@@ -328,12 +375,32 @@ def rocketbox_maps(bk, ao, thick, size):
         R = np.asarray(Image.open(os.path.join(d, f"{tag}_head_{kind}.png")).convert("RGB").resize((2048, 2048)))
         return np.concatenate([L, R], 1)
     col, nrm, spec = pair("color"), pair("normal"), pair("specular")
+    if seams is not None and LOOK["seam_level"]:
+        import seam_level
+        col, _ = seam_level.level(col, *seams, bk)
     if RB["normal_flip_g"]:
         nrm = nrm.copy(); nrm[..., 1] = 255 - nrm[..., 1]
     from bake import smoothstep
     sss = smoothstep(0.07, 0.012, bk.interp(thick)[:, 0])
     a_img = np.asarray(Image.fromarray((bk.image(sss)[..., 0] * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
     ao_img = np.asarray(Image.fromarray((np.clip(bk.image(bk.interp(ao)[:, 0])[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR))
+    # the face photo already has its shading, and the coarse SDF bake put near-black AO in the eye
+    # sockets (black slabs over the eyes, dull eyeballs in close-ups): keep only part of it on the head
+    # face mask from the vertices' bind height (chin and up), so the face/body treatments blend across
+    # the head-texture/body-texture seam on the neck instead of switching at the atlas halves (hard
+    # edged tone steps on the neck and beside the straps in close-ups)
+    if z is not None:
+        from bake import smoothstep as _ss
+        _m = lambda lo, hi: np.asarray(Image.fromarray((np.clip(bk.image(_ss(lo, hi, bk.interp(z)[:, 0]))[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(float) / 255
+        fw = _m(1.42, 1.49)
+        nw = _m(1.30, 1.40)     # the neck and up keep the photo's own relief (cavity on the throat read as dirt)
+    else:
+        fw = np.zeros((2048, 4096)); fw[:, 2048:] = 1; nw = fw
+    b_ = ao_img.astype(float)
+    p95 = np.percentile(b_[(b_ > 8) & (fw < .5)], 95)
+    ao_b = 255 - (255 - np.clip(b_ / p95 * 255, 0, 255)) * LOOK["body_ao"]
+    ao_h = 255 - (255 - b_) * LOOK["head_ao"]
+    ao_img = np.clip(ao_b + (ao_h - ao_b) * fw, 0, 255).astype(np.uint8)
     sl = spec.astype(float).mean(2) / 255
     rough = np.clip(0.80 - 0.9 * sl, 0.48, 0.85)   # QA v7: shiny under the arena lights
     # QA v7: slightly orange and veiny: a touch less saturation and warmth, and a softer body
@@ -343,8 +410,39 @@ def rocketbox_maps(bk, ao, thick, size):
     c = g + (c - g) * 0.86
     c[..., 0] *= 0.97; c[..., 2] *= 1.03
     col = np.clip(c, 0, 255).astype(np.uint8)
+    if curv is not None and (LOOK["cavity"] or LOOK["bulge"]):
+        # muscle definition: darken the grooves between muscles, lift the bellies a touch (body only)
+        k = bk.interp(curv)[:, 0]
+        m = 1 - LOOK["cavity"] * np.clip(-k / CURV_REF, 0, 1) + LOOK["bulge"] * np.clip(k / CURV_REF, 0, 1)
+        mi = np.asarray(Image.fromarray((np.clip(bk.image(m)[..., 0], 0, 2) * 127.5).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(float) / 127.5
+        mi = mi + (1 - mi) * nw
+        col = np.clip(col.astype(float) * mi[..., None], 0, 255).astype(np.uint8)
+    if LOOK["detail"]:
+        # local contrast of the skin photo: unsharp mask with a wide radius on the body half
+        from scipy import ndimage as ndi
+        c = col.astype(float); bl = ndi.gaussian_filter(c, (12, 12, 0))
+        c += LOOK["detail"] * (1 - nw[..., None]) * (c - bl)
+        col = np.clip(c, 0, 255).astype(np.uint8)
+    if arm is not None and (LOOK["arm_lift"] != 1 or LOOK["arm_sat"] != 1):
+        # tone match: where the arm skin is darker than the torso skin (median), lift it towards it, by
+        # at most arm_lift; pale skin (the armpit) is left alone
+        from scipy import ndimage as ndi
+        ai = np.asarray(Image.fromarray((np.clip(bk.image(np.clip(bk.interp(arm)[:, 0], 0, 1))[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(float)[..., None] / 255
+        c = col.astype(float); L = c.mean(2)
+        torso = (ai[..., 0] < 0.05) & (L > 60) & (fw < .5)
+        Lt = np.median(L[torso])
+        Lb = np.maximum(ndi.gaussian_filter(L, 24), 1)
+        gain = 1 + ai[..., 0] * (np.clip(Lt / Lb, 1, LOOK["arm_lift"]) - 1)
+        g = c.mean(2, keepdims=True)
+        c = g + (c - g) * (1 + (LOOK["arm_sat"] - 1) * ai)
+        c *= gain[..., None]
+        col = np.clip(c, 0, 255).astype(np.uint8)
+        print(f"arm tone: torso median {Lt:.0f}, arm gain p50 {np.median(gain[ai[..., 0] > .5]):.2f}", file=sys.stderr)
+    if LOOK["tan"]:
+        c = col.astype(float); c *= 1 - LOOK["tan"] * np.array([0.04, 0.10, 0.18]); col = np.clip(c, 0, 255).astype(np.uint8)
+    rough = np.clip(rough * LOOK["rough"], 0.3, 1.0)
     n = nrm.astype(float).copy()
-    n[:, :2048, :2] = 128 + (n[:, :2048, :2] - 128) * 0.55
+    n[..., :2] = 128 + (n[..., :2] - 128) * (LOOK["nrm"] + (1 - LOOK["nrm"]) * fw[..., None])
     nrm = np.clip(n, 0, 255).astype(np.uint8)
     base = np.dstack([col, a_img])
     orm = np.dstack([ao_img, (rough * 255).astype(np.uint8), np.zeros_like(ao_img)])
@@ -459,7 +557,7 @@ def kit_regions(segs):
         zt = head["o"][2]                         # base of the neck
         fr = np.clip(0.5 + x / 0.08, 0, 1)        # 1 front, 0 back
         nz = zt + 0.06 - fr * 0.035
-        nrz = 0.05 + fr * 0.055                   # front opening deeper
+        nrz = 0.05 + fr * (0.030 if FEMALE else 0.055)   # front opening deeper
         nry = 0.068 + 0.012 * fr
         neck = -(np.sqrt((y / nry) ** 2 + ((z - nz) / nrz) ** 2) - 1) * 0.06
         # armhole: outer edge of the strap, widening down to the side of the chest
@@ -768,6 +866,8 @@ def add_toes(V, J, W, segs, share, mtp):
         sel = t > 0.5
         tipx = V[sel][:, 0].max()
         tip = np.array([tipx, V[sel][:, 1].mean(), V[sel][:, 2].min()])
+        if not OWN_TABLES:
+            tip = foot["o"] + foot["R"] @ header_table("toes")[sd][1]
         TOES.append(dict(name="toe_" + sd, p=fi, R=foot["R"].copy(), o=np.asarray(mtp[sd], float),
                          jointPos=foot["R"].T @ (np.asarray(mtp[sd], float) - foot["o"]),
                          tipLocal=foot["R"].T @ (tip - foot["o"])))
@@ -1125,6 +1225,10 @@ def main():
         fr.HAND_POSE.update(HAND_TARGETS["fist"]); Vfist = fr.fit(segs, scales, glb_src)[0]
         fr.HAND_POSE.clear(); fr.HAND_POSE.update(hp0)
         Vf, Tf, eyes_w, Wa, FUV, partf = fr.fit(segs, scales, glb_src)
+        # rounder deltoids and fuller upper arms (muscle_sculpt.py); the hand morph shapes get the same offsets
+        import muscle_sculpt
+        dV = muscle_sculpt.sculpt(Vf, uvmesh.vertex_normals(Vf, Tf), Wa, segs, Tf) - Vf
+        Vf, Vflat, Vfist = Vf + dV, Vflat + dV, Vfist + dV
         base = trimesh.Trimesh(Vf, Tf, process=False)
         G = VoxGrid(base, Wa, a.voxel)
         h = G.h
@@ -1152,6 +1256,11 @@ def main():
         Wsub, settled = settle_shoulders(V, Wsub, segs)
         J, W, own, w_arm0, (J_kit, W_kit) = game_weights(V, Fc, segs, W0=Wsub)
         world_eyes = None
+        if not OWN_TABLES:
+            sg_ = {s_["name"]: s_ for s_ in segs}
+            for sd in "lr":
+                fr.LAST_TOE["mtp"][sd] = sg_["foot_" + sd]["o"] + sg_["foot_" + sd]["R"] @ header_table("toes")[sd][0]
+                fr.LAST_TOE["sc"][sd] = sg_["thorax"]["o"] + sg_["thorax"]["R"] @ header_table("clavs")[sd][0]
         J, W = add_toes(V, J, W, segs, toe_share, fr.LAST_TOE["mtp"])
         J, W = add_clavicles(V, Fc, J, W, segs, np.clip(clav_share + settled, 0, 1), fr.LAST_TOE["sc"])
     else:
@@ -1198,7 +1307,9 @@ def main():
         ao, thick = vertex_ao_thickness(G, V, N)
         bk = bake.Bake(V[vid], Ns, T4, Fs, UV, a.tex)
         if a.body == "rocketbox":
-            base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex)
+            names_ = [s_["name"] for s_ in segs]
+            arm_w = W16[:, [names_.index(f"{p_}_{sd}") for p_ in ("upperarm", "forearm", "hand") for sd in "lr"]].sum(1)
+            base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex, mean_curvature(V, Fc)[vid], arm_w[vid], V[vid][:, 2], (vid, Fs, UV))
         else:
             base_rgba, nrm, orm = skin.body_maps(bk, V[vid], Ns, W16[vid], segs, eyes_w, hp_s[vid], ao[vid], thick[vid], a.tex)
         print(f"body textures: {a.tex}^2, {len(bk.tri)} texels covered", file=sys.stderr)

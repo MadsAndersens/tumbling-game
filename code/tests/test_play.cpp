@@ -3,6 +3,7 @@
 // ones refused), that he turns and twists as often as the skill says, lands
 // square, sticks when all was well timed, and comes down on hands and knees,
 // not through the floor or on his head, when a big skill was mistimed.
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>

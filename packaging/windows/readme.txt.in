@@ -1,0 +1,20 @@
+Power Tumbling for Windows (Windows 10 version 1903 or newer, 64-bit)
+
+The first time
+  1. Right-click the downloaded zip, choose Extract All, and open the new folder.
+     (The game does not start from inside the zip.)
+  2. Double-click Power Tumbling. The download is not signed, so Windows may
+     say "Windows protected your PC": click More info, then Run anyway.
+
+How to play
+  Arrow keys and Enter (or the mouse) in the menus, Esc goes back.
+  Begin with "Learn the controls": short lessons, one key at a time.
+  F11 = full screen, M = sound, G = graphics quality (lower it if it stutters), Esc = pause.
+
+Your progress is in %APPDATA%\Power Tumbling (paste that into the address bar
+of a folder window). If the game does not start, log.txt in that folder says why.
+To remove the game, delete its folder and that one.
+
+Free software under the GNU General Public License, version 3 (LICENSE.txt).
+Source code of version @PROJECT_VERSION@: @TUMBLE_SOURCE_URL@
+Work by others in the game: THIRD_PARTY.txt

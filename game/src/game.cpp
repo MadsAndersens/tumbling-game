@@ -50,6 +50,10 @@ Sample Timeline::at(double t) const {
     r.vcom = a.vcom + (b.vcom - a.vcom) * u;
     r.sMat = float(a.sMat + (b.sMat - a.sMat) * u);
     r.fist = float(a.fist + (b.fist - a.fist) * u);
+    r.twist = (a.twist < 0 || b.twist < 0) ? (u < 0.5 ? a.twist : b.twist) : float(a.twist + (b.twist - a.twist) * u);
+    r.twistTarget = u < 0.5 ? a.twistTarget : b.twistTarget;
+    r.twistHeld = u < 0.5 ? a.twistHeld : b.twistHeld;
+    r.airSom = u < 0.5 ? a.airSom : b.airSom; r.airToBest = u < 0.5 ? a.airToBest : b.airToBest; r.airLands = u < 0.5 ? a.airLands : b.airLands; r.airCame = u < 0.5 ? a.airCame : b.airCame;
     if (a.cp.size() == b.cp.size())
         for (size_t j = 0; j < r.cp.size(); ++j) {
             r.cp[j] = a.cp[j] + (b.cp[j] - a.cp[j]) * u;
@@ -142,6 +146,24 @@ Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowe
     // upright only: trunk axis close to vertical and hips high
     const Vec3 up = s.R[Thorax] * Vec3{0, 0, 1};
     if (up.z < 0.8 || s.o[Pelvis].z < 0.7) return s;
+    if (lowerArms) {
+        // after a while the arms come down to the sides and he stands straight: the
+        // rotation of each segment relative to its parent is slerped to the standing
+        // pose's, so an arm ends untwisted (a world-space swing leaves it rolled 180 deg)
+        static const Sample stand = standingSample(0);
+        const double u = std::clamp((tSince - 1.2) / 0.9, 0.0, 1.0);
+        const double e = u * u * (3 - 2 * u);
+        const auto& segs = body.segments();
+        for (int i = Lumbar; e > 0 && i <= HandR; ++i) {   // (trunk, head and arms, each after its parent)
+            const int par = segs[i].parent;
+            const Mat3 cur = s.R[par].transpose() * s.R[i];
+            const Mat3 tgt = stand.R[par].transpose() * stand.R[i];
+            Vec3 axis; double ang;
+            logRot(cur.transpose() * tgt, axis, ang);
+            const Mat3 Rw = s.R[par] * (cur * axisAngle(axis, ang * e));
+            rotateSubtree(s, body, i, s.o[i], Rw * s.R[i].transpose());
+        }
+    }
     const Vec3 lat = s.R[Pelvis] * Vec3{0, 1, 0};       // body's left
     const double rate = 0.23 + 0.35 * effort;           // breaths per second
     const double ph = 2 * kPi * rate * tSince;
@@ -154,28 +176,8 @@ Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowe
     }
     // head: slow drift, a little nod with the breath
     const double nod = 0.02 * std::sin(2 * kPi * 0.11 * tSince) + 0.4 * br;
-    const double turn = 0.05 * std::sin(2 * kPi * 0.07 * tSince + 1.0);
+    const double turn = 0.05 * std::sin(2 * kPi * 0.07 * tSince + 1.0) * std::clamp(tSince / 1.5, 0.0, 1.0);   // (from where he looks to begin with)
     rotateSubtree(s, body, Head, s.o[Head], axisAngle(s.R[Thorax] * Vec3{0, 0, 1}, turn) * axisAngle(lat, nod));
-    if (lowerArms) {
-        // after the salute the arms come down to the sides: each arm segment's
-        // rotation relative to its parent is slerped to the standing pose's, so
-        // the arm ends untwisted (a world-space swing leaves it rolled 180 deg)
-        static const Sample stand = standingSample(0);
-        const double u = std::clamp((tSince - 1.2) / 0.9, 0.0, 1.0);
-        const double e = u * u * (3 - 2 * u);
-        const auto& segs = body.segments();
-        for (int arm : {UpperArmL, UpperArmR})
-            for (int i : {arm, arm + 1, arm + 2}) {
-                const int par = segs[i].parent;
-                const Mat3 cur = s.R[par].transpose() * s.R[i];
-                const Mat3 tgt = stand.R[par].transpose() * stand.R[i];
-                const Mat3 D = cur.transpose() * tgt;
-                Vec3 axis; double ang;
-                logRot(D, axis, ang);
-                const Mat3 Rw = s.R[par] * (cur * axisAngle(axis, ang * e));
-                rotateSubtree(s, body, i, s.o[i], Rw * s.R[i].transpose());
-            }
-    }
     return s;
 }
 
@@ -190,14 +192,19 @@ Sample standingSample(double x) {
     return s;
 }
 
-SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, bool ctrl) {
-    // INTERIM mapping (differs from the controls doc, see README): the engine's
-    // layout takeoff rotates too much to tuck out of it, so the shape is
-    // chosen at Space too. Ctrl doubles the rotation or twist.
+SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, int saltos) {
+    // Keys held at Space: the number of somersaults (hold 2 or 3, or Ctrl for
+    // 2; none = 1), the shape (Left = tuck, none = straight) and Shift for a
+    // twisting salto (the amount is then set by holding Shift in the air).
     if (up) return SkillId::BackHandspring;
     if (down) return SkillId::Whip;
-    if (left) return ctrl ? SkillId::DoubleBackTuck : SkillId::BackTuck;
-    if (shift) return ctrl ? SkillId::DoubleFull : SkillId::FullTwist;
+    if (saltos >= 3) return shift ? SkillId::Miller : SkillId::TripleBackTuck;   // 3+Shift: three twists
+    if (saltos == 2) {
+        if (left) return shift ? SkillId::FullFullTuck : SkillId::DoubleBackTuck;
+        return shift ? SkillId::FullFullLayout : SkillId::DoubleLayout;
+    }
+    if (left) return SkillId::BackTuck;
+    if (shift) return SkillId::FullTwist;
     return SkillId::BackLayout;
 }
 
@@ -226,15 +233,21 @@ std::string classify(const SkillReport& r, bool tucked, bool piked) {
     std::string name;
     if (nS <= 0) name = "Short rotation";
     else if (nS == 1) {
-        if (halfTw >= 4) name = std::string("Double full");
-        else if (halfTw >= 2) name = std::string("Full twist");
+        if (halfTw >= 5) name = std::string("Two-and-a-half twist");
+        else if (halfTw == 4) name = std::string("Double full");
+        else if (halfTw == 3) name = std::string("One-and-a-half twist");
+        else if (halfTw == 2) name = std::string("Full twist");
         else if (halfTw == 1) name = std::string("Half twist");
         else name = std::string("Back ") + shape;
     } else if (nS == 2) {
-        if (halfTw >= 2) name = std::string("Double back with twist");
-        else name = std::string("Double back ") + shape;
-    } else name = "Triple back";
-    if (halfTw >= 2 && (tucked || piked) && nS == 1) name = std::string("Full-twisting ") + shape;
+        const std::string sh = piked ? " (pike)" : (tucked ? " (tuck)" : "");
+        if (halfTw >= 6) name = "Miller" + sh;                       // double, three twists
+        else if (halfTw >= 4) name = "Full-full" + sh;               // double, two twists
+        else if (halfTw >= 2) name = "Double with a full" + sh;
+        else if (halfTw == 1) name = "Double with a half" + sh;
+        else name = piked || tucked ? std::string("Double back ") + shape : std::string("Double layout");
+    } else name = std::string("Triple back ") + shape;
+    if (halfTw == 2 && (tucked || piked) && nS == 1) name = std::string("Full-twisting ") + shape;
     return name;
 }
 
@@ -246,7 +259,7 @@ namespace {
 // separates takeoff technique from flight shape).
 bool isSaltoId(SkillId id) {
     return id == SkillId::BackTuck || id == SkillId::BackLayout || id == SkillId::FullTwist ||
-           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck;
+           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck || int(id) > int(SkillId::Landing);   // + the big skills
 }
 Params lentFlightParams(SkillId takeoff, const Params& have) {
     Params p = defaultParams(takeoff);
@@ -268,14 +281,54 @@ std::vector<Params> liveParams(const std::vector<SkillId>& pass, const PassResul
 double entrySpeed(const std::vector<SkillId>& pass) {
     return pass[0] == SkillId::RoundOff ? kRoundOffRunSpeed : defaultParams(pass[0]).at("startSpeed");
 }
-bool isTuckSkill(SkillId id) { return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck; }
+bool isTuckSkill(SkillId id) {
+    return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck || id == SkillId::FullFullTuck || id == SkillId::TripleBackTuck ||
+           id == SkillId::FullInTuck || id == SkillId::FullOutTuck;
+}
+// What the judges need to know of an element (score.*)
+void judgeFields(const SkillReport& r, ElementResult& e) {
+    e.kind = r.id == SkillId::RoundOff ? 0 : r.id == SkillId::BackHandspring ? 1 : r.id == SkillId::Whip ? 2 : 3;
+    e.shape = r.free ? r.shape : r.id == SkillId::BackPike ? Shape::Pike : isTuckSkill(r.id) ? Shape::Tuck : Shape::Tight;
+    e.came = r.came;
+    e.kickOut = r.kickOut;
+}
 }  // namespace
 
 std::string passLabel(const std::vector<SkillId>& pass) {
-    static const char* names[] = {"Round-off", "Back handspring", "Whip", "Back tuck", "Back layout", "Full twist", "Double full", "Double back tuck", "Landing"};
     std::string label;
-    for (size_t i = 0; i < pass.size(); ++i) label += (i ? " - " : "") + std::string(names[int(pass[i])]);
+    for (size_t i = 0; i < pass.size(); ++i) label += (i ? " - " : "") + displayName(pass[i]);
     return label;
+}
+
+std::string displayName(SkillId id) {
+    switch (id) {
+        case SkillId::RoundOff: return "Round-off";
+        case SkillId::BackHandspring: return "Back handspring";
+        case SkillId::Whip: return "Whip";
+        case SkillId::BackTuck: return "Back tuck";
+        case SkillId::BackLayout: return "Back layout";
+        case SkillId::FullTwist: return "Full twist";
+        case SkillId::DoubleFull: return "Double full";
+        case SkillId::DoubleBackTuck: return "Double back tuck";
+        case SkillId::Landing: return "Landing";
+        case SkillId::DoubleLayout: return "Double layout";
+        case SkillId::FullFullLayout: return "Full-full (straight)";
+        case SkillId::FullFullTuck: return "Full-full (tuck)";
+        case SkillId::TripleBackTuck: return "Triple back tuck";
+        case SkillId::Miller: return "Miller";
+        case SkillId::HalfTwist: return "Half twist";
+        case SkillId::OneHalfTwist: return "1 1/2 twist";
+        case SkillId::FullInTuck: return "Full-in (tuck)";
+        case SkillId::FullOutTuck: return "Full-out (tuck)";
+        case SkillId::BackPike: return "Back pike";
+        case SkillId::FullInLayout: return "Full-in (straight)";
+        case SkillId::FullOutLayout: return "Full-out (straight)";
+#ifdef TUMBLE_HAS_FLY
+        case SkillId::Salto: return "Salto";
+#endif
+        default: break;
+    }
+    return "?";
 }
 
 Sample passStartSample(const std::vector<SkillId>& pass) {
@@ -287,8 +340,8 @@ Sample passStartSample(const std::vector<SkillId>& pass) {
     return sampleFrom(sim, 0);
 }
 
-std::vector<SkillId> livePass(bool left, bool shift, bool ctrl) {
-    return {SkillId::RoundOff, SkillId::BackHandspring, chooseTakeoff(false, false, left, shift, ctrl)};
+std::vector<SkillId> livePass(bool left, bool shift, int saltos) {
+    return {SkillId::RoundOff, SkillId::BackHandspring, chooseTakeoff(false, false, left, shift, saltos)};
 }
 
 bool freePlayAvailable() {
@@ -299,10 +352,30 @@ bool freePlayAvailable() {
 #endif
 }
 
-SkillId chooseElement(bool up, bool down, bool left, bool shift, bool ctrl) {
+SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos) {
+#ifdef TUMBLE_HAS_FLY
+    if (LiveRun::flyControls()) {
+        // Space + Down = handspring (hands go down to the track), Space + Up
+        // = a salto, so Up held before the takeoff (as players hold Left for a
+        // tuck) starts the tight straight instead of a handspring. Whips need
+        // no key: they run by themselves. Default since 2026-12-23 (controls
+        // thread, coordinator's pick); TUMBLE_HANDSPRING_UP=1 = the old keys
+        // (Space + Up = handspring, Space + Down = whip).
+        static const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
+        if (hsDown) return down && !left ? SkillId::BackHandspring : SkillId::Salto;
+        if (up && !left) return SkillId::BackHandspring;
+        if (down && !left) return SkillId::Whip;
+        return SkillId::Salto;
+    }
+#endif
+    return chooseElement(up, down, left, shift, saltos);
+}
+
+SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos) {
     if (up) return SkillId::BackHandspring;
+    if (down && left && saltos == 1) return SkillId::BackPike;   // Mads: Left+Down = pike
     if (down) return SkillId::Whip;
-    return chooseTakeoff(false, false, left, shift, ctrl);
+    return chooseTakeoff(false, false, left, shift, saltos);
 }
 
 std::vector<std::vector<SkillId>> livePasses() {
@@ -332,12 +405,15 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
     PassOutcome& o = res.outcome;
     o.finished = true; o.crashed = pc.crashed(); o.reason = pc.crashReason();
     for (const auto& r : pc.reports()) {
-        if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
+        if (r.id == SkillId::Landing) { o.stuck = r.stuck; o.step = r.step; o.hands = r.hands; continue; }
         ElementResult e;
         e.technique = skillName(r.id);
-        e.name = classify(r, isTuckSkill(r.id), false);
+        e.name = classify(r, isTuckSkill(r.id), r.id == SkillId::BackPike);
+        // big skills are played from their clips: named by the element unless clearly short
+        if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
+        judgeFields(r, e);
         o.elements.push_back(e);
     }
     judgeFinalPosture(tl, o);
@@ -444,6 +520,14 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
     r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
     r->trackEnd_ = freePlayTrackEnd();
+#ifdef TUMBLE_HAS_AIM
+    // Mads 17:55: the whips before the eighth skill stretch or shorten a little
+    // (at most 0.4 m each) so it takes off 0.65-2.25 m before the mat (feet);
+    // x is his centre of mass at that touchdown. What can't be hidden shows.
+    // (farther off, a low double comes down just short of the mat and a ninth
+    // skill follows)
+    if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(7, r->trackEnd_ - 2.7, r->trackEnd_ - 1.1);
+#endif
     return r;
 }
 
@@ -457,8 +541,10 @@ double freePlayTrackEnd() {
     const auto& cps = body.contacts();
     for (size_t j = 0; j < k.cp.size() && j < cps.size(); ++j)
         if (cps[j].seg == HandL || cps[j].seg == HandR) hx = std::min(hx, k.cp[j].x);
-    return (hx < 1e8 ? hx : sim.state().com.x) + kFreeTrackFromHands;
+    return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands();
 }
+
+double freeTrackFromHands() { return kFreeTrackFromHands[LiveRun::level()]; }
 
 // Punch timing: Space for element i+1 is pressed around element i's
 // contact. press time p, touchdown td and takeoff to of element i.
@@ -470,52 +556,162 @@ const char* timingGrade(double p, double td, double to) {
     return "Early";
 }
 
-double LiveRun::predictedLead() const {
-    if (sim_.inContact()) return 1.0;
+// (over the hands too: in a round-off or a handspring the landing on the feet
+// is what a press is timed against)
+double LiveRun::predictedLead() const { return pc_.onFeet() ? 1.0 : pc_.timeToLanding(); }
+
+double LiveRun::speedChange(double* at) const {
+    const auto& reps = pc_.reports();
+    for (int i = int(reps.size()) - 1; i >= 1; --i)
+        if (reps[i].tTakeoff > 0 && reps[i - 1].tTakeoff > 0) {
+            if (at) *at = reps[i].tTakeoff;
+            return reps[i].vTakeoff.x / reps[i].pace - reps[i - 1].vTakeoff.x / reps[i - 1].pace;
+        }
+    if (at) *at = -1;
+    return 0;
+}
+
+bool LiveRun::landsOnMat() const {
+    if (!tookOff() || sim_.inContact()) return false;
     const auto& st = sim_.state();
-    const double zTd = 0.85, g = 9.81;
-    const double z = st.com.z - zTd, vz = st.vcom.z;
-    const double disc = vz * vz + 2 * g * z;
-    if (disc < 0) return 0.0;
-    return std::max(0.0, (vz + std::sqrt(disc)) / g);
+    // the same answer all through the flight: he may touch down lower than the
+    // height counted to here, and must not change his mind down there
+    const double g = 9.81, vz = st.vcom.z, disc = vz * vz + 2 * g * (st.com.z - 0.85);
+    const double lead = disc > 0 ? (vz + std::sqrt(disc)) / g : 0.0;
+    return st.com.x + st.vcom.x * lead + 0.3 >= trackEnd_;
 }
 
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
+    if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there
     const int cur = pc_.currentSkill();
-    // On the floor (before the current element's takeoff) Space picks the
-    // element after it; in its flight the engine refuses that (44f0b99), so
-    // Space picks the one after the next contact - the punch of that contact
-    // is what the press is timed against (Early far ahead, Perfect near it).
-    const int idx = tookOff() ? cur + 2 : cur + 1;
+    // (and once his feet are down on it, it is over too)
+    if (pc_.onFeet() && (cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) && sim_.state().com.x + 0.3 >= trackEnd_) return false;
+    // Late choice (engine canChoose): in the air Space picks the element that
+    // takes off from the coming landing (cur + 1); in the first ~0.045 s of a
+    // contact it still picks the one taking off from it (cur). After that the
+    // press is Late: the element (the game's weak whip, if nothing was
+    // pressed) is kept and the press is used up.
+    auto markLate = [&](int i) {
+        if (i < 0) return false;
+        pressGrade_.resize(std::max<size_t>(pressGrade_.size(), i + 1));
+        if (i < int(autoFill_.size()) && autoFill_[i]) pressGrade_[i] = "Late";
+        flash("Late");
+        return true;
+    };
+    bool late = false;
+    int idx;
+    // Over-rotated out of a double he has to do a handspring first: the skill
+    // picked now comes after it.
+    if (pc_.forcedHandspring(pc_.onFeet() ? cur : cur + 1) && next != SkillId::BackHandspring) {
+        carry_ = next; carrying_ = true;
+        flash("Handspring first, then " + displayName(next));
+        return true;
+    }
+    if (pc_.onFeet()) {   // (on the hands of a handspring he is still on his way to the landing)
+        if (!pc_.canChoose(cur)) {
+            markLate(cur);
+            // a different skill pressed too late: say so (the one in progress goes on)
+            // a different skill pressed too late is not lost: the one in progress
+            // goes on and the pressed one is taken at the next landing (Late)
+            if (cur < int(pass_.size()) && pass_[cur] != next && !isSaltoId(pass_[cur])) {
+                carry_ = next; carrying_ = true;
+                flash("Late: " + displayName(next) + " next");
+            } else if ((cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing || isSaltoId(pass_[cur])) && sim_.state().com.x < trackEnd_ - 0.3) {
+                // a salto's landing can't be turned into another element yet:
+                // say why the pass ended (press before the feet come down)
+                flash("Too late: landed");
+            }
+            return true;
+        }
+        idx = cur;
+    } else {
+        idx = cur + 1;
+        if (!pc_.canChoose(idx)) return false;
+        // just after a takeoff (< 0.15 s) a press is late for the contact that
+        // ended, not early for the next: the element that left is marked Late;
+        // a whip press is used up, any other element is still taken (Late)
+        if (!carried_ && cur < int(pc_.reports().size()) && pc_.reports()[cur].tTakeoff > 0 &&
+            sim_.time() - pc_.reports()[cur].tTakeoff < 0.15 && cur < int(autoFill_.size()) && autoFill_[cur]) {
+            markLate(cur);
+            if (next == SkillId::Whip) return true;
+            late = true;
+        }
+    }
     if (idx >= kMaxElements) return false;   // pass full
-    if (idx == cur + 2 && (int(pass_.size()) <= cur + 1 || pass_[cur + 1] == SkillId::Landing)) return false;
+    if (free_ && idx >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return false;   // eight skills done
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces that element and cuts the pass after it.
     // the same element pressed again: keep the first press (and its punch)
-    if (int(pass_.size()) > idx && pass_[idx] == next) return true;
+    const bool wasAuto = idx < int(autoFill_.size()) && autoFill_[idx];
+    if (int(pass_.size()) > idx && pass_[idx] == next && !wasAuto) return true;
     // Punch: the timing grade predicted at the press (Perfect gives that
     // element's takeoff up to +3 %, Early -3 %; engine scales within physics).
-    Params ov = isSaltoId(next) ? lentFlightParams(next, {}) : Params{};
+    // the 5 classic saltos borrow flight parameters; the big skills run on their own clips
+    Params ov = isSaltoId(next) && int(next) < int(SkillId::Landing) ? lentFlightParams(next, {}) : Params{};
+    std::string grade;
     static const bool noPunch = std::getenv("TUMBLE_NO_PUNCH") != nullptr;   // test switch
     if (idx >= 2 && !noPunch) {
-        // predicted grade at the press: in contact (before takeoff) = on the
-        // beat; airborne: by the ballistic time to the touchdown
+        // predicted grade at the press: on the feet = on the beat; before
+        // that: by the time until they come down
         const double lead = predictedLead();
-        const std::string g = sim_.inContact() ? "Perfect" : lead <= 0.10 ? "Perfect" : lead <= 0.35 ? "Good" : "Early";
-        lastGrade_ = g; lastGradeAt_ = sim_.time();
+        // in contact: by the time since the touchdown (the engine takes a pick
+        // up to 0.045 s into a whip contact, 0.08 s into a salto landing)
+        const double lateWin = cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045;
+        const double sinceTd = cur < int(touchT_.size()) && touchT_[cur] >= 0 ? sim_.time() - touchT_[cur] : 0.0;
+        const LevelTuning lt = tuning(level());
+        std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= lt.perfectInContact * lateWin ? "Perfect" : sinceTd <= lt.goodInContact * lateWin ? "Good" : "Late") : lead <= lt.perfectLead ? "Perfect" : lead <= lt.goodLead ? "Good" : "Early";
+#ifdef TUMBLE_TAKEOFF_BEAT
+        // a salto's takeoff (engine 9a86f49): Perfect -0.10 to +0.02 s around the
+        // feet, Early before (high, short, turns slowly), Late after (long and low)
+        std::string say = g;
+        if (!carried_ && !late && isSaltoId(next)) {
+            const double beat = pc_.onFeet() ? sinceTd : -lead;
+            g = beat < -0.10 ? "Early" : beat <= 0.02 ? "Perfect" : "Late";
+            say = g == "Early" ? "Early: high, turns slowly" : g == "Late" ? "Late: long and low" : g;
+        }
+        if (!carried_) flash(say);
+#else
+        if (!carried_) flash(g);
+#endif
+        grade = carried_ ? "Late" : g;
         // punch q in [0,1] (engine 44f0b99): Perfect 1, Good 0.6, Early/Late
         // 0.2 - the real grade in both assist levels. A low q keeps the speed
         // but loses height: a long, low final skill.
-        const double pu = g == "Perfect" ? 1.0 : g == "Good" ? 0.6 : 0.2;
+        const double pu = g == "Perfect" ? 1.0 : g == "Good" ? lt.punchGood : lt.punchMiss;
         ov["punch"] = pu;
+        // which way a miss goes (engine b6c38bd): early = short, late = over-rotated
+        if (g == "Early") ov["punchDir"] = -1.0;
+        else if (g == "Late") ov["punchDir"] = 1.0;
+#ifdef TUMBLE_TAKEOFF_BEAT
+        // height from the takeoff timing (engine): the press against the
+        // touchdown he takes off from, in s (negative = before the feet)
+        if (!carried_ && !late && isSaltoId(next)) {
+            ov["beat"] = pc_.onFeet() ? sinceTd : -pc_.timeToLanding();
+            ov["punch"] = 1.0; ov.erase("punchDir");   // the beat decides the takeoff, not the old grade
+        }
+#endif
     }
+    // the element out of the round-off is picked during the run (no timing to
+    // grade): a full punch, so the first whip builds speed like the others
+    if (idx == 1 && !noPunch && !ov.count("punch")) ov["punch"] = 1.0;
+    // the difficulty, on every element: the engine scales the takeoff (how much
+    // an off-beat press costs, height for the speed, speed kept after a big
+    // skill) and the kick-out tolerances from it (engine thread, 2026-12-23)
+    ov["level"] = level();
+    if (next == SkillId::Whip) ov["whipHeight"] = whipHeight();
+    if (std::getenv("TUMBLE_PUNCH_LOG")) std::fprintf(stderr, "set %d %s punch %.2f dir %.0f beat %.3f t %.3f\n", idx, displayName(next).c_str(), ov.count("punch") ? ov["punch"] : -1.0, ov.count("punchDir") ? ov["punchDir"] : 0.0, ov.count("beat") ? ov["beat"] : 99.0, sim_.time());
     if (!pc_.setElement(idx, next, ov)) return false;
-    const bool same = int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
+    const bool same = !wasAuto && int(pass_.size()) > idx && pass_[idx] == next && int(pressT_.size()) > idx && pressT_[idx] >= 0;
+    autoFill_.resize(std::max<size_t>(autoFill_.size(), idx + 1), 0);
+    autoFill_[idx] = 0;
+    autoFill_.resize(idx + 1);
     pass_.resize(idx);
     pass_.push_back(next);
     pressT_.resize(pass_.size(), -1.0);
-    if (!same) pressT_.back() = std::max(0.0, sim_.time());   // re-pressing the same element keeps its first timing
+    pressGrade_.resize(pass_.size());
+    if (!same) { pressT_.back() = std::max(0.0, sim_.time()); pressGrade_.back() = grade; }   // re-pressing the same element keeps its first timing
+    if (idx == cur) autoFillAfter(cur);   // setElement cut what followed: aim again for a (weak) whip after it
     return true;
 #else
     (void)next;
@@ -526,7 +722,7 @@ bool LiveRun::chooseNext(SkillId next) {
 namespace {
 bool isSalto(SkillId id) {
     return id == SkillId::BackTuck || id == SkillId::BackLayout || id == SkillId::FullTwist ||
-           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck;
+           id == SkillId::DoubleFull || id == SkillId::DoubleBackTuck || int(id) > int(SkillId::Landing);   // + the big skills
 }
 }
 
@@ -543,12 +739,20 @@ bool LiveRun::inFlight() const { return playerElement(pc_.currentSkill()) && too
 void LiveRun::apply(const KeyEvent& e) {
     auto& m = sim_.motor();
     const double t = sim_.time();
+    // Free play: the arrows only say which skill Space picks. They go down while
+    // he is still in the salto before, and must not bend him there.
+    if (free_ && flyControls() && (e.key == Key::Left || e.key == Key::Down || e.key == Key::Up)) {
+        (e.key == Key::Left ? flyLeft_ : e.key == Key::Down ? flyDown_ : flyUp_) = e.down;
+        flyShapeChanged();
+        return;
+    }
+    if (free_ && (e.key == Key::Left || e.key == Key::Down)) return;
     switch (e.key) {
         case Key::Space:
             if (!e.down || e.arg < 0) break;
             if (clock_ < 0) {
                 go_ = true;
-                if (SkillId(e.arg) == chooseElement(false, false, false, false, false)) break;   // no keys held: keep the element picked at the start
+                if (SkillId(e.arg) == chooseElement(false, false, false, false, 1) || SkillId(e.arg) == chooseFly(false, false, false, false, 1)) break;   // no keys held: keep the element picked at the start
             }
             chooseNext(SkillId(e.arg));
             break;
@@ -588,18 +792,41 @@ void LiveRun::apply(const KeyEvent& e) {
             } else downDownAt_ = -1;
             break;
         case Key::Shift:
+            // Hold to twist (engine c1978d8): the twist starts on Shift down
+            // (queued until the feet leave if pressed before takeoff) and the
+            // arms stay wrapped while it is held. Release sets the amount:
+            // Coach finishes on the nearest half turn, Elite unwraps now.
+#ifdef TUMBLE_HAS_FLY_TWIST
+            // fly controls (engine 08431f5): Shift goes to the engine as it is,
+            // like the shape keys; the engine ends the twist on a whole turn
+            if (free_ && flyControls()) {
+                twistHeld_ = e.down;
+                pc_.input(e.down ? Input::TwistHold : Input::TwistRelease);
+                if (e.down) everTwisted_ = true;
+                break;
+            }
+#endif
             if (e.down) {
                 twistHeld_ = true;
-                if (inFlight() && !opened_) { pc_.input(Input::Twist); everTwisted_ = true; }
+                // INTERIM: the engine drops a planned twist while TwistHold is
+                // held (lands sideways about half the time), so the twist is
+                // picked at Space and flies as planned (TUMBLE_HOLD_TWIST=1 to try)
+                if (holdTwist() && playerElement(pc_.currentSkill()) && !opened_ && (!tookOff() || inFlight())) {
+                    pc_.input(Input::TwistHold); everTwisted_ = true;
+                }
             } else {
                 const bool was = twistHeld_;
                 twistHeld_ = false;
-                if (was && everTwisted_ && inFlight()) {
-                    // INTERIM unwrap (engine has no Input::Unwrap yet): same arm
-                    // action as the autopilot's unwrap - arms out sideways, elbows straight.
-                    for (int s : {ShoulderL, ShoulderR}) { m.moveDof(s, 1, 1.4, t, 0.12); m.moveDof(s, 2, 0.0, t, 0.12); }
-                    for (int el : {ElbowL, ElbowR}) m.moveDof(el, 0, 0.0, t, 0.12);
-                    m.moveDof(Lumbar, 1, 0.0, t, 0.12);
+                if (was && everTwisted_ && inFlight() && !twistReleased_) {
+                    // Coach rounds towards whole turns: a release that would end
+                    // on a half (1/2, 1 1/2) keeps the arms in until the next
+                    // whole turn, unless it came clearly early (first ~40 %).
+                    const double T = pc_.twistTarget(), done = twistDone();
+                    const bool odd = T > 0.25 && std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1;
+                    // (engine 1545095 twists fast from the start: a half from a tap stays a half)
+                    (void)done;
+                    if (assist_ && odd && T > 1.0) deferRelease_ = true;
+                    else releaseTwist();
                 }
             }
             break;
@@ -617,9 +844,146 @@ double LiveRun::addRunSteps() {
     return longer;
 }
 
+bool LiveRun::flyTwist() {
+#ifdef TUMBLE_HAS_FLY_TWIST
+    return flyControls();
+#else
+    return false;
+#endif
+}
+
+double& LiveRun::whipHeight() { static double h = 1; return h; }
+int& LiveRun::level() {
+    static int l = [] { const char* e = std::getenv("TUMBLE_LEVEL"); return e ? std::clamp(std::atoi(e), 0, 2) : 1; }();
+    return l;
+}
+
+LiveRun::LevelTuning LiveRun::tuning(int lv) {
+    // perfectLead/goodLead: s before the touchdown that still grade Perfect/Good;
+    // perfectInContact/goodInContact: share of the engine's late-pick time after
+    // the touchdown; punchGood/punchMiss: takeoff quality for Good and for
+    // Early/Late (1 = Perfect); out*: kick-out tolerances, for reference only:
+    // the engine sets them itself from Params "level" (one table, there).
+    switch (std::clamp(lv, 0, 2)) {
+        case 0: return {0.30, 0.50, 1.0, 1.0, 0.90, 0.60, 0.14, 0.16, 0.30, 0.32, 1.2, 0.35};
+        case 1: return {0.15, 0.40, 0.6, 0.85, 0.75, 0.40, 0.10, 0.12, 0.23, 0.25, 0.9, 0.27};
+        default: return {0.10, 0.35, 0.4, 0.7, 0.60, 0.20, 0.07, 0.09, 0.17, 0.19, 0.7, 0.20};
+    }
+}
+
+bool LiveRun::flyControls() {
+#ifdef TUMBLE_HAS_FLY
+    static const bool on = std::getenv("TUMBLE_PICK_AT_SPACE") == nullptr;
+    return on;
+#else
+    return false;
+#endif
+}
+
+void LiveRun::flyShapeChanged() {
+#ifdef TUMBLE_HAS_FLY
+    const Shape sh = flyLeft_ && flyDown_ ? Shape::Pike : flyLeft_ ? Shape::Tuck : flyUp_ ? Shape::Tight : Shape::Open;
+    if (int(sh) == flyShape_) return;
+    flyShape_ = int(sh);
+    pc_.hold(sh);
+#endif
+}
+
+LiveRun::AirView LiveRun::air() const {
+    AirView v;
+#ifdef TUMBLE_HAS_FLY
+    const int cur = pc_.currentSkill();
+    if (!flyControls() || !inFlight()) return v;
+    if (cur >= int(pass_.size()) || pass_[cur] != SkillId::Salto) return v;
+    const auto a = pc_.air();
+    v.som = a.som; v.toBest = a.kickOut; v.landsAs = displayName(a.landsAs); v.lands = int(a.landsAs); v.came = a.came; v.falls = a.falls;
+#ifdef TUMBLE_HAS_FLY_TWIST
+    // he can close again after a kick-out: the panel stays for the whole salto
+    v.valid = a.salto; v.out = a.out && !a.again; v.twisting = a.twisting; v.twist = a.twist; v.twistTo = a.twistTo; v.twistMost = a.twistMost;
+    if (!a.name.empty()) v.landsAs = a.name;
+#else
+    v.valid = a.salto && (!a.out || a.falls);   // too late: the engine opens him itself, keep showing "fall"
+#endif
+#endif
+    return v;
+}
+
+bool LiveRun::holdTwist() { static const bool on = std::getenv("TUMBLE_NO_HOLD_TWIST") == nullptr; return on; }   // engine 1545095: hold-to-twist on planned flights
+
+void LiveRun::flash(const std::string& g) {
+    lastGrade_ = g; lastGradeAt_ = sim_.time();
+    tl_.flashes.emplace_back(sim_.time(), g);
+}
+
+void LiveRun::autoFillAfter(int cur) {
+    if (!free_ || cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) return;
+    if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
+    if (cur + 1 >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return;   // eight skills done: he stands
+    // (a salto that he goes on from takes off flatter than a last one. It goes
+    // about 3.8 m for a double and 2.6 m for a single; a whip he can go on from
+    // needs another 3 m)
+    if (isSalto(pass_[cur]) && sim_.state().com.x + (skillSomersaults(pass_[cur]) >= 2 ? 3.8 : 2.6) + 3.0 >= trackEnd_) return;
+    // Mads (2026-12-23): whips run by themselves and build speed; no press
+    // needed (TUMBLE_TIMED_WHIPS=1: the old rule, no press = a weak, late whip)
+    static const bool timed = std::getenv("TUMBLE_TIMED_WHIPS") != nullptr;
+    Params ov;
+    ov["level"] = level();
+    ov["whipHeight"] = whipHeight();
+    if (timed) { ov["punch"] = 0.2; ov["punchDir"] = 1.0; }
+    else ov["punch"] = 1.0;
+    if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
+        pass_.push_back(SkillId::Whip);
+        pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
+        autoFill_.resize(pass_.size(), 0); autoFill_[cur + 1] = 1;
+        pressGrade_[cur + 1] = timed ? "Missed" : "Auto";
+    }
+}
+
+double LiveRun::twistDone() const { return std::fabs(pc_.twistAngle() - psiTo_) / (2 * kPi); }
+void LiveRun::releaseTwist() {
+    pc_.input(Input::TwistRelease);
+    twistReleased_ = true;
+    releaseTarget_ = pc_.twistTarget();
+}
+
 void LiveRun::record() {
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
     shiftSample(tl_.s.back(), 0, handX_);
+    if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.out ? 9.0 : av.toBest); b.airLands = av.falls ? -2 : av.lands; b.airCame = av.came; b.airName = av.landsAs;
+        if (flyTwist() && (av.twisting || av.twist > 0.05)) { b.twist = float(av.twist); b.twistHeld = av.twisting; b.twistTarget = float(av.twisting ? av.twistTo : 0.0); } }
+    if (flyTwist()) {
+        // fly controls: the twist counter comes from the engine (above)
+    } else if (everTwisted_ && tookOff() && playerElement(pc_.currentSkill())) {
+        auto& b = tl_.s.back();
+        b.twist = float(twistDone());
+        b.twistHeld = twistHeld_ || deferRelease_;
+        // live while held: what letting go now gives (Coach rounds an odd half above 1 up)
+        double T = pc_.twistTarget();
+        if (assist_ && !twistReleased_ && T > 1.0 && std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1) T = std::ceil(T);
+        b.twistTarget = float(T);
+        // landing: the count shows the amount done (the measured turn lags the body by ~0.15 s)
+        if (twistReleased_ && T > 0.25 && (!inFlight() || (predictedLead() < 0.08 && std::fabs(T - b.twist) < 0.6))) b.twist = float(T);
+    } else if (!everTwisted_ && tookOff() && inFlight()) {
+        // the twist picked at Space flies as planned: the counter shows it
+        const int cur = pc_.currentSkill();
+        const SkillId id = cur < int(pass_.size()) ? pass_[cur] : SkillId::Landing;
+        double n = 0;
+        switch (id) {
+            case SkillId::HalfTwist: n = 0.5; break;
+            case SkillId::FullTwist: case SkillId::FullInTuck: case SkillId::FullOutTuck:
+            case SkillId::FullInLayout: case SkillId::FullOutLayout: n = 1; break;
+            case SkillId::OneHalfTwist: n = 1.5; break;
+            case SkillId::DoubleFull: case SkillId::FullFullLayout: case SkillId::FullFullTuck: n = 2; break;
+            case SkillId::Miller: n = 3; break;
+            default: break;
+        }
+        if (n > 0) {
+            auto& b = tl_.s.back();
+            b.twist = float(predictedLead() < 0.08 && n - twistDone() < 0.4 ? n : std::min(n, twistDone()));
+            b.twistHeld = false;
+            b.twistTarget = float(n);
+        }
+    }
     nextRecord_ = sim_.time() + kRecordDt;
 }
 
@@ -644,7 +1008,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         }
         play(std::min(tEnd, 0.0));
     }
-    while (clock_ >= 0 && sim_.time() < tEnd && !pc_.finished()) {
+    while (clock_ >= 0 && sim_.time() < tEnd && (!pc_.finished() || pc_.settling())) {
         while (ei < events.size() && events[ei].t <= sim_.time()) apply(events[ei++]);
         const bool wasFlight = inFlight();
         pc_.step(kDt);
@@ -660,18 +1024,94 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             touchT_.resize(std::max<size_t>(touchT_.size(), cur + 1), -1.0);
             touchT_[cur] = sim_.time();
             wasTookOff_ = false;
-            opened_ = everTucked_ = everTwisted_ = false;
+            opened_ = everTucked_ = everTwisted_ = twistReleased_ = deferRelease_ = false;
             pc_.autopilot = true;
+            if (pc_.forcedHandspring(cur) && !carrying_) flash("Over-rotated: handspring");
+            // A whip, handspring or round-off can't be landed: with nothing
+            // chosen after it yet, a weak whip is set now ("Missed"). A press
+            // replaces it; a late or missing press keeps it, so the pass goes
+            // on (the end mat stops it).
+            autoFillAfter(cur);
         }
+#ifdef TUMBLE_HAS_FLY_TWIST
+        // a forced handspring is taken back when he closes again: follow the engine through the flight
+        if (flyTwist() && cur + 1 < int(pass_.size()) && cur + 1 < int(pc_.pass().size()) && !sim_.inContact()) {
+            const SkillId e = pc_.pass()[cur + 1], g = pass_[cur + 1];
+            if ((e == SkillId::Whip || e == SkillId::BackHandspring) && (g == SkillId::Whip || g == SkillId::BackHandspring)) pass_[cur + 1] = e;
+        }
+        // closed again after an over-rotated kick-out: a skill carried to the next landing comes at this one
+        if (flyTwist() && carrying_ && inFlight() && !pc_.forcedHandspring(cur + 1)) { carrying_ = false; chooseNext(carry_); }
+#endif
         if (!wasTookOff_ && tookOff()) {
             wasTookOff_ = true;
+            // (over-rotated: the whip filled in after it has become a handspring)
+            if (cur + 1 < int(pass_.size()) && pc_.forcedHandspring(cur + 1) && pass_[cur + 1] == SkillId::Whip) pass_[cur + 1] = SkillId::BackHandspring;
+            // a skill pressed too late for this contact: take it at the next one
+            // (a fair punch: the player meant it, just a beat late)
+            if (carrying_) {
+                carrying_ = false;
+                if (int(pass_.size()) <= cur + 1 || autoFill_.size() <= size_t(cur + 1) || autoFill_[cur + 1]) {
+                    carried_ = true;
+                    if (!chooseNext(carry_) && landsOnMat()) flash("No room for " + displayName(carry_) + ": the mat");
+                    carried_ = false;
+                }
+            }
             // Elite: the player times the opening of their saltos.
             if (!assist_ && playerElement(cur)) pc_.autopilot = false;
         }
         if (!wasFlight && inFlight()) {
             // Shapes held through takeoff start as the feet leave the floor.
             if (tuckHeld_ && !opened_) { if (pikeHeld_) sim_.motor().moveTo(pikePose(), sim_.time(), 0.15); else pc_.input(Input::Tuck); everTucked_ = true; }
-            if (twistHeld_ && !opened_) { pc_.input(Input::Twist); everTwisted_ = true; }
+            psiTo_ = pc_.twistAngle();
+            if (holdTwist() && !flyTwist() && twistHeld_ && !opened_ && !everTwisted_) { pc_.input(Input::TwistHold); everTwisted_ = true; }
+            // Shift let go before the feet left: the twist still starts, and is released at once (a half)
+            if (everTwisted_ && !twistHeld_ && !twistReleased_ && !flyTwist()) releaseTwist();
+        }
+        // A twist ending on an odd half turn (1/2, 1 1/2) lands facing
+        // forward: no backward element can follow, so that landing ends the
+        // pass. Decided once the amount is fixed (release, or the engine's own
+        // release ~0.2 s before the landing).
+        // test driver (--seq): a Perfect press just before each touchdown (the
+        // element out of the round-off is the first of --seq, set at the start)
+        if (free_ && autoSeqAt_ < autoSeq_.size() && tookOff() && !sim_.inContact() && cur >= 1 && predictedLead() > 1e-3 && predictedLead() < 0.06 &&
+            autoSeqFor_ != cur) {
+            autoSeqFor_ = cur;
+            chooseNext(autoSeq_[autoSeqAt_++]);
+        }
+        // After a salto the filled-in whip is only for going on (Mads: only the
+        // mat ends a pass): with less than about two whips of track left he
+        // comes in to stand, so a big finish just short of the mat still ends there.
+        // Up to the sixth skill (cur 5) he whips on while one more whip fits
+        // (2.5 m, feet 0.55 m ahead): the eighth then takes off right after it.
+        if (free_ && cur < int(pass_.size()) && isSalto(pass_[cur]) && tookOff() && !sim_.inContact() && cur + 1 < int(autoFill_.size()) && autoFill_[cur + 1] &&
+            sim_.state().com.x + sim_.state().vcom.x * predictedLead() + (cur < 6 ? 3.05 : 1.05 * sim_.state().vcom.x + 0.3) >= trackEnd_ && pc_.setElement(cur + 1, SkillId::Landing)) {
+            pass_.resize(cur + 1); pass_.push_back(SkillId::Landing);
+            pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size()); autoFill_.resize(pass_.size());
+            autoFill_[cur + 1] = 0; pressGrade_[cur + 1].clear();
+        }
+        // The end mat ends the pass: an element whose landing reaches the mat
+        // is the last one, whatever was chosen after it.
+        if (free_ && landsOnMat() && int(pass_.size()) > cur + 1 && pass_[cur + 1] != SkillId::Landing &&
+            pc_.setElement(cur + 1, SkillId::Landing)) {
+            // a skill chosen for the mat landing can't be done there: say so
+            if (pass_[cur + 1] != SkillId::Whip && pass_[cur + 1] != SkillId::BackHandspring && cur + 1 < int(autoFill_.size()) && !autoFill_[cur + 1])
+                flash("No room for " + displayName(pass_[cur + 1]) + ": the mat");
+            pass_.resize(cur + 1); pass_.push_back(SkillId::Landing);
+            pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
+        }
+        if (deferRelease_ && inFlight()) {
+            const double T = pc_.twistTarget();
+            const bool odd = std::fabs(std::fmod(T, 1.0) - 0.5) < 0.1;
+            if (!odd || predictedLead() < 0.25) { deferRelease_ = false; releaseTwist(); }
+        }
+        static const bool noEnd = std::getenv("TUMBLE_NO_TWIST_END") != nullptr;
+        if (!noEnd && free_ && everTwisted_ && inFlight() && (twistReleased_ || predictedLead() < 0.2)) {
+            const double tgt = pc_.twistTarget();
+            const bool odd = tgt > 0.25 && std::fabs(std::fmod(tgt, 1.0) - 0.5) < 0.1;
+            const int nx = cur + 1;
+            if (odd && int(pass_.size()) > nx && pass_[nx] != SkillId::Landing && pc_.setElement(nx, SkillId::Landing)) {
+                pass_.resize(nx); pass_.push_back(SkillId::Landing); pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size());
+            }
         }
         if (sim_.time() >= nextRecord_) record();
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count() > maxCpu) break;
@@ -697,33 +1137,84 @@ PassOutcome LiveRun::outcome() const {
     o.finished = pc_.finished();
     o.crashed = pc_.crashed();
     o.reason = pc_.crashReason();
+#ifdef TUMBLE_HAS_AIM
+    if (std::getenv("TUMBLE_AIM_LOG")) {
+        std::fprintf(stderr, "aim miss %.2f mat %.2f xStart:", pc_.aimMiss(), trackEnd_);
+        for (const auto& r : pc_.reports()) std::fprintf(stderr, " %.2f", r.xStart);
+        std::fprintf(stderr, "\n");
+    }
+#endif
+    if (free_ && o.crashed && !pass_.empty()) {
+        // a whip or handspring that reaches the end mat can't be landed
+        int last = -1;
+        for (int i = int(pass_.size()) - 1; i >= 0; --i) if (pass_[i] != SkillId::Landing) { last = i; break; }
+        if (last >= 0 && (pass_[last] == SkillId::Whip || pass_[last] == SkillId::BackHandspring) && sim_.state().com.x >= trackEnd_ - 0.5)
+            o.reason = "ran out of track: finish with a salto before the mat";
+    }
     const auto& reps = pc_.reports();
     for (size_t i = 0; i < reps.size(); ++i) {
         const auto& r = reps[i];
-        if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
+        if (r.id == SkillId::Landing) { o.stuck = r.stuck; o.step = r.step; o.hands = r.hands; continue; }
         ElementResult e;
         e.technique = skillName(r.id);
         const bool player = playerElement(int(i));
         const bool cur = int(i) == curSeen_;
         const bool tk = cur ? everTucked_ : (i < tuckedEl_.size() && tuckedEl_[i]);
         const bool pk = cur ? (pikeHeld_ && everTucked_) : (i < pikedEl_.size() && pikedEl_[i]);
-        e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), player && pk);
+        e.name = classify(r, player ? (isTuckSkill(r.id) || tk) && !pk : isTuckSkill(r.id), (player && pk) || r.id == SkillId::BackPike);
+        // big skills are played from their clips: named by the element unless clearly short
+        if (int(r.id) > int(SkillId::Landing) && r.somersault > 0.8 * skillSomersaults(r.id)) e.name = displayName(r.id);
+#ifdef TUMBLE_HAS_FLY
+        if (r.shape == tumble::Shape::Pike && r.id == SkillId::DoubleBackTuck && r.somersault > 1.6) e.name = "Double back pike";
+#endif
+#ifdef TUMBLE_HAS_FLY_TWIST
+        if (r.free && r.tTakeoff > 0) e.name = saltoName(r);   // names with no SkillId: triple full, Killer, ...
+#endif
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
-        e.vx = r.vTakeoff.x;
+        e.vx = r.vTakeoff.x / r.pace;
+        judgeFields(r, e);
+        // a salto that came down short (a fall before its touchdown was counted):
+        // named by what was tried, with the time it was in the air
+        if (r.tTakeoff > 0 && r.flightTime <= 0 && isSaltoId(r.id) && !tl_.s.empty()) {
+            e.name = displayName(r.id) + " - short";
+            // rotation done until the body comes down (hip below 0.6 m), from the trunk's tilt
+            double prev = 0, rot = 0, tEnd = r.tTakeoff; bool first = true;
+            for (const auto& q : tl_.s) {
+                if (q.t < r.tTakeoff) continue;
+                const Vec3 up{q.R[0](0, 2), q.R[0](1, 2), q.R[0](2, 2)};   // pelvis long axis (world)
+                const double a = std::atan2(up.x, up.z);
+                if (!first) { double d = a - prev; while (d > kPi) d -= 2 * kPi; while (d < -kPi) d += 2 * kPi; rot += d; }
+                prev = a; first = false; tEnd = q.t;
+                if (q.t > r.tTakeoff + 0.2 && q.com.z < 0.6) break;
+            }
+            e.somersault = std::fabs(rot) / (2 * kPi);
+            e.flight = tEnd - r.tTakeoff;
+        }
         if (r.tTakeoff > 0 && r.flightTime > 0 && tl_.s.size() > 1 && tl_.t1() >= r.tTakeoff + r.flightTime)
             e.distance = tl_.at(r.tTakeoff + r.flightTime).com.x - tl_.at(r.tTakeoff).com.x;
-        if (free_ && i >= 2 && i < pressT_.size() && pressT_[i] >= 0 && i - 1 < touchT_.size() && touchT_[i - 1] >= 0) {
+        if (free_ && i < autoFill_.size() && autoFill_[i]) e.timing = i < pressGrade_.size() && !pressGrade_[i].empty() ? pressGrade_[i] : "Missed";
+        else if (free_ && i >= 2 && i < pressT_.size() && pressT_[i] >= 0 && i - 1 < touchT_.size() && touchT_[i - 1] >= 0) {
             const double td = touchT_[i - 1], to = reps[i - 1].tTakeoff;
             e.lead = td - pressT_[i];
-            e.timing = timingGrade(pressT_[i], td, to);
+            // the grade the punch was sent with (so the result matches the jump)
+            e.timing = i < pressGrade_.size() && !pressGrade_[i].empty() ? pressGrade_[i] : timingGrade(pressT_[i], td, to);
             o.timingScore += e.timing == std::string("Perfect") ? 2 : e.timing == std::string("Good") ? 1 : 0;
         }
         o.elements.push_back(e);
     }
+    // a salto that fell: say which way it missed
+    if (o.crashed && !o.elements.empty()) {
+        auto& e = o.elements.back();
+        const bool salto = e.name != "Whip" && e.name != "Back handspring" && e.name != "Round-off";
+        // a big skill that fell is named by what was tried (not "Double with a full")
+        SkillId lastId = SkillId::Landing;
+        for (auto it = reps.rbegin(); it != reps.rend(); ++it) if (it->id != SkillId::Landing) { lastId = it->id; break; }
+        if (salto && int(lastId) > int(SkillId::Landing) && (o.reason == "over-rotated" || o.reason == "came down short")) e.name = displayName(lastId);
+        if (salto && o.reason == "over-rotated" && e.name.find("over-rotated") == std::string::npos) e.name += " - over-rotated";
+        else if (salto && o.reason == "came down short" && e.name.find("short") == std::string::npos) e.name += " - short";
+    }
     if (free_ && o.finished) {
-        const int n = int(o.elements.size());
-        if (n < kMaxElements) o.note = "Short pass: " + std::to_string(n) + " of " + std::to_string(kMaxElements) + " elements";
         if (!tl_.s.empty() && tl_.s.back().com.x < trackEnd()) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
     }
     return o;

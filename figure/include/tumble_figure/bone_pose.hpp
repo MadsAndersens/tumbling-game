@@ -145,6 +145,29 @@ inline tumble::Mat3 helperRot(const Helper& h, const tumble::Mat3& Rp, const tum
     return Rp * Lb * detail::halfSwing(Lb.transpose() * L);
 }
 
+// ---- the upper arm's turn about its own axis -----------------------------
+// With the arms overhead the humerus is turned up to ~160 deg about its long axis
+// compared with the A-pose. Left to the shoulder alone, that wrings the skin there
+// into a thin neck. A renderer that can turn vertices about the arm asks skinMatrices()
+// for ArmTurn: the upper arm bone then comes without kArmTurnSpread of the turn, to be
+// given back in the vertex shader from the shoulder (none) to kArmTurnReach of the way
+// to the elbow (all of it), and the shoulder helper takes half of what is left.
+struct ArmTurn { double l = 0, r = 0; };             // rad about the upper arm's z axis, to be given back
+constexpr double kArmTurnSpread = 0.55, kArmTurnReach = 0.9;
+
+// Turn of the upper arm about its long axis since the bind pose. The shoulder goes through more
+// than 180 deg of it, so which way round is judged from an arm held forward (flexion 1.5,
+// abduction 0.3, rotation -0.6 rad). Over all the game's clips no arm comes near the opposite
+// of that, where the count would jump (smallest quaternion dot product 0.53, 2026-12-23).
+inline double upperArmTurn(int side, const tumble::Mat3& Rth, const tumble::Mat3& Rua, const BindFrames& b) {
+    const int ua = side ? tumble::UpperArmR : tumble::UpperArmL;
+    const tumble::Mat3 Lb = b.R[tumble::Thorax].transpose() * b.R[ua];
+    const auto q = detail::quatOf(Lb.transpose() * (Rth.transpose() * Rua));
+    const double m = side ? -1.0 : 1.0;
+    const double along = -0.09767681 * m * q.x + -0.58787811 * q.y + 0.20490419 * m * q.z + 0.77644886 * q.w;
+    return along < 0 ? 2 * std::atan2(-q.z, -q.w) : 2 * std::atan2(q.z, q.w);
+}
+
 // Rotation by angle t (rad) about unit axis a.
 inline tumble::Mat3 axisAngle(const tumble::Vec3& a, double t) {
     const double c = std::cos(t), s = std::sin(t), C = 1 - c;
@@ -194,17 +217,31 @@ inline tumble::Mat3 clavRot(const Clav& c, const tumble::Mat3& Rth, const tumble
 // floorZ: height of the surface under the feet (track/mat top), physics frame.
 // toeOverride: optional 2 angles (rad, about the foot's y axis, the axisAngle sign
 // convention) for toe_l, toe_r; NaN (or a null pointer) = the automatic floor rule.
+// armTurn: optional; see ArmTurn above. Without it every bone carries its whole rotation.
 inline std::array<Mat4, kNumBones> skinMatrices(const tumble::Kinematics& k, const BindFrames& bind,
-                                                double floorZ = 0.0, const double* toeOverride = nullptr) {
+                                                double floorZ = 0.0, const double* toeOverride = nullptr,
+                                                ArmTurn* armTurn = nullptr) {
     std::array<Mat4, kNumBones> out;
+    const tumble::Vec3 z{0, 0, 1};
+    double turn[2] = {0, 0};                         // whole turn, left and right
+    if (armTurn) {
+        turn[0] = upperArmTurn(0, k.R[tumble::Thorax], k.R[tumble::UpperArmL], bind);
+        turn[1] = upperArmTurn(1, k.R[tumble::Thorax], k.R[tumble::UpperArmR], bind);
+        *armTurn = {kArmTurnSpread * turn[0], kArmTurnSpread * turn[1]};
+    }
     for (int i = 0; i < tumble::kNumSeg; ++i) {
-        const tumble::Mat3 R = k.R[i] * bind.R[i].transpose();
+        tumble::Mat3 Rs = k.R[i];
+        if (armTurn && (i == tumble::UpperArmL || i == tumble::UpperArmR))
+            Rs = Rs * axisAngle(z, -kArmTurnSpread * turn[i == tumble::UpperArmR]);
+        const tumble::Mat3 R = Rs * bind.R[i].transpose();
         detail::store(out[i], R, k.origin[i] - R * bind.o[i]);
     }
     for (int j = 0; j < kNumHelpers; ++j) {
         const Helper& h = kHelpers[j];
         const tumble::Mat3 Hb = helperRot(h, bind.R[h.parent], bind.R[h.child], bind);
-        const tumble::Mat3 H = helperRot(h, k.R[h.parent], k.R[h.child], bind);
+        tumble::Mat3 H = helperRot(h, k.R[h.parent], k.R[h.child], bind);
+        if (armTurn && h.parent == tumble::Thorax)
+            H = H * axisAngle(z, -(1 - 0.5 * (1 - kArmTurnSpread)) * turn[h.child == tumble::UpperArmR]);
         const tumble::Mat3 R = H * Hb.transpose();
         detail::store(out[tumble::kNumSeg + j], R, k.origin[h.child] - R * bind.o[h.child]);
     }
