@@ -64,9 +64,12 @@ public:
     bool lessonOk(std::string& why) const { why = lessonWhy_; return lessonOk_; }
     void keepCamera(int mode, double zoom, bool write = true) { data_.camera = mode; data_.zoom = zoom; if (write) keep(); }   // (the wheel turns too often to write each time)
     const save::Data& data() const { return data_; }
+    // Who does the next pass: his own tumbler as far as he has trained him. The
+    // lessons are made for the world-class one, and free training can have him too.
+    tumble::Athlete athlete() const { return ownTumbler() ? career::athlete(data_.career) : career::worldClass(); }
 
 private:
-    enum class Screen { None, Title, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler };
+    enum class Screen { None, Title, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler };
     enum class Mode { Training, Lesson, Contest };
     struct Item { std::string label, note; std::function<void()> go; bool done = false; };
     struct Rect { float x, y, w, h; };
@@ -78,6 +81,7 @@ private:
     void startAgainAs(Mode m) { ready(m); host_.run(); }
     int home() const { return mode_ == Mode::Contest ? Competition::events()[contest_.event()].venue : int(kGym); }   // where this pass is done
     void watch(const Recording* r, Screen from);
+    bool ownTumbler() const { return mode_ == Mode::Contest || (mode_ == Mode::Training && !data_.career.guest); }
     void takeRecords(const Recording& r);
     void keep() { save::store(data_); }
 
@@ -87,6 +91,8 @@ private:
     void drawTitle(Hud& h);
     void drawMenu(Hud& h, const std::string& title);
     void drawLessons(Hud& h);
+    void drawUpgrades(Hud& h);
+    void drawGain(Hud& h, float x, float y, const career::Gain& g);
     void drawBest(Hud& h);
     void drawResult(Hud& h);
     void drawTable(Hud& h);
@@ -133,6 +139,8 @@ private:
     int rank_ = -1, looked_ = -1;                        // place in the list; element looked at in the result
     bool counts_ = true, tableNext_ = false;
     std::vector<std::string> news_;                      // records of this pass
+    career::Gain gain_;                                  // XP of this pass, on the table of this place
+    double bought_ = -9;                                 // clock_ of the last upgrade
     Recording stored_;
     ReplayShow show_;
     int watched_ = kWorlds;                              // venue of the replay going on

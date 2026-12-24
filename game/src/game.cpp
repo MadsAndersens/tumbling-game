@@ -444,9 +444,12 @@ std::shared_ptr<const PassResult> PassPlanner::get(const std::vector<SkillId>& p
 }
 
 // ---------------------------------------------------------------- LiveRun
-LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const PassResult> plan, bool locateTakeoff)
+LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const PassResult> plan, bool locateTakeoff, const Athlete& who)
     : sim_(body_), pass_(pass), last_(int(pass.size()) - 1), pc_(sim_, pass, liveParams(pass, plan.get())), assist_(assist), planned_(plan != nullptr) {
     // INTERIM: the look-ahead costs seconds of CPU; a plan carries its result.
+#ifdef TUMBLE_HAS_ATHLETE
+    pc_.athlete = who;
+#endif
     pc_.adaptive = false;
     pc_.autopilot = true;   // the elements before the player's run on the autopilot
 #ifdef TUMBLE_HAS_TWIST_SNAP
@@ -510,16 +513,16 @@ double takeoffEdge(const Timeline& tl) {
     return xmax + 0.10;
 }
 
-std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
+std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist, const Athlete& who) {
     // The engine pass starts as round-off + the first choice; chooseNext
     // replaces what follows at runtime. Landing physics (mat) comes with the
     // element after the last one chosen.
-    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false);
+    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false, who);
     r->free_ = true;
     r->go_ = false;
     r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
-    r->trackEnd_ = freePlayTrackEnd();
+    r->trackEnd_ = freePlayTrackEnd(who);
 #ifdef TUMBLE_HAS_AIM
     // Mads 17:55: the whips before the eighth skill stretch or shorten a little
     // (at most 0.4 m each) so it takes off 0.65-2.25 m before the mat (feet);
@@ -531,7 +534,7 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
     return r;
 }
 
-double freePlayTrackEnd() {
+double freePlayTrackEnd(const Athlete& who) {
     Body body;
     Simulator sim(body);
     PassController pc(sim, {SkillId::RoundOff});
@@ -541,10 +544,10 @@ double freePlayTrackEnd() {
     const auto& cps = body.contacts();
     for (size_t j = 0; j < k.cp.size() && j < cps.size(); ++j)
         if (cps[j].seg == HandL || cps[j].seg == HandR) hx = std::min(hx, k.cp[j].x);
-    return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands();
+    return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands(who);
 }
 
-double freeTrackFromHands() { return kFreeTrackFromHands[LiveRun::level()]; }
+double freeTrackFromHands(const Athlete& who) { (void)who; return kFreeTrackFromHands[LiveRun::level()]; }
 
 // Punch timing: Space for element i+1 is pressed around element i's
 // contact. press time p, touchdown td and takeoff to of element i.

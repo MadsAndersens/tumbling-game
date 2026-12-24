@@ -96,6 +96,15 @@ Data load() {
         else if (k == "highest") record(d.highest);
         else if (k == "hardest") record(d.hardest);
         else if (k == "fastest") record(d.fastest);
+        else if (k == "xp") is >> d.career.xp >> d.career.earned;
+        else if (k == "guest") is >> d.career.guest;
+        else if (k == "landed") { std::string s; is >> std::ws; std::getline(is, s); if (!s.empty()) d.career.landed.insert(s); }
+        else if (k == "quality") {
+            std::string q;
+            int v = 0;
+            is >> q >> v;
+            for (int i = 0; i < career::kQualities; ++i) if (q == career::qualities()[i].key) d.career.steps[i] = std::clamp(v, 0, career::kSteps);
+        }
         else if (k == "best_level") {   // on a line of its own: older versions still read the list
             uint32_t id = 0;
             int lv = -1;
@@ -108,6 +117,8 @@ Data load() {
         }
     }
     if (d.level < 0 || d.level > 2) d.level = d.elite ? 2 : 1;
+    d.career.xp = std::max(0, d.career.xp);
+    d.career.earned = std::max(d.career.earned, d.career.xp);
     std::stable_sort(d.best.begin(), d.best.end(), [](const Best& a, const Best& b) { return a.total > b.total; });
     if (d.best.size() > kBest) d.best.resize(kBest);
     return d;
@@ -124,6 +135,9 @@ bool store(const Data& d) {
     record("highest", d.highest); record("hardest", d.hardest); record("fastest", d.fastest);
     for (const auto& b : d.best) o << "best " << b.total << ' ' << b.D << ' ' << b.E << ' ' << b.when << ' ' << b.id << ' ' << b.skills << '\n';
     for (const auto& b : d.best) if (b.level >= 0) o << "best_level " << b.id << ' ' << b.level << '\n';
+    o << "xp " << d.career.xp << ' ' << d.career.earned << "\nguest " << d.career.guest << '\n';
+    for (int i = 0; i < career::kQualities; ++i) o << "quality " << career::qualities()[i].key << ' ' << d.career.steps[i] << '\n';
+    for (const auto& s : d.career.landed) o << "landed " << s << '\n';
     return replaceFile(fs::path(directory()) / "progress.txt", o.str());
 }
 

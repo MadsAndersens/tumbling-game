@@ -16,6 +16,10 @@
 #include "tumble/motion.hpp"
 #include "tumble/skills.hpp"
 
+#ifndef TUMBLE_HAS_ATHLETE
+namespace tumble { struct Athlete { double speed = 1, strength = 1, rotation = 1, technique = 1, style = 1; }; }   // SHIM
+#endif
+
 // One recorded moment: enough to skin the figure and deform the floor.
 struct Sample {
     double t = 0;
@@ -68,6 +72,7 @@ struct ElementResult {
     tumble::Shape shape = tumble::Shape::Open;   // Open and Tight = straight
     int came = 0;              // -1 short, 0 clean, +1 over-rotated
     double kickOut = 0;        // s he let go too late (+) or too early (-); 0 if nothing was held
+    double style = 1;          // how clean his form is, 0 a beginner .. 1 world class (tumble::Athlete)
 };
 
 struct PassOutcome {
@@ -135,7 +140,7 @@ public:
     // player times the opening. plan: technique computed by the PassPlanner
     // (nullptr: the engine's tuned non-adaptive technique).
     // locateTakeoff: pre-run the pass to find where the mat goes (fixed passes).
-    LiveRun(std::vector<tumble::SkillId> pass, bool assist = true, std::shared_ptr<const PassResult> plan = nullptr, bool locateTakeoff = true);
+    LiveRun(std::vector<tumble::SkillId> pass, bool assist = true, std::shared_ptr<const PassResult> plan = nullptr, bool locateTakeoff = true, const tumble::Athlete& who = {});
     // FREE PLAY (controls doc, Mads 2026-12-20): only the round-off and the
     // element after it are known at the start; Space with held keys during
     // each element picks the one that starts at the next touchdown, no Space =
@@ -150,7 +155,7 @@ public:
     // the next left toe-off after it (keys held then can still change the
     // element after the round-off). Without a press it starts by itself after
     // two extra steps.
-    static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist);
+    static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist, const tumble::Athlete& who = {});
     // Test driver: choose these elements one by one, each at the touchdown
     // before it (a Perfect press), after the element given to freePlay().
     void setAutoSequence(std::vector<tumble::SkillId> seq) { autoSeq_ = std::move(seq); autoSeqAt_ = 0; }
@@ -275,8 +280,8 @@ std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
 // whips and saltos then makes 8 onto the mat (96 passes a level with human
 // errors: 92 of 94, 81 of 84, 53 of 54; with 24.0 for all 50, 73, 49).
 constexpr double kFreeTrackFromHands[3] = {25.7, 24.9, 24.0};
-double freeTrackFromHands();   // of the level that is set
-double freePlayTrackEnd();
+double freeTrackFromHands(const tumble::Athlete& who = {});   // of the level that is set
+double freePlayTrackEnd(const tumble::Athlete& who = {});
 
 // Background computation of a full autopilot pass (demo and validation).
 class DemoRun {

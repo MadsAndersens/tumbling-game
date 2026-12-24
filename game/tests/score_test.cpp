@@ -1,6 +1,10 @@
 // Difficulty against the published FIG table, and the card's sums on made-up passes.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include "career.hpp"
+#include "save.hpp"
 #include "score.hpp"
 
 using tumble::Shape;
@@ -72,6 +76,45 @@ int main() {
     yes("a step costs by its length", small.landing.value == 0.2 && big.landing.value == 0.3 && small.E < c.E - 0.3 && big.E < small.E);
     late.hands = true;
     near("hands on the mat (19.2.2.2)", score::judge(late, tl, 20).landingDeduction, 1.0);
+    // a beginner's form costs execution, never difficulty
+    PassOutcome loose = o;
+    for (auto& e : loose.elements) e.style = 0;
+    const score::Card lc = score::judge(loose, tl, 20);
+    yes("loose form costs", lc.E < c.E - 0.4 && lc.E > c.E - 3 && lc.D == c.D);
+
+    // ---- the career
+    career::State s;
+    const auto novice = career::athlete(s);
+    yes("a beginner starts at 0", novice.speed == 0 && novice.strength == 0 && novice.rotation == 0 && novice.technique == 0 && novice.style == 0);
+    yes("nothing without XP", !career::train(s, 0) && s.steps[0] == 0);
+    const career::Gain first = career::forPass(s, c, 1), again = career::forPass(s, c, 1), hard = career::forPass(s, c, 2), fall = career::forPass(s, fc, 1);
+    yes("a new skill pays once", first.total > again.total && again.parts.size() == 1);
+    yes("Hard pays more, a fall less", hard.total > again.total && fall.total < again.total && fall.total > 0);
+    yes("an empty pass pays nothing", career::forPass(s, score::Card{}, 1).total == 0);
+    yes("gold over silver, World over Club", career::forPlace(0, 1, true).total > career::forPlace(0, 2, true).total && career::forPlace(2, 1, true).total > career::forPlace(1, 1, true).total && career::forPlace(0, 7, false).total > 0);
+    s.xp = 0;
+    int all = 0;
+    for (int i = 0; i < career::kSteps; ++i) all += career::price(i);
+    s.xp = career::kQualities * all;
+    for (int q = 0; q < career::kQualities; ++q) while (career::train(s, q)) {}
+    const auto best = career::athlete(s), world = career::worldClass();
+    yes("all steps cost all the XP", s.xp == 0 && career::stepsDone(s) == career::kQualities * career::kSteps);
+    yes("fully trained = world class", best.speed == world.speed && best.strength == world.strength && best.rotation == world.rotation && best.technique == world.technique && best.style == world.style);
+
+    // ---- saved and read again
+    const auto dir = std::filesystem::temp_directory_path() / "tumble_score_test";
+    std::filesystem::remove_all(dir);
+#ifdef _WIN32
+    _putenv_s("TUMBLE_SAVE_DIR", dir.string().c_str());
+#else
+    setenv("TUMBLE_SAVE_DIR", dir.string().c_str(), 1);
+#endif
+    save::Data d;
+    d.career.xp = 77; d.career.earned = 500; d.career.steps = {1, 2, 3, 4, 10}; d.career.guest = true; d.career.landed = {"Double back tuck", "Miller"};
+    yes("stored", save::store(d));
+    const save::Data g = save::load();
+    yes("career comes back", g.career.xp == 77 && g.career.earned == 500 && g.career.steps == d.career.steps && g.career.guest && g.career.landed == d.career.landed);
+    std::filesystem::remove_all(dir);
     std::printf("clean pass: D %.1f E %.1f\n%s\n", c.D, c.E, fails ? "FAILED" : "score: all ok");
     return fails != 0;
 }

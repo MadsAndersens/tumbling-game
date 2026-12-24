@@ -86,6 +86,7 @@ struct CameraRig {
     bool init = false;
     float matEnd = 6.4f;              // far end of the landing mat (x)
     float wide = 0;                   // extra angle of view in a high salto (rad)
+    double track = freeTrackFromHands();   // from the first hand to the mat, of the tumbler who does the pass (m)
     float matEndSeen = 6.4f;          // the same, eased: the mat moves when the run takes extra steps
     float back = 0;                   // follow cameras: 0 close (run-up) .. 1 drawn back (tumbling)
     float zoom = 1;                   // distance of the follow cameras, width of the picture of the others
@@ -136,7 +137,7 @@ struct CameraRig {
         }
         // The follow cameras stay close in the run-up and draw back as the
         // round-off comes, so that whole saltos fit.
-        const float hands = matEndSeen - 6.f - float(freeTrackFromHands());       // where the round-off starts in free play
+        const float hands = matEndSeen - 6.f - float(track);       // where the round-off starts in free play
         const float backTo = com.x > hands - 3.f ? 1.f : 0.f;
         back += (backTo - back) * (1.f - std::exp(-float(dt) * 1.6f));
         Camera c;
@@ -255,13 +256,14 @@ struct App {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
             // nothing held: the round-off goes into a whip (the usual pass)
-            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite);
+            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete());
             state = State::Live;
             t = live->startTime();
             pending.clear();
             resultAt = -1;
             fade = 1.0;
             lastLabel = "Free play";
+            cam.track = freeTrackFromHands(front.athlete());
             setTrackEnd(live->trackEnd());
             return;
         }
@@ -294,7 +296,7 @@ struct App {
     // What the menus may do with the game (see frontend.hpp)
     void startFront() {
         Frontend::Host h;
-        h.stand = [this] { stand(); if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd()); idleTrackSet = true; } };
+        h.stand = [this] { stand(); if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete())); idleTrackSet = true; } };
         h.run = [this] { startLive(false, false, false, false, 1); };
         h.quit = [this] { glfwSetWindowShouldClose(win, 1); };
         h.fullscreen = [this] { fullscreen(); };
@@ -457,7 +459,7 @@ struct App {
                 // the mat where the most common pass needs it, once planned
                 if (idleTrackLevel != LiveRun::level()) { idleTrackSet = false; idleTrackLevel = LiveRun::level(); }
                 if (!idleTrackSet && planner) {
-                    if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd()); idleTrackSet = true; }
+                    if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete())); idleTrackSet = true; }
                     else if (auto p = planner->get(livePasses().front())) { setTrackEnd(p->trackEnd); idleTrackSet = true; }
                 }
                 return idle;
@@ -1153,7 +1155,7 @@ int capture(App& app) {
 int runUi(App& app) {
     static const std::map<std::string, int> names = {
         {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
-        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"backspace", GLFW_KEY_BACKSPACE}};
+        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"u", GLFW_KEY_U}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"backspace", GLFW_KEY_BACKSPACE}};
     struct Ev { double t; bool pass; int key, act; bool done = false; };
     std::vector<Ev> ev;
     std::istringstream is(app.opt.ui);

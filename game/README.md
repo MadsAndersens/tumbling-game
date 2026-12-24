@@ -119,7 +119,7 @@ down instead of jumping.
 
 `frontend.*` holds every screen outside the pass and is told by `main.cpp` when
 a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
-`compete.*` the opponents, `replay.*` the cuts and cameras, `save.*` the files.
+`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files.
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:
@@ -250,6 +250,16 @@ rights (see `../code/README.md`). The start and the steps before were solved to
 join them: step lengths and rhythm follow end-on footage of World Championships
 run-ups, and the leg and arm movement follows the traced steps. The older run
 built from the CMU motion capture database is gone.
+
+## XP and upgrades
+
+`career.*` has the rules without any drawing: prices, what a pass, a place and a
+lesson pay, and the five qualities. Their steps (0 to 10) become a
+`tumble::Athlete` (0 to 1 each), which `LiveRun::freePlay` hands to the engine when the pass
+starts; the engine decides what it does to the pass. 1 everywhere is the tumbler as
+he is without a career, and lessons, demos, scripts and the title pass use that. Only `style`
+never reaches the physics: `score.cpp` takes it off the execution. The numbers are our
+own choices, not measurements. Kept in `progress.txt` with the rest.
 
 ## Files
 

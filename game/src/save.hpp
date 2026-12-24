@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "career.hpp"
 #include "game.hpp"
 #include "venue.hpp"
 
@@ -41,6 +42,7 @@ struct Data {
     Record highest, hardest, fastest;   // m, difficulty of one skill, m/s
     int place[kEvents] = {0, 0, 0};     // best place in each competition (0 = not finished yet)
     std::vector<Best> best;          // best first
+    career::State career;
 };
 
 std::string directory();

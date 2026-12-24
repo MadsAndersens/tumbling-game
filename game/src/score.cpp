@@ -157,6 +157,8 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
             const double turns = std::fabs(e.twist) * 2;
             if (el.halfTwists > 0) fault(std::fabs(turns - std::lround(turns)) > 0.25 ? 0.2 : 0, "Twist not finished before the landing");
         }
+        // his form (tumble::Athlete::style): a beginner's feet and arms are never quite still
+        if (i > 0) fault((salto ? 0.12 : 0.06) * (1 - std::clamp(e.style, 0.0, 1.0)), "Loose form: feet, knees and arms");
         std::sort(el.faults.begin(), el.faults.end(), [](const Fault& a, const Fault& b) { return a.value > b.value; });
         double sum = base;
         for (const auto& f : el.faults) sum += f.value;

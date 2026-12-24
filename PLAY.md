@@ -22,6 +22,7 @@ complains after a pull, delete `build/` and run the three lines again.
 
 The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
 
+- **Upgrades**: spend the XP you earn on your tumbler (see below).
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Free training**: tumble as you like in your local gym, every pass gets a score.
 - **Competition**: Club cup, National championship or World final. Each has its own hall: the town sports hall, the national arena and the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
@@ -31,6 +32,24 @@ The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goe
 After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
 Esc in a pass = pause. F11 = full screen.
+
+**XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in free
+training or a competition earns XP: more for a higher score and harder skills, 30 %
+extra on Hard, half after a fall, and a bonus the first time you land a skill. A
+competition pays for your place at the end, a lesson the first time you do it. Under
+Upgrades (or U after a training pass) you spend it on five qualities, ten steps each:
+
+| Quality | What it does |
+|---|---|
+| Run-up speed | faster into the round-off and through the whips |
+| Strength | more height from the same speed, less lost after a bad landing |
+| Rotation | turns and twists faster |
+| Technique | timing forgives more, and he keeps more speed out of skills and whips |
+| Style | cleaner lines: the judges take less off |
+
+With all steps he is the world-class tumbler. No skill is locked: a beginner may
+try a Miller, and comes up short. To try everything at once, switch free training
+to the world-class tumbler under Upgrades; he earns no XP. The lessons always use him.
 
 How a pass is scored (FIG Code of Points 2025-2028): difficulty adds up what he
 lands, with +1 for each skill worth 4.4 or more after the first. Execution starts from
