@@ -62,7 +62,7 @@ import flysnap as fs           # noqa: E402  (joint angles from the segment orig
 
 S = fc.S
 ROW = re.compile(r'^\s+(\S[^\n]*?)\s+som ([-\d.]+) tw ([-\d.]+) peakCOM ([\d.]+) takeoff ([\d.]+) flight ([\d.]+) vz ([-\d.]+) vx ([-\d.]+)', re.M)
-KINSTART = re.compile(r'^kinStart \S+ t=([\d.]+)')              # TUMBLE_KIN_DEBUG: the engine begins a contact
+KINSTART = re.compile(r'^kinStart \S+(?: \(\S*\))? t=([\d.]+)')   # TUMBLE_KIN_DEBUG: the engine begins a contact (since engine ac275ac with the clip's name in brackets)
 LOWEST = re.compile(r'lowest contact point ([-\d.]+) m')        # ... how far the track went down in it
 LEFT = re.compile(r'^kin \S+ t=([\d.]+)')                       # ... and he leaves the floor
 BEATS = [-0.30, -0.20, -0.15, -0.10, -0.08, -0.06, -0.05, -0.045, -0.04, -0.03, -0.02, -0.01, -0.005, 0.0, 0.005, 0.01, 0.02, 0.03, 0.04, 0.06]
