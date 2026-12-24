@@ -195,6 +195,8 @@ public:
     // element after it. Known from the takeoff of the double.
     bool forcedHandspring(int idx) const { return exitKind_ > 0 && idx == exitIdx_ + 1 && idx >= cur_; }
     static constexpr double kLateChoice = 0.08, kLateLanding = 0.08;
+    // s after the touchdown until which the tight straight shape still changes the takeoff
+    static constexpr double kLateUp = 0.025;
     // He stands on his feet (the contact of an element, or the landing).
     bool onFeet() const { return phase_ == Phase::FeetContact; }
     // Where the pass is to end: element n (counted from 0, the round-off) is to

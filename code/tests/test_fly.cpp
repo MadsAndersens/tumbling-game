@@ -201,13 +201,16 @@ static std::vector<Flown> flyAll(const std::vector<std::vector<El>>& jobs) {
 struct Off {
     bool taken = false;   // (too far over his feet he can't any more)
     double floor = 0, com = 0, top = 0, lean = 0, hip = 0;   // time on the floor (s), height at the takeoff and how high he goes (m), how far he leans back then (deg), fastest hip (deg/s)
+    double rise = -9, stop = 0;   // how fast he has been going up on the floor, and how much of that he has lost again before the takeoff (m/s)
+    void look(double up) { rise = std::max(rise, up); if (rise > 0.5) stop = std::max(stop, rise - up); }
 };
-static Off space(const std::vector<SkillId>& before, double at) {
+static Off space(const std::vector<SkillId>& before, double at, Shape held = Shape::Open) {
     Off o;
     for (double touchdown = -1;;) {   // (once to see when he comes down)
         Body body; Simulator sim(body);
         PassController pc(sim, {SkillId::RoundOff});
         pc.reset(6.5);
+        pc.hold(held);
         Params good; good["punch"] = 1.0;
         const int n = (int)before.size() + 1;
         int planned = 0;
@@ -223,6 +226,7 @@ static Off space(const std::vector<SkillId>& before, double at) {
             }
             pc.step(4e-4);
             if (touchdown < 0 && pc.currentSkill() == n) { touchdown = sim.state().t; break; }
+            if (pc.currentSkill() == n && pc.onFeet()) o.look(sim.state().vcom.z);
             if (pressed && t - since >= 0.005) {
                 const auto k = sim.kinematics();
                 const Mat3 now = k.R[sim.body().segments()[HipL].parent].transpose() * k.R[HipL], d = thigh.transpose() * now;
@@ -238,8 +242,9 @@ static Off space(const std::vector<SkillId>& before, double at) {
     }
 }
 
-// Up goes down `at` s after his feet: how long he is on the floor for the double straight.
-static double lateUp(double at) {
+// Up goes down `at` s after his feet: how he takes off for the double straight.
+static Off lateUp(double at) {
+    Off o;
     Body body; Simulator sim(body);
     PassController pc(sim, {SkillId::RoundOff});
     pc.reset(6.5);
@@ -250,9 +255,10 @@ static double lateUp(double at) {
         if (down < 0 && pc.currentSkill() == 4) down = sim.state().t;
         if (down > 0 && sim.state().t >= down + at) pc.hold(Shape::Tight);
         pc.step(4e-4);
-        if (const auto& r = pc.reports(); (int)r.size() > 4 && r[4].tTakeoff > 0) return r[4].tTakeoff - down;
+        if (down > 0 && pc.onFeet()) o.look(sim.state().vcom.z);
+        if (const auto& r = pc.reports(); (int)r.size() > 4 && r[4].tTakeoff > 0) { o.taken = true; o.floor = r[4].tTakeoff - down; return o; }
     }
-    return 9;
+    return o;
 }
 
 // A pass with the keys pressed at random: whips and saltos, shapes and Shift going
@@ -434,10 +440,25 @@ int main() {
         }
         check(same, "Space from 0.1 s before to 0.04 s after the touchdown: as long on the floor, and the later the lower, without a jump");
         check(sound, "... no hip snaps, and too far over his feet he can't take off any more");
-        double least = 9, most = 0;
-        for (double x : {0.0, 0.012, 0.03, 0.048, 0.07}) { const double f = lateUp(x); least = std::min(least, f); most = std::max(most, f); }
-        std::printf("     Up 0 to 0.07 s after his feet: %.3f to %.3f s on the floor\n", least, most);
-        check(most < 0.135 && least > 0.115, "... nor is he on the floor longer when Up comes a moment after his feet");
+        // Once he is on his way up he goes on up, whatever comes: Space, or Up, for which
+        // he goes deeper into the floor when it is down in time
+        bool up = true, deep = true;
+        for (const Off& o : off) up &= !o.taken || o.stop < 2.5;   // (straight out of the round-off he has the least time)
+        std::printf("     Up after his feet:");
+        for (double x : {0.0, 0.012, 0.03, 0.048, 0.07}) {
+            const Off o = lateUp(x);
+            std::printf(" %.3f s: %.3f s on the floor, stops by %.1f m/s;", x, o.floor, o.stop);
+            up &= o.stop < 1.4; deep &= x < 0.02 ? o.floor > 0.115 && o.floor < 0.135 : o.floor > 0.09 && o.floor < 0.11;
+        }
+        std::printf("\n     Up held and Space after his feet:");
+        for (double x : {0.0, 0.012, 0.03, 0.048, 0.07}) {
+            const Off o = space(after[0], x, Shape::Tight);
+            std::printf(" %.3f s: %.3f s on the floor, stops by %.1f m/s;", x, o.floor, o.stop);
+            up &= o.taken && o.stop < 1.4; deep &= x < 0.02 ? o.floor > 0.115 && o.floor < 0.14 : o.floor > 0.09 && o.floor < 0.11;
+        }
+        std::printf("\n");
+        check(up, "... and he never stops on the way up, however late Space or Up comes");
+        check(deep, "... for a double straight he goes deeper into the floor when Up is down in time; later he takes off as for any other");
     }
     // easier: higher, a mistimed Space costs less, and there is more room to let go
     {

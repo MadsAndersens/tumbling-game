@@ -290,6 +290,14 @@ static SkillId shapeSkill(Shape s, bool twists = false) {
     return s == Shape::Tuck ? SkillId::DoubleBackTuck : s == Shape::Tight ? SkillId::DoubleLayout : s == Shape::Pike ? SkillId::BackPike : SkillId::BackLayout;
 }
 
+// How a salto decided in the air takes off: with the shape he holds by then, on s
+// after the touchdown. For the straight double he goes deeper into the floor and
+// lets himself fall back over his feet. Once he is on his way up that is over: he
+// takes off as for any other and stretches in the air.
+static SkillId takeoffSkill(Shape s, bool twists, double on) {
+    return shapeSkill(s == Shape::Tight && on > PassController::kLateUp ? Shape::Open : s, twists);
+}
+
 PassController::PassController(Simulator& sim, std::vector<SkillId> pass, std::vector<Params> params)
     : sim_(&sim), loads_(sim.body()), pass_(std::move(pass)), params_(std::move(params)) {
     // a half or 1 1/2 twist lands facing forward: the pass ends there (Mads)
@@ -419,7 +427,7 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     // not planned for it.
     if (finished_ || next == SkillId::RoundOff) return false;
     const bool free = next == SkillId::Salto;   // (decided in the air)
-    if (free) next = shapeSkill(held_, idx == cur_ && shift_);
+    if (free) next = idx == cur_ ? takeoffSkill(held_, shift_, sim_->state().t - tContactStart_) : shapeSkill(held_);
     if (idx < cur_ || idx > (int)pass_.size() || idx < 1 || pass_[idx - 1] == SkillId::Landing) return false;
     if (next != SkillId::Landing && std::fmod(skillTwists(variant_[idx - 1]) + 1e-9, 1.0) > 0.25) return false;   // nothing after a half twist
     const bool late = idx == cur_;   // its contact has just begun
@@ -580,12 +588,12 @@ void PassController::hold(Shape s) {
 }
 
 // The keys have changed while he is on the floor. For the straight double he lets
-// himself fall back further, as long as there is time for it; with Shift down as well
-// he sets the twist going. (Once he has, he takes off as he is.)
+// himself fall back further, as long as there is time for it (takeoffSkill); with
+// Shift down as well he sets the twist going. (Once he has, he takes off as he is.)
 void PassController::keysOnFloor(bool tight) {
     const double t = sim_->state().t, on = t - tContactStart_;
     if (phase_ != Phase::FeetContact || !kin_ || falling_ || offTurn(t) > 0) return;
-    if (tight && on < kLateChoice) {
+    if (tight && on < kLateUp) {
         flyAs(shapeSkill(held_, shift_));
         startContact(on);
     }
@@ -1735,9 +1743,10 @@ void PassController::kinStart(double since) {
         if (late) {   // he goes on from where the clip is as far over the feet
             size_t i = 0;
             while (i < m && sampleCom(body, ph, i).x - feetOf(body, ph.samples[i], ph.rootP[i], ph.rootQ[i]).x < com.x - ball.x) ++i;
-            // (for a salto decided in the air no further than he has been on the floor
-            // by now: Space on the beat is the takeoff it is a moment earlier)
-            kinLate0_ = std::min({double(i) / m, pd("lateFrom", 0.4), isFree(cur_) ? since / kinTc_ : 1.0});
+            // (for a salto decided in the air as far as he has been on the floor by
+            // now: Space on the beat is the takeoff it is a moment earlier. Not back
+            // to the deepest point: he would stop rising and be thrown up from there)
+            kinLate0_ = isFree(cur_) ? std::min({double(i) / m, pd("spaceFrom", 0.8), since / kinTc_}) : std::min(double(i) / m, pd("lateFrom", 0.4));
         }
         const double clip = kinTc_ * (1 - kinLate0_);   // what is left of the clip's contact
         double left = clip;
@@ -1755,7 +1764,14 @@ void PassController::kinStart(double since) {
         const double v0 = sim_->state().vcom.x, v1 = guideEndOk_ ? guideEndV_.x : v0, way = off0.x + over - (com.x - sole.x);
         const auto one = wayOver(v0, v1, 1.0);   // per second
         // (and long enough that he is not thrown up faster than he leaves the floor)
-        if (guideEndOk_ && guideEndV_.z > 1) left = std::max(left, (off0.z - (com.z - sole.z)) / (pd("riseMost", 0.85) * guideEndV_.z));
+        if (guideEndOk_ && guideEndV_.z > 1) {
+            double up = off0.z;
+            if (late && isFree(cur_)) {   // (already past his feet he leaves leaning, so less high)
+                const double x = std::max(off0.x, com.x - sole.x + 0.5 * (v0 + v1) * left);
+                up = std::sqrt(std::max(0.25 * up * up, off0.x * off0.x + up * up - x * x));
+            }
+            left = std::max(left, (up - (com.z - sole.z)) / (pd("riseMost", 0.85) * guideEndV_.z));
+        }
         // (in a salto decided in the air that is all in all: a key that comes late costs no time)
         const double longest = std::min(std::max(left, pd("feetMost", 0.12) + (late ? pd("lateMore", 0.01) - (isFree(cur_) ? since : 0.0) : 0.0)), 1.9 * clip);
         left = std::clamp(way / std::max(0.5, one.second), std::min(left, longest), longest);
