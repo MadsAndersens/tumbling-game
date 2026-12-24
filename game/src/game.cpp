@@ -1,5 +1,6 @@
 #include "game.hpp"
 #include "runup.hpp"
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -515,7 +516,9 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
     // replaces what follows at runtime. Landing physics (mat) comes with the
     // element after the last one chosen.
     auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false);
+    static std::atomic<int> passes{0};   // (the title's and the previews' passes run in other threads)
     r->free_ = true;
+    r->passNo_ = passes++;
     r->go_ = false;
     r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
@@ -699,6 +702,7 @@ bool LiveRun::chooseNext(SkillId next) {
     // an off-beat press costs, height for the speed, speed kept after a big
     // skill) and the kick-out tolerances from it (engine thread, 2026-12-23)
     ov["level"] = level();
+    ov["pass"] = passNo_;
     if (next == SkillId::Whip) ov["whipHeight"] = whipHeight();
     if (std::getenv("TUMBLE_PUNCH_LOG")) std::fprintf(stderr, "set %d %s punch %.2f dir %.0f beat %.3f t %.3f\n", idx, displayName(next).c_str(), ov.count("punch") ? ov["punch"] : -1.0, ov.count("punchDir") ? ov["punchDir"] : 0.0, ov.count("beat") ? ov["beat"] : 99.0, sim_.time());
     if (!pc_.setElement(idx, next, ov)) return false;
@@ -929,6 +933,7 @@ void LiveRun::autoFillAfter(int cur) {
     Params ov;
     ov["level"] = level();
     ov["whipHeight"] = whipHeight();
+    ov["pass"] = passNo_;
     if (timed) { ov["punch"] = 0.2; ov["punchDir"] = 1.0; }
     else ov["punch"] = 1.0;
     if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
