@@ -1,6 +1,10 @@
 // Difficulty against the published FIG table, and the card's sums on made-up passes.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include "career.hpp"
+#include "save.hpp"
 #include "score.hpp"
 
 using tumble::Shape;
@@ -72,6 +76,102 @@ int main() {
     yes("a step costs by its length", small.landing.value == 0.2 && big.landing.value == 0.3 && small.E < c.E - 0.3 && big.E < small.E);
     late.hands = true;
     near("hands on the mat (19.2.2.2)", score::judge(late, tl, 20).landingDeduction, 1.0);
+    // a beginner's form costs execution, never difficulty
+    PassOutcome loose = o;
+    for (auto& e : loose.elements) e.style = 0;
+    const score::Card lc = score::judge(loose, tl, 20);
+    yes("loose form costs", lc.E < c.E - 0.4 && lc.E > c.E - 3 && lc.D == c.D);
+
+    // ---- the career
+    career::State s;
+    const auto novice = career::athlete(s);
+    yes("a beginner starts at 0", novice.speed == 0 && novice.strength == 0 && novice.rotation == 0 && novice.technique == 0 && novice.style == 0);
+    yes("nothing without XP", !career::train(s, 0) && s.steps[0] == 0);
+    const career::Gain first = career::forPass(s, c, 1), again = career::forPass(s, c, 1), hard = career::forPass(s, c, 2), fall = career::forPass(s, fc, 1);
+    yes("a new skill pays once", first.total > again.total && again.parts.size() == 1);
+    yes("Hard pays more, a fall less", hard.total > again.total && fall.total < again.total && fall.total > 0);
+    {
+        PassOutcome h = o;
+        h.stuck = false; h.hands = true;
+        const score::Card hc = score::judge(h, tl, 20);
+        career::State n;
+        const career::Gain hands = career::forPass(n, hc, 1);
+        const auto& name = c.elements.back().name;
+        yes("hands on the mat: the skill pays nothing, and is not landed", hc.hands && !n.landed.count(name) && s.landed.count(name) &&
+            hands.parts.front().second < again.total - 8 * c.elements.back().difficulty);
+    }
+    yes("an empty pass pays nothing", career::forPass(s, score::Card{}, 1).total == 0);
+    yes("gold over silver, World over Club", career::forPlace(0, 1, true).total > career::forPlace(0, 2, true).total && career::forPlace(4, 1, true).total > career::forPlace(3, 1, true).total && career::forPlace(0, 7, false).total > 0);
+    s.xp = 0;
+    int all = 0;
+    for (int i = 0; i < career::kSteps; ++i) all += career::price(i);
+    s.xp = career::kQualities * all;
+    for (int q = 0; q < career::kQualities; ++q) while (career::train(s, q)) {}
+    const auto best = career::athlete(s), world = career::worldClass();
+    yes("all steps cost all the XP", s.xp == 0 && career::stepsDone(s) == career::kQualities * career::kSteps);
+    yes("fully trained = world class", best.speed == world.speed && best.strength == world.strength && best.rotation == world.rotation && best.technique == world.technique && best.style == world.style);
+
+    // ---- the air track: five skills
+    PassOutcome five;
+    five.finished = five.stuck = true;
+    five.skills = 5;
+    five.elements = {o.elements[0], o.elements[1], o.elements[2], o.elements[3], el(3, "Double back tuck", 3.4, 1.9)};
+    const score::Card a5 = score::judge(five, tl, 10);
+    near("five count in full there", a5.maxE, 14);
+    yes("nothing missing", a5.valid == 5 && a5.landing.value == 0);
+    career::State b;
+    career::Places pl{};
+    yes("a beginner starts on it", b.airTrack && !b.trackOpen);
+    yes("only the first competition is open", career::lockedBecause(b, pl, 0).empty() && !career::lockedBecause(b, pl, 1).empty() && !career::lockedBecause(b, pl, 2).empty());
+    b.steps = career::kTrackNeeds;
+    yes("qualities alone do not open the track", !career::opensTrack(b, pl) && career::missing(b, pl).size() == 1);
+    pl = {1, 4, 0, 0, 0};
+    yes("a medal opens the next, fourth place does not", career::lockedBecause(b, pl, 1).empty() && !career::opensTrack(b, pl));
+    pl[1] = 3;
+    b.steps[3] = 2;
+    yes("the medal alone does not either", !career::opensTrack(b, pl) && !career::lockedBecause(b, pl, 2).empty());
+    b.steps[3] = 3;
+    yes("both do, once", career::opensTrack(b, pl) && !b.airTrack && b.trackOpen && !career::opensTrack(b, pl));
+    yes("then the Club cup, and no further", career::lockedBecause(b, pl, 2).empty() && !career::lockedBecause(b, pl, 3).empty() && !career::lockedBecause(b, pl, 4).empty());
+    pl[3] = 2;
+    yes("an old medal does not skip the locked track", !career::lockedBecause(career::State{}, pl, 4).empty() && career::lockedBecause(b, pl, 4).empty());
+
+    // ---- his own style goes as far as his levels
+    {
+        career::State c;
+        Style fast;   // low and fast, everything tight
+        fast.whipHeight = -1; fast.whipArch = -0.5f; fast.layoutArch = -1; fast.pike = 1; fast.tuck = 1; fast.knees = 1; fast.arms = 1;
+        Style loose;
+        loose.whipArch = -1; loose.pike = -1; loose.tuck = -1; loose.knees = -1; loose.arms = -1;
+        const Style now = career::within(c, fast);
+        yes("a beginner gets nothing of low and fast", now.whipHeight == 0 && now.layoutArch == 0 && now.pike == 0 && now.tuck == 0 && now.knees == 0 && now.arms == 0 && now.whipArch == -0.5f);
+        yes("the loose ends are open to him", career::within(c, loose) == loose);
+        c.steps[0] = 8;
+        yes("speed alone does not make low whips", career::within(c, fast).whipHeight == 0 && career::reachNeeds(c, &Style::whipHeight, -1) == "Technique 2");
+        c.steps[3] = 5;
+        yes("half of the technique, half of the way", career::within(c, fast).whipHeight == -0.5f && career::reachNeeds(c, &Style::whipHeight, -1) == "Technique 6");
+        yes("nobody is pushed further than he chose", career::within(c, Style{}).plain());
+        c.steps = {8, 8, 8, 8, 8};
+        bool all = career::within(c, fast) == fast;
+        for (const auto& p : tumbler::presets()) all = all && career::within(c, p.style) == p.style;
+        for (const auto& r : career::reaches()) all = all && career::reachNeeds(c, r.part, r.end).empty();
+        yes("at 8 everywhere every style is open", all);
+    }
+
+    // ---- saved and read again
+    const auto dir = std::filesystem::temp_directory_path() / "tumble_score_test";
+    std::filesystem::remove_all(dir);
+#ifdef _WIN32
+    _putenv_s("TUMBLE_SAVE_DIR", dir.string().c_str());
+#else
+    setenv("TUMBLE_SAVE_DIR", dir.string().c_str(), 1);
+#endif
+    save::Data d;
+    d.career.xp = 77; d.career.earned = 500; d.career.steps = {1, 2, 3, 4, 10}; d.career.guest = true; d.career.airTrack = false; d.career.trackOpen = true; d.place = {1, 2, 3, 4, 5}; d.career.landed = {"Double back tuck", "Miller"};
+    yes("stored", save::store(d));
+    const save::Data g = save::load();
+    yes("career comes back", g.career.xp == 77 && g.career.earned == 500 && g.career.steps == d.career.steps && g.career.guest && !g.career.airTrack && g.career.trackOpen && g.place == d.place && g.career.landed == d.career.landed);
+    std::filesystem::remove_all(dir);
     std::printf("clean pass: D %.1f E %.1f\n%s\n", c.D, c.E, fails ? "FAILED" : "score: all ok");
     return fails != 0;
 }

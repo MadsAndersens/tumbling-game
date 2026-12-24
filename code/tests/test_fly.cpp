@@ -62,6 +62,53 @@ static std::vector<El> pass(int whips, std::initializer_list<El> rest) {
     return p;
 }
 
+// His feet as they are drawn (PassController::shown()), looked at every 5 ms.
+struct Feet {
+    double point = -99;   // the least pointed they are in the air, from 0.05 s after the takeoff to 0.03 s before he is down (deg, toes up +)
+    double hang = -99;    // slope of the sole just before the toes touch (deg, toes up +): the least steep one
+    double late = 0;      // how far they still are from where the simulator has them 0.07 s after that (deg)
+    double bent = -99;    // the furthest an ankle is bent (deg, toes up +) ...
+    double fast = 0;      // ... and the fastest it moves (deg/s)
+    int landings = 0;
+    bool same = true;     // everything else, and all of the round-off, is drawn where the simulator has it
+    double was[2] = {}, sole = 0, last = -1, down = 99;
+    std::vector<double> flight;   // the less pointed foot, look by look
+    bool air = false, falling = false;   // (falling: he is down, but short, on his hands, and his toes are still on their way)
+    void look(const PassController& pc, const Simulator& sim) {
+        const auto k = pc.shown(), as = sim.kinematics();
+        const double t = sim.state().t;
+        const bool roundOff = pc.currentSkill() == 0, up = !pc.onFeet() && !roundOff;
+        if (air && !up) {
+            ++landings; down = t; falling = true;
+            for (size_t i = 10; i + 6 < flight.size(); ++i) point = std::max(point, flight[i]);
+        }
+        double toes = 9;
+        for (size_t i = 0; i < k.cp.size(); ++i) if (sim.body().contacts()[i].seg == FootL) toes = std::min(toes, k.cp[i].z);
+        if (falling && toes < 0.05) { hang = std::max(hang, sole); falling = false; }
+        if (!air) flight.clear();
+        auto ankle = [](const Kinematics& q, int f) {
+            const Vec3 toes = q.R[f ? ShankR : ShankL].transpose() * q.R[f ? FootR : FootL].col(0);
+            return 57.2958 * std::atan2(toes.z, toes.x);
+        };
+        for (int f : {0, 1}) {
+            const double a = ankle(k, f), b = ankle(as, f);
+            bent = std::max(bent, a);
+            if (last >= 0) fast = std::max(fast, std::fabs(a - was[f]) / (t - last));
+            if (!up && t > down + 0.07 && b < 28) late = std::max(late, std::fabs(a - b));
+            was[f] = a;
+        }
+        if (up) flight.push_back(std::max(was[0], was[1]));
+        for (int i = 0; i < kNumSeg; ++i)
+            same &= norm(k.origin[i] - as.origin[i]) == 0 && (((i == FootL || i == FootR) && !roundOff) || norm(k.R[i].col(0) - as.R[i].col(0)) + norm(k.R[i].col(2) - as.R[i].col(2)) < 1e-12);
+        sole = 57.2958 * std::asin(std::clamp(k.R[FootL].col(0).z, -1.0, 1.0));
+        air = up; last = t;
+    }
+    void add(const Feet& f) {
+        point = std::max(point, f.point); hang = std::max(hang, f.hang); late = std::max(late, f.late); bent = std::max(bent, f.bent); fast = std::max(fast, f.fast);
+        landings += f.landings; same &= f.same;
+    }
+};
+
 struct Flown {
     std::vector<SkillReport> r;   // [0] is the round-off
     bool finished = false, crashed = false;
@@ -71,11 +118,15 @@ struct Flown {
     double jump = 0;      // largest change of how far the body turns in 0.4 ms, from one such step to the next, in the air (deg)
     double jumpAt = 0;    // ... s after the takeoff
     double spin = 0;      // the fastest he turned over in the air (somersaults/s)
+    double back = 0;      // the furthest he turned back again in the last salto (somersaults)
     double slowest = 0;   // longest time a key took to be worked out (ms)
     double miss = 0;      // how far off the place he was to take off from he said he would be (m)
     double knees = 9;     // the lowest his knees come above the mat in the last landing (m)
     std::vector<double> twist;   // how far he has twisted in the last salto, every 5 ms from its takeoff on (turns)
+    std::vector<double> knee;    // ... and how far his left knee is bent there (deg)
+    std::vector<double> over;    // ... and how fast his whole body turns over (deg/s)
     PassController::Air said;   // what the screen could say just before the last key was let go
+    Feet feet;
 };
 
 // How fast the joints move: how far each limb has turned since the last call, seen
@@ -132,6 +183,7 @@ static Flown fly(const std::vector<El>& p) {
     for (const El& e : p) keyed.push_back(keysOf(e.keys));
     Shape shape = Shape::Open;
     bool twists = false;
+    double round = 0;
     while (!pc.finished() && sim.state().t < 25) {
         const int cur = pc.currentSkill();
         if (planned <= cur && planned < (int)p.size()) {
@@ -174,8 +226,15 @@ static Flown fly(const std::vector<El>& p) {
         if (const double step = turning.look(sim.xstate().q, air); step > f.jump) { f.jump = step; f.jumpAt = t - pc.reports()[cur].tTakeoff; }
         if (t - joints.t >= 0.005) {
             joints.look(sim);
+            f.feet.look(pc, sim);
             if (air) f.spin = std::max(f.spin, pc.air().spin);
-            if (cur == (int)p.size() - 1 && air) f.twist.push_back(pc.twistAngle() / (2 * kPi));
+            if (cur == (int)p.size() - 1 && air) {
+                if (const auto a = pc.air(); a.salto) { round = std::max(round, a.som); f.back = std::max(f.back, round - a.som); }
+                f.twist.push_back(pc.twistAngle() / (2 * kPi));
+                const auto k = sim.kinematics();
+                f.knee.push_back(std::acos(std::clamp(dot(k.R[ThighL].col(2), k.R[ShankL].col(2)), -1.0, 1.0)) * 180 / kPi);
+                f.over.push_back(sim.state().L.y / k.inertia.m[1][1] * 180 / kPi);
+            }
             if (p.back().id == SkillId::Landing && cur == (int)p.size()) for (int s : {KneeL, KneeR}) f.knees = std::min(f.knees, sim.kinematics().origin[s].z);
             if (air && joints.most > f.joint) { f.joint = joints.most; f.where = std::string(segName(joints.which)) + " " + std::to_string(t - pc.reports()[cur].tTakeoff).substr(0, 5) + " s after the takeoff"; }
         }
@@ -241,6 +300,39 @@ static Off space(const std::vector<SkillId>& before, double at, Shape held = Sha
         }
         if (touchdown < 0) return o;
     }
+}
+
+// Space for the next salto `left` s before he comes down from one decided in the air, out of
+// which he was going to do `was`: a full twist (Shift from 0.1 to 0.3 s after the takeoff), a
+// layout, or a layout with Left for the next one down 0.03 s before Space. How far he turns
+// back in the air for it, how slowly he turns over at the least from then on, and how high he
+// goes then.
+enum class From { Full, Layout, LayoutLeft };
+struct Late { bool takesOff = false; double back = 0, slow = 9, top = 0; };
+static Late lateSpace(From from, SkillId was, double left) {
+    Late o;
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0;
+    const SkillId pass[] = {SkillId::Whip, SkillId::Whip, SkillId::Salto, was};
+    int planned = 0, keys = from == From::Full ? 0 : 2;
+    double round = 0;
+    while (!pc.finished() && sim.state().t < 25) {
+        if (planned < 4 && planned <= pc.currentSkill()) { ++planned; pc.setElement(planned, pass[planned - 1], pass[planned - 1] == SkillId::Landing ? Params{} : good); }
+        const auto& r = pc.reports();
+        if (pc.currentSkill() == 3 && r[3].tTakeoff > 0) {
+            const double t = sim.state().t - r[3].tTakeoff, down = pc.timeToLanding();
+            if (keys == 0 && t >= 0.1) { pc.input(Input::TwistHold); keys = 1; }
+            if (keys == 1 && t >= 0.3) { pc.input(Input::TwistRelease); keys = 2; }
+            if (keys == 2 && from == From::LayoutLeft && down <= left + 0.03) pc.hold(Shape::Tuck);
+            if (keys == 2 && down <= left) { Params p = good; p["beat"] = -left; pc.setElement(4, SkillId::Salto, p); keys = 3; }
+            if (const auto a = pc.air(); a.salto) { round = std::max(round, a.som); o.back = std::max(o.back, round - a.som); if (keys == 3) o.slow = std::min(o.slow, a.spin); }
+        }
+        pc.step(4e-4);
+        if (pc.currentSkill() == 4 && r.size() > 4 && r[4].tTakeoff > 0) { o.takesOff = true; o.top = r[4].comTakeoff + sim.state().vcom.z * sim.state().vcom.z / (2 * 9.81); break; }
+    }
+    return o;
 }
 
 // Left goes down `at` s after the takeoff into the last salto (or -1: while he is still
@@ -366,7 +458,9 @@ struct Wild {
     bool finished = false, crashed = false;
     std::string why, skills, where;
     double joint = 0, jump = 0, under = 0;
+    double wrong = 0, cross = 0, slide = 0;   // a knee or an elbow past straight (deg), the left foot past the right one (m); how far a hand slides that is on the floor in a fall (m)
     int saltos = 0, whole = 0;   // ... and those that end on a half or whole twist
+    Feet feet;
 };
 static void play(Wild& w) {
     unsigned x = w.seed * 2654435761u + 12345u;
@@ -378,6 +472,7 @@ static void play(Wild& w) {
     int planned = 0; bool shift = false;
     double nextShape = 0.3 * rnd(), nextShift = 0.8 * rnd();
     Joints joints; Turning turning;
+    double palm[2] = {1e9, 1e9};
     while (!pc.finished() && sim.state().t < 25) {
         const int cur = pc.currentSkill();
         const double t = sim.state().t;
@@ -401,8 +496,18 @@ static void play(Wild& w) {
         if (sim.state().t - joints.t >= 0.005) {
             const auto k = sim.kinematics();
             joints.look(sim);
+            w.feet.look(pc, sim);
             if (air && joints.most > w.joint) { w.joint = joints.most; w.where = std::string(segName(joints.which)) + " in " + skillName(r.back().id) + ", " + std::to_string(sim.state().t - r.back().tTakeoff).substr(0, 5) + " s after the takeoff"; }
             if (!pc.crashed()) for (int s : {(int)Head, (int)HandL, (int)HandR, (int)KneeL, (int)KneeR, (int)HipL}) w.under = std::max(w.under, -k.origin[s].z);
+            for (int j : {KneeL, KneeR, ElbowL, ElbowR}) if (cur > 0) w.wrong = std::max(w.wrong, -57.2958 * sim.jointAngle(j, 0));
+            if (cur > 0) w.cross = std::max(w.cross, dot(k.origin[FootR] - k.origin[FootL], k.R[Pelvis].col(1)));
+            for (size_t i = 0; i < k.cp.size(); ++i) {
+                const int seg = body.contacts()[i].seg;
+                if ((seg != HandL && seg != HandR) || r.back().id != SkillId::Landing || k.cp[i].z > 0.025) continue;
+                double& at = palm[seg == HandR];
+                if (at > 1e8) at = k.cp[i].x;
+                w.slide = std::max(w.slide, std::fabs(k.cp[i].x - at));
+            }
         }
     }
     w.finished = pc.finished(); w.crashed = pc.crashed(); w.why = pc.crashReason();
@@ -429,8 +534,10 @@ static void tell(const char* what, const Flown& f, int i) {
 
 int main() {
     double joint = 0, jump = 0, slowest = 0;
+    Feet feet;
     auto note = [&](const std::vector<Flown>& all) {
         for (const auto& f : all) {
+            feet.add(f.feet);
             joint = std::max(joint, f.joint); jump = std::max(jump, f.jump); slowest = std::max(slowest, f.slowest);
             if (f.joint > kJoint || f.jump > kJump) {
                 std::printf("     too fast:");
@@ -558,6 +665,32 @@ int main() {
         check(up, "... and he never stops on the way up, however late Space or Up comes");
         check(deep, "... for a double straight he goes deeper into the floor when Up is down in time; later he takes off as for any other");
     }
+    // ... and out of one decided in the air: he comes down as he was going to, or only a little
+    // less far round. He never turns back in the air for it, and a key that goes down too late
+    // for this one changes nothing in it
+    {
+        const double left[] = {0.25, 0.2, 0.15, 0.1, 0.06, 0.03};
+        const char* const from[] = {"a full twist", "a layout", "a layout, Left 0.03 s before it"};
+        std::vector<Late> late(36);
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> pool;
+        for (int i = 0; i < 4; ++i) pool.emplace_back([&] { for (size_t j; (j = next++) < late.size();) late[j] = lateSpace((From)(j / 12), j / 6 % 2 ? SkillId::Landing : SkillId::Whip, left[j % 6]); });
+        for (auto& t : pool) t.join();
+        bool on = true, back = true, same = true;
+        for (int k = 0; k < 6; ++k) {
+            std::printf("     Space 0.25 to 0.03 s before he comes down from %s %s:", from[k / 2], k % 2 ? "to stand" : "for a whip");
+            for (int i = 0; i < 6; ++i) {
+                const Late& o = late[6 * k + i];
+                if (o.takesOff) std::printf(" %.2f m", o.top); else std::printf(" a fall");
+                std::printf(" (%.0f deg back, %.0f deg/s)%s", 360 * o.back, 360 * o.slow, i < 5 ? "," : "\n");
+                on &= o.takesOff; back &= o.back < 0.03;
+                if (k >= 4) same &= std::fabs(o.slow - late[6 * k + i - 12].slow) < 0.2;
+            }
+        }
+        check(on, "Space at the last moment after a full twist or a layout: he takes off from it");
+        check(back, "... and doesn't turn back in the air for it");
+        check(same, "... and the next one's key, down just before it, changes nothing in this one");
+    }
     // into the tuck: knees first, the hands meet them (the filmed ones: 0.16 to 0.26 s from overhead to the shins)
     {
         const Tucks early = tuckAt(-1, 0.65), late = tuckAt(0.03, 0.65), three = tuckAt(-1, 1.2);
@@ -656,6 +789,44 @@ int main() {
         check(g[0].r[1].id == SkillId::DoubleLayout && g[0].r[1].came < 0, "a double straight without the speed for it: he tries and comes down short");
         check(round(g[1], 4, SkillId::BackLayout, 1), "a tap: he lays out");
         check(round(g[2], 4, SkillId::DoubleBackTuck, 2) && g[2].r[4].came == 0, "the key pressed only in the air: a double all the same");
+    }
+    // let go with hardly any time left, or never: out of the tuck his legs go
+    // straight to how he lands, not all the way out and bent again at the last moment
+    {
+        std::vector<std::vector<El>> jobs;
+        for (double at : {1.2, 1.25, 1.3, 9.0}) jobs.push_back(pass(6, {held(Shape::Tuck, at), END}));
+        for (double at : {0.95, 1.0, 9.0}) jobs.push_back(pass(3, {held(Shape::Tuck, at), W}));
+        const auto f = flyAll(jobs);
+        note(f);
+        double fast = 0, again = 0;
+        for (const auto& g : f)
+            for (size_t n = g.knee.size(), i = n > 60 ? n - 60 : 1; i < n; ++i) {   // (the last 0.3 s)
+                fast = std::max(fast, std::fabs(g.knee[i] - g.knee[i - 1]) / 0.0052);
+                again = std::max(again, g.knee[n - 1] - g.knee[i]);
+            }
+        std::printf("     let go less than 0.3 s before the landing, or never: his knees at most %.0f deg/s, and never more than %.1f deg straighter than he lands\n", fast, again);
+        check(fast < 1100 && again < 4, "let go very late: his legs go from the tuck straight to how he lands, as in the filmed triple");
+    }
+    // let go too late in the middle of a pass he turns on until he is down, and is
+    // leaning back by then, on his way into the handspring
+    {
+        const double at[] = {0.4, 0.45, 0.9};
+        std::vector<std::vector<El>> jobs;
+        for (double a : at) jobs.push_back(level(pass(3, {held(Shape::Tuck, a), W}), 1));
+        const auto f = flyAll(jobs);
+        note(f);
+        int hands = 0;
+        double slow = 1e9;
+        for (size_t j = 0; j < f.size(); ++j) {
+            hands += f[j].r.size() > 5 && f[j].r[5].id == SkillId::BackHandspring;
+            for (size_t i = size_t((at[j] + 0.2) / 0.0052); i + 15 < f[j].over.size(); ++i) {   // (on average over 0.05 s, up to 0.03 s before he is down)
+                double sum = 0;
+                for (size_t k = 0; k < 10; ++k) sum += f[j].over[i + k];
+                slow = std::min(slow, sum / 10);
+            }
+        }
+        std::printf("     let go too late in the middle of a pass: he turns over at %.0f deg/s or faster until he is down\n", slow);
+        check(hands == (int)f.size() && slow > 60, "too late: he goes on turning until he is down, he does not stand still in the air");
     }
     // nothing corrects a kick-out that comes too early or too late
     {
@@ -840,6 +1011,19 @@ int main() {
         }
         std::printf(" of the flight\n");
         check(late, "... Shift let go early he eases off and finishes the last twist late");
+        // (Shift held until late, or to the end: the last turn runs out in its own time, whenever he lets go)
+        const auto l = flyAll({pass(6, {keys("up 0-0.55, shift 0-1.15"), END}), pass(6, {keys("up 0-0.55, shift 0-1.25"), END}), pass(6, {keys("up 0-0.3, shift 0-1.25"), END}), pass(6, {keys("left 0-0.62, shift 0-1.25"), END}),
+                               pass(6, {keys("up 0-0.85, shift 0-1.22"), END}), pass(3, {keys("up 0-0.85, shift 0-1.05"), END}), pass(3, {keys("left 0-0.72, shift 0-1.1"), END})});
+        note(l);
+        double stop = 0;   // the largest part of his fastest twist that is gone within 0.05 s
+        for (const auto& x : l) {
+            std::vector<double> w;   // (turns per second, every 5 ms)
+            for (size_t i = 2; i + 2 < x.twist.size(); ++i) w.push_back(std::fabs(x.twist[i + 2] - x.twist[i - 2]) / 0.02);
+            const double most = *std::max_element(w.begin(), w.end());
+            for (size_t i = 0; i + 10 < w.size(); ++i) stop = std::max(stop, (w[i] - w[i + 10]) / most);
+        }
+        std::printf("     Shift let go late: he loses at most %.2f of his fastest twist within 0.05 s\n", stop);
+        check(stop < 0.75, "... let go late the last twist runs out as softly, and never stops dead");
     }
     // he may change his shape at any time, as often as he likes; the last key let go is the kick-out
     {
@@ -857,6 +1041,61 @@ int main() {
         check(saltoName(f[8].r[4]).rfind("Full-in", 0) == 0 && !f[8].crashed, "... with a twist in the first somersault");
         check(f[9].r[2].id == SkillId::BackTuck && f[9].r[2].came > 0 && skillSomersaults(f[10].r[2].id) == 2, "a forced handspring is taken back when he closes again: it becomes a double");
         for (int i : {10}) { bool hand = false; for (size_t k = 3; k < f[i].r.size(); ++k) hand |= f[i].r[k].id == SkillId::BackHandspring && f[i].r[2].came <= 0; check(!hand, "... and no handspring follows"); }
+        // (a twisting one was planned as a fall or into a handspring as he let go of the first key, and stayed so: he
+        // landed it cleanly, and the pass was over)
+        const auto g = flyAll({pass(3, {keys("left 0-0.25, shift 0-9"), W, W}), pass(3, {keys("left 0-0.35, shift 0-9"), W, W}), pass(3, {keys("left 0-0.95, shift 0.12-0.95"), W, W}),
+                               pass(3, {keys("left 0-0.95, shift 0-0.95"), W, W}), pass(3, {keys("up 0-0.27, left 0.25-0.65, shift 0-0.65"), W, W}), pass(3, {keys("left 0-0.45, left 0.6-0.9, shift 0-0.45, shift 0.6-0.9"), W, W})});
+        note(g);
+        bool on = true;
+        for (const auto& x : g) {
+            const auto& r = x.r[4];
+            tell("", x, 4);
+            on &= !x.crashed && r.twist > 1 && x.r.size() > 6 && x.r[5].id == (r.came > 0 ? SkillId::BackHandspring : SkillId::Whip);
+        }
+        check(on, "... and after a twisting one that he lands the pass goes on, too");
+    }
+    // Keys tapped as fast as fingers can: he never turns faster than with the key held.
+    // (With Shift down every tap on Left once gave him the push of a twisting tuck
+    // anew: three somersaults a second, and a clean triple with four twists.)
+    {
+        auto tapped = [](const char* key, double every, double part, double from, double to = 1.6) {   // (down for that part of every so many seconds)
+            std::string k;
+            for (double t = from; t < to; t += every) { char b[64]; std::snprintf(b, sizeof b, "%s%s %.3f-%.3f", k.empty() ? "" : ", ", key, std::max(0.0, t), t + part * every); k += b; }
+            return k;
+        };
+        std::vector<std::vector<El>> jobs;
+        std::vector<std::string> how;
+        auto add = [&](const std::string& k) { how.push_back(k); jobs.push_back(pass(6, {keys(k), END})); };
+        for (const auto& [every, part] : {std::pair{0.1, 0.5}, std::pair{0.14, 0.35}, std::pair{0.2, 0.65}}) {
+            add("shift 0-9, " + tapped("left", every, part, 0));
+            add(tapped("left", every, part, 0) + ", " + tapped("shift", every, part, 0));
+            add(tapped("left", every, part, 0) + ", " + tapped("shift", every, part, 0.5 * every));
+            add("left 0-9, " + tapped("shift", every, part, 0));
+            add("shift 0-9, " + tapped("up", every, part, 0));
+            add(tapped("left", every, part, 0) + ", " + tapped("up", every, part, 0.5 * every));
+            add("left 0-9, " + tapped("down", every, part, 0));
+            add("shift 0-9, " + tapped("left", every, part, 0) + ", " + tapped("up", every, part, 0.75 * every));
+        }
+        const size_t last = jobs.size();
+        for (double every : {0.08, 0.12, 0.2}) { how.push_back("shift 0-1.2, " + tapped("left", every, 0.5, 0, 1.2)); jobs.push_back(pass(3, {keys(how.back()), W, W})); }
+        const auto f = flyAll(jobs);
+        note(f);
+        double fast = 0, back = 0;
+        int three = 0, four = 0;
+        for (size_t i = 0; i < f.size(); ++i) {
+            const auto& r = f[i].r[i < last ? 7 : 4];
+            const bool gift = skillSomersaults(r.id) == 3 && r.twist > 0.5 && !f[i].crashed, more = i >= last && skillSomersaults(r.id) == 2 && r.twist > 3.5;
+            if (f[i].spin > 2.8 || f[i].back > 0.2 || gift || more) std::printf("     %.60s ..: %.2f somersaults/s, %.2f back, %s %+d\n", how[i].c_str(), f[i].spin, f[i].back, saltoName(r).c_str(), r.came);
+            fast = std::max(fast, f[i].spin);
+            back = std::max(back, f[i].back);
+            three += gift;
+            four += more;
+        }
+        std::printf("     keys tapped fast, %zu ways: at most %.2f somersaults/s, and %.2f back before he lands\n", how.size(), fast, back);
+        check(fast < 2.8, "keys tapped fast: he turns no faster than in a triple with Left held");
+        check(three == 0, "... and it makes no twisting triple");
+        check(four == 0, "... nor four twists in a tucked double in the middle of a pass");
+        check(back < 0.2, "... and tapped down to the floor he doesn't turn back in the air");
     }
     // what the screen says he gets for letting go now is what he gets
     {
@@ -905,14 +1144,29 @@ int main() {
             odd += strange;
             if (strange) std::printf("     seed %u: finished %d, %s, joint %.0f deg/s (%s), a jerk of %.3f deg, %.3f m under the floor: %s\n", w.seed, w.finished, w.why.c_str(), w.joint, w.where.c_str(), w.jump, w.under, w.skills.c_str());
             fast = std::max(fast, w.joint); step = std::max(step, w.jump);
+            feet.add(w.feet);
         }
         std::printf("     %zu passes with keys at random, %d saltos, %d falls; fastest joint %.0f deg/s, largest jerk %.3f deg\n", wild.size(), saltos, falls, fast, step);
         check(ended == (int)wild.size() && odd == 0, "keys pressed at random: every pass ends on the feet or in a fall that belongs to it");
         check(whole == saltos, "... and every twist ends on a half or a whole turn");
+        double wrong = 0, cross = 0, slide = 0;
+        int low = 0;
+        for (const auto& w : wild) {
+            wrong = std::max(wrong, w.wrong); cross = std::max(cross, w.cross);
+            if (w.why == "came down short") { ++low; slide += w.slide; }
+        }
+        std::printf("     %d of the falls onto hands and knees: the hands slide %.2f m on average, the feet %.3f m past each other at most; knees and elbows %.1f deg past straight at most\n", low, slide / std::max(1, low), cross, wrong);
+        check(wrong < 2, "... no knee and no elbow bends the wrong way");
+        check(low > 50 && slide < 0.15 * low && cross < 0.03, "... and short, his hands stay about where he puts them and his legs don't cross");
     }
     std::printf("     fastest joint in the air %.0f deg/s, largest jerk of the body %.3f deg in 0.4 ms, slowest key %.1f ms\n", joint, jump, slowest);
     check(joint < kJoint && jump < kJump, "no joint jerks and the body never jumps");
     check(slowest < 60, "a key is worked out within a few pictures");
+    std::printf("     his feet as they are drawn, %d landings: ankles at %.0f deg or straighter in the air, the sole at %.0f deg or steeper as he comes down, ankles bent %.0f deg at most and no faster than %.0f deg/s\n", feet.landings, feet.point, feet.hang, feet.bent, feet.fast);
+    check(feet.point < -40, "his feet are pointed in the air, over the hands too");
+    check(feet.landings > 4000 && feet.hang < -15 && feet.late < 0.5, "his feet hang until the toes touch, and he is on the whole foot soon after");
+    check(feet.bent < 45 && feet.fast < kJoint, "... no ankle bends further than a person's, and none jerks");
+    check(feet.same, "... nothing else is drawn in another place than it is, and nothing at all in the round-off");
     std::printf("%d failures\n", fails);
     return fails ? 1 : 0;
 }

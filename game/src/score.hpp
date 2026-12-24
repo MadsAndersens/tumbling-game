@@ -54,6 +54,7 @@ struct Card {
     double D = 0, E = 0, P = 0, total = 0;
     double maxE = 0;                  // 20 for a full pass, 2 less per missing element
     bool fell = false, onMat = false;
+    bool hands = false;               // came down onto his hands and got up again
     // The one thing that cost the most, in the player's words. Empty when clean.
     std::string advice;
 };

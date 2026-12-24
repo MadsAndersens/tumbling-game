@@ -43,7 +43,10 @@ struct Frontend::Choice {
     std::string label, value, note;
     std::function<void(int)> step;             // -1 or 1
     const tumbler::Colour* swatch = nullptr;
-    float* slider = nullptr;                   // -1..1
+    const float* slider = nullptr;             // -1..1
+    float from = -1, to = 1;                   // how far his levels let him
+    bool locked = false;                       // the note says which upgrade it takes
+    float wish = 0;                            // where he set it: may be further
     bool face = false;                         // looked at from close by
     int first = 0, last = 0;                   // style: the elements of the pass that show it
 };
@@ -95,14 +98,18 @@ std::vector<Frontend::Choice> Frontend::choices() {
         return c;
     }
     Style& s = mine_.style;
+    const bool own = !data_.career.guest;
+    const Style can = styleFor(own);
     {
         Choice q;
         int at = -1;
         const auto& ps = tumbler::presets();
         for (size_t i = 0; i < ps.size(); ++i) if (ps[i].style == s) at = int(i);
         q.label = "Style";
-        q.value = at < 0 ? "Your own" : ps[size_t(at)].name;
-        q.note = at < 0 ? "Left and Right start from a ready-made style." : ps[size_t(at)].about;
+        const bool all = styleFor(own) == s;
+        q.value = std::string(at < 0 ? "Your own" : ps[size_t(at)].name) + (all ? "" : ", in part");
+        q.locked = !all;
+        q.note = !all ? "Some of it is beyond his levels. He does it as far as he can, and more with each upgrade." : at < 0 ? "Left and Right start from a ready-made style." : ps[size_t(at)].about;
         q.first = kWhips; q.last = kTuck;
         q.step = [this, at](int d) {
             const int n = int(tumbler::presets().size());
@@ -110,19 +117,36 @@ std::vector<Frontend::Choice> Frontend::choices() {
         };
         c.push_back(std::move(q));
     }
-    auto slide = [&](const char* label, float& v, const char* low, const char* high, int first, int last, const char* note) {
+    auto slide = [&](const char* label, float Style::*part, const char* low, const char* high, int first, int last, const char* note) {
         Choice q;
-        q.label = label; q.value = tumbler::words(low, high, v); q.note = note; q.slider = &v; q.first = first; q.last = last;
-        q.step = [p = &v](int d) { *p = std::clamp(std::round(*p * 4 + float(d)) / 4, -1.f, 1.f); };
+        const float v = can.*part;
+        q.label = label; q.value = tumbler::words(low, high, v); q.note = note; q.slider = &(s.*part); q.first = first; q.last = last;
+        q.wish = s.*part;
+        if (own) {
+            q.from = -career::reach(data_.career, part, -1);
+            q.to = career::reach(data_.career, part, 1);
+            std::string need;
+            for (int end : {-1, 1}) {
+                const std::string n = career::reachNeeds(data_.career, part, end);
+                if (n.empty()) continue;
+                need += std::string(" Next for ") + (end < 0 ? low : high) + ": " + n + ".";
+            }
+            if (!need.empty()) { q.note = "Locked past the thick line." + need; q.locked = true; }
+        }
+        // from where he is, not from a wish he can't do yet; a locked end stays where it is
+        q.step = [p = &(s.*part), v, from = q.from, to = q.to](int d) {
+            const float n = std::round(v * 4 + float(d)) / 4;
+            if (n >= from && n <= to) *p = n;
+        };
         c.push_back(std::move(q));
     };
-    slide("Whips, height", s.whipHeight, "low", "high", kWhips, kWhips + 1, "High whips take longer. The last salto gets the same height either way.");
-    slide("Whips, back", s.whipArch, "flat", "arched", kWhips, kWhips + 1, "");
-    slide("Layouts, back", s.layoutArch, "hollow", "arched", kLayout, kLayout, "");
-    slide("Layouts, arms", s.arms, "wide", "close", kLayout, kLayout, "");
-    slide("Pikes", s.pike, "open", "tight", kPike, kPike, "");
-    slide("Tucks", s.tuck, "open", "tight", kTuck, kTuck, "");
-    slide("Tucks, knees", s.knees, "apart", "together", kTuck, kTuck, "");
+    slide("Whips, height", &Style::whipHeight, "low", "high", kWhips, kWhips + 1, "High whips take longer. The last salto gets the same height either way.");
+    slide("Whips, back", &Style::whipArch, "flat", "arched", kWhips, kWhips + 1, "");
+    slide("Layouts, back", &Style::layoutArch, "hollow", "arched", kLayout, kLayout, "");
+    slide("Layouts, arms", &Style::arms, "wide", "close", kLayout, kLayout, "");
+    slide("Pikes", &Style::pike, "open", "tight", kPike, kPike, "");
+    slide("Tucks", &Style::tuck, "open", "tight", kTuck, kTuck, "");
+    slide("Tucks, knees", &Style::knees, "apart", "together", kTuck, kTuck, "");
     return c;
 }
 
@@ -132,6 +156,7 @@ void Frontend::openTumbler() {
     styleTab_ = false;
     turned_ = 0;
     near_ = 0;
+    dress(!data_.career.guest);
     showChoice();
 }
 
@@ -143,24 +168,25 @@ void Frontend::showChoice() {
 }
 
 void Frontend::flyStyle() {
-    styleFlown_ = mine_.style.whipHeight;
-    styleSoon_ = std::async(std::launch::async, stylePass, style::whipHeight(mine_.style));
+    const Style s = styleFor(!data_.career.guest);
+    styleFlown_ = s.whipHeight;
+    styleSoon_ = std::async(std::launch::async, stylePass, style::whipHeight(s));
 }
 
 void Frontend::changeTumbler(int by) {
     auto c = choices();
     c[size_t(sel_)].step(by);
     tumbler::repair(mine_.look);
-    host_.tumbler(mine_);
+    dress(!data_.career.guest);
     tumbler::store(mine_);
 }
 
 void Frontend::updateTumbler(double dt) {
     if (styleSoon_.valid() && styleSoon_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         stylePass_ = styleSoon_.get();
-        if (styleTab_ && screen_ == Screen::Tumbler) host_.track(stylePass_.trackEnd, stylePass_.extraRun);
+        if (styleTab_ && screen_ == Screen::Tumbler) host_.track(stylePass_.trackEnd, stylePass_.extraRun, false);
     }
-    if (styleTab_ && !styleSoon_.valid() && styleFlown_ != mine_.style.whipHeight) flyStyle();
+    if (styleTab_ && !styleSoon_.valid() && styleFlown_ != styleFor(!data_.career.guest).whipHeight) flyStyle();
     const auto c = choices();
     const double k = 1 - std::exp(-dt * 6);
     near_ += ((!styleTab_ && c[size_t(sel_)].face ? 1.0 : 0.0) - near_) * k;
@@ -200,7 +226,7 @@ Camera Frontend::cameraTumbler(const Sample& s) const {
 
 bool Frontend::keyTumbler(int k) {
     const int n = int(choices().size());
-    auto tab = [&] { styleTab_ = !styleTab_; sel_ = 0; styleT_ = -99; showChoice(); if (styleTab_ && !stylePass_.tl.s.empty()) host_.track(stylePass_.trackEnd, stylePass_.extraRun); };
+    auto tab = [&] { styleTab_ = !styleTab_; sel_ = 0; styleT_ = -99; showChoice(); if (styleTab_ && !stylePass_.tl.s.empty()) host_.track(stylePass_.trackEnd, stylePass_.extraRun, false); };
     if (k == GLFW_KEY_ESCAPE) back();
     else if (k == GLFW_KEY_TAB) tab();
     else if (k == GLFW_KEY_DOWN) sel_ = (sel_ + 1) % n;
@@ -211,7 +237,7 @@ bool Frontend::keyTumbler(int k) {
     else if (k == GLFW_KEY_BACKSPACE || k == GLFW_KEY_DELETE) {   // as he came
         if (styleTab_) mine_.style = Style{};
         else mine_.look = tumbler::standard(mine_.look.body);
-        host_.tumbler(mine_);
+        dress(!data_.career.guest);
         tumbler::store(mine_);
     }
     return true;
@@ -262,9 +288,13 @@ void Frontend::drawTumbler(Hud& h) {
         }
         float tx = vx + 44 * u;
         if (q.slider) {
-            const float bw = 170 * u, by = r.y + r.h / 2, at = tx + bw * (*q.slider + 1) / 2;
-            h.line(tx, by, tx + bw, by, 5 * u, ink.alpha(on ? 0.30f : 0.35f));
+            const float bw = 170 * u, by = r.y + r.h / 2;
+            auto along = [&](float v) { return tx + bw * (v + 1) / 2; };
+            h.line(tx, by, tx + bw, by, 2 * u, ink.alpha(on ? 0.30f : 0.25f));   // thin: still locked
+            if (q.to > q.from) h.line(along(q.from), by, along(q.to), by, 7 * u, ink.alpha(on ? 0.45f : 0.55f));
             h.line(tx + bw / 2, by - 7 * u, tx + bw / 2, by + 7 * u, 3 * u, ink.alpha(0.5f));
+            const float at = along(std::clamp(q.wish, q.from, q.to));
+            if (q.wish < q.from || q.wish > q.to) h.frame(along(q.wish) - 8 * u, by - 12 * u, 16 * u, 24 * u, 5 * u, 2 * u, ink.alpha(0.6f));   // where he wants to get to
             h.box(at - 8 * u, by - 12 * u, 16 * u, 24 * u, 5 * u, on ? kNight : kSun);
             tx += bw + 22 * u;
         } else if (q.swatch) {
@@ -287,7 +317,7 @@ void Frontend::drawTumbler(Hud& h) {
         tx += tw + 44 * u;
     }
     const std::string note = styleTab_ && !previewing() ? "Warming up ..." : !c[size_t(sel_)].note.empty() ? c[size_t(sel_)].note : styleTab_ ? "Style is how it looks. Timing and difficulty stay the same." : "";
-    if (!note.empty()) h.type(x, h.height() - 104 * u, note, 27 * u, Face::Body, kDusk);
+    if (!note.empty()) h.type(x, h.height() - 104 * u, note, 27 * u, Face::Body, c[size_t(sel_)].locked && previewing() ? kSun : kDusk);
     if (styleTab_) hints(h, {{"Up", ""}, {"Down", "Choose"}, {"Left", ""}, {"Right", "Change"}, {"Tab", "Looks"}, {"Backspace", "Start again"}, {"Esc", "Done"}});
     else hints(h, {{"Up", ""}, {"Down", "Choose"}, {"Left", ""}, {"Right", "Change"}, {"C", "Turn"}, {"Tab", "Style"}, {"Backspace", "Start again"}, {"Esc", "Done"}});
 }

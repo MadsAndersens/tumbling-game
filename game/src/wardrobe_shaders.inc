@@ -115,9 +115,10 @@ float crystals(out float glint) {
     glint = 0.0;
     if (uPattern != 8) return 0.0;
     vec2 q = vec2(vLimb.x > 0.5 ? along + 3.0 : atan(vP.y, abs(vP.x) + 0.02) * 0.13 + step(0.0, vP.x), vP.z) / 0.0125;
-    if (vLimb.x > 0.5) q.y = vP.x / 0.0125;
+    if (vLimb.x > 0.5) q.y = atan(dot(vec2(y, vP.z) - vec2(0.169, 1.372), vec2(0.5, 0.866)), vP.x) * 0.045 / 0.0125;   // round the arm
     vec2 c = floor(q), j = vec2(hash(c), hash(c + 17.0)) * 0.5 + 0.25;
     float want = vLimb.x > 0.5 ? smoothstep(0.46, 0.02, along) * 0.7 : smoothstep(1.02, 1.42, vP.z);
+    if (vLimb.x <= 0.5) want *= 1.0 - smoothstep(0.45, 0.65, abs(vN.z));   // on top of the shoulder they would be drawn out into streaks
     if (hash(c + 5.0) > want * 0.9) return 0.0;
     float d = length(fract(q) - j) * 0.0125;
     glint = 0.4 + 0.6 * hash(c + 9.0);
@@ -137,7 +138,10 @@ void main() {
     float dWrist = uWrists == 0 ? 1.0 : max(abs(along - 0.485) - 0.026, 0.5 - vLimb.x);
     float d = min(min(dTop, dLegs), min(dSock, dWrist));
 
-    bool legsOn = dLegs < 0.0, band = dWrist < 0.0 , sock = dSock < 0.0 && !(uLegs == 3 && dLegs < 0.0);
+    // just outside a hem the texel takes the colour of the nearest cloth: the edge is filtered across it
+    bool bare = d >= 0.0;
+    bool legsOn = dLegs < 0.0 || (bare && dLegs == d), band = dWrist < 0.0 || (bare && dWrist == d);
+    bool sock = (dSock < 0.0 && !(uLegs == 3 && dLegs < 0.0)) || (bare && dSock == d);
     vec3 col = uMain;
     float height = 0.0, rough = 0.52, metal = 0.0, own = d;
     if (band || sock) {
@@ -178,7 +182,7 @@ void main() {
         float line = exp(-pow((in_ - 0.0062) / 0.0008, 2.0));
         height -= 0.0003 * line;
         col *= 1.0 - 0.22 * line;
-        height -= 0.0010 * (1.0 - smoothstep(0.0, 0.0016, in_));
+        height -= 0.0004 * (1.0 - smoothstep(0.0, 0.0016, in_));
     }
     if (uPass == 0) {
         o0 = vec4(col, clamp(0.5 - d / max(2.0 * texel, 0.0016), 0.0, 1.0));

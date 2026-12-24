@@ -36,7 +36,7 @@ void shiftSample(Sample& s, double dt, double dx) {
     for (auto& c : s.cp) c.x += dx;
 }
 
-RunUp makeRunUp(const Body& body, bool extraSteps) {
+RunUp makeRunUp(const Body& body, bool extraSteps, double pace) {
     const RefMotion &run = runUpMotion(), &stride = runStrideMotion(), &ro = roundOffMotion();
     RunUp r;
     // each part without its last sample: the next part (or the simulation) starts there
@@ -65,5 +65,6 @@ RunUp makeRunUp(const Body& body, bool extraSteps) {
     const double start = r.samples.front().t;
     for (auto& s : r.samples)
         s.fist = float(smooth(start + 1.1, start + 1.5, s.t) * (1 - smooth(-0.60, -0.40, s.t)));
+    if (pace < 1) for (auto& s : r.samples) { s.t /= pace; s.vcom = s.vcom * pace; }   // the same steps, slower
     return r;
 }

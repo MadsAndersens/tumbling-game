@@ -1,9 +1,11 @@
 #include "game.hpp"
 #include "runup.hpp"
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <algorithm>
 
 using namespace tumble;
@@ -49,6 +51,7 @@ Sample Timeline::at(double t) const {
     r.com = a.com + (b.com - a.com) * u;
     r.vcom = a.vcom + (b.vcom - a.vcom) * u;
     r.sMat = float(a.sMat + (b.sMat - a.sMat) * u);
+    r.form = u < 0.5 ? a.form : b.form;
     r.fist = float(a.fist + (b.fist - a.fist) * u);
     r.twist = (a.twist < 0 || b.twist < 0) ? (u < 0.5 ? a.twist : b.twist) : float(a.twist + (b.twist - a.twist) * u);
     r.twistTarget = u < 0.5 ? a.twistTarget : b.twistTarget;
@@ -62,8 +65,9 @@ Sample Timeline::at(double t) const {
     return r;
 }
 
-Sample sampleFrom(const Simulator& sim, int skill) {
-    const Kinematics k = sim.kinematics();
+Sample sampleFrom(const Simulator& sim, int skill) { return sampleFrom(sim, skill, sim.kinematics()); }
+
+Sample sampleFrom(const Simulator& sim, int skill, const Kinematics& k) {
     Sample s;
     s.t = sim.time();
     s.R = k.R;
@@ -291,6 +295,7 @@ void judgeFields(const SkillReport& r, ElementResult& e) {
     e.shape = r.free ? r.shape : r.id == SkillId::BackPike ? Shape::Pike : isTuckSkill(r.id) ? Shape::Tuck : Shape::Tight;
     e.came = r.came;
     e.kickOut = r.kickOut;
+    e.style = r.style;
 }
 }  // namespace
 
@@ -397,11 +402,11 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
     double next = 0;
     while (!pc.finished() && sim.time() < 12.0) {
         if (stop && *stop) return res;
-        if (sim.time() >= next) { tl.s.push_back(sampleFrom(sim, pc.currentSkill())); next = sim.time() + kRecordDt; }
+        if (sim.time() >= next) { tl.s.push_back(sampleFrom(sim, pc.currentSkill(), pc.shown())); next = sim.time() + kRecordDt; }
         pc.step(kDt);
         if (progress) *progress = sim.time();
     }
-    tl.s.push_back(sampleFrom(sim, pc.currentSkill()));
+    tl.s.push_back(sampleFrom(sim, pc.currentSkill(), pc.shown()));
     PassOutcome& o = res.outcome;
     o.finished = true; o.crashed = pc.crashed(); o.reason = pc.crashReason();
     for (const auto& r : pc.reports()) {
@@ -444,17 +449,23 @@ std::shared_ptr<const PassResult> PassPlanner::get(const std::vector<SkillId>& p
 }
 
 // ---------------------------------------------------------------- LiveRun
-LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const PassResult> plan, bool locateTakeoff)
+LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const PassResult> plan, bool locateTakeoff, const Athlete& who, bool airTrack)
     : sim_(body_), pass_(pass), last_(int(pass.size()) - 1), pc_(sim_, pass, liveParams(pass, plan.get())), assist_(assist), planned_(plan != nullptr) {
     // INTERIM: the look-ahead costs seconds of CPU; a plan carries its result.
+    pc_.athlete = who;
+#ifdef TUMBLE_HAS_AIR_TRACK
+    if (airTrack) pc_.surface = Surface::AirTrack;
+#endif
+    air5_ = airTrack;
     pc_.adaptive = false;
     pc_.autopilot = true;   // the elements before the player's run on the autopilot
 #ifdef TUMBLE_HAS_TWIST_SNAP
     pc_.twistSnap = assist_;   // Coach: a twist the player starts ends on the nearest half turn
 #endif
     pc_.reset(entrySpeed(pass_));
-    if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(body_, false).samples;
+    if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(body_, false, pc_.runPace()).samples;
     clock_ = tl_.s.empty() ? 0.0 : tl_.s.front().t;
+    if (std::getenv("TUMBLE_LAYOUT_LOG") && !tl_.s.empty()) { double lo = 1e9; for (const auto& s : tl_.s) lo = std::min(lo, s.com.x); std::fprintf(stderr, "run starts at %.2f\n", lo); }
     record();
     if (plan) {
         trackEnd_ = plan->trackEnd;   // same technique, same takeoff point
@@ -510,28 +521,35 @@ double takeoffEdge(const Timeline& tl) {
     return xmax + 0.10;
 }
 
-std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist) {
+std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist, const Athlete& who, bool airTrack) {
     // The engine pass starts as round-off + the first choice; chooseNext
     // replaces what follows at runtime. Landing physics (mat) comes with the
     // element after the last one chosen.
-    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false);
+    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false, who, airTrack);
+    static std::atomic<int> passes{0};   // (the title's and the previews' passes run in other threads)
     r->free_ = true;
+    r->passNo_ = passes++;
     r->go_ = false;
     r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
-    r->trackEnd_ = freePlayTrackEnd();
+    r->trackEnd_ = freePlayTrackEnd(who, airTrack);
 #ifdef TUMBLE_HAS_AIM
     // Mads 17:55: the whips before the eighth skill stretch or shorten a little
     // (at most 0.4 m each) so it takes off 0.65-2.25 m before the mat (feet);
     // x is his centre of mass at that touchdown. What can't be hidden shows.
     // (farther off, a low double comes down just short of the mat and a ninth
     // skill follows)
-    if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(7, r->trackEnd_ - 2.7, r->trackEnd_ - 1.1);
+    if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(r->skills() - 1, r->trackEnd_ - 2.7, r->trackEnd_ - 1.1);
 #endif
     return r;
 }
 
-double freePlayTrackEnd() {
+double freePlayHandsX() {
+    static const double hx = freePlayTrackEnd() - freeTrackFromHands();
+    return hx;
+}
+
+double freePlayTrackEnd(const Athlete& who, bool airTrack) {
     Body body;
     Simulator sim(body);
     PassController pc(sim, {SkillId::RoundOff});
@@ -541,10 +559,25 @@ double freePlayTrackEnd() {
     const auto& cps = body.contacts();
     for (size_t j = 0; j < k.cp.size() && j < cps.size(); ++j)
         if (cps[j].seg == HandL || cps[j].seg == HandR) hx = std::min(hx, k.cp[j].x);
-    return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands();
+    return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands(who, airTrack);
 }
 
-double freeTrackFromHands() { return kFreeTrackFromHands[LiveRun::level()]; }
+double freeTrackFromHands(const Athlete& who, bool airTrack) {
+    static const double beyond[3] = {2.10, 1.51, 0.95};   // m from where his last salto takes off to the mat, by level
+    const int lv = LiveRun::level();
+    if (!airTrack && who.speed == 1 && who.strength == 1 && who.rotation == 1 && who.technique == 1) return kFreeTrackFromHands[lv];
+    static std::mutex mu;
+    static std::map<std::array<double, 6>, double> known;
+    const std::array<double, 6> key{who.speed, who.strength, who.rotation, who.technique, double(lv), double(airTrack)};
+    std::lock_guard<std::mutex> hold(mu);
+    if (const auto it = known.find(key); it != known.end()) return it->second;
+#ifdef TUMBLE_HAS_AIR_TRACK
+    const double way = airTrack ? PassController::wayTo(LiveRun::kAirSkills - 1, who, lv, Surface::AirTrack) : PassController::wayTo(LiveRun::kFreeSkills - 1, who, lv);
+#else
+    const double way = PassController::wayTo(airTrack ? LiveRun::kAirSkills - 1 : LiveRun::kFreeSkills - 1, who, lv);
+#endif
+    return known[key] = way + beyond[lv];
+}
 
 // Punch timing: Space for element i+1 is pressed around element i's
 // contact. press time p, touchdown td and takeoff to of element i.
@@ -639,7 +672,7 @@ bool LiveRun::chooseNext(SkillId next) {
         }
     }
     if (idx >= kMaxElements) return false;   // pass full
-    if (free_ && idx >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return false;   // eight skills done
+    if (free_ && idx >= skills() && !std::getenv("TUMBLE_NO_EIGHT")) return false;   // eight skills done
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces that element and cuts the pass after it.
     // the same element pressed again: keep the first press (and its punch)
@@ -657,17 +690,18 @@ bool LiveRun::chooseNext(SkillId next) {
         const double lead = predictedLead();
         // in contact: by the time since the touchdown (the engine takes a pick
         // up to 0.045 s into a whip contact, 0.08 s into a salto landing)
-        const double lateWin = cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045;
+        const double wide = air5_ ? 1.5 : 1.0;   // (the air track gives half as long again for every key, like the engine)
+        const double lateWin = (cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045) * wide;
         const double sinceTd = cur < int(touchT_.size()) && touchT_[cur] >= 0 ? sim_.time() - touchT_[cur] : 0.0;
         const LevelTuning lt = tuning(level());
-        std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= lt.perfectInContact * lateWin ? "Perfect" : sinceTd <= lt.goodInContact * lateWin ? "Good" : "Late") : lead <= lt.perfectLead ? "Perfect" : lead <= lt.goodLead ? "Good" : "Early";
+        std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= lt.perfectInContact * lateWin ? "Perfect" : sinceTd <= lt.goodInContact * lateWin ? "Good" : "Late") : lead <= lt.perfectLead * wide ? "Perfect" : lead <= lt.goodLead * wide ? "Good" : "Early";
 #ifdef TUMBLE_TAKEOFF_BEAT
         // a salto's takeoff (engine 9a86f49): Perfect -0.10 to +0.02 s around the
         // feet, Early before (high, short, turns slowly), Late after (long and low)
         std::string say = g;
         if (!carried_ && !late && isSaltoId(next)) {
             const double beat = pc_.onFeet() ? sinceTd : -lead;
-            g = beat < -0.10 ? "Early" : beat <= 0.02 ? "Perfect" : "Late";
+            g = beat < -0.10 * wide ? "Early" : beat <= 0.02 * wide ? "Perfect" : "Late";
             say = g == "Early" ? "Early: high, turns slowly" : g == "Late" ? "Late: long and low" : g;
         }
         if (!carried_) flash(say);
@@ -699,6 +733,7 @@ bool LiveRun::chooseNext(SkillId next) {
     // an off-beat press costs, height for the speed, speed kept after a big
     // skill) and the kick-out tolerances from it (engine thread, 2026-12-23)
     ov["level"] = level();
+    ov["pass"] = passNo_;
     if (next == SkillId::Whip) ov["whipHeight"] = whipHeight();
     if (std::getenv("TUMBLE_PUNCH_LOG")) std::fprintf(stderr, "set %d %s punch %.2f dir %.0f beat %.3f t %.3f\n", idx, displayName(next).c_str(), ov.count("punch") ? ov["punch"] : -1.0, ov.count("punchDir") ? ov["punchDir"] : 0.0, ov.count("beat") ? ov["beat"] : 99.0, sim_.time());
     if (!pc_.setElement(idx, next, ov)) return false;
@@ -835,7 +870,7 @@ void LiveRun::apply(const KeyEvent& e) {
 }
 
 double LiveRun::addRunSteps() {
-    RunUp r = makeRunUp(body_, true);
+    RunUp r = makeRunUp(body_, true, pc_.runPace());
     const double longer = tl_.t0() - r.samples.front().t;
     handX_ = r.handX;
     extraSteps_ = true;
@@ -918,7 +953,7 @@ void LiveRun::flash(const std::string& g) {
 void LiveRun::autoFillAfter(int cur) {
     if (!free_ || cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) return;
     if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
-    if (cur + 1 >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return;   // eight skills done: he stands
+    if (cur + 1 >= skills() && !std::getenv("TUMBLE_NO_EIGHT")) return;   // eight skills done: he stands
     // (a salto that he goes on from takes off flatter than a last one. It goes
     // about 3.8 m for a double and 2.6 m for a single; a whip he can go on from
     // needs another 3 m)
@@ -929,6 +964,7 @@ void LiveRun::autoFillAfter(int cur) {
     Params ov;
     ov["level"] = level();
     ov["whipHeight"] = whipHeight();
+    ov["pass"] = passNo_;
     if (timed) { ov["punch"] = 0.2; ov["punchDir"] = 1.0; }
     else ov["punch"] = 1.0;
     if (pc_.setElement(cur + 1, SkillId::Whip, ov)) {
@@ -947,8 +983,9 @@ void LiveRun::releaseTwist() {
 }
 
 void LiveRun::record() {
-    tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
+    tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill(), pc_.shown()));
     shiftSample(tl_.s.back(), 0, handX_);
+    if (!pc_.reports().empty()) tl_.s.back().form = float(pc_.reports().back().style);
     if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.out ? 9.0 : av.toBest); b.airLands = av.falls ? -2 : av.lands; b.airCame = av.came; b.airName = av.landsAs;
         if (flyTwist() && (av.twisting || av.twist > 0.05)) { b.twist = float(av.twist); b.twistHeld = av.twisting; b.twistTarget = float(av.twisting ? av.twistTo : 0.0); } }
     if (flyTwist()) {
@@ -996,7 +1033,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             while (ei < events.size() && events[ei].t <= until) apply(events[ei++]);
             clock_ = until;
         };
-        const double leave = runUpLeaveTime();
+        const double leave = runUpLeaveTime() / pc_.runPace();
         if (!go_ && !extraSteps_ && clock_ < leave && tEnd >= leave) {
             play(leave);
             if (!go_) {   // nobody has asked for the round-off yet: two more steps
@@ -1136,6 +1173,7 @@ PassOutcome LiveRun::outcome() const {
     PassOutcome o;
     o.finished = pc_.finished();
     o.crashed = pc_.crashed();
+    o.skills = skills();
     o.reason = pc_.crashReason();
 #ifdef TUMBLE_HAS_AIM
     if (std::getenv("TUMBLE_AIM_LOG")) {

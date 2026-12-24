@@ -37,6 +37,9 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   girth), Loop-subdivided twice, and keeps the artist's skin weights summed per physics
   segment (Biped Neck/Head/face bones -> head, Spine2/clavicles -> thorax, Spine/Spine1 ->
   abdomen), then the same shoulder spread, chain-only (DQS) and helper split as v4.
+  The avatars stand palms down and the physics bind has the thumbs forward, so the forearm is
+  turned about its own axis on the way, none at the elbow and all at the wrist (`pronate`);
+  taken up in the wrist alone, those 111 to 121 degrees wrung it thin.
 * **Textures**: the avatar's own photo textures, packed into one 4096x2048 atlas (body left,
   head right): baseColor (alpha = baked thinness/SSS mask), its normal map, and ORM (baked
   AO, roughness from its specular map). Hair, eyes and mouth are in the head mesh and
@@ -47,12 +50,18 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   replace and commit the two together: the file lists vertices of that one glb. `tools/blender/build.sh`
   makes both from a glb written by `make_figure.py`; see `tools/blender/README.md`.
   `make_all.sh` runs it (numpy only, no Blender).
+* **Feet** (2026-12-24, `tools/level_feet.py`): the fit lays the line from the ankle to the tip of the
+  toes, which slopes down, along the foot's level axis, so the whole foot came out turned up by
+  26 deg in every pose. The tool turns it back about the ankle joint and gives it the height
+  (ankle joint 6.75 cm over the sole) and length of the physics foot. Vertices keep their number
+  and order, so the shoulder correction stays right. It leaves a figure that is right alone.
 * **Toes** (2026-12-22): two visual-only bones (24 toe_l, 25 toe_r) at the ball of each foot,
   weighted from the avatar's Toe0 bones. The physics has one foot segment, so
   `bone_pose.hpp` bends them itself (`toeBend`): when the heel lifts with the ball of the foot
   down, the toes stay flat on the floor (up to 60 deg). `skinMatrices(k, bind, floorZ,
-  toeOverride)` takes the floor height and optional explicit angles. make_figure.py checks
-  that the header's `kToes` table matches the glb.
+  toeOverride)` takes the floor height and optional explicit angles. The joints are the same for
+  every figure (`kToes`, and `TOES` in `tools/blender/game_skin.py`); level_feet.py puts them into
+  the glb and checks the header.
 * **Collarbones** (bones 26 clav_l, 27 clav_r, visual only): children of the thorax at the
   sternoclavicular joint, weighted from the avatar's Clavicle bones plus the skin between the
   neck and the shoulder joint (`settle_shoulders`, `add_clavicles`). `bone_pose.hpp`
