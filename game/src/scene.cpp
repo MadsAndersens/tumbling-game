@@ -269,7 +269,7 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
             setI(prog, "uMaterial", p.material);
             setF(prog, "uRough", p.roughness);
         }
-        setI(prog, "uDeform", depthOnly ? 0 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
+        setI(prog, "uDeform", depthOnly ? 0 : p.gives ? 3 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
         if (p.twoSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
         p.mesh.draw();
     }
@@ -403,14 +403,22 @@ void Renderer::buildEnvironment() {
         for (int k = 0; k < kArc; ++k) {
             const auto [o0, z0] = side(k); const auto [o1, z1] = side(k + 1);
             const V3 q = k >= 4 && k <= 5 ? band : c;
-            b.quad({xs, -1 - o1, z1}, {x1, -1 - o1, z1}, {x1, -1 - o0, z0}, {xs, -1 - o0, z0}, q);
-            b.quad({x1, 1 + o1, z1}, {xs, 1 + o1, z1}, {xs, 1 + o0, z0}, {x1, 1 + o0, z0}, q);
+            const int n = int((x1 - xs) / 0.1f);   // (short pieces: they give with the top)
+            for (int i = 0; i < n; ++i) {
+                const float a = xs + (x1 - xs) * i / n, e = xs + (x1 - xs) * (i + 1) / n;
+                b.quad({a, -1 - o1, z1}, {e, -1 - o1, z1}, {e, -1 - o0, z0}, {a, -1 - o0, z0}, q);
+                b.quad({e, 1 + o1, z1}, {a, 1 + o1, z1}, {a, 1 + o0, z0}, {e, 1 + o0, z0}, q);
+            }
             b.quad({xs - o1, 1, z1}, {xs - o1, -1, z1}, {xs - o0, -1, z0}, {xs - o0, 1, z0}, q);
         }
-        b.quad({x0, -rw, floorZ}, {xs, -rw, floorZ}, {xs, -rw, 0}, {x0, -rw, 0}, cb);
-        b.quad({xs, rw, floorZ}, {x0, rw, floorZ}, {x0, rw, 0}, {xs, rw, 0}, cb);
-        b.quad({x0, rw, floorZ}, {x0, -rw, floorZ}, {x0, -rw, 0}, {x0, rw, 0}, cb);
+        for (auto& v : b.v) v.uv[1] = 1 + v.p[2] / h;   // how much of the dent: all at the top, none at the floor
         env_.push_back({b.build(), MatPlain, 0.4f});
+        env_.back().gives = true;
+        MeshBuilder r;
+        r.quad({x0, -rw, floorZ}, {xs, -rw, floorZ}, {xs, -rw, 0}, {x0, -rw, 0}, cb);
+        r.quad({xs, rw, floorZ}, {x0, rw, floorZ}, {x0, rw, 0}, {xs, rw, 0}, cb);
+        r.quad({x0, rw, floorZ}, {x0, -rw, floorZ}, {x0, -rw, 0}, {x0, rw, 0}, cb);
+        env_.push_back({r.build(), MatPlain, 0.4f});
     } else {   // track skirt (sides and start), red fabric; the run-up's in dark blue
         MeshBuilder b;
         const V3 c = srgb(0.55f, 0.12f, 0.10f);

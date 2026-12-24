@@ -174,7 +174,7 @@ layout(location = 5) in vec2 aUV;
 uniform mat4 uVP;
 uniform vec3 uHallOff;
 uniform int uAir;           // the track is an air track: gives over a wider patch
-uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam)
+uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam), 3 sides of the air track
 uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
 uniform int uNumPress;
 uniform vec4 uDish;         // landing mat: foam dish under the feet: centre x, y, depth (engine sMat), feet half-spread
@@ -182,15 +182,17 @@ out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec2 vUV;
 out float vDent; out vec2 vDentC;
 
 float depthAt(vec2 p) {
-    float core = uDeform == 1 ? 0.10 : 0.07;     // flat under the sole/hand
-    float rad  = uDeform == 1 ? (uAir == 1 ? 1.0 : 0.65) : 0.38;     // rods spread the load; foam dishes locally
+    float core = uDeform != 2 ? 0.10 : 0.07;     // flat under the sole/hand
+    float rad  = uDeform != 2 ? (uAir == 1 ? 1.0 : 0.65) : 0.38;     // rods spread the load; foam dishes locally
     float d = 0.0;
     for (int i = 0; i < uNumPress; ++i) {
-        float r = length(p - uPress[i].xy);
+        vec2 q = p - uPress[i].xy;
+        if (uDeform != 2 && uAir == 1) q.y *= 0.5;   // (it gives across most of its width)
+        float r = length(q);
         float f = 1.0 - smoothstep(core, rad, r);
         d = max(d, uPress[i].z * f);
     }
-    if (uDeform == 1 && uAir == 1) d *= 1.0 - smoothstep(0.75, 1.0, abs(p.y));   // the edge is held by the sides
+    if (uDeform != 2 && uAir == 1) d *= 1.0 - 0.25 * smoothstep(0.6, 1.0, abs(p.y));   // the sides hold the edge up a little
     if (uDeform == 2 && uDish.z > 0.0) {
         // The foam is a single depressed surface (engine state sMat) dished
         // around the feet; the vinyl cover spreads it ~0.5 m beyond them.
@@ -205,7 +207,7 @@ float depthAt(vec2 p) {
 void main() {
     vec3 p = aPos;
     vec3 n = aNrm;
-    if (uDeform > 0 && aNrm.z > 0.5 && abs(aPos.z) < 1e-3) {
+    if (uDeform < 3 && uDeform > 0 && aNrm.z > 0.5 && abs(aPos.z) < 1e-3) {
         float e = 0.02;
         float d0 = depthAt(p.xy);
         float dx = depthAt(p.xy + vec2(e, 0)) - depthAt(p.xy - vec2(e, 0));
@@ -213,6 +215,7 @@ void main() {
         p.z -= d0;
         n = normalize(vec3(dx / (2.0 * e), dy / (2.0 * e), 1.0));
     }
+    if (uDeform == 3) p.z -= aUV.y * depthAt(vec2(p.x, clamp(p.y, -1.0, 1.0)));
     p += uHallOff;
     vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
     vDent = (uDeform == 2) ? p.z - aPos.z : 0.0;
