@@ -8,7 +8,7 @@ parts "head" and, where the avatar has loose strands, "strands" (cut-out cards),
 which go into the glb too. The game (game/src/wardrobe.cpp) draws it instead of the body's own head.
 
 The neck: below a sloping cut the new head lies on the skin of the body (0.4 mm outside it) and takes its colour,
-normals and bone weights; within 3 cm above the cut all of that goes over into the head's own. The body's own head is
+normals, relief, shading and bone weights; within 3 cm above the cut all of that goes over into the head's own. The body's own head is
 dropped above the cut, so nothing shows of the change.
 Every colour map has a mask beside it: red = hair (gets the hair colour), green = eyes and mouth (stay as they are),
 blue = how far light passes through (as the alpha of the body's texture).
@@ -210,12 +210,19 @@ def main(body, model, name, outdir, assets, sheet=False):
     mesh = trimesh.Trimesh(base['V'], base['F'], process=False)
     g, binary = read_glb(body)
     prim = primitives(g)['body']
-    im = g['images'][g['textures'][g['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['index']]['source']]
-    bv = g['bufferViews'][im['bufferView']]
-    skin_tex = np.asarray(Image.open(io.BytesIO(binary[bv.get('byteOffset', 0):bv.get('byteOffset', 0) + bv['byteLength']])).convert('RGB'))
+    material = g['materials'][prim['material']]
+
+    def sheet_of(slot, mode):
+        bv = g['bufferViews'][g['images'][g['textures'][slot['index']]['source']]['bufferView']]
+        return np.asarray(Image.open(io.BytesIO(binary[bv.get('byteOffset', 0):bv.get('byteOffset', 0) + bv['byteLength']])).convert(mode))
+    skin_rgba = sheet_of(material['pbrMetallicRoughness']['baseColorTexture'], 'RGBA')
+    skin_tex = skin_rgba[..., :3]
+    body_nrm, body_orm = sheet_of(material['normalTexture'], 'RGB'), sheet_of(material['occlusionTexture'], 'RGB')
     split_uv = accessor(g, binary, prim['attributes']['TEXCOORD_0'])
     glb_faces = np.r_[accessor(g, binary, prim['indices']).reshape(-1, 3), accessor(g, binary, prim['extras']['hidden_faces_accessor']).reshape(-1, 3)]
     split_pos = accessor(g, binary, prim['attributes']['POSITION'])
+    zup = lambda a: np.c_[a[:, 0], -a[:, 2], a[:, 1]]
+    split_N, split_T = zup(accessor(g, binary, prim['attributes']['NORMAL'])), accessor(g, binary, prim['attributes']['TANGENT'])
     split_mesh = trimesh.Trimesh(np.c_[split_pos[:, 0], -split_pos[:, 2], split_pos[:, 1]], glb_faces, process=False)
     skin_mean = to_linear(skin_tex[:, :2048][::8, ::8] / 255.).mean((0, 1))
 
@@ -301,7 +308,8 @@ def main(body, model, name, outdir, assets, sheet=False):
     qp, away, qt = nearest(split_mesh, bk.P[lowq])
     b3 = trimesh.triangles.points_to_barycentric(split_mesh.triangles[qt], qp)
     uvq = np.einsum('ni,nij->nj', b3, split_uv[glb_faces[qt]])
-    sk = skin_tex[np.clip((uvq[:, 1] * skin_tex.shape[0]).astype(int), 0, skin_tex.shape[0] - 1), np.clip((uvq[:, 0] * skin_tex.shape[1]).astype(int), 0, skin_tex.shape[1] - 1)] / 255.
+    there = lambda a: a[np.clip((uvq[:, 1] * a.shape[0]).astype(int), 0, a.shape[0] - 1), np.clip((uvq[:, 0] * a.shape[1]).astype(int), 0, a.shape[1] - 1)] / 255.
+    sk = there(skin_tex)
     neck_mean = np.median(to_linear(sk), 0)
     mean = mean * skin_mean / neck_mean                                                      # the same place on the body is this far from its mean
     k = smoothstep(ct[lowq] + .030, ct[lowq] + .010, bk.P[lowq, 2])
@@ -310,6 +318,17 @@ def main(body, model, name, outdir, assets, sheet=False):
     share, want = np.zeros(len(bk.P)), own.copy()
     share[lowq], want[lowq] = k, target
     hair *= 1 - share
+    # and its relief, shading and thinness: colour alone left a jagged line where the head ends
+    blend = lambda a: np.einsum('ni,nij->nj', b3, a[glb_faces[qt]])
+    unit = lambda a: a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-9)
+    nq, tq, side = unit(blend(split_N)), blend(zup(split_T)), np.sign(blend(split_T[:, 3:4]))
+    tq = unit(tq - nq * (tq * nq).sum(1, keepdims=True))
+    tn = there(body_nrm) * 2 - 1
+    world = unit(tq * tn[:, :1] + side * np.cross(nq, tq) * tn[:, 1:2] + nq * tn[:, 2:])
+    relief = np.tile([0., 0., 1.], (len(bk.P), 1))
+    relief[lowq] = np.c_[[(world * f[lowq]).sum(1) for f in (bk.T, bk.B, bk.N)]].T
+    orm = np.tile([1., .6, 0.], (len(bk.P), 1))
+    orm[lowq, :2] += (there(body_orm)[:, :2] - orm[lowq, :2]) * k[:, None]
     grow = lambda a: np.asarray(Image.fromarray(np.float32(bk.image(a)[..., 0])).resize((SIZE, SIZE), Image.BILINEAR))
     s_img = grow(share)[..., None]
     w_img = np.dstack([grow(want[:, i]) for i in range(3)])
@@ -321,6 +340,7 @@ def main(body, model, name, outdir, assets, sheet=False):
     ear = (np.abs(bk.P[:, 1]) > .070) & (bk.P[:, 0] < eye[:, 0].mean() - .055)
     thin[ear] = .75
     thin *= 1 - .8 * hair
+    thin[lowq] += (there(skin_rgba[..., 3:])[:, 0] - thin[lowq]) * k
     mask = np.dstack([hair_img, bk.image(keep_tx)[..., 0], ndimage.gaussian_filter(bk.image(thin)[..., 0], 4)])
     print('  skin', np.round(to_srgb(mean), 3), 'hair', np.round(to_srgb(hair_mean), 3), 'share of hair %.2f' % hair.mean())
 
@@ -330,9 +350,11 @@ def main(body, model, name, outdir, assets, sheet=False):
     if mf.RB['normal_flip_g']:
         n[..., 1] = 255 - n[..., 1]
     s_half = np.asarray(Image.fromarray(np.float32(s_img[..., 0])).resize((1024, 1024)))[..., None]
-    n = np.uint8(np.clip(n * (1 - s_half) + np.array([128, 128, 255]) * s_half, 0, 255))
+    n = np.uint8(np.clip(n * (1 - s_half) + (bk.image(relief) * .5 + .5) * 255 * s_half, 0, 255))
     png = lambda a: Image.fromarray(np.uint8(np.clip(a, 0, 1) * 255 + .5))
-    material = {'pbrMetallicRoughness': {'baseColorTexture': out.picture(png(c), 'JPEG', 90), 'metallicFactor': 0, 'roughnessFactor': .6},
+    shade = out.picture(png(bk.image(orm)).resize((512, 512), Image.BOX), 'JPEG', 90)
+    material = {'pbrMetallicRoughness': {'baseColorTexture': out.picture(png(c), 'JPEG', 90), 'metallicFactor': 0, 'roughnessFactor': 1,
+                                         'metallicRoughnessTexture': shade}, 'occlusionTexture': shade,
                 'normalTexture': out.picture(Image.fromarray(n), 'JPEG', 88), 'emissiveTexture': out.picture(png(mask), 'JPEG', 90)}
     out.part('head', V3, N3, T3, J2[vid], W2[vid], UV, Fs, material)
 

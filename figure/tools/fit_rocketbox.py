@@ -229,6 +229,21 @@ def aim_eyes(V, F, FUV, glb):
         print(f"eye at {np.round(ctr, 3)}: pupil turned {np.degrees(np.arccos(np.clip(d @ look, -1, 1))):.1f} deg", flush=True)
     return V
 
+def _bind_turn(Bm, Bp, n):
+    """Rotation that takes a segment from the avatar's pose to the physics bind pose."""
+    return fm.frame(*Bp[n][1:3]) @ fm.frame(*Bm[n][1:3]).T
+
+def pronate(X, axis, length, R_arm, R_hand):
+    """Turn the forearm about its own axis, none at the elbow, all of it at the wrist, so that its lower end
+    meets the hand. The avatars stand with the palms down and the physics bind has the thumbs forward: the hand
+    turns 111 deg (man) or 121 deg (woman) against the forearm. Blended across the wrist alone, that wrung it thin."""
+    D = R_arm.T @ R_hand
+    w = np.array([D[2, 1] - D[1, 2], D[0, 2] - D[2, 0], D[1, 0] - D[0, 1]]) @ axis
+    t = 2 * np.arctan2(w, 1 + np.trace(D))                     # the part of the turn about the axis
+    t = t * np.clip(X @ axis / length, 0, 1)[:, None]
+    along = (X @ axis)[:, None] * axis
+    return along + (X - along) * np.cos(t) + np.cross(axis, X) * np.sin(t)
+
 def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head")):
     """Returns V (physics bind pose), tris, eye centres (l, r: (centre, radius)), segment weights W (n,16),
     per-corner atlas UVs FUV, face part index (0 body, 1 head)."""
@@ -280,7 +295,10 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
         Fm, Fp = fm.frame(am, sm), fm.frame(ap, spp)
         M = Fp @ np.diag([Lp / Lm, girth[i], girth[i]]) @ Fm.T
         maps[n] = (M, om, op)
-        out += W[:, i:i + 1] * ((V - om) @ M.T + op)
+        X = V - om
+        if n.startswith("forearm"):
+            X = pronate(X, am, Lm, Fp @ Fm.T, _bind_turn(Bm, Bp, "hand" + n[7:]))
+        out += W[:, i:i + 1] * (X @ M.T + op)
     out = aim_eyes(out, F, FUV, glb)
     global LAST_TOE
     LAST_TOE = {"share": TOE, "mtp": {}, "sc": {}}
