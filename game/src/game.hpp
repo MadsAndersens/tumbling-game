@@ -140,6 +140,10 @@ public:
     // that touchdown is the landing. At most kMaxElements. Needs the engine's
     // PassController::chooseNext (see freePlayAvailable()).
     static constexpr int kMaxElements = 24;   // safety cap: the end mat ends the pass
+    // Free play: a pass is eight skills, round-off included (FIG; Mads 2026-12-23:
+    // "the nine skills thing is the most annoying thing"). After the eighth he
+    // stands, on the mat or, if the pass came out short, where he lands.
+    static constexpr int kFreeSkills = 8;
     // The run-up goes on until Space is pressed again: the round-off starts at
     // the next left toe-off after it (keys held then can still change the
     // element after the round-off). Without a press it starts by itself after

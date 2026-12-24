@@ -641,6 +641,7 @@ bool LiveRun::chooseNext(SkillId next) {
         }
     }
     if (idx >= kMaxElements) return false;   // pass full
+    if (free_ && idx >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return false;   // eight skills done
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces that element and cuts the pass after it.
     // the same element pressed again: keep the first press (and its punch)
@@ -919,6 +920,7 @@ void LiveRun::flash(const std::string& g) {
 void LiveRun::autoFillAfter(int cur) {
     if (!free_ || cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) return;
     if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
+    if (cur + 1 >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return;   // eight skills done: he stands
     // (a salto that he goes on from takes off flatter than a last one. It goes
     // about 3.8 m for a double and 2.6 m for a single; a whip he can go on from
     // needs another 3 m)
