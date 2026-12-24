@@ -58,7 +58,11 @@ def compare():
             print('%-38s DIFFERENT: largest difference %.1e' % (n, d)); bad += d > 1e-4
     a, b = OUT + 'exit_over__landing.clip', CLIPS + 'exit_over__landing.clip'       # the engine table of fall_over
     same = os.path.exists(a) and os.path.exists(b) and open(a, 'rb').read() == open(b, 'rb').read()
-    print('%-38s %s' % ('exit_over__landing.clip', 'same file' if same else 'DIFFERENT or missing')); bad += not same
+    how = 'same file' if same else 'MISSING' if not (os.path.exists(a) and os.path.exists(b)) else 'DIFFERENT'
+    if how == 'DIFFERENT':                          # say by how much, as for the clips; any difference counts
+        A, B = [[float(v) for l in open(p).read().split('\n')[2:] for v in l.split()] for p in (a, b)]
+        how += ': largest difference %.1e' % float(np.abs(np.array(A) - np.array(B)).max()) if len(A) == len(B) else ': %d numbers, published %d' % (len(A), len(B))
+    print('%-38s %s' % ('exit_over__landing.clip', how)); bad += not same
     return bad
 
 

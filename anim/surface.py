@@ -80,7 +80,7 @@ def _load_glb(path, keep=4):
     out = []
     for c in clouds:
         c = np.concatenate(c)
-        out.append(c[::keep] if len(c) > 4000 else c)
+        out.append(np.ascontiguousarray(c[::keep]) if len(c) > 4000 else c)     # contiguous, as the cache gives them: a strided array is multiplied by another routine, and the last bit can differ
     return out
 
 
