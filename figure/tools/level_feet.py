@@ -3,8 +3,9 @@
 
   level_feet.py <in.glb> <out.glb>      (the two may be the same file; a figure that is right is left alone)
 
-The fit laid the line from the ankle to the tip of the toes, which slopes down, along the foot's
-level axis. The whole foot came out turned up by that slope: 26 degrees, in every pose. The ankle
+Until 2026-12-24 the fit laid the line from the ankle to the tip of the toes, which slopes down, along
+the foot's level axis (mh_bones() in fit_makehuman.py; a figure built since then comes in level to
+about a degree, and only its size is corrected here). The whole foot came out turned up by that slope: 26 degrees, in every pose. The ankle
 joint also sat 9.7 cm over the sole instead of the physics foot's 6.75, and the toes ended 2.5 cm
 short of its toe. This tool works on the finished figure, in the bind pose:
 
