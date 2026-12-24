@@ -33,24 +33,25 @@ the game's test player (see flycheck.py). The level comes from TUMBLE_LEVEL (the
 Exit code 1 when a run was not played, or when the knee joints come under --limit in a landing the game does
 not call a fall.
 
-What to expect (game 0292ce0 = engine d319505, six whips, Medium; the same on game 2244f85 = engine 0f36eef;
-there the Miller was flown with Up let go at 0.65 s and Shift at 1.30 s, which lands 5.8 degrees over):
-five of the sixteen landings are starred, all of them called clean by the engine and stuck by the game. The
-double back tuck and the double pike land in a deep squat (knee joints 26 cm up, shanks 50 degrees, knees bent
-98 degrees). The triple back tuck held 1.10 / 1.20 s comes down to 6 / 12 cm (shanks 14 / 24 degrees, under
-15 cm for 0.13 / 0.06 s, bent 121 / 117 degrees) and only held 1.30 s stays at 21 cm; the double layout, the
-straight full-in and the straight full-full come down to 11 to 12 cm (shanks 25 degrees, bent 116 degrees). The
-Miller and the tucked full-in stay at 17 to 18 cm. The single saltos (layout, full and double twist, tuck,
-pike) stay at 15 to 18 cm with shanks of 28 to 30 degrees: just over the limit. The half twist lands facing
-the other way and stays at 35 cm. Every one of them comes down at 7.4 to 7.7 m/s and gets the deepest squat
-the engine gives (0.140 m deeper). The starred ones are those whose pelvis is going down 2.4 to 3.7 m/s
-faster than the landing clip's at the touchdown; the others have 0.9 to 1.6, but for the Miller (2.4, lands
-5.8 degrees over) and the half twist. Short kick-outs come lower still (triple held 1.00 s and double layout
-held 0.75 s: 5 cm). On Hard and on Easy the same skills are low by the same amounts (triple held 1.20 s: 8 cm
-on Hard, 13 on Easy). On game a16253b (engine ff17b04: the twists of a Miller and a Killer are spread over the
-flight when Up is let go early) the Miller and the Killer of the list, kicked out on time, come down to 10 cm.
-Reported to the engine's owner on 2026-12-24, who confirmed it: the pelvis' extra speed at the touchdown was
-taken out over 0.35 s, and the two landing clips begin more folded than the filmed landings."""
+What to expect (engine 76ddfa4 of 2026-12-24 in game e2f1753, six whips): no star on Medium, Hard or Easy. The
+knee joints stay at 16 cm or more: the triple back tuck held 1.10 / 1.20 / 1.30 s at 20 / 22 / 30 cm on Medium
+(shanks 37 / 42 / 59 degrees from the mat), the double layout, the straight full-in and full-full at 23, the
+Miller and the Killer at 22, the double back tuck, the double pike and the tucked full-in at 28 to 29 (shanks
+56 degrees), the tuck and the pike at 19 to 20, the layout and the full and double twist at 16 (shanks 29
+degrees: the lowest of the list), the half twist at 37. The pelvis stays above 48 cm, the hands above 40. On
+Hard and Easy every number is within 2 cm of that. The engine's line still reads 7.2 to 7.7 m/s and 0.140 m
+deeper for every one of them.
+
+Before that (game 0292ce0 = engine d319505, and the same on 2244f85 and a16253b) five of the sixteen landings
+were starred, all of them called clean by the engine and stuck by the game: the triple held 1.10 / 1.20 s came
+down to 6 / 12 cm (shanks 14 / 24 degrees), the double layout, the straight full-in and the straight full-full
+to 11 to 12 cm, and on a16253b a Miller and a Killer kicked out on time to 10 cm, on every level. The starred
+ones were those whose pelvis was going down 2.4 to 3.7 m/s faster than the landing clip's at the touchdown.
+Reported to the engine's owner on 2026-12-24, who found the cause (that extra speed was taken out over 0.35 s,
+and the two landing clips began more folded than the filmed landings) and rebuilt the landing in 76ddfa4: the
+clips landing and double_layout__landing are now made by its tool mkland after seven last landings of the 2026
+Worlds final (touchdown piked with the legs near vertical, chest up in 0.1 s, knees to 90 degrees), and the
+extra speed goes into the first 0.1 s."""
 import os
 import re
 import sys

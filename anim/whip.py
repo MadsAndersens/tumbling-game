@@ -23,6 +23,17 @@ PERIOD = float(np.mean(np.diff(TD)))
 KEYS = ['trunkP', 'hipT', 'knee', 'sho', 'elb', 'headT', 'pelT', 'abdT', 'thxT', 'ank', 'wri']
 HARM = dict(trunkP=6, hipT=6, knee=6, sho=6, headT=5, pelT=5, thxT=5, abdT=3, elb=3, ank=3, wri=2)
 
+# The arms through the contact, read by hand. Where the trunk passes upright, about 0.07 s after the touchdown, the
+# arms swing up so fast that the broadcast frames show them as a blur above the head: SAM reads them 20 to 40 deg
+# low there and RTMPose often puts the wrists on the chest. Upper arm against the hip->shoulder chord in deg, read
+# from the frames enlarged twelve times with a pixel grid (tools/armgrid.py draws them and lists every reading). The
+# third whip's contact (frames 52 and 53, not in the fit) shows the same: 120 with the trunk 30 deg forward, 156
+# with it upright.
+ARMS_BY_HAND = {26: 168, 39: 155, 40: 131}
+HAND_WEIGHT = 3.0               # a frame read by hand against one row of an estimator
+SWING = (0.01, 0.10, 0.14)      # s after the touchdown: the curve with the hand-read frames comes in over the first,
+                                # holds to the second and is back on the pooled curve at the third
+
 
 def load():
     S_ = load_sam([W + 'sf_wd_%d.json' % i for i in range(3)])
@@ -78,6 +89,10 @@ def fit_all(F, td=TD, plot=None):
         m &= ~((c == 0) & (ph < 0.3))
         x, u = fit_periodic(ph[m], y[m], w[m], HARM[k], c=8 * D2R)
         fits[k] = x
+        if k == 'sho':
+            hand = np.array([f['n'] in ARMS_BY_HAND for f in F])
+            yh = np.where(hand, np.array([ARMS_BY_HAND.get(f['n'], 0.) for f in F]) * D2R, y)
+            fits['sho_hand'], _ = fit_periodic(ph[m], yh[m], np.where(hand, HAND_WEIGHT, w)[m], HARM[k], c=8 * D2R)
         data[k] = (ph[m], y[m], c[m], np.array([f['src'] for f in F])[m])
     if plot:
         import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
@@ -90,12 +105,30 @@ def fit_all(F, td=TD, plot=None):
                     mm = (s_ == src) & (c_ == cyc)
                     ax[i].plot(p_[mm], np.degrees(y_[mm]), mk, color='C%d' % cyc, ms=5, mfc='C%d' % cyc if src == 'sam' else 'none')
             ax[i].plot(g, np.degrees(fourier(g, HARM[k]) @ fits[k]), 'k-'); ax[i].set_title(k); ax[i].grid(True)
+            if k == 'sho':
+                ax[i].plot(g, np.degrees(shoulder(fits, g)), 'r-')
+                for n, v in ARMS_BY_HAND.items():
+                    j = [q for q, f in enumerate(F) if f['n'] == n][0]
+                    ax[i].plot(ph[j], v, 'r*', ms=12)
             ax[i].axvline(CONTACT / PERIOD, color='gray')
         plt.tight_layout(); plt.savefig(plot, dpi=65)
     return fits
 
 
 LEGS = ('thigh_l', 'shank_l', 'foot_l', 'thigh_r', 'shank_r', 'foot_r')
+
+
+def shoulder(fits, phase):
+    """Upper arm against the trunk chord at each phase: the pooled curve, with the curve fitted through the
+    hand-read frames in its place while the arms swing up through the contact (SWING)."""
+    phase = np.asarray(phase, float)
+    base = fourier(phase, HARM['sho']) @ fits['sho']
+    if 'sho_hand' not in fits:
+        return base
+    sm = lambda x: 3 * np.clip(x, 0, 1) ** 2 - 2 * np.clip(x, 0, 1) ** 3
+    t = (phase % 1.0) * PERIOD
+    w = sm(t / SWING[0]) * (1 - sm((t - SWING[1]) / (SWING[2] - SWING[1])))
+    return base + w * (fourier(phase, HARM['sho']) @ fits['sho_hand'] - base)
 
 
 def build(fits, N=64, NC=12, out=None, verbose=True, momentum=True, knee_bias=10, pointed=48, foot_td=4, foot_to=16, settle=True,
@@ -119,7 +152,7 @@ def build(fits, N=64, NC=12, out=None, verbose=True, momentum=True, knee_bias=10
         trunk = ev('trunkP', phase) - 2 * np.pi * phase
         trunk -= 2 * np.pi * np.round(trunk[0] / (2 * np.pi))
         Fq = dict(trunk=trunk, hipT=ev('hipT', phase), knee=debend(ev('knee', phase), knee_bias * D2R, 60 * D2R),
-                  sho=ev('sho', phase), elb=np.maximum(0, ev('elb', phase) - 15 * D2R) * 0.6, headT=ev('headT', phase),
+                  sho=shoulder(fits, phase), elb=np.maximum(0, ev('elb', phase) - 15 * D2R) * 0.6, headT=ev('headT', phase),
                   pelT=ev('pelT', phase), abdT=ev('abdT', phase), thxT=ev('thxT', phase), wri=np.zeros(N + 1), ank=np.zeros(N + 1))
         A = np.zeros((N + 1, 16, 3)); BP = np.zeros(N + 1)
         for j in range(N + 1):
