@@ -287,6 +287,7 @@ constexpr double kFreeTrackFromHands[3] = {25.7, 24.9, 24.0};
 // Somebody slower needs the mat nearer: the engine plays his pass to find out (kept, so that is done once).
 double freeTrackFromHands(const tumble::Athlete& who = {}, bool airTrack = false);   // of the level that is set
 double freePlayTrackEnd(const tumble::Athlete& who = {}, bool airTrack = false);
+double freePlayHandsX();   // where his hands go down in the round-off (x, m)
 
 // Background computation of a full autopilot pass (demo and validation).
 class DemoRun {

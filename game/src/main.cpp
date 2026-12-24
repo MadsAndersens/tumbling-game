@@ -293,6 +293,14 @@ struct App {
         l.air = air;
         l.trackEnd = float(x);
         l.trackLen = air ? float(x) + 2.f : Layout{}.trackLen + float(extraRun);   // (an air track is only as long as his pass)
+        // The mat moves with the level and his upgrades, the start of his run
+        // does not (15 m before the round-off's hands): the hands stay on the
+        // track and the run-up strip reaches back past where he stands
+        // (Mads 2026-12-24: on Easy he stood on the floor behind the strip).
+        const float hands = float(freePlayHandsX());
+        if (!air) l.trackLen = std::max(l.trackLen, l.trackEnd - (hands - 0.3f));
+        l.runUp = std::max(Layout{}.runUp, (l.trackEnd - l.trackLen) - (hands - 17.f));
+        if (std::getenv("TUMBLE_LAYOUT_LOG")) std::fprintf(stderr, "layout mat %.2f track from %.2f strip from %.2f hands %.2f\n", l.trackEnd, l.trackEnd - l.trackLen, l.trackEnd - l.trackLen - l.runUp, hands);
         renderer.setLayout(l);
     }
     void stand() { state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; }
@@ -780,7 +788,15 @@ struct App {
             if (air >= 1 && t - el[air].tTakeoff < 1.5 && el[air - 1].tTakeoff > 0) dv = el[air].vx - el[air - 1].vx;
             if (t >= 0) {
                 const auto& le = lastOutcome.elements.back();
-                drawSpeed(W, s, low, shown.vcom.x, dv, le.tTakeoff > 0 && t >= le.tTakeoff + le.flight);
+                // the speed that counts, as in live play: a whip covers the ground more slowly than
+                // that, on the air track by a third. On the floor from the one to the next
+                double v = shown.vcom.x;
+                if (air >= 0) {
+                    const double down = el[air].tTakeoff + el[air].flight;
+                    if (t <= down) v = el[air].vx;
+                    else if (air + 1 < int(el.size()) && el[air + 1].tTakeoff > down) v = el[air].vx + (el[air + 1].vx - el[air].vx) * (t - down) / (el[air + 1].tTakeoff - down);
+                }
+                drawSpeed(W, s, low, v, dv, le.tTakeoff > 0 && t >= le.tTakeoff + le.flight);
             }
         }
         if (timeScale < 1.0 && state != State::Idle) hud.text(W - hud.textWidth("SLOW 0.4x", s * 1.2f) - 20, 20, timeScale < 0.39 ? "SLOW 0.35x" : "SLOW 0.4x", s * 1.2f, 1, 0.8f, 0.3f);
