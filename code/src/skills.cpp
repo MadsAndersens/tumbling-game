@@ -282,8 +282,11 @@ Params defaultTechnique(SkillId id) {
     return {};
 }
 
-// What a salto that is decided in the air is taken off as, by the shape held.
-static SkillId shapeSkill(Shape s) {
+// What a salto that is decided in the air is taken off as, by the shape held. (With
+// Shift down as well he sets the twist going on the floor: his shoulders lead)
+static SkillId shapeSkill(Shape s, bool twists = false) {
+    if (twists && s == Shape::Tight) return SkillId::FullFullLayout;
+    if (twists && s == Shape::Tuck) return SkillId::FullFullTuck;
     return s == Shape::Tuck ? SkillId::DoubleBackTuck : s == Shape::Tight ? SkillId::DoubleLayout : s == Shape::Pike ? SkillId::BackPike : SkillId::BackLayout;
 }
 
@@ -416,7 +419,7 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     // not planned for it.
     if (finished_ || next == SkillId::RoundOff) return false;
     const bool free = next == SkillId::Salto;   // (decided in the air)
-    if (free) next = shapeSkill(held_);
+    if (free) next = shapeSkill(held_, idx == cur_ && shift_);
     if (idx < cur_ || idx > (int)pass_.size() || idx < 1 || pass_[idx - 1] == SkillId::Landing) return false;
     if (next != SkillId::Landing && std::fmod(skillTwists(variant_[idx - 1]) + 1e-9, 1.0) > 0.25) return false;   // nothing after a half twist
     const bool late = idx == cur_;   // its contact has just begun
@@ -572,12 +575,21 @@ void PassController::hold(Shape s) {
     const bool tight = s == Shape::Tight || held_ == Shape::Tight;
     held_ = s;
     if (!isFree(cur_)) return;
-    const double on = sim_->state().t - tContactStart_;
     if (phase_ == Phase::Flight && kinAir_ && clipAirPlaying_ && flyToClip_) keysChanged();
-    else if (tight && phase_ == Phase::FeetContact && kin_ && !falling_ && on < kLateChoice) {   // (for the straight double he lets himself fall back further)
-        flyAs(shapeSkill(held_));
+    else keysOnFloor(tight);
+}
+
+// The keys have changed while he is on the floor. For the straight double he lets
+// himself fall back further, as long as there is time for it; with Shift down as well
+// he sets the twist going. (Once he has, he takes off as he is.)
+void PassController::keysOnFloor(bool tight) {
+    const double t = sim_->state().t, on = t - tContactStart_;
+    if (phase_ != Phase::FeetContact || !kin_ || falling_ || offTurn(t) > 0) return;
+    if (tight && on < kLateChoice) {
+        flyAs(shapeSkill(held_, shift_));
         startContact(on);
     }
+    else setOff();
 }
 
 PassController::Air PassController::air() const {
@@ -1025,6 +1037,21 @@ static void addFading(Pose& pose, const Pose& off, const Pose& rate, double s, d
     for (int j = 1; j < kNumSeg; ++j) pose[j] += off[j] * h00 + rate[j] * h10;
 }
 
+// With Shift and a shape held his hips begin to come round before his feet leave the
+// floor: over the last bit of the contact, or as much of it as there is left.
+void PassController::setOff() {
+    const double left = kinT0_ + kinTc_ - sim_->state().t, in = pd("offSpinIn", 0.07);
+    offIn_ = std::min(in, left);
+    offSpin_ = shift_ && (held_ == Shape::Tight || held_ == Shape::Tuck) && left > 0.01 ? pd("offSpin", 13.0) * offIn_ / in : 0.0;
+}
+
+// ... how far they have by then (rad)
+double PassController::offTurn(double t) const {
+    if (offSpin_ <= 0) return 0;
+    const double end = kinT0_ + kinTc_, u = std::clamp((t - end) / offIn_ + 1, 0.0, 1.0);
+    return offSpin_ * (offIn_ * u * u * u * (1 - 0.5 * u) + std::max(0.0, t - end));
+}
+
 bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     // Clip root moved rigidly so its feet at touchdown sit where the actual
     // feet are (kinTm_), then turned about the feet by the touchdown
@@ -1088,6 +1115,7 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
         p += landFront_ * (-0.17 * lean);
         q = (Quat::fromAxisAngle(cross({0, 0, 1}, landFront_), lean) * q).normalized();
     }
+    if (offSpin_ > 0) q = (q * Quat::fromAxisAngle({0, 0, 1}, offTurn(t))).normalized();
     if (fallOver_ && falling_ && corr && turn > 1e-3) {
         // (turned further than the clip he still falls onto the floor, not into it)
         const Body& body = sim_->body();
@@ -1633,6 +1661,7 @@ void PassController::kinStart(double since) {
     const bool onFloor = late && isFree(cur_);
     kinLate_ = kinLate0_ = 0;
     kinSlow_ = 1;
+    offSpin_ = 0;
     double lean = 0;
     double offFar = 0, offClip = 0, offBeat = 0;   // (at the takeoff: from the feet to the COM (m), and how far that leans over them in the clip and with the timing he has (rad))
     if (!mat && ph.kind == "feet") {
@@ -1778,6 +1807,9 @@ void PassController::kinStart(double since) {
             if (down) f.dz = -1;   // (not down yet, see kinFootIK)
         }
     }
+    if (isFree(cur_) && !mat && ph.kind == "feet") setOff();
+    auto turned = [&](const Quat& q, double at) { return offSpin_ > 0 ? (q * Quat::fromAxisAngle({0, 0, 1}, offTurn(at))).normalized() : q; };   // (as in kinRoot)
+    qc0 = turned(qc0, x.t);
     kinD_ = x.q * qconj(qc0);
     if (kinD_.w < 0) kinD_ = kinD_ * -1.0;
     {   // what he can turn back by the takeoff (rad/s); the rest he takes along into the flight
@@ -1793,7 +1825,7 @@ void PassController::kinStart(double since) {
         }
         Vec3 pn; Quat qn;
         ph.rootAt(kinTau(x.t + 1e-3), pn, qn);
-        kinDw_ = x.w0 - kinD_.toMat() * qAngVel(qc0, qn, 1e-3);
+        kinDw_ = x.w0 - kinD_.toMat() * qAngVel(qc0, turned(qn, x.t + 1e-3), 1e-3);
     }
     kinA_ = kinB_ = kinDp0_ = {};
     kinEven_ = false;
@@ -2089,12 +2121,20 @@ void PassController::kinFinish() {
     fly_.last = cur_ + 1 >= (int)pass_.size() || pass_[cur_ + 1] == SkillId::Landing;
     decided_ = false;
     twist_ = {};
+    if (offSpin_ > 0) {   // (he has it from the floor: his hips come round already, his shoulders are ahead of them)
+        twist_.off = true;
+        twist_.from = offTurn(t);
+        twist_.r0 = offSpin_;
+        psiTakeoff_ -= twist_.from;
+        offSpin_ = 0;
+    }
     fly_.pitch = fly_.pitch0 = pitchOf(qr);
     planFlight(true);
     if (isFree(cur_)) {
         if (held_ == Shape::Tight) sim_->place(com, qr, kinVt_, w);   // (straight on with the spin he has)
-        if (shift_) airTwist(true);
+        if (shift_ || twist_.off) airTwist(true);
         else if (held_ != Shape::Open) keysChanged();
+        if (!shift_ && twist_.held) airTwist(false);   // (let go at the last moment: one turn all the same)
     }
     // (no more twists than there is time for in a low flight)
     while (hold_ == Hold::On && holdMost_ > std::max(1.0, holdLeast_) + 0.1 && planSpin() > pd("clipSpin", kClipTwistMost)) {
@@ -3301,7 +3341,12 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     const bool all = w.all && !w.held;
     w.key = w.all = false;
     if (!key || (!w.held && (!w.on || (w.ends(t) && !all)))) return w;   // (it goes on as planned)
-    if (!w.on) { w.on = true; w.t0 = w.since = t; w.in = w.run = w.out = w.from = w.r0 = w.to = w.inBy = 0; }
+    if (!w.on) {
+        w.on = true;
+        w.t0 = w.since = t;
+        w.in = w.run = w.out = w.to = w.inBy = 0;
+        if (!w.off) w.from = w.r0 = 0;
+    }
     const double going = w.to;
     double r0 = 0;
     // (straight on after Up in a double: the turns are spread over the time that is
@@ -3316,20 +3361,25 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     double to = turn * std::max(1.0, std::ceil((made + 0.045 * r0) / turn - 1e-6));   // the first turn he can stop at
     if (to < made + 0.1 && still) to += turn;
     if (w.half && made + 0.5 * r0 * out < 0.55 * turn) to = 0.5 * turn;
-    // (in a shape a little faster if that makes two of it: Shift is never down right at the takeoff)
+    // (in a shape a little faster if that makes two of it: Shift often goes down only just after the takeoff)
     const double hurry = fly_.on && !fly_.out && fly_.shape != Shape::Pike ? pd("twistHurry", 1.18) : 1.0;
-    if (w.held) while (to < (pd("twistMost", 4.0) - 0.5) * turn && needs(to + turn) <= fast * (to < 1.5 * turn ? hurry : to > 2.5 * turn ? fourth : 1.0)) to += turn;
+    const double most = w.off && wanted() != Shape::Open ? 2.0 : pd("twistMost", 4.0);   // (off the floor he gets round quicker: that is no third one in a shape)
+    if (w.held) while (to < (most - 0.5) * turn && needs(to + turn) <= fast * (to < 1.5 * turn ? hurry : to > 2.5 * turn ? fourth : 1.0)) to += turn;
     if (w.even && w.held && going > to + 0.1 && needs(going) <= pd("evenKeeps", 1.1) * fast) to = going;   // (as many as he was going for)
     if (all && w.with > to + 0.1 && w.with - made < 1.25 * turn && needs(w.with) <= 1.25 * std::max(fast, r0)) to = w.with;
-    if (needs(to) > (still ? 1.25 : 1.05) * std::max(fast, r0)) {   // no time left for it: he doesn't begin (straight he may still, that goes faster), or it runs out as planned
+    const bool set = w.off && going == 0;   // (off the floor with it: that is one turn at least)
+    if (!set && needs(to) > (still ? 1.25 : 1.05) * std::max(fast, r0)) {   // no time left for it: he doesn't begin (straight he may still, that goes faster), or it runs out as planned
         w.on = made >= 0.1 || !still;
         return w;
     }
     w.in = in; w.out = out;
     w.t0 = t; w.from = made; w.r0 = r0; w.to = to;
     // As fast as he can, not as slowly as it would do; but no jerk for a rest of a turn
-    // (spread evenly: just as fast as it takes, and let go he goes on at the pace he has)
-    const double left = to - made, quick = std::max(needs(to), w.even ? (w.held ? 0.0 : std::min(r0, fast)) : w.held ? 0.85 * fast : std::max(0.75 * fast, std::min(r0, fast)));
+    // (spread evenly: just as fast as it takes, and let go he goes on at the pace he has.
+    // Out of a shape with both keys at once: done at four fifths of the flight, as filmed)
+    const double left = to - made, pace = std::min(r0, fast), F = kinAirEnd_ - reports_.back().tTakeoff;
+    const double filmed = (left - 0.5 * r0 * in) / std::max(0.02, T - pd("twistFifth", 0.2) * F - 0.5 * in - 0.5 * out);
+    const double quick = std::max(needs(to), w.even ? (w.held ? 0.0 : pace) : w.held ? 0.85 * fast : all && held_ == Shape::Open ? std::clamp(filmed, pace, std::max(pace, 0.75 * fast)) : std::max(0.75 * fast, pace));
     w.rate = quick;
     w.run = (left - 0.5 * (r0 + quick) * w.in - 0.5 * quick * w.out) / quick;
     if (w.run < 0) {   // (nearly there: he turns more slowly from now on, or just lets it run out)
@@ -4153,7 +4203,7 @@ void PassController::beginSkill(int idx) {
     vxArrive_ = sim_->state().vcom.x / pace_;
     pace_ = 1;
     if (isFree(cur_)) {
-        flyAs(shapeSkill(held_));   // (what he holds by now is how he takes off)
+        flyAs(shapeSkill(held_, shift_));   // (what he holds by now is how he takes off)
         if (cur_ > 0 && skillSomersaults(real(cur_ - 1)) >= 1) params_[cur_] = buildParams(cur_, overrides_[cur_]);   // (how high he has come down from is known only now)
     }
     startContact(0);
@@ -4631,7 +4681,9 @@ void PassController::input(Input in) {
     const double t = sim_->state().t;
     if (in == Input::TwistHold || in == Input::TwistRelease) shift_ = in == Input::TwistHold;
     if (isFree(cur_)) {   // (decided in the air, see hold(); what is held as he takes off counts from then on)
-        if (phase_ == Phase::Flight && kinAir_ && clipAirPlaying_ && flyToClip_ && (in == Input::TwistHold || in == Input::TwistRelease)) airTwist(in == Input::TwistHold);
+        if (in != Input::TwistHold && in != Input::TwistRelease) return;
+        if (phase_ == Phase::Flight && kinAir_ && clipAirPlaying_ && flyToClip_) airTwist(shift_);
+        else keysOnFloor(false);
         return;
     }
     if (playing_) return;   // (nothing to shape in the round-off)

@@ -420,6 +420,7 @@ private:
         bool on = false, held = false;   // he twists or has twisted; Shift is down
         bool key = false;                // ... to be planned anew: Shift has gone down or been let go, or he has another shape
         bool half = false;               // just tapped before the mat: a half twist will do
+        bool off = false;                // he has set it going on the floor (then from and r0 are set)
         double t0 = 0, from = 0, r0 = 0; // since when it goes as planned here, from which angle (rad since the takeoff), how fast then
         double in = 0.15, run = 0, out = 0.15, rate = 0, to = 0;   // speeds up to `rate`, keeps it, lets it run out at `to`
         double since = 0, inBy = 0;      // when the arms started to come in for it, and how far in they were then (0 to 1)
@@ -445,6 +446,7 @@ private:
     bool highTime(double t) const;
     Shape wanted() const;
     void keysChanged();
+    void keysOnFloor(bool tight);
     void goInto(Shape s);
     void kickOut(bool forced = false);
     void flyShape();
@@ -505,6 +507,9 @@ private:
     double kinTrZ_ = 1;              // ... and its height, when he lands to stand
     double kinLate_ = 0;             // how long he stays on the floor from here, where that is not as long as in the clip (0: it is)
     double kinLate0_ = 0;            // where in the clip he begins (picked just after the touchdown)
+    double offSpin_ = 0, offIn_ = 0; // twisting off the floor: how fast as the feet leave it (rad/s), and in what time he gets there (s)
+    void setOff();
+    double offTurn(double t) const;
     bool downLate_ = false;          // the next element was picked too late to come down for it (setElement)
     double kinSlow_ = 1;             // the clip's speed there against its own (back to 1 by the takeoff)
     double kinFade_ = 0.06, kinFootFade_ = 0.04;   // how long the joints and the feet take onto the clip

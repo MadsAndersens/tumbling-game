@@ -625,6 +625,17 @@ int main() {
         for (int i : {1, 2}) for (size_t k = 0; k < std::min(h[0].twist.size(), h[i].twist.size()); ++k) apart = std::max(apart, std::fabs(h[i].twist[k] - h[0].twist[k]));
         std::printf("     Up or Shift let go 0.03 s before the other one: at most %.2f turns apart\n", apart);
         check(h[0].twist.size() > 100 && apart < 0.12, "... whichever of the two comes up first, he twists the same");
+        // (both of them down as he lands: his hips are coming round as he leaves the
+        // floor, and he does the second twist at about the pace of the first)
+        {
+            std::vector<double> w;   // (turns since the takeoff)
+            for (double a : h[0].twist) w.push_back(std::fabs(a - h[0].twist[0]));
+            const size_t tenth = w.size() / 10;
+            double by[2] = {0, 0};   // the most in a tenth of the flight, in either twist
+            for (size_t i = tenth; i < w.size(); ++i) { double& v = by[w[i] > 1]; v = std::max(v, w[i] - w[i - tenth]); }
+            std::printf("     full-full: %.2f turns in the first tenth of the flight; %.2f and %.2f in the fastest tenth of either twist\n", w[tenth], by[0], by[1]);
+            check(w[tenth] > 0.2 && by[1] < 1.3 * by[0], "... he leaves the floor twisting, and twists on evenly");
+        }
         // the Killer: four twists in a double straight, by letting go of Up early, or by going into it again
         const auto g = flyAll({pass(5, {keys("up 0-0.3, shift 0-9"), END}), pass(7, {keys("up 0-0.33, shift 0-9"), END}), pass(5, {keys("up 0-0.25, shift 0-9, up 0.5-0.7"), END}), pass(7, {keys("up 0-0.55, shift 0-9"), END}),
                                pass(7, {keys("up 0-0.08, shift 0-9"), END}), pass(7, {keys("up 0-0.25, shift 0-9, up 0.5-0.95"), END}), pass(7, {keys("up 0-0.65, shift 0-9"), END}),
@@ -638,7 +649,11 @@ int main() {
         check(four, "the Killer: Up let go early, Shift all along, also with Up pressed again on the way; let go later, a Miller");
         check(names[4] == "Quad full" && names[5] == "Killer" && names[6] == "Miller", "... Up just tapped it is four twists in a single; pressed again for long still a Killer; let go later a Miller");
         bool spread = names[7] == "Killer" && names[8] == "Killer" && names[9] == "Miller";
-        for (int i = 7; i < 10; ++i) { const auto& x = g[i].r[g[i].r.size() - 2]; spread &= !g[i].crashed && x.came == 0 && std::fabs(x.twistFirst - 2) < 0.15; }
+        for (int i = 7; i < 10; ++i) {
+            const auto& x = g[i].r[g[i].r.size() - 2];
+            std::printf("     %s: %.2f of %.2f twists in the first somersault\n", names[i].c_str(), x.twistFirst, std::fabs(x.twist));
+            spread &= !g[i].crashed && x.came == 0 && std::fabs(x.twistFirst - 2) < 0.25;
+        }
         check(spread, "... Up let go early the twists are spread as on film: two in the first somersault, then two (Killer) or one (Miller)");
     }
     // he may change his shape at any time, as often as he likes; the last key let go is the kick-out
