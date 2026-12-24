@@ -450,6 +450,12 @@ private:
         int fall = 0;                    // it is too much to land: -1 he comes down short, +1 over-rotated
         bool falls = false;              // ... and flyShort_ is how much shorter than that fall begins
         double extra = 0;                // the spin (rad/s) that is added to land as planned, after letting go
+        double helped = 0;               // the share of the momentum he had in the shape that was help (helpAt): it is not his own when he goes into one again
+        int goes = 0;                    // how often he has gone into one
+        double folded = 0, before = 0;   // when he first went into a tuck or a pike; and how much of the time he has been in one counts for what he needs now
+        double makesUp = 0;              // the momentum he has got on top for what he has lost in between
+        double blend = 0;                // ... and what is missing to the momentum he had just before he went into it (it fades in 0.1 s)
+        double straight = 9;             // Up held from the floor on and let go with Shift still down: how much further round (rad) than to land a double straight would have come at best (short of it: negative)
         LandTarget goal;                 // where he comes down as long as nothing is decided, and when
         double due = 0;
     } fly_;
@@ -509,20 +515,22 @@ private:
     Outcome outcome(double t, bool forced = false) const;
     static Outcome landsAs(int all, double left, double spur, double brake, const std::function<double(int)>& off, const std::function<double(int)>& late, const std::function<bool(int)>& open);
     bool highTime(double t) const;
+    int mostRounds(double over) const;
     Shape wanted() const;
     void keysChanged();
     void keysOnFloor(double until);
     void goInto(Shape s);
     void kickOut(bool forced = false);
     void flyShape();
-    struct Law { double L1, in; };       // his momentum goes to L1 within `in` s
+    struct Law { double L1, in, lacks = 0; };   // his momentum goes to L1 within `in` s. (lacks: how far he is short of twice round all the same, rad)
     Outcome outcomeOpen(const AirTwist& w, double L, const Law& law) const;
     Law evenLaw(const AirTwist& w, double L, const Law& other) const;
     struct Lands { double by[3]; };      // how far round he comes down (rad) with each of three such
     Lands comesRound(Simulator& s2, const LandTarget& goal, double t1, double T1, double pitch, double opened, const AirTwist& w, double L, const Law (&to)[3]) const;
     void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
-    double momentumIn(Shape s) const;
+    double momentumIn(Shape s, double before = 0) const;
     double momentumAt(double since) const;
+    double helpAt(double since) const;
     double momentumOut(double L, int k, double since) const;
     double killTo(double L) const;
     double tighter(double since) const, pulled(double since) const;
