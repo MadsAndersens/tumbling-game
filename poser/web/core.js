@@ -535,4 +535,4 @@ export const HANDLES = {
 for (const [s, side] of [['l', 'Left'], ['r', 'Right']]) Object.assign(HANDLES, {
   ['elbow_' + s]: { seg: S['forearm_' + s], local: [0, 0, 0], label: side + ' elbow' }, ['hand_' + s]: { seg: S['hand_' + s], local: [0, 0, 0], label: side + ' hand' },
   ['knee_' + s]: { seg: S['shank_' + s], local: [0, 0, 0], label: side + ' knee' }, ['foot_' + s]: { seg: S['foot_' + s], local: [0, 0, 0], label: side + ' foot' },
-  ['toe_' + s]: { seg: S['foot_' + s], local: [.1892, 0, -.0376], label: side + ' toes' } });
+  ['toe_' + s]: { seg: S['foot_' + s], local: [.1872, 0, -.0675], label: side + ' toes' } });

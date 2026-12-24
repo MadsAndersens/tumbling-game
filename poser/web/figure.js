@@ -5,7 +5,7 @@ import { mul, mv, tr, add, sub, qmat, matq, qmul, S, rotZ } from './core.js';
 
 const HELP = [['thorax', 'upperarm_l'], ['thorax', 'upperarm_r'], ['upperarm_l', 'forearm_l'], ['upperarm_r', 'forearm_r'],
   ['pelvis', 'thigh_l'], ['pelvis', 'thigh_r'], ['thigh_l', 'shank_l'], ['thigh_r', 'shank_r']].map(p => p.map(n => S[n]));
-const TOES = [[S.foot_l, [.1377, .0139, -.0386], [.1892, .0257, -.0376]], [S.foot_r, [.1377, -.0139, -.0386], [.1892, -.0257, -.0376]]];
+const TOES = [[S.foot_l, [.1239, .0139, -.0655], [.1872, .0257, -.0675]], [S.foot_r, [.1239, -.0139, -.0655], [.1872, -.0257, -.0675]]];
 const CLAV = [[S.upperarm_l, 1, [-.0246, .0379, .1641]], [S.upperarm_r, -1, [-.0246, -.0379, .1641]]];
 const FORE = [S.forearm_l, S.forearm_r];
 const axis = (a, t) => qmat([Math.cos(t / 2), ...a.map(v => v * Math.sin(t / 2))]);
