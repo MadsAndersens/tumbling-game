@@ -51,6 +51,8 @@ struct Options {
     double slow = 1.0;                 // capture playback speed (0.5 = half speed)
     bool hud = true;
     bool elite = false;
+    bool air = false;                  // --air: on the air track
+    tumble::Athlete athlete;           // --athlete "speed,strength,rotation,technique,style", each 0 to 1
     bool free = false;                 // capture --live --free: free play (engine chooseNext)
     int venue = -1;                    // --venue N (venue.hpp): shows this one whatever the menus say; captures: the big arena
     std::string clip;                  // capture --clip FILE: show a reference clip (tumble-clip/1 JSON), no simulation
@@ -256,15 +258,15 @@ struct App {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
             // nothing held: the round-off goes into a whip (the usual pass)
-            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete());
+            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete(), front.airTrack());
             state = State::Live;
             t = live->startTime();
             pending.clear();
             resultAt = -1;
             fade = 1.0;
             lastLabel = "Free play";
-            cam.track = freeTrackFromHands(front.athlete());
-            setTrackEnd(live->trackEnd());
+            cam.track = freeTrackFromHands(front.athlete(), front.airTrack());
+            setTrackEnd(live->trackEnd(), 0, live->airTrack());
             return;
         }
         const auto pass = livePass(left, shift, saltos);
@@ -284,23 +286,24 @@ struct App {
             say("Still planning this pass: the double may not land yet", 3.5);
     }
     // extraRun: track added in front of the mat without moving the start (extra running steps)
-    void setTrackEnd(double x, double extraRun = 0) {
+    void setTrackEnd(double x, double extraRun = 0, bool air = false) {
         Layout l = renderer.layout;
         cam.matEnd = float(x) + l.matLen;
-        if (std::fabs(l.trackEnd - x) < 1e-3) return;
+        if (std::fabs(l.trackEnd - x) < 1e-3 && l.air == air) return;
+        l.air = air;
         l.trackEnd = float(x);
-        l.trackLen = Layout{}.trackLen + float(extraRun);
+        l.trackLen = air ? float(x) + 2.f : Layout{}.trackLen + float(extraRun);   // (an air track is only as long as his pass)
         renderer.setLayout(l);
     }
     void stand() { state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; }
     // What the menus may do with the game (see frontend.hpp)
     void startFront() {
         Frontend::Host h;
-        h.stand = [this] { stand(); if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete())); idleTrackSet = true; } };
+        h.stand = [this] { stand(); if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack()); idleTrackSet = true; } };
         h.run = [this] { startLive(false, false, false, false, 1); };
         h.quit = [this] { glfwSetWindowShouldClose(win, 1); };
         h.fullscreen = [this] { fullscreen(); };
-        h.track = [this](double x, double extra) { setTrackEnd(x, extra); };
+        h.track = [this](double x, double extra, bool air) { setTrackEnd(x, extra, air); };
         h.speed = [this](double s) { timeScale = s; };
         h.muted = [this](bool on) { muted = on; audio::setMuted(on); };
         h.elite = [this](bool on) { opt.elite = on; };
@@ -459,7 +462,7 @@ struct App {
                 // the mat where the most common pass needs it, once planned
                 if (idleTrackLevel != LiveRun::level()) { idleTrackSet = false; idleTrackLevel = LiveRun::level(); }
                 if (!idleTrackSet && planner) {
-                    if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete())); idleTrackSet = true; }
+                    if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack()); idleTrackSet = true; }
                     else if (auto p = planner->get(livePasses().front())) { setTrackEnd(p->trackEnd); idleTrackSet = true; }
                 }
                 return idle;
@@ -467,7 +470,7 @@ struct App {
                 const double target = t + dt * timeScale;
                 std::sort(pending.begin(), pending.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
                 live->advance(target, pending, cpuPerFrame);
-                setTrackEnd(live->trackEnd(), live->extraRun());
+                setTrackEnd(live->trackEnd(), live->extraRun(), live->airTrack());
                 t = std::min(target, live->time());      // if the engine falls behind, time slows rather than jumps
                 if (live->done()) {
                     // (by the clock of the picture: the time of the pass stops here)
@@ -477,7 +480,7 @@ struct App {
                         lastOutcome = live->outcome();
                         judgeFinalPosture(lastTimeline, lastOutcome);
                         state = State::Result;
-                        front.passOver({lastTimeline, lastOutcome, live->trackEnd(), live->extraRun()}, true);
+                        front.passOver({lastTimeline, lastOutcome, live->trackEnd(), live->extraRun(), 1, live->airTrack()}, true);
                     }
                 }
                 return live->timeline().at(t);
@@ -967,7 +970,7 @@ int capture(App& app) {
         const bool kl = k.find("left") != std::string::npos, ks = k.find("shift") != std::string::npos;
         if (app.opt.free) {
             if (!freePlayAvailable()) { std::fprintf(stderr, "--free: this engine has no chooseNext yet\n"); return 1; }
-            auto run = LiveRun::freePlay(k == "none" ? SkillId::Whip : chooseElement(k == "up", k == "down", kl, ks, saltos), !app.opt.elite);
+            auto run = LiveRun::freePlay(k == "none" ? SkillId::Whip : chooseElement(k == "up", k == "down", kl, ks, saltos), !app.opt.elite, app.opt.athlete, app.opt.air);
             if (!app.opt.seq.empty()) {
                 // names: whip, bhs, layout, tuck, full, dfull, db (and the engine's big skills when present)
                 static const std::map<std::string, SkillId> names = {
@@ -988,7 +991,7 @@ int capture(App& app) {
                     if (!names.count(w)) { std::fprintf(stderr, "--seq: unknown element %s\n", w.c_str()); return 1; }
                     seq.push_back(names.at(w));
                 }
-                run = LiveRun::freePlay(seq.front(), !app.opt.elite);
+                run = LiveRun::freePlay(seq.front(), !app.opt.elite, app.opt.athlete, app.opt.air);
                 seq.erase(seq.begin());
                 run->setAutoSequence(seq);
             }
@@ -1048,7 +1051,7 @@ int capture(App& app) {
     app.lastTimeline = tl; app.lastOutcome = out; app.lastLabel = label;
     app.state = State::DemoPlay;
     app.showHelp = false;
-    app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl), extraRun);
+    app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl), extraRun, app.opt.air);
     const double t0 = std::max(tl.t0(), app.opt.from);
     const double t1 = app.opt.to < 1e8 ? app.opt.to : tl.t1() + (app.opt.clip.empty() ? 0.8 : 0.0);
     int n = 0;
@@ -1138,7 +1141,7 @@ int capture(App& app) {
     // impacts at the engine's own rate, not the frame rate: the rhythm is exact
     static const char* kImpactName[] = {"step", "hand", "feet", "big", "mat"};
     for (double t = t0; t <= t1; t += 1.0 / 240)
-        for (const auto& h : app.impacts.step(sampleAt(t), app.renderer.layout.trackEnd)) {
+        for (const auto& h : app.impacts.step(sampleAt(t), app.renderer.layout.trackEnd, app.renderer.layout.air)) {
             hits.push_back({(t - t0) / app.opt.slow, h});
             std::printf("hit %7.3f s  %-4s  %.2f\n", t, kImpactName[int(h.kind)], h.gain);
         }
@@ -1275,6 +1278,10 @@ int main(int argc, char** argv) {
         else if (a == "--level") { LiveRun::level() = std::clamp(std::stoi(next()), 0, 2); platform::setEnv("TUMBLE_LEVEL", std::to_string(LiveRun::level()).c_str()); o.elite = LiveRun::level() == 2; }
         else if (a == "--no-plan") o.plan = false;
         else if (a == "--free") o.free = true;
+        else if (a == "--air") o.air = true;
+        else if (a == "--athlete") {
+            if (std::sscanf(next().c_str(), "%lf,%lf,%lf,%lf,%lf", &o.athlete.speed, &o.athlete.strength, &o.athlete.rotation, &o.athlete.technique, &o.athlete.style) != 5) { std::fprintf(stderr, "--athlete: five numbers from 0 to 1\n"); return 1; }
+        }
         else if (a == "--clip") o.clip = next();
         else if (a == "--cam-file") o.camFile = next();
         else if (a == "--track-file") o.trackFile = next();
@@ -1360,7 +1367,7 @@ int main(int argc, char** argv) {
         app.frameWall = now;
         const Sample& s = app.shown;
         for (auto q : app.twistCues(s)) if (!app.front.quiet()) audio::play(q);
-        for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd)) if (!app.front.quiet()) audio::play(h);
+        for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd, app.renderer.layout.air)) if (!app.front.quiet()) audio::play(h);
         app.feelHall(s, dt, app.live && app.live->outcome().crashed);
         app.renderer.draw(s, c);
         app.drawOverlay();

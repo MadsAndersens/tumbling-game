@@ -110,6 +110,13 @@ void Frontend::open(Screen s) {
                 bought_ = clock_;
                 keep();
             });
+        add(std::string("Training on: ") + (data_.career.airTrack ? "air track" : "tumbling track"), "The air track sends him higher and slower, so there is more time for every key. A pass is five skills. The tumbling track is the real one: eight skills, as in competitions.", [this] {
+            data_.career.airTrack = !data_.career.airTrack;
+            keep();
+            const int at = sel_;
+            open(Screen::Upgrades);
+            sel_ = at;
+        });
         add(std::string("Free training: ") + (data_.career.guest ? "world-class tumbler" : "your own tumbler"), "Train with your own tumbler to earn XP, or borrow the world-class one to try everything. He earns nothing.", [this] {
             data_.career.guest = !data_.career.guest;
             keep();
@@ -157,7 +164,7 @@ void Frontend::open(Screen s) {
         add(mode_ == Mode::Contest ? "Leave the competition" : "Back to the menu", mode_ == Mode::Contest ? "It counts as not finished." : "", [this] { back(); });
     }
     if (s == Screen::Title || s == Screen::Upgrades || s == Screen::Lessons || s == Screen::Events || s == Screen::Best || s == Screen::Settings) {
-        if (!show_.running() && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun); show_.start(&title_, true); }
+        if (!show_.running() && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun, false); show_.start(&title_, true); }
     } else if (s != Screen::Replay) show_.stop();
 }
 
@@ -220,7 +227,7 @@ void Frontend::back() {
         case Screen::Replay: {
             const Screen to = replayFrom_;
             show_.stop();
-            if (to == Screen::Result) { host_.track(last_.trackEnd, last_.extraRun); screen_ = to; since_ = 99; }   // no second reveal
+            if (to == Screen::Result) { host_.track(last_.trackEnd, last_.extraRun, last_.airTrack); screen_ = to; since_ = 99; }   // no second reveal
             else open(to);
             break;
         }
@@ -244,7 +251,7 @@ int Frontend::venue() const {
 void Frontend::watch(const Recording* r, Screen from) {
     watched_ = r->venue;
     replayFrom_ = from;
-    host_.track(r->trackEnd, r->extraRun);
+    host_.track(r->trackEnd, r->extraRun, r->airTrack);
     show_.start(r, false);
     screen_ = Screen::Replay;
     since_ = 0;
@@ -298,7 +305,13 @@ void Frontend::passOver(Recording r, bool counts) {
             rank_ = save::addBest(data_, b, last_);
         }
         if (contest) contest_.finishPass(card_);
-        if (mode_ != Mode::Lesson && ownTumbler()) gain_ = career::forPass(data_.career, card_, LiveRun::level());
+        if (mode_ != Mode::Lesson && ownTumbler()) {
+            gain_ = career::forPass(data_.career, card_, LiveRun::level());
+            if (mode_ == Mode::Training && last_.airTrack && career::movesOn(data_.career, card_, last_.out.skills)) {
+                gain_.add("Ready for the real track", 100);
+                news_.push_back("You are ready for the real track: eight skills. The next pass is on it.");
+            }
+        }
         career::earn(data_.career, gain_);
         keep();
     }
@@ -312,7 +325,7 @@ void Frontend::update(double dt, const LiveRun*) {
     if (titleSoon_.valid() && titleSoon_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         title_ = titleSoon_.get();
         const bool menu = screen_ == Screen::Title || screen_ == Screen::Upgrades || screen_ == Screen::Lessons || screen_ == Screen::Events || screen_ == Screen::Best || screen_ == Screen::Settings;
-        if (menu && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun); show_.start(&title_, true); }
+        if (menu && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun, false); show_.start(&title_, true); }
     }
     if (screen_ == Screen::Replay && show_.over()) back();
     if (screen_ == Screen::Tumbler) updateTumbler(dt);
@@ -514,7 +527,7 @@ void Frontend::drawUpgrades(Hud& h) {
     h.type(x, 176 * u, "Upgrades", 120 * u, Face::Display, kChalk);
     const float xw = h.type(x, 262 * u, std::to_string(c.xp) + " XP", 64 * u, Face::Display, kMint) + 24 * u;
     h.type(x + xw, 260 * u, std::string("to spend.  ") + career::rank(c) + ", " + std::to_string(career::stepsDone(c)) + " of " + std::to_string(career::kQualities * career::kSteps) + " steps", 28 * u, Face::Body, kDusk);
-    list(h, x, 316 * u, 56 * u, 22 * u, 1160 * u);
+    list(h, x, 306 * u, 52 * u, 16 * u, 1160 * u);
     for (int i = 0; i < career::kQualities && i < int(rects_.size()); ++i) {
         const Rect& r = rects_[i];
         const int have = c.steps[i], p = career::price(have);
@@ -579,7 +592,9 @@ void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double gr
     const Timeline& tl = last_.tl;
     if (card_.elements.empty() || tl.s.empty()) return;
     const double xa = card_.elements.front().x0 - 1.4, xb = std::max(last_.trackEnd + 4.0, tl.s.back().com.x + 0.6);
-    const float m = w / float(xb - xa);                  // pixels per metre, both ways
+    double top = 0;
+    for (const auto& e : card_.elements) top = std::max(top, e.height);
+    const float m = std::min(w / float(xb - xa), (ht - 160 * u) / float(0.92 * std::max(1.0, top)));   // pixels per metre, both ways (a short pass: as high as there is room)
     const float ground = y + ht - 118 * u;
     auto X = [&](double v) { return x + float(v - xa) * m; };
     auto Y = [&](double z) { return ground - float(std::max(0.0, z)) * m * 0.92f; };
@@ -798,6 +813,7 @@ void Frontend::drawReady(Hud& h) {
         }
         y += 34 * u;
         lines("Let go to open up for the landing.", kChalk);
+        if (data_.career.airTrack) lines(data_.career.movedOn ? "On the air track: five skills." : "On the air track: five skills. End them with a double on your feet to move on to the real track.", kSun);
         lines(data_.career.guest ? "With the world-class tumbler: no XP." : std::string(career::rank(data_.career)) + ", " + std::to_string(data_.career.xp) + " XP", kDusk);
     }
     hints(h, {{"Space", "Run"}, {"C", "Camera"}, {"Z", "Zoom"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});

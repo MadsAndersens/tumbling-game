@@ -394,7 +394,24 @@ void Renderer::buildEnvironment() {
         env_.push_back({b.build(), MatTrack, 0.9f});
         env_.back().castShadow = false;   // it dips under the feet
     }
-    {   // track skirt (sides and start), red fabric; the run-up's in dark blue
+    if (L.air) {   // the air track's sides bulge under the pressure; the run-up is a low carpet runner
+        MeshBuilder b;
+        const V3 c = srgb(0.90f, 0.91f, 0.93f), band = srgb(0.93f, 0.55f, 0.10f), cb = srgb(0.20f, 0.22f, 0.27f);
+        constexpr int kArc = 10;
+        const float h = L.platform, out = 0.5f * h * 0.55f;
+        auto side = [&](int k) { const float a = 3.14159265f * float(k) / kArc; return std::pair<float, float>(out * std::sin(a), -h / 2 + h / 2 * std::cos(a)); };   // out from the edge, height
+        for (int k = 0; k < kArc; ++k) {
+            const auto [o0, z0] = side(k); const auto [o1, z1] = side(k + 1);
+            const V3 q = k >= 4 && k <= 5 ? band : c;
+            b.quad({xs, -1 - o1, z1}, {x1, -1 - o1, z1}, {x1, -1 - o0, z0}, {xs, -1 - o0, z0}, q);
+            b.quad({x1, 1 + o1, z1}, {xs, 1 + o1, z1}, {xs, 1 + o0, z0}, {x1, 1 + o0, z0}, q);
+            b.quad({xs - o1, 1, z1}, {xs - o1, -1, z1}, {xs - o0, -1, z0}, {xs - o0, 1, z0}, q);
+        }
+        b.quad({x0, -rw, floorZ}, {xs, -rw, floorZ}, {xs, -rw, 0}, {x0, -rw, 0}, cb);
+        b.quad({xs, rw, floorZ}, {x0, rw, floorZ}, {x0, rw, 0}, {xs, rw, 0}, cb);
+        b.quad({x0, rw, floorZ}, {x0, -rw, floorZ}, {x0, -rw, 0}, {x0, rw, 0}, cb);
+        env_.push_back({b.build(), MatPlain, 0.4f});
+    } else {   // track skirt (sides and start), red fabric; the run-up's in dark blue
         MeshBuilder b;
         const V3 c = srgb(0.55f, 0.12f, 0.10f);
         b.quad({xs, -1, floorZ}, {x1, -1, floorZ}, {x1, -1, 0}, {xs, -1, 0}, c);
@@ -481,6 +498,7 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setF(p, "uEnvMips", 6.f);
     setF(p, "uSkinShade", p == skinProg_ ? 1.f : 0.f);
     setF(p, "uTrackLen", layout.trackLen);
+    setI(p, "uAir", layout.air);
     auto tex = [&](int unit, GLenum kind, GLuint t, const char* name, GLuint sampler) {
         glActiveTexture(GL_TEXTURE0 + unit);
         glBindTexture(kind, t);

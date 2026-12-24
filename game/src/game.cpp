@@ -444,12 +444,16 @@ std::shared_ptr<const PassResult> PassPlanner::get(const std::vector<SkillId>& p
 }
 
 // ---------------------------------------------------------------- LiveRun
-LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const PassResult> plan, bool locateTakeoff, const Athlete& who)
+LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const PassResult> plan, bool locateTakeoff, const Athlete& who, bool airTrack)
     : sim_(body_), pass_(pass), last_(int(pass.size()) - 1), pc_(sim_, pass, liveParams(pass, plan.get())), assist_(assist), planned_(plan != nullptr) {
     // INTERIM: the look-ahead costs seconds of CPU; a plan carries its result.
 #ifdef TUMBLE_HAS_ATHLETE
     pc_.athlete = who;
 #endif
+#ifdef TUMBLE_HAS_AIR_TRACK
+    if (airTrack) pc_.surface = Surface::AirTrack;
+#endif
+    air5_ = airTrack;
     pc_.adaptive = false;
     pc_.autopilot = true;   // the elements before the player's run on the autopilot
 #ifdef TUMBLE_HAS_TWIST_SNAP
@@ -513,28 +517,28 @@ double takeoffEdge(const Timeline& tl) {
     return xmax + 0.10;
 }
 
-std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist, const Athlete& who) {
+std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist, const Athlete& who, bool airTrack) {
     // The engine pass starts as round-off + the first choice; chooseNext
     // replaces what follows at runtime. Landing physics (mat) comes with the
     // element after the last one chosen.
-    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false, who);
+    auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false, who, airTrack);
     r->free_ = true;
     r->go_ = false;
     r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
-    r->trackEnd_ = freePlayTrackEnd(who);
+    r->trackEnd_ = freePlayTrackEnd(who, airTrack);
 #ifdef TUMBLE_HAS_AIM
     // Mads 17:55: the whips before the eighth skill stretch or shorten a little
     // (at most 0.4 m each) so it takes off 0.65-2.25 m before the mat (feet);
     // x is his centre of mass at that touchdown. What can't be hidden shows.
     // (farther off, a low double comes down just short of the mat and a ninth
     // skill follows)
-    if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(7, r->trackEnd_ - 2.7, r->trackEnd_ - 1.1);
+    if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(r->skills() - 1, r->trackEnd_ - 2.7, r->trackEnd_ - 1.1);
 #endif
     return r;
 }
 
-double freePlayTrackEnd(const Athlete& who) {
+double freePlayTrackEnd(const Athlete& who, bool airTrack) {
     Body body;
     Simulator sim(body);
     PassController pc(sim, {SkillId::RoundOff});
@@ -544,10 +548,10 @@ double freePlayTrackEnd(const Athlete& who) {
     const auto& cps = body.contacts();
     for (size_t j = 0; j < k.cp.size() && j < cps.size(); ++j)
         if (cps[j].seg == HandL || cps[j].seg == HandR) hx = std::min(hx, k.cp[j].x);
-    return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands(who);
+    return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands(who, airTrack);
 }
 
-double freeTrackFromHands(const Athlete& who) { (void)who; return kFreeTrackFromHands[LiveRun::level()]; }
+double freeTrackFromHands(const Athlete& who, bool airTrack) { (void)who; return airTrack ? 15.5 : kFreeTrackFromHands[LiveRun::level()]; }   // SHIM
 
 // Punch timing: Space for element i+1 is pressed around element i's
 // contact. press time p, touchdown td and takeoff to of element i.
@@ -642,7 +646,7 @@ bool LiveRun::chooseNext(SkillId next) {
         }
     }
     if (idx >= kMaxElements) return false;   // pass full
-    if (free_ && idx >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return false;   // eight skills done
+    if (free_ && idx >= skills() && !std::getenv("TUMBLE_NO_EIGHT")) return false;   // eight skills done
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces that element and cuts the pass after it.
     // the same element pressed again: keep the first press (and its punch)
@@ -921,7 +925,7 @@ void LiveRun::flash(const std::string& g) {
 void LiveRun::autoFillAfter(int cur) {
     if (!free_ || cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) return;
     if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
-    if (cur + 1 >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return;   // eight skills done: he stands
+    if (cur + 1 >= skills() && !std::getenv("TUMBLE_NO_EIGHT")) return;   // eight skills done: he stands
     // (a salto that he goes on from takes off flatter than a last one. It goes
     // about 3.8 m for a double and 2.6 m for a single; a whip he can go on from
     // needs another 3 m)
@@ -1139,6 +1143,7 @@ PassOutcome LiveRun::outcome() const {
     PassOutcome o;
     o.finished = pc_.finished();
     o.crashed = pc_.crashed();
+    o.skills = skills();
     o.reason = pc_.crashReason();
 #ifdef TUMBLE_HAS_AIM
     if (std::getenv("TUMBLE_AIM_LOG")) {

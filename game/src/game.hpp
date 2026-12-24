@@ -82,6 +82,7 @@ struct PassOutcome {
     bool hands = false;        // ... or that he went down onto his hands and got up again
     std::string reason;
     std::string note;          // free play: short pass, landed off the mat
+    int skills = 8;            // how many a pass has: 8 (FIG), 5 on the air track (Mads 2026-12-24)
     int timingScore = 0;       // free play: 2 per Perfect, 1 per Good
 };
 // Space timing in free play ("punch on each contact"): the engine needs the
@@ -140,7 +141,7 @@ public:
     // player times the opening. plan: technique computed by the PassPlanner
     // (nullptr: the engine's tuned non-adaptive technique).
     // locateTakeoff: pre-run the pass to find where the mat goes (fixed passes).
-    LiveRun(std::vector<tumble::SkillId> pass, bool assist = true, std::shared_ptr<const PassResult> plan = nullptr, bool locateTakeoff = true, const tumble::Athlete& who = {});
+    LiveRun(std::vector<tumble::SkillId> pass, bool assist = true, std::shared_ptr<const PassResult> plan = nullptr, bool locateTakeoff = true, const tumble::Athlete& who = {}, bool airTrack = false);
     // FREE PLAY (controls doc, Mads 2026-12-20): only the round-off and the
     // element after it are known at the start; Space with held keys during
     // each element picks the one that starts at the next touchdown, no Space =
@@ -151,11 +152,15 @@ public:
     // "the nine skills thing is the most annoying thing"). After the eighth he
     // stands, on the mat or, if the pass came out short, where he lands.
     static constexpr int kFreeSkills = 8;
+    // On the air track of the gym, where a career begins, five (Mads 2026-12-24).
+    static constexpr int kAirSkills = 5;
+    int skills() const { return air5_ ? kAirSkills : kFreeSkills; }
+    bool airTrack() const { return air5_; }
     // The run-up goes on until Space is pressed again: the round-off starts at
     // the next left toe-off after it (keys held then can still change the
     // element after the round-off). Without a press it starts by itself after
     // two extra steps.
-    static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist, const tumble::Athlete& who = {});
+    static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist, const tumble::Athlete& who = {}, bool airTrack = false);
     // Test driver: choose these elements one by one, each at the touchdown
     // before it (a Perfect press), after the element given to freePlay().
     void setAutoSequence(std::vector<tumble::SkillId> seq) { autoSeq_ = std::move(seq); autoSeqAt_ = 0; }
@@ -245,6 +250,7 @@ private:
     bool assist_ = true;
     bool planned_ = false;
     bool free_ = false;
+    bool air5_ = false;          // on the air track
     std::vector<double> pressT_;   // per element: sim time Space chose it (-1 = not the player)
     std::vector<double> touchT_;   // per element: touchdown that started it
     std::vector<tumble::SkillId> autoSeq_;
@@ -280,8 +286,8 @@ std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
 // whips and saltos then makes 8 onto the mat (96 passes a level with human
 // errors: 92 of 94, 81 of 84, 53 of 54; with 24.0 for all 50, 73, 49).
 constexpr double kFreeTrackFromHands[3] = {25.7, 24.9, 24.0};
-double freeTrackFromHands(const tumble::Athlete& who = {});   // of the level that is set
-double freePlayTrackEnd(const tumble::Athlete& who = {});
+double freeTrackFromHands(const tumble::Athlete& who = {}, bool airTrack = false);   // of the level that is set
+double freePlayTrackEnd(const tumble::Athlete& who = {}, bool airTrack = false);
 
 // Background computation of a full autopilot pass (demo and validation).
 class DemoRun {

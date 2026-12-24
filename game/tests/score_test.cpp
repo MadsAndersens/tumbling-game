@@ -101,6 +101,21 @@ int main() {
     yes("all steps cost all the XP", s.xp == 0 && career::stepsDone(s) == career::kQualities * career::kSteps);
     yes("fully trained = world class", best.speed == world.speed && best.strength == world.strength && best.rotation == world.rotation && best.technique == world.technique && best.style == world.style);
 
+    // ---- the air track: five skills
+    PassOutcome five;
+    five.finished = five.stuck = true;
+    five.skills = 5;
+    five.elements = {o.elements[0], o.elements[1], o.elements[2], o.elements[3], el(3, "Double back tuck", 3.4, 1.9)};
+    const score::Card a5 = score::judge(five, tl, 10);
+    near("five count in full there", a5.maxE, 14);
+    yes("nothing missing", a5.valid == 5 && a5.landing.value == 0);
+    career::State b;
+    yes("a beginner starts on it", b.airTrack);
+    PassOutcome tuck = five;
+    tuck.elements[4] = el(3, "Back tuck", 3.4, 1);
+    yes("a single is not enough to move on", !career::movesOn(b, score::judge(tuck, tl, 10), 5) && b.airTrack);
+    yes("a double is, once", career::movesOn(b, a5, 5) && !b.airTrack && !career::movesOn(b, a5, 5));
+
     // ---- saved and read again
     const auto dir = std::filesystem::temp_directory_path() / "tumble_score_test";
     std::filesystem::remove_all(dir);
@@ -110,10 +125,10 @@ int main() {
     setenv("TUMBLE_SAVE_DIR", dir.string().c_str(), 1);
 #endif
     save::Data d;
-    d.career.xp = 77; d.career.earned = 500; d.career.steps = {1, 2, 3, 4, 10}; d.career.guest = true; d.career.landed = {"Double back tuck", "Miller"};
+    d.career.xp = 77; d.career.earned = 500; d.career.steps = {1, 2, 3, 4, 10}; d.career.guest = true; d.career.airTrack = false; d.career.movedOn = true; d.career.landed = {"Double back tuck", "Miller"};
     yes("stored", save::store(d));
     const save::Data g = save::load();
-    yes("career comes back", g.career.xp == 77 && g.career.earned == 500 && g.career.steps == d.career.steps && g.career.guest && g.career.landed == d.career.landed);
+    yes("career comes back", g.career.xp == 77 && g.career.earned == 500 && g.career.steps == d.career.steps && g.career.guest && !g.career.airTrack && g.career.movedOn && g.career.landed == d.career.landed);
     std::filesystem::remove_all(dir);
     std::printf("clean pass: D %.1f E %.1f\n%s\n", c.D, c.E, fails ? "FAILED" : "score: all ok");
     return fails != 0;

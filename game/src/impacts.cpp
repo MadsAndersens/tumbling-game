@@ -14,7 +14,7 @@ constexpr double kTogether = 0.045;   // s: two feet this close are one sound
 constexpr double kBigFall = 3.3;      // m/s: down from a big salto, not from a whip
 }
 
-std::vector<audio::Hit> ImpactDetector::step(const Sample& s, double trackEnd) {
+std::vector<audio::Hit> ImpactDetector::step(const Sample& s, double trackEnd, bool airTrack) {
     static const Body body;
     const auto& cps = body.contacts();
     std::array<double, kLimbs> load{};
@@ -57,6 +57,11 @@ std::vector<audio::Hit> ImpactDetector::step(const Sample& s, double trackEnd) {
             h = {audio::Impact::Big, float(std::clamp(fall / 4.8, 0.8, 1.25))};
         } else {
             h = {audio::Impact::Feet, float(std::clamp(0.5 + 0.15 * fall, 0.5, 0.95))};
+        }
+        if (airTrack && !mat && s.t >= 0 && i != Trunk) {   // air, no rods: a dull, deep thump
+            h.kind = audio::Impact::Mat;
+            h.gain *= 0.75f;
+            h.rate = 0.8f;
         }
         // no two hits in a row sound alike: next recording, pitch up to 3% off
         h.variant = count_;

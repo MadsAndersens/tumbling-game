@@ -20,6 +20,7 @@ struct Lesson {
     bool whole = false;                // eight elements, last one on the mat
     bool letGoEarly = false;           // the shape key comes up on the way, the twist goes on (Miller)
     int bit = 0;                       // where "done" is saved: stays the same when lessons are added between
+    bool air = false;                  // on the air track of the gym, as every beginner
 };
 const std::vector<Lesson>& lessons();
 

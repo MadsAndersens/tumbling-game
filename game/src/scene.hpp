@@ -29,6 +29,7 @@ struct Layout {
     float runUp = 14.f;           // run-up strip in front of it; the run starts 15 m before the hands of the round-off
     float runUpWid = 1.5f;        // run-up strip is narrower than the 2 m track
     float matLen = 6.f, matWid = 3.f, matThick = 0.3f;   // FIG landing area 6 x 3 x 0.3 m
+    bool air = false;             // an air track instead of the rod floor (local gym, start of the career)
     float platform = 0.3f;        // height of the track above the hall floor [FIG max 0.3]
 };
 

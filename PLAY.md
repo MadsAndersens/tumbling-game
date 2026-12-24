@@ -47,6 +47,13 @@ Upgrades (or U after a training pass) you spend it on five qualities, ten steps 
 | Technique | timing forgives more, and he keeps more speed out of skills and whips |
 | Style | cleaner lines: the judges take less off |
 
+**The air track.** A career begins on the air track of the local gym. It sends him
+higher and slower than the real track, so there is more time for every key, and a
+pass is five skills instead of eight. End one with a double on your feet and he
+moves on to the real track, with a bonus. Under Upgrades you can change between the
+two at any time. The first five lessons are on the air track too; competitions are
+always on the real one.
+
 With all steps he is the world-class tumbler. No skill is locked: a beginner may
 try a Miller, and comes up short. To try everything at once, switch free training
 to the world-class tumbler under Upgrades; he earns no XP. The lessons always use him.

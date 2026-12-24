@@ -261,6 +261,15 @@ he is without a career, and lessons, demos, scripts and the title pass use that.
 never reaches the physics: `score.cpp` takes it off the execution. The numbers are our
 own choices, not measurements. Kept in `progress.txt` with the rest.
 
+The air track is a surface of the engine's (`LiveRun::freePlay(..., airTrack)`), five
+skills in `LiveRun::skills()` and for the judges (`PassOutcome::skills`), and `Layout::air` for the
+picture. `career::movesOn` decides when free training changes to the real track; the
+lessons marked `air` in `lessons.cpp` are on it. To look at both without the menus:
+
+```bash
+build/tumbling_game --live --free --air --athlete 0,0,0,0,0 --venue 0 --seq "whip,whip,whip,db" --fps 5 --shots out/
+```
+
 ## Files
 
 ```

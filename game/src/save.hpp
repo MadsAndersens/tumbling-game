@@ -15,6 +15,7 @@ struct Recording {
     PassOutcome out;
     double trackEnd = 0, extraRun = 0;
     uint32_t seed = 1;               // the judges' rounding (score::judge)
+    bool airTrack = false;
     int venue = kWorlds;             // where it was done; replays from before there were venues are from the big arena
 };
 

@@ -21,7 +21,7 @@ public:
         std::function<void()> stand;                     // stand at the start of the run-up
         std::function<void()> run;                       // start the run
         std::function<void()> quit, fullscreen;
-        std::function<void(double, double)> track;       // end of the track (x), extra run-up (m)
+        std::function<void(double, double, bool)> track; // end of the track (x), extra run-up (m), air track
         std::function<void(double)> speed;               // of the live pass
         std::function<void(bool)> muted, elite, keyHelp;
         std::function<void(int)> level;                  // difficulty 0 Easy, 1 Medium, 2 Hard
@@ -67,6 +67,7 @@ public:
     // Who does the next pass: his own tumbler as far as he has trained him. The
     // lessons are made for the world-class one, and free training can have him too.
     tumble::Athlete athlete() const { return ownTumbler() ? career::athlete(data_.career) : career::worldClass(); }
+    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Training && data_.career.airTrack; }
 
 private:
     enum class Screen { None, Title, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler };

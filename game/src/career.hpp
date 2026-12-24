@@ -24,6 +24,8 @@ struct State {
     int earned = 0;                   // in all
     std::array<int, kQualities> steps{};
     bool guest = false;               // free training with the world-class tumbler instead of his own (no XP)
+    bool airTrack = true;             // free training is on the air track, where everybody starts: higher, slower, five skills
+    bool movedOn = false;             // he has shown that he is ready for the real track
     std::set<std::string> landed;     // skills landed at least once
 };
 
@@ -45,6 +47,9 @@ struct Gain {
 Gain forPass(State& s, const score::Card& c, int level);
 // The end of a competition: his place in the last final he was in.
 Gain forPlace(int event, int place, bool medalFinal);
+// Ready for the real track: a whole pass on the air track that ends with a double
+// on his feet. True once; free training moves over then.
+bool movesOn(State& s, const score::Card& c, int skills);
 Gain forLesson();                     // done for the first time
 void earn(State& s, const Gain& g);
 

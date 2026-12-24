@@ -83,6 +83,13 @@ Gain forPlace(int event, int place, bool medalFinal) {
     return g;
 }
 
+bool movesOn(State& s, const score::Card& c, int skills) {
+    if (s.movedOn || c.fell || c.valid < skills || c.elements.empty() || c.elements.back().somersaults < 2) return false;
+    s.movedOn = true;
+    s.airTrack = false;
+    return true;
+}
+
 Gain forLesson() {
     Gain g;
     g.add("Lesson", 40);

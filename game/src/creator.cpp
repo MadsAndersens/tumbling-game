@@ -158,7 +158,7 @@ void Frontend::changeTumbler(int by) {
 void Frontend::updateTumbler(double dt) {
     if (styleSoon_.valid() && styleSoon_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         stylePass_ = styleSoon_.get();
-        if (styleTab_ && screen_ == Screen::Tumbler) host_.track(stylePass_.trackEnd, stylePass_.extraRun);
+        if (styleTab_ && screen_ == Screen::Tumbler) host_.track(stylePass_.trackEnd, stylePass_.extraRun, false);
     }
     if (styleTab_ && !styleSoon_.valid() && styleFlown_ != mine_.style.whipHeight) flyStyle();
     const auto c = choices();
@@ -200,7 +200,7 @@ Camera Frontend::cameraTumbler(const Sample& s) const {
 
 bool Frontend::keyTumbler(int k) {
     const int n = int(choices().size());
-    auto tab = [&] { styleTab_ = !styleTab_; sel_ = 0; styleT_ = -99; showChoice(); if (styleTab_ && !stylePass_.tl.s.empty()) host_.track(stylePass_.trackEnd, stylePass_.extraRun); };
+    auto tab = [&] { styleTab_ = !styleTab_; sel_ = 0; styleT_ = -99; showChoice(); if (styleTab_ && !stylePass_.tl.s.empty()) host_.track(stylePass_.trackEnd, stylePass_.extraRun, false); };
     if (k == GLFW_KEY_ESCAPE) back();
     else if (k == GLFW_KEY_TAB) tab();
     else if (k == GLFW_KEY_DOWN) sel_ = (sel_ + 1) % n;

@@ -98,6 +98,7 @@ Data load() {
         else if (k == "fastest") record(d.fastest);
         else if (k == "xp") is >> d.career.xp >> d.career.earned;
         else if (k == "guest") is >> d.career.guest;
+        else if (k == "air_track") is >> d.career.airTrack >> d.career.movedOn;
         else if (k == "landed") { std::string s; is >> std::ws; std::getline(is, s); if (!s.empty()) d.career.landed.insert(s); }
         else if (k == "quality") {
             std::string q;
@@ -135,7 +136,7 @@ bool store(const Data& d) {
     record("highest", d.highest); record("hardest", d.hardest); record("fastest", d.fastest);
     for (const auto& b : d.best) o << "best " << b.total << ' ' << b.D << ' ' << b.E << ' ' << b.when << ' ' << b.id << ' ' << b.skills << '\n';
     for (const auto& b : d.best) if (b.level >= 0) o << "best_level " << b.id << ' ' << b.level << '\n';
-    o << "xp " << d.career.xp << ' ' << d.career.earned << "\nguest " << d.career.guest << '\n';
+    o << "xp " << d.career.xp << ' ' << d.career.earned << "\nair_track " << d.career.airTrack << ' ' << d.career.movedOn << "\nguest " << d.career.guest << '\n';
     for (int i = 0; i < career::kQualities; ++i) o << "quality " << career::qualities()[i].key << ' ' << d.career.steps[i] << '\n';
     for (const auto& s : d.career.landed) o << "landed " << s << '\n';
     return replaceFile(fs::path(directory()) / "progress.txt", o.str());
@@ -169,7 +170,7 @@ bool writeReplay(uint32_t id, const Recording& r) {
         for (size_t j = 0; j < q->cp.size(); ++j) { o.num(q->cp[j].x); o.num(q->cp[j].y); o.num(q->cp[j].z); o.num(j < q->cpForce.size() ? q->cpForce[j] : 0); }
     }
     o.put(uint8_t(r.venue));   // these last, so that older versions still read the file
-    o.num(r.out.step); o.put(uint8_t(r.out.hands));
+    o.num(r.out.step); o.put(uint8_t(r.out.hands)); o.put(uint8_t(r.airTrack));
     return replaceFile(replayPath(id), o.b);
 }
 
@@ -213,6 +214,7 @@ bool readReplay(uint32_t id, Recording& r) {
     if (const int v = in.get<uint8_t>(); in.ok && v < kVenues) q.venue = v;   // (older files end before this, or after it)
     if (const double step = in.num(); in.ok) q.out.step = step;
     q.out.hands = in.get<uint8_t>() && in.ok;
+    q.airTrack = in.get<uint8_t>() && in.ok;
     r = std::move(q);
     return true;
 }

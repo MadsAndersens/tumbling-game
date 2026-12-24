@@ -172,7 +172,7 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
         c.D += e.difficulty + e.bonus;
         done += &e != &c.elements.back() || !o.crashed;
     }
-    c.valid = std::min(done, kElements);
+    c.valid = std::min(done, o.skills);
     c.fell = o.crashed;
     const double xEnd = tl.s.empty() ? 0 : tl.s.back().com.x;
     c.onMat = xEnd > trackEnd;
@@ -182,7 +182,7 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
     if (o.crashed) c.landing = {1.0, "Fall"};
     else if (o.hands) c.landing = {0.5, "Hands on the mat"};   // (19.2.2.2)
     else if (!c.elements.empty() && !o.stuck) c.landing = o.step > 0.4 ? Fault{0.3, "Big step on the landing"} : Fault{0.2, "Small step on the landing"};
-    if (done > kElements && c.landing.value < 1.0) c.landing = {1.0, std::to_string(done) + " elements, only 8 are allowed"};
+    if (done > o.skills && c.landing.value < 1.0) c.landing = {1.0, std::to_string(done) + " elements, only " + std::to_string(o.skills) + " are allowed"};
     c.landingDeduction = c.landing.value >= 0.5 ? 2 * c.landing.value : panel(c.landing.value, 0.3, strict, rng);   // (no judge sees a fall or a hand otherwise)
 
     // ---- penalties
@@ -206,7 +206,7 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
             const std::string& t = e.faults.front().text;
             offer(2 * e.faults.front().value, e.name + ": " + char(std::tolower(t[0])) + t.substr(1));
         }
-    if (done < kElements && !o.crashed) offer(2.0 * (kElements - done), std::to_string(done) + " elements. Eight give the full execution mark.");
+    if (done < o.skills && !o.crashed) offer(2.0 * (o.skills - done), std::to_string(done) + " elements. " + (o.skills == 5 ? "Five" : "Eight") + " give the full execution mark.");
     for (const auto& p : c.penalties) offer(p.value, p.text);
     if (training && !o.crashed && !o.elements.empty() && o.elements.back().kind != 3)
         offer(2.0, "Press Space on the last whip and end with a salto. In a competition this costs 2.0.");
