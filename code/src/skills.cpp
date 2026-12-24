@@ -3942,13 +3942,17 @@ void PassController::flyShape() {
     clipAirPlaying_ = flyToClip_ = true;
     const int n = std::max(4, (int)std::ceil(T / 0.0125) + 1);
     if (fly_.out) {
-        // (let go very late there is hardly time to reach for the floor: the
-        // feet turn up on the way, not all at the end)
+        // Let go late he has no time to open all the way and to bend again for the
+        // floor: legs and back go from the shape straight to how he lands. So it is
+        // in the triple as filmed: 0.30 s before the landing the knees go from 124
+        // to 23 degrees and are never straight, quicker at first (power 0.8).
         const Pose now = sim_->motor().pose(t);
-        const double late = 1 - smooth01((T - 0.2) / 0.15);
+        const double late = 1 - smooth01((T - 0.3) / 0.15);
         flyPoses(sim_->motor(), t, T, n, [&](double x) {
             Pose q = openPose(t + x - opened, t + T - opened, wrapAt(w, t + x));
-            for (int j : {AnkleL, AnkleR}) q[j] += (now[j] + (goal.pose[j] - now[j]) * smooth01(x / T) - q[j]) * late;
+            const double u = smooth01(std::pow(x / T, 0.8));
+            for (int j = 1; j < kNumSeg; ++j)
+                if (j < Neck || j > WristR) q[j] += (now[j] + (goal.pose[j] - now[j]) * u - q[j]) * late;
             return q;
         }, &goal, false);
     }
@@ -5742,7 +5746,7 @@ void PassController::feetDown(double dt) {
         const double x = std::atan2(toes.z, toes.x);   // toes up +, 0 at a right angle to the shank
         // As far as an ankle bends with his weight on it: 36.5 degrees, standard deviation 4.5
         // (Howe and others, weight-bearing lunge test, insight.cumbria.ac.uk/5050).
-        const double kFree = rad(30), kMost = rad(45), kPointed = -rad(48);   // (pointed: as the clips of the saltos have them)
+        const double kFree = rad(30), kMost = rad(45), kPointed = -rad(48);   // (pointed as in the clips of the saltos [GUESS: by eye 25 to 60 degrees on film, and the rule book wants them pointed])
         double y = x > kFree ? kMost - (kMost - kFree) * std::exp(-(x - kFree) / (kMost - kFree)) : x;
         if (up) y += partOf(feet_.point) * (std::min(y, kPointed) - y);
         if (air) feet_.hang[f] = leaves ? y : std::min(feet_.hang[f], y);

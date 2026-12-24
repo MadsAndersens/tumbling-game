@@ -301,6 +301,11 @@ src/gfx.*            math and GL helpers
 - **Style** is worked out from each moment of the pass and changes only what is drawn: hands and feet on the
   floor stay where the physics has them, the centre of mass too. Only the height of the whips goes into the
   engine (`LiveRun::whipHeight`).
+- **Tucks** are drawn with the knees a little apart in every style (about 38 cm; Mads finds the cowboy the most
+  real), the cowboy widest at 58 cm. Going for a triple the engine opens them itself; the two don't add up.
+- **How far it goes** in the career is `career::within`: the choice is saved in full, and his own tumbler wears it
+  as far as his levels reach (`Frontend::dress`, before every pass). The table is `career::reaches`. Low whips are
+  no way round the upgrades: at 0.85 to 1.2 the speed that counts, the height of the last salto and the marks are the same, only the pass is shorter or longer.
 - `TUMBLE_TUMBLER="body 1,top 2,layout_arch 0.5"` sets a tumbler for a test run (names as in tumbler.txt).
 - After a change of the engine run `cmake --build build --target style_test && build/style_test`: joint speeds,
   feet, hands and centre of mass over whole passes in the extreme styles.

@@ -46,11 +46,18 @@ void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper
     const size_t u = size_t(upper), f = u + 1, h = u + 2;
     const Vec3 s = o[u];
     const double a = norm(o[f] - s), b = norm(o[h] - o[f]);
-    const double want = std::clamp(norm(to - s), std::fabs(a - b) + 0.02, a + b - 0.002);
+    // stretched further it comes to a straight arm gently, and one that is straight already stays so:
+    // near straight, a millimetre at the hand is several degrees at the elbow and would be a twitch
+    const double is = norm(o[h] - s), room = std::max(0.0, a + b - 0.002 - is), soft = 0.4 * room;
+    double want = std::max(norm(to - s), std::fabs(a - b) + 0.02);
+    if (want > is + room - soft) want = room < 1e-6 ? is : is + room - soft * std::exp(-(want - is - room + soft) / soft);
     const Vec3 ue = o[f] - s, eh = o[h] - o[f];
     const Vec3 axis = R[u].col(1) * -1.0;                            // the elbow is a hinge
     const double now = std::acos(std::clamp(dot(unit(ue), unit(eh)), -1.0, 1.0));
-    const double then = std::acos(std::clamp((want * want - a * a - b * b) / (2 * a * b), -1.0, 1.0));
+    double then = std::acos(std::clamp((want * want - a * a - b * b) / (2 * a * b), -1.0, 1.0));
+    // out of a straight arm the bend starts gently too (the hand comes to its place as the arm folds)
+    const double ease = 8 * kDeg * (1 - ramp(20 * kDeg, 50 * kDeg, now));
+    if (then > now && ease > 1e-6) then -= ease * (1 - std::exp(-(then - now) / ease));
     const Mat3 bend = about(axis, then - now);
     R[f] = bend * R[f];
     R[h] = bend * R[h];
@@ -64,6 +71,12 @@ void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper
 }  // namespace
 
 double whipHeight(const Style& st) { return 1 + (st.whipHeight < 0 ? 0.15 : 0.20) * std::clamp(double(st.whipHeight), -1.0, 1.0); }
+
+// How far each thigh is out to the side in a tuck (degrees; 7 in the clips, 29 in the engine's triple).
+double kneesOut(const Style& st) {
+    const double k = std::clamp(double(st.knees), -1.0, 1.0);
+    return k < 0 ? 16 - 16 * k : 16 - 5 * k;
+}
 
 Shape shapeOf(const Sample& s) {
     Shape q;
@@ -87,9 +100,8 @@ Shape shapeOf(const Sample& s) {
 
 Sample apply(const Sample& s, const Style& st) {
     const double loose = 1 - std::clamp(double(s.form), 0.0, 1.0);
-    if (st.plain() && loose < 0.005) return s;
     const Shape q = shapeOf(s);
-    if (q.air <= 0.001) return s;
+    if (q.air <= 0.001 || (st.plain() && loose < 0.005 && q.tuck <= 0.001)) return s;
     std::array<Vec3, kNumSeg> a{};
     const auto& seg = body().segments();
     for (int i = 1; i < kNumSeg; ++i) a[size_t(i)] = Body::jointAngles(i, s.R[size_t(seg[size_t(i)].parent)].transpose() * s.R[size_t(i)]);
@@ -107,10 +119,13 @@ Sample apply(const Sample& s, const Style& st) {
     a[Thoracic].x += 0.6 * round * kDeg;
     for (int j : {int(HipL), int(HipR)}) {
         a[size_t(j)].x += (fold - back * 11) * kDeg;
-        // knees apart or together
-        const double k = q.air * q.tuck * st.knees;
-        if (k < 0) a[size_t(j)].y += std::min(-k * 24, std::max(0.0, 34 - a[size_t(j)].y / kDeg)) * kDeg;   // (going for three they are 29 degrees out already)
-        else a[size_t(j)].y += k * 0.85 * (2 * kDeg - a[size_t(j)].y);
+        // knees a little apart in every tuck, as Mads finds it most real; wide is the cowboy
+        Vec3& hip = a[size_t(j)];
+        const double more = kneesOut(st) * kDeg - hip.y;
+        // the engine opens them itself when he goes for three: up to the angle, not on top of it
+        const double out = q.air * q.tuck * (more > 0 ? more : more * 0.5 * std::max(0.0, double(st.knees)));
+        hip.y += out;
+        hip.z += 0.28 * out;    // the shins come along, so the feet stay closer than the knees (as kneesApart in the engine)
     }
     for (int j : {int(KneeL), int(KneeR)}) {
         double& knee = a[size_t(j)].x;

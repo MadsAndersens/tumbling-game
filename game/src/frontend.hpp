@@ -86,6 +86,10 @@ private:
     void watch(const Recording* r, Screen from);
     bool ownTumbler() const { return mode_ == Mode::Contest || (mode_ == Mode::Training && !data_.career.guest); }
     void takeRecords(const Recording& r);
+    // His style goes as far as his levels do (career::within). The world-class tumbler of
+    // the lessons and of free play has all of it.
+    Style styleFor(bool own) const { return own ? career::within(data_.career, mine_.style) : mine_.style; }
+    void dress(bool own) { host_.tumbler({mine_.look, styleFor(own)}); }
     void keep() { save::store(data_); }
 
     void shade(Hud& h) const;                            // darkens the hall behind a menu
@@ -152,7 +156,7 @@ private:
     std::future<Recording> titleSoon_;
     uint32_t seed_ = 1;
 
-    ::Tumbler mine_;
+    ::Tumbler mine_;                                     // as he chose it: the style may be more than he can do yet
     Look otherLook_;                                     // of the other body, while the screen is open
     bool styleTab_ = false;
     int turned_ = 0;                                     // quarter turns of the camera round him

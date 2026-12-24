@@ -123,4 +123,60 @@ void earn(State& s, const Gain& g) {
     s.earned += g.total;
 }
 
+namespace {
+constexpr int kSpeed = 0, kStrength = 1, kRotation = 2, kTechnique = 3, kStyle = 4;   // places in qualities()
+constexpr int kStepsPerNotch = 2, kNotches = 4;                                        // a notch = one press in "Your tumbler"
+
+const Reach* reachOf(float Style::*part, int end) {
+    for (const Reach& r : reaches()) if (r.part == part && r.end == end) return &r;
+    return nullptr;
+}
+int notches(const State& s, const Reach& r) {
+    int n = kNotches;
+    for (int q : r.needs) n = std::min(n, s.steps[size_t(q)] / kStepsPerNotch);
+    return n;
+}
+}  // namespace
+
+const std::vector<Reach>& reaches() {
+    static const std::vector<Reach> r = {
+        {&Style::whipHeight, -1, {kSpeed, kTechnique}},   // low and fast
+        {&Style::whipHeight, 1, {kStrength}},
+        {&Style::whipArch, 1, {kTechnique}},
+        {&Style::layoutArch, -1, {kStrength}},            // hollow: held by the stomach
+        {&Style::layoutArch, 1, {kStyle}},
+        {&Style::arms, 1, {kRotation}},
+        {&Style::pike, 1, {kRotation}},
+        {&Style::tuck, 1, {kRotation}},
+        {&Style::knees, 1, {kStyle}},
+    };
+    return r;
+}
+
+float reach(const State& s, float Style::*part, int end) {
+    const Reach* r = reachOf(part, end);
+    return r ? float(notches(s, *r)) / kNotches : 1.f;
+}
+
+Style within(const State& s, const Style& wish) {
+    Style o = wish;
+    for (const Reach& r : reaches()) {
+        const float far = reach(s, r.part, r.end);
+        float& v = o.*r.part;
+        if (v * float(r.end) > far) v = far * float(r.end);
+    }
+    return o;
+}
+
+std::string reachNeeds(const State& s, float Style::*part, int end) {
+    const Reach* r = reachOf(part, end);
+    if (!r) return "";
+    const int next = notches(s, *r) + 1;
+    if (next > kNotches) return "";
+    std::string t;
+    for (int q : r->needs)
+        if (s.steps[size_t(q)] < next * kStepsPerNotch) t += (t.empty() ? "" : " and ") + std::string(qualities()[size_t(q)].name) + " " + std::to_string(next * kStepsPerNotch);
+    return t;
+}
+
 }  // namespace career

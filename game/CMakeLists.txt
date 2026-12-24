@@ -94,7 +94,7 @@ endif()
 
 # Judging, saving and lessons without a window: ctest, or run build/score_test
 enable_testing()
-add_executable(score_test EXCLUDE_FROM_ALL tests/score_test.cpp src/score.cpp src/career.cpp src/save.cpp src/game.cpp src/runup.cpp)
+add_executable(score_test EXCLUDE_FROM_ALL tests/score_test.cpp src/score.cpp src/career.cpp src/tumbler.cpp src/save.cpp src/game.cpp src/runup.cpp)
 target_include_directories(score_test PRIVATE third_party/glad/include src ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(score_test PRIVATE tumble_engine Threads::Threads)
 get_target_property(TUMBLE_GAME_DEFS tumbling_game COMPILE_DEFINITIONS)
