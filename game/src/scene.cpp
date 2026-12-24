@@ -152,6 +152,8 @@ GLuint makeNoiseTexture() {
     return t;
 }
 constexpr float kShadowSpan = 5.4f, kShadowRange = 15.f;
+// How far his fingers close round the leg he holds on to (0 relaxed, 1 the fist of the run-up).
+constexpr float kHoldLegs = 0.5f;
 constexpr int kShadowUnit = 0, kShadowCmpUnit = 1, kEnvUnit = 2, kNoiseUnit = 3, kTexUnit = 7, kHallShadowUnit = 8;
 }  // namespace
 
@@ -603,9 +605,16 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     {
         auto sm = [](double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return float(t * t * (3 - 2 * t)); };
         const float fl = 1 - sm(0.12, 0.40, s.o[tumble::HandL].z), fr = 1 - sm(0.12, 0.40, s.o[tumble::HandR].z);
+        // (and they close round the shin he holds on to in a tuck or a pike)
+        auto grip = [&](int h, int knee, int ankle) {
+            const tumble::Vec3 palm = s.o[h] + s.R[h] * tumble::Vec3{0, 0, -0.07} - s.o[knee], shin = s.o[ankle] - s.o[knee];
+            const double u = std::clamp(tumble::dot(palm, shin) / tumble::dot(shin, shin), 0.0, 1.0);
+            return kHoldLegs * (1 - sm(0.095, 0.15, tumble::norm(palm - shin * u)));
+        };
         const float run = 0.8f * s.fist;
         hand[0] = fl; hand[1] = fr;
-        hand[2] = run * (1 - fl); hand[3] = run * (1 - fr);
+        hand[2] = std::max(run, grip(tumble::HandL, tumble::KneeL, tumble::AnkleL)) * (1 - fl);
+        hand[3] = std::max(run, grip(tumble::HandR, tumble::KneeR, tumble::AnkleR)) * (1 - fr);
         if (std::getenv("TUMBLE_NO_HANDS")) hand[0] = hand[1] = hand[2] = hand[3] = 0;
     }
 
