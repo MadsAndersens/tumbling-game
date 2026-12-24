@@ -117,10 +117,11 @@ Sample apply(const Sample& s, const Style& st) {
         knee = std::clamp(knee + (q.air * q.tuck * st.tuck * (st.tuck > 0 ? 12 : 18) + std::max(0.0, back) * 6) * kDeg, 0.0, std::max(knee, 148 * kDeg));
     }
 
-    // a beginner's form: toes not pointed, knees soft, legs a little apart [GUESS]
+    // a beginner's form: knees soft, legs a little apart, toes not quite pointed [GUESS]
+    // (the feet only a little: at half of it they read as feet bent up towards the shins)
     if (loose > 0) {
         const double k = q.air * loose, line = k * std::max(q.open, q.pike);
-        for (int j : {int(FootL), int(FootR)}) a[size_t(j)].x *= 1 - 0.55 * k;
+        for (int j : {int(FootL), int(FootR)}) a[size_t(j)].x *= 1 - 0.15 * k;
         for (int j : {int(HipL), int(HipR)}) a[size_t(j)].y += line * 4.5 * kDeg;
         a[KneeL].x += line * 17 * kDeg;
         a[KneeR].x += line * 12 * kDeg;
