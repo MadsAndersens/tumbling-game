@@ -4,6 +4,7 @@
     python3 tools/armspread.py                  # each stretch by moment (touchdown, takeoff, tenths of the flight)
     python3 tools/armspread.py --frames         # every film frame
     python3 tools/armspread.py --only b,c1,dl   # some stretches (names in data/endon/segments.json)
+    python3 tools/armspread.py --game GAME_ROOT # the same angle in a built game, next to the film's
 
 The side-on films give the arm's swing in the plane of the somersault (fit.py `sho`) but not how far the arm is out
 of that plane. The 2026 Worlds video has three slow-motion replays filmed along the track (12.0 s, 73.6 s, 112.0 s).
@@ -42,6 +43,12 @@ mean of both is the number to use):
   full-full    (he twists, so no spread by frame) arms up but bent on the floor, wrapped from 10 to 75 % of the
                flight, one arm out at 79 %, both 20 to 25 degrees out from 84 to 92 %, then he pikes into the
                landing with the arms in front.
+
+--game plays round-off, six whips and a double layout (Up held, as realvsgame_all.py --fly finds it) in the built
+game under GAME_ROOT (build/tumbling_game) and reads the same angle from the figure's joints (TUMBLE_POSE_DUMP): the
+wrist's distance from the shoulder along the line through both shoulders, over the arm's length. It prints the
+game's whips next to the film's five ordinary whips by moment, and the double layout next to the film's at the same
+times after the takeoff (the arms act right after the takeoff; the game's last salto flies longer than the film's).
 
 The tracks (data/endon/replay_*.json) are RTMPose points (scripts/track2.py); the tracker's points were checked on
 enlarged frames and sit on shoulders, elbows and wrists except near the snap-down, where the arms are in front of
@@ -142,13 +149,76 @@ def print_moments(seg, rows):
     print()
 
 
+def game_spread(P, t):
+    """Spread of the left and right arm in the game's pose dump P (rows: t, then 16 segment origins) at time t."""
+    i = int(np.clip(np.searchsorted(P[:, 0], t), 1, len(P) - 1)); w = (t - P[i - 1, 0]) / (P[i, 0] - P[i - 1, 0])
+    o = (P[i - 1] * (1 - w) + P[i] * w)[1:].reshape(-1, 3)
+    SL, EL, WL, SR, ER, WR = (o[k] for k in (4, 5, 6, 7, 8, 9))                 # tumble::Seg order: an arm's segments start at shoulder, elbow, wrist
+    across = (SL - SR) / np.linalg.norm(SL - SR); out = []
+    for S, E, W, sign in ((SL, EL, WL, 1.0), (SR, ER, WR, -1.0)):
+        L = np.linalg.norm(E - S) + np.linalg.norm(W - E)
+        out.append(float(np.degrees(np.arcsin(np.clip(sign * ((W - S) @ across) / L, -1, 1)))))
+    return out
+
+
+def whip_moments(td, to, td2):
+    return [('touchdown', td), ('contact  50 %', td + 0.5 * (to - td)), ('contact  80 %', td + 0.8 * (to - td)), ('takeoff', to)] + \
+           [('flight  %3.0f %%' % (100 * p), to + p * (td2 - to)) for p in (0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)]
+
+
+def game_report(game_root, cfg, tracks, work, whips=6):
+    """Plays the pass in the game and prints its arm spread next to the film's."""
+    sys.path.insert(0, HERE)
+    import realvsgame_all as R
+    os.makedirs(work, exist_ok=True); shots = os.path.join(work, 'shots'); dump = os.path.join(work, 'pose.txt')
+    skill = next(k for k in R.SKILLS if k['key'] == 'double_layout'); at = whips + 1
+    seq, text, el = R.find_pass(skill, game_root, shots, 71, 'whip', True, whips)
+    found = R.find_hold(skill, game_root, shots, 71, seq, el[at][1], at)
+    if isinstance(found, str):
+        sys.exit(found)
+    hold, script = found[0], found[1]
+    text = R.play(game_root, seq, shots, 71, ['--fps', '0', '--script', script], env={'TUMBLE_POSE_DUMP': dump})
+    el = R.elements(text); P = np.loadtxt(dump)
+    segs = {s['name']: s for s in cfg['segments']}; rows = {n: frame_rows(segs[n], tracks, cfg.get('fix', {})) for n in segs}
+    film = ['a1', 'a2', 'b', 'c2', 'c3']; mine = list(range(3, whips + 1))      # the game's whips at a steady rhythm
+    print('Whips, mean of both arms in degrees. Film: %s. Game: whips %d to %d of round-off, %d whips, %s.' % (
+        ', '.join(film), mine[0], mine[-1], whips, el[at][0].lower()))
+    print('  moment           ' + ''.join('%5s' % n for n in film) + '   film from-to    game (its whips differ by)')
+    game_at = [whip_moments(el[k - 1][1] + el[k - 1][2], el[k][1], el[k][1] + el[k][2]) for k in mine]
+    for j, (label, _) in enumerate(whip_moments(0, 1, 2)):
+        f = []
+        for n in film:
+            sg = segs[n]; f.append(at_frame(rows[n], whip_moments(sg['td'], sg['to'], sg['td2'])[j][1]))
+        g = [np.mean(game_spread(P, m[j][1])) for m in game_at]; have = [v for v in f if v is not None]
+        print('  %-14s   ' % label + ''.join('%5s' % ('-' if v is None else '%.0f' % v) for v in f) +
+              ('   %4.0f to %-4.0f' % (min(have), max(have)) if have else '   %12s' % '') + '   %5.0f   (%.0f)' % (np.mean(g), max(g) - min(g)))
+    print()
+    sg = segs['dl']; to = el[at][1]; fl = el[at][2]
+    print('%s, mean of both arms in degrees, at the same times after the takeoff. Film: flight %.2f s. Game: %s, flight %.2f s, keys %s.' % (
+        el[at][0], sg['flight_s'], el[at][0].lower(), fl, hold))
+    print('  s after takeoff   film   game')
+    for t in (-0.05, 0.0, 0.03, 0.06, 0.10, 0.14, 0.18, 0.22, 0.26, 0.30, 0.35, 0.40, 0.50, 0.60, 0.70, 0.80):
+        n = sg['to'] + t / sg['flight_s'] * (sg['td2'] - sg['to']) if t >= 0 else sg['to'] + t / 0.12 * (sg['to'] - sg['td'])     # the film's contact taken as 0.12 s
+        v = at_frame(rows['dl'], n)
+        print('  %15.2f   %4s   %4.0f' % (t, '-' if v is None else '%.0f' % v, np.mean(game_spread(P, to + t))))
+    print('  last tenth of the flight: game %.0f' % np.mean(game_spread(P, to + 0.95 * fl)))
+
+
+def at_frame(rows, n):
+    return at(rows, n, 'both')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--data', default=os.path.join(HERE, '..', 'data', 'endon'))
     ap.add_argument('--only', default=''); ap.add_argument('--frames', action='store_true')
+    ap.add_argument('--game', help='root of a built game: print its arm spread next to the film')
+    ap.add_argument('--work', default='/tmp/armspread'); ap.add_argument('--whips', type=int, default=6)
     a = ap.parse_args()
     cfg = json.load(open(os.path.join(a.data, 'segments.json')))
     tracks = {k: json.load(open(os.path.join(a.data, k + '.json'))) for k in cfg['tracks']}
+    if a.game:
+        return game_report(a.game, cfg, tracks, a.work, a.whips)
     names = [s for s in a.only.split(',') if s]
     for seg in cfg['segments']:
         if names and seg['name'] not in names:

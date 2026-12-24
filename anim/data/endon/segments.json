@@ -1,21 +1,25 @@
 {
- "about": "Stretches of the slow-motion replays in the 2026 Worlds men's final video (854 x 480, 25 pictures a second) that are filmed from the end of the track, with the frames of each touchdown and takeoff read from close pictures of the feet (good to half a frame) and the athlete's standing height in pixels (head top to ankle / 0.96, read while he stands upright in a contact). Frame n of a track is the film at t0 + n / 25 s.",
+ "about": "Stretches of the slow-motion replays in the 2026 Worlds men's final video (854 x 480, 25 pictures a second) that are filmed from the end of the track, with the frames of each touchdown and takeoff read from close pictures of the feet (good to half a frame) and the athlete's standing height in pixels (head top to ankle / 0.96, read while he stands upright in a contact). Frame n of a track is the film at t0 + n / 25 s. To look at the film again, cut each stretch into pictures: ffmpeg -ss <t0> -i <video> -frames:v <frames> <root>/<track>/f_%03d.png.",
  "tracks": {
   "replay_a": {
    "t0": 12.0,
-   "what": "first athlete (red and white), whips; replay of the pass at 0 to 7 s"
+   "what": "first athlete (red and white), whips; replay of the pass at 0 to 7 s",
+   "frames": 80
   },
   "replay_a_end": {
    "t0": 15.2,
-   "what": "the same replay going on: his last takeoff, into the triple back tuck"
+   "what": "the same replay going on: his last takeoff, into the triple back tuck",
+   "frames": 100
   },
   "replay_b": {
    "t0": 73.6,
-   "what": "second athlete (dark blue), one whip"
+   "what": "second athlete (dark blue), one whip",
+   "frames": 40
   },
   "replay_c": {
    "t0": 112.0,
-   "what": "third athlete (dark suit), whole pass: full-full, whip, back handspring, double layout, whip, whip, double back tuck; the same pass as the side-on tracks ff, fx, dl, dx of the big skills (105.0 to 109.6 s)"
+   "what": "third athlete (dark suit), whole pass: full-full, whip, back handspring, double layout, whip, whip, double back tuck; the same pass as the side-on tracks ff, fx, dl, dx of the big skills (105.0 to 109.6 s)",
+   "frames": 330
   }
  },
  "segments": [
