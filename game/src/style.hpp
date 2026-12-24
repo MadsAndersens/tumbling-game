@@ -19,6 +19,8 @@ Shape shapeOf(const Sample& s);
 Sample apply(const Sample& s, const Style& st);
 
 // `s.form` is put on as well: below 1 his feet, knees and arms are looser (upgrade "Style").
+// Every tuck, the plain style's too, is drawn with the knees a little apart.
+double kneesOut(const Style& st);   // degrees each thigh is out to the side in a tuck
 // Height of the whips for the engine ("whipHeight", 1 = as usual).
 double whipHeight(const Style& st);
 

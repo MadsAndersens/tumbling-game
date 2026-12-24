@@ -23,9 +23,9 @@ double fold(const Sample& s) {   // degrees at the hips between the lines to sho
     const Vec3 h = (s.o[ThighL] + s.o[ThighR]) * 0.5, a = (s.o[UpperArmL] + s.o[UpperArmR]) * 0.5 - h, b = (s.o[ShankL] + s.o[ShankR]) * 0.5 - h;
     return std::acos(std::clamp(dot(a, b) / (norm(a) * norm(b)), -1.0, 1.0)) * 180 / kPi;
 }
-Timeline fly(std::vector<SkillId> seq, double height) {
+Timeline fly(std::vector<SkillId> seq, double height, bool air = false) {
     LiveRun::whipHeight() = height;
-    auto run = LiveRun::freePlay(seq.front(), true);
+    auto run = LiveRun::freePlay(seq.front(), true, Athlete{}, air);
     seq.erase(seq.begin());
     run->setAutoSequence(seq);
     run->goAtOnce();
@@ -54,7 +54,7 @@ int main() {
             s.*f[k] = v;
             styles.emplace_back(std::string(n[k]) + (v < 0 ? " -1" : " +1"), s);
         }
-    styles.emplace_back("loose form", Style{});
+    styles.emplace_back("loose form", Style{});   // ("Classic" is the plain style)
     double usual = 0;   // the fastest a joint moves without a style, m/s against the centre of mass
     for (const auto& st : styles) {
         std::printf("%s\n", st.first.c_str());
@@ -95,6 +95,38 @@ int main() {
         std::printf("       pass %d, t %.3f, %s: air %.2f open %.2f pike %.2f tuck %.2f whip %.2f\n", worstP + 1, worstT, segName(worstI), shape_.air, shape_.open, shape_.pike, shape_.tuck, shape_.whip);
         if (head < 9) check(head > 0.38, "head to knees in the pike (m)", head, 0.38), std::printf("       fold %.1f deg\n", tight);
     }
+    // the tuck: knees a little apart in every style and never wider than the cowboy, hands still on the shins
+    auto gap = [](const Sample& s, int l, int r) { return norm(s.o[size_t(l)] - s.o[size_t(r)]); };
+    auto offShin = [](const Sample& s, int hand, int shank) { const Vec3 v = s.R[size_t(shank)].transpose() * (s.o[size_t(hand)] - s.o[size_t(shank)]); return std::hypot(v.x, v.y); };
+    const std::vector<std::pair<const char*, S>> tucks = {{"single", S::BackTuck}, {"double", S::DoubleBackTuck}, {"triple", S::TripleBackTuck}, {"full-in", S::FullInTuck}};
+    for (bool air : {false, true})
+        for (const auto& t : tucks) {
+            std::vector<S> pass(air ? 3 : t.second == S::TripleBackTuck ? 6 : 3, S::Whip);   // (the air track is five skills)
+            pass.push_back(t.second);
+            const Timeline tl = fly(pass, 1, air);
+            const double last = tl.t1();
+            double full = 0;   // how far into the tuck he comes (less when he twists)
+            for (double x = 0; x < last; x += 1 / 120.0) { const auto shape = style::shapeOf(tl.at(x)); full = std::max(full, shape.tuck * shape.air); }
+            if (full < 0.6) { ++bad; std::printf("FAIL no tuck in the %s\n", t.first); continue; }
+            std::vector<double> knees;
+            for (const float k : {1.f, 0.f, -1.f}) {   // together, normal, cowboy
+                Style s;
+                s.knees = k;
+                double most = 0, feet = 0, hands = 0, was = 0;
+                for (double x = 0; x < last; x += 1 / 120.0) {
+                    const Sample p = tl.at(x);
+                    const auto shape = style::shapeOf(p);
+                    if (shape.tuck * shape.air < 0.95 * full) continue;
+                    const Sample q = style::apply(p, s);
+                    if (gap(q, ShankL, ShankR) > most) { most = gap(q, ShankL, ShankR); feet = gap(q, FootL, FootR); was = gap(p, ShankL, ShankR); }
+                    for (int side = 0; side < 2; ++side) hands = std::max(hands, offShin(q, side ? HandR : HandL, side ? ShankR : ShankL) - offShin(p, side ? HandR : HandL, side ? ShankR : ShankL));
+                }
+                std::printf("%s %s, knees %+.0f: %.0f cm apart (engine %.0f), feet %.0f, hands %.1f cm further from the shins\n", air ? "air track" : "track", t.first, k, most * 100, was * 100, feet * 100, hands * 100);
+                knees.push_back(most);
+                if (hands > 0.02) { ++bad; std::printf("FAIL hands off the shins\n"); }
+            }
+            if (!(knees[0] > 0.24 && knees[0] <= knees[1] && knees[1] <= knees[2])) { ++bad; std::printf("FAIL knees in the tuck\n"); }
+        }
     std::printf("fastest joint without a style %.1f m/s\n", usual);
     // the engine does the height
     double top[3];

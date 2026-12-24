@@ -301,6 +301,8 @@ src/gfx.*            math and GL helpers
 - **Style** is worked out from each moment of the pass and changes only what is drawn: hands and feet on the
   floor stay where the physics has them, the centre of mass too. Only the height of the whips goes into the
   engine (`LiveRun::whipHeight`).
+- **Tucks** are drawn with the knees a little apart in every style (about 38 cm; Mads finds the cowboy the most
+  real), the cowboy widest at 58 cm. Going for a triple the engine opens them itself; the two don't add up.
 - `TUMBLE_TUMBLER="body 1,top 2,layout_arch 0.5"` sets a tumbler for a test run (names as in tumbler.txt).
 - After a change of the engine run `cmake --build build --target style_test && build/style_test`: joint speeds,
   feet, hands and centre of mass over whole passes in the extreme styles.
