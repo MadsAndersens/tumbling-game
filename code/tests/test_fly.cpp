@@ -72,6 +72,8 @@ struct Flown {
     double spin = 0;      // the fastest he turned over in the air (somersaults/s)
     double slowest = 0;   // longest time a key took to be worked out (ms)
     double miss = 0;      // how far off the place he was to take off from he said he would be (m)
+    double knees = 9;     // the lowest his knees come above the mat in the last landing (m)
+    std::vector<double> twist;   // how far he has twisted in the last salto, every 5 ms from its takeoff on (turns)
     PassController::Air said;   // what the screen could say just before the last key was let go
 };
 
@@ -172,6 +174,8 @@ static Flown fly(const std::vector<El>& p) {
         if (t - joints.t >= 0.005) {
             joints.look(sim);
             if (air) f.spin = std::max(f.spin, pc.air().spin);
+            if (cur == (int)p.size() - 1 && air) f.twist.push_back(pc.twistAngle() / (2 * kPi));
+            if (p.back().id == SkillId::Landing && cur == (int)p.size()) for (int s : {KneeL, KneeR}) f.knees = std::min(f.knees, sim.kinematics().origin[s].z);
             if (air && joints.most > f.joint) { f.joint = joints.most; f.where = std::string(segName(joints.which)) + " " + std::to_string(t - pc.reports()[cur].tTakeoff).substr(0, 5) + " s after the takeoff"; }
         }
         // (everything let go again for the next one, once he is down)
@@ -534,6 +538,17 @@ int main() {
         std::printf("     let go every 0.04 s up to 0.96 s: %d falls of %zu\n", falls, g.size());
         check(falls <= 8, "let go at any moment: mostly he lands");
     }
+    // on the mat he squats down over his feet, with his knees well clear of it, however he comes in
+    {
+        std::vector<std::vector<El>> jobs;
+        for (double l : {0.0, 1.0, 2.0}) for (double off : {-0.06, 0.0, 0.06}) for (const El& e : {salto(Shape::Tuck, 2, off), salto(Shape::Pike, 2, off), salto(Shape::Tight, 2, off), salto(Shape::Tuck, 3, off), salto(Shape::Open, 0)}) jobs.push_back(level(pass(6, {e, END}), l));
+        const auto f = flyAll(jobs);
+        note(f);
+        double low = 9; size_t at = 0; int stood = 0;
+        for (size_t i = 0; i < f.size(); ++i) { stood += !f[i].crashed; if (f[i].knees < low) { low = f[i].knees; at = i; } }
+        std::printf("     knees above the mat: at least %.0f cm (%s, level %zu); the three triples let go in time %.0f, %.0f and %.0f\n", 100 * low, saltoName(f[at].r[7]).c_str(), at / 15, 100 * f[8].knees, 100 * f[23].knees, 100 * f[38].knees);
+        check(stood == (int)f.size() && low > 0.15, "the last landing: he never comes down on his knees");
+    }
     // never let go: never clean
     {
         std::vector<std::vector<El>> jobs;
@@ -603,6 +618,13 @@ int main() {
             if (!ok) std::printf("     %s: %s, %.2f twists %+.2f (%+d) %s, on the mat %s, %.2f twists %+.2f (%+d) %s\n", want[i].keys, saltoName(ra).c_str(), ra.twist, ra.kickOut, ra.came, a.why.c_str(), saltoName(rb).c_str(), rb.twist, rb.kickOut, rb.came, b.why.c_str());
             check(ok, want[i].what);
         }
+        // (both keys let go at once: the same twist whichever finger comes up first)
+        const auto h = flyAll({pass(6, {keys("up 0-0.82, shift 0-0.82"), END}), pass(6, {keys("up 0-0.79, shift 0-0.82"), END}), pass(6, {keys("up 0-0.82, shift 0-0.79"), END})});
+        note(h);
+        double apart = 0;
+        for (int i : {1, 2}) for (size_t k = 0; k < std::min(h[0].twist.size(), h[i].twist.size()); ++k) apart = std::max(apart, std::fabs(h[i].twist[k] - h[0].twist[k]));
+        std::printf("     Up or Shift let go 0.03 s before the other one: at most %.2f turns apart\n", apart);
+        check(h[0].twist.size() > 100 && apart < 0.12, "... whichever of the two comes up first, he twists the same");
         // the Killer: four twists in a double straight, by letting go of Up early, or by going into it again
         const auto g = flyAll({pass(5, {keys("up 0-0.3, shift 0-9"), END}), pass(7, {keys("up 0-0.33, shift 0-9"), END}), pass(5, {keys("up 0-0.25, shift 0-9, up 0.5-0.7"), END}), pass(7, {keys("up 0-0.55, shift 0-9"), END}),
                                pass(7, {keys("up 0-0.08, shift 0-9"), END}), pass(7, {keys("up 0-0.25, shift 0-9, up 0.5-0.95"), END}), pass(7, {keys("up 0-0.65, shift 0-9"), END}),

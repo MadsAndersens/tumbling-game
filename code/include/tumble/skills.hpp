@@ -502,6 +502,7 @@ private:
     double kinT0_ = 0, kinTc_ = 0;   // the clip's contact: its start and length
     double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
     double kinTr_ = 0;               // how long the body takes from there onto the clip's path
+    double kinTrZ_ = 1;              // ... and its height, when he lands to stand
     double kinLate_ = 0;             // how long he stays on the floor from here, where that is not as long as in the clip (0: it is)
     double kinLate0_ = 0;            // where in the clip he begins (picked just after the touchdown)
     bool downLate_ = false;          // the next element was picked too late to come down for it (setElement)
