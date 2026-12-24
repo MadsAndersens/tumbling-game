@@ -382,7 +382,7 @@ def build(name, out=None, clipname=None, vx=2.5, v_in=(6.3, -1.7), sym_arms=Fals
     for k in range(1, nt + 1):
         w = 1 - smooth(k * DT / tail_blend)
         A[N0 + k] = np.array(DBT['frames'][il + k]['a'], float) + w * (A[N0] - al)
-    # ---- feet: on the balls at touchdown as in the block, heels rising to the takeoff, pointed in the air, flat to land
+    # ---- feet: on the balls at touchdown as in the block, heels rising to the takeoff, pointed in the air [GUESS: how far, see README], flat to land
     fc0 = heel_raise(B, a0, root_quat(p0d), 'l')
     s_ = np.arange(NC + 1) / NC
     u_ = np.clip((s_ - roll[0]) / (1 - roll[0]), 0, 1)

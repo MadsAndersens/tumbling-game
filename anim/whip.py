@@ -161,7 +161,7 @@ def build(fits, N=64, NC=12, out=None, verbose=True, momentum=True, knee_bias=10
 
     def feet(A, BP, N, land_ank=None):
         """Foot pitch in contact (nearly flat at touchdown, heel rising towards takeoff) and ankles in flight
-        (pointed, set for the landing at the end)."""
+        (pointed [GUESS: how far, see README], set for the landing at the end)."""
         bsh = np.array([shank_pitch(A[j], BP[j]) for j in range(N + 1)])
         s = np.arange(NC + 1) / NC
         foot_c = (foot_td * (1 - sm(s / 0.4)) + foot_to * sm((s - 0.4) / 0.6)) * D2R

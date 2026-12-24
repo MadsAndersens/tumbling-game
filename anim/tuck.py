@@ -173,7 +173,7 @@ def build(shape='tuck', out=None, clipname=None, vx=2.7, v_in=(6.3, -1.7), point
     il = int(round(DBT['events']['land'] / DT))
     for k in range(1, nt + 1):
         A[N0 + k] = dA[il + k] + (1 - smooth(k * DT / tail_blend)) * (A[N0] - dA[il])
-    # ---- feet: on the balls at touchdown as in the block, heels rising to the takeoff, pointed in the air, flat to land
+    # ---- feet: on the balls at touchdown as in the block, heels rising to the takeoff, pointed in the air [GUESS: how far, see README], flat to land
     fc0 = heel_raise(B, dA[0], root_quat(float(dP[0])), 'l')
     s_ = np.arange(NC + 1) / NC
     r_ = np.clip((s_ - roll[0]) / (1 - roll[0]), 0, 1)

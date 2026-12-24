@@ -122,7 +122,7 @@ def build(curves, out=None, verbose=True, vx=2.25, v_in=(6.3, -1.7), knee_apart=
             A[j] = A[j] + wj[j] * ((AP[j] - A[j] + np.pi) % (2 * np.pi) - np.pi)
         assert np.abs(A[i2] - nxt[0]).max() < 1e-9, 'a joint of the exit pose is a whole turn off'
         BP[i2] = nxt[1] + 2 * np.pi * np.round((BP[i2] - nxt[1]) / (2 * np.pi))
-    # feet: flat at touchdown, heel rising to takeoff, pointed in flight, flat for the landing and after it
+    # feet: flat at touchdown, heel rising to takeoff, pointed in flight [GUESS: how far, see README], flat for the landing and after it
     bsh = np.array([shank_pitch(A[j], BP[j]) for j in range(N + 1)])
     s = np.arange(NC + 1) / NC
     foot_c = (4 * (1 - smooth(s / 0.4)) + 18 * smooth((s - 0.4) / 0.6)) * D2R
