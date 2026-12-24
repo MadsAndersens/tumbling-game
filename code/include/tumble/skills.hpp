@@ -109,6 +109,7 @@ struct SkillReport {
     double comOverFeet = 0;      // horizontal COM offset from the middle of the feet along x (m)
     bool stuck = false;          // COM over the feet and almost stopped
     double step = 0;             // ... or how far he had to step to save it (m, along the track and to the side)
+    bool hands = false;          // ... or that he went down onto his hands and got up again
     double standAt = -1;         // landing: time from touchdown to the start of the stand-up
     // A salto decided in the air (SkillId::Salto; id is what it became)
     bool free = false;
@@ -520,6 +521,8 @@ private:
     double landSave_ = 0;            // ... how badly it needs that (0 to 1)
     double landWide_ = 0;            // ... how far it goes out to the side (m along y)
     int landFoot_ = 0;               // ... and with which foot (0 left, 1 right)
+    bool landHands_ = false;         // ... so short that he goes down onto his hands and gets up from there
+    Vec3 landPalm_[2], landArm_[2][3];   // ... where he puts them, and his arms (shoulder, elbow, wrist) as they push off there
     struct Saving {
         double foot[2] = {0, 0};     // how much of the step each foot has made (0 to 1)
         double body = 0;             // ... and he himself
@@ -527,6 +530,7 @@ private:
     };
     Saving saving(double t) const;
     void balance(double t, Pose& pose) const;
+    void onHands(double t, const Vec3& p0, const Quat& q, Pose& pose);
     double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
     double landSlow_ = 1;            // ... and how much longer he takes to stand up
     Vec3 landFront_{-1, 0, 0};       // ... the way he faces

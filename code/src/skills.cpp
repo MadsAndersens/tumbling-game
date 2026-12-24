@@ -1026,12 +1026,12 @@ PassController::Saving PassController::saving(double t) const {
     Saving a;
     if (landSave_ <= 0) return a;
     auto part = [](double u) { u = std::clamp(u, 0.0, 1.0); return u * u * (3 - 2 * u); };
-    const double s = t - kinT0_ - rebound_.down, at = landStep_ > 0 ? 0.17 - 0.07 * landSave_ : 0.22 - 0.04 * landSave_, T = 0.2;
-    const double close = rebound_.on ? 0.62 : 0.2 + 0.62 * landSlow_, T2 = 0.24;
+    const double s = t - kinT0_ - rebound_.down, at = landHands_ ? 0.35 : landStep_ > 0 ? 0.17 - 0.07 * landSave_ : 0.22 - 0.04 * landSave_, T = 0.2;
+    const double close = landHands_ ? 1.0 : rebound_.on ? 0.62 : 0.2 + 0.62 * landSlow_, T2 = 0.24;
     a.foot[landFoot_] = part((s - at) / T);
     a.foot[1 - landFoot_] = part((s - close) / T2);
     a.body = 0.5 * part((s - at + 0.02) / (T + 0.1)) + 0.5 * part((s - close + 0.06) / (T2 + 0.06));
-    a.arms = (0.4 + 0.6 * landSave_) * part((s - 0.06) / 0.24) * (1 - part((s - close + 0.16) / 0.4));
+    a.arms = landHands_ ? 0.0 : (0.4 + 0.6 * landSave_) * part((s - 0.06) / 0.24) * (1 - part((s - close + 0.16) / 0.4));
     return a;
 }
 
@@ -1052,6 +1052,17 @@ void PassController::balance(double t, Pose& pose) const {
     pose[Neck].y -= 0.6 * lean;
 }
 
+// Clearly too short, but not yet a fall: he goes all the way down, his chest between
+// his knees and his hands on the mat beside his feet, and gets up from there. (The
+// short triple of the 2025 team final, 17.8 s: hands down 0.1 s after the feet and
+// off the mat after 0.4 s, the back straight again after 1.4 s.)
+namespace {
+double partOf(double u) { u = std::clamp(u, 0.0, 1.0); return u * u * (3 - 2 * u); }
+constexpr double kHandsOff = 0.46;   // s after the feet
+double chestDown(double s) { return partOf(s / 0.17) * (1 - partOf((s - kHandsOff) / 0.85)); }
+double handsDown(double s) { return partOf(s / 0.11) * (1 - partOf((s - kHandsOff) / 0.4)); }
+}  // namespace
+
 double PassController::kinTau(double t) const {
     double s = t - kinT0_;
     if (kinLate_ > 0) {   // longer on the floor than in the clip: slower at first, at the clip's own speed again by the takeoff
@@ -1061,6 +1072,10 @@ double PassController::kinTau(double t) const {
     if (rebound_.on) {   // the contact and the jump have their own length, landing it takes as long as in the clip
         const Rebound& b = rebound_;
         return (s < b.off ? s * b.off0 / b.off : s < b.down ? b.off0 + (s - b.off) * (b.down0 - b.off0) / (b.down - b.off) : b.down0 + s - b.down) / kinTc_;
+    }
+    if (landHands_ && id() == SkillId::Landing) {   // he stays down for as long as his hands are on the mat
+        auto run = [&](double t0, double T) { const double u = std::clamp((s - t0) / T, 0.0, 1.0); return T * u * u * u * (1 - u / 2) + std::max(0.0, s - t0 - T); };
+        s += -0.85 * run(0.1, 0.08) + 0.6 * run(0.38, 0.25);
     }
     if (landSlow_ != 1 && id() == SkillId::Landing) {   // the way down keeps its time, standing up takes longer (or shorter)
         constexpr double t0 = 0.2, T = 0.15;
@@ -1114,7 +1129,7 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
     // Turned too far he takes it along into the roll onto his back, which is where the clip goes as well.
     const bool down = falling_ && !fallOver_, back = falling_ && fallOver_;
     // (What a step saves he is turned too far, or too little, until he has made it.)
-    const double save = id() == SkillId::Landing && !falling_ ? landSave_ : 0.0;
+    const double save = id() == SkillId::Landing && !falling_ ? (landHands_ ? 0.2 : landSave_) : 0.0;
     const double Tw = back ? pd("backTurn", 0.2) : std::min(Tr, down ? pd("fallTurn", 0.08) : id() == SkillId::Landing ? pd("landTurn", 0.25) : 0.12) + 0.2 * save, vw = std::clamp((t - kinTs_) / Tw, 0.0, 1.0);
     const double r = back ? std::clamp((t - kinTs_) / pd("backRoll", 0.35), 0.0, 1.0) : save > 0 ? std::clamp((t - kinTs_) / (Tr + 0.3 * save), 0.0, 1.0) : v;
     const Vec3 e = kinEnd_ + (qAngVel({}, kinD_, 1.0) - kinEnd_) * ((2 * r - 3) * r * r + 1) + kinDw_ * (((vw - 2) * vw + 1) * vw * Tw);
@@ -1154,6 +1169,13 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
         const double leg = 0.826, d = 0.5 * std::hypot(landStep_, landWide_) * (a.foot[landFoot_] - a.foot[1 - landFoot_]);
         p += Vec3{landStep_, landWide_, 0} * a.body;
         p.z -= leg - std::sqrt(leg * leg - d * d);
+    }
+    if (landHands_ && corr && id() == SkillId::Landing) {   // all the way down, then his hips come up again before his hands and his chest do
+        const double s = t - kinT0_, w = chestDown(s);
+        p.z -= pd("handsDeep", 0.155) * partOf((s - 0.02) / 0.12) * (1 - partOf((s - 0.17) / 0.32));
+        p += landFront_ * (-pd("handsBack", 0.1) * w);   // (they stay behind his feet, so that he doesn't fall on over his hands)
+        const double lean = pd("handsLean", 0.45) * w + pd("handsMore", 0.2) * partOf((s - 0.18) / 0.26) * (1 - partOf((s - kHandsOff) / 0.4));
+        q = (Quat::fromAxisAngle(cross({0, 0, 1}, landFront_), lean) * q).normalized();
     }
     if (landDeep_ != 0 && corr && id() == SkillId::Landing) {
         // Hard landing: the hips go down further, a little later the chest drops
@@ -1327,8 +1349,13 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
         Vec3 ac; Mat3 Rc;
         legFk(side, pc, qc.toMat(), clip, ac, Rc);
         const double ang = norm(f.turn);
-        const Mat3 Rt = ang > 1e-9 ? Quat::fromAxisAngle(f.turn, ang * fade).toMat() * Rc : Rc;
+        Mat3 Rt = ang > 1e-9 ? Quat::fromAxisAngle(f.turn, ang * fade).toMat() * Rc : Rc;
         Vec3 target{f.ball.x, f.ball.y, (ac + Rc * ball).z + f.dz * fade};
+        if (landHands_ && id() == SkillId::Landing) {   // down on his hands he is on his toes: the heels come up
+            const double s = t - kinT0_, up = pd("handsHeel", 0.6) * partOf((s - 0.05) / 0.13) * (1 - partOf((s - 0.45) / 0.35));
+            Rt = Quat::fromAxisAngle(cross({0, 0, 1}, landFront_), up).toMat() * Rt;
+            target.z += 0.04 * std::sin(up);
+        }
         if (falling_ && fallOver_ && t > kinT0_ + fallLift_) {   // up as he rolls back, and down again where the clip has them
             const double u = std::min(1.0, (t - kinT0_ - fallLift_) / 0.08), w = u * u * (3 - 2 * u);
             target.x += ((ac + Rc * ball).x + kinTm_.x - target.x) * w;
@@ -1547,6 +1574,52 @@ void PassController::armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose, dou
             const double was = kinPrevOk_ ? kinPrevPose_[j].x : sim_->jointAngle(j, 0);
             pose[j].x = std::clamp(pose[j].x, was - most, was + most);
         }
+    }
+}
+
+// His chest and his arms while he is down on his hands to save a short landing (chestDown).
+void PassController::onHands(double t, const Vec3& p0, const Quat& q, Pose& pose) {
+    const double s = t - kinT0_, chest = chestDown(s), w = handsDown(s);
+    pose[Lumbar].x += pd("handsLumbar", 0.45) * chest;
+    pose[Thoracic].x += pd("handsThoracic", 0.3) * chest;
+    pose[Neck].x -= pd("handsNeck", 0.3) * chest;
+    if (w <= 0) return;
+    const Mat3 R0 = q.toMat();
+    for (int side = 0; side < 2; ++side) {
+        const int js[3] = {side ? ShoulderR : ShoulderL, side ? ElbowR : ElbowL, side ? WristR : WristL};
+        if (s <= kHandsOff) {
+            const double above = std::max(0.0, 1 - s / 0.13);
+            const Vec3 on = landPalm_[side] + Vec3{0, 0, pd("handsAbove", 0.3) * above * above};   // (they come down onto their place, they don't slide into it)
+            // on the fingers and the front of the palm, the fingers forward and a little outward
+            const Vec3 aside = normalized(Vec3{0, landPalm_[side].y - landPalm_[1 - side].y, 0}), z = normalized(landFront_ * -0.8 - aside * 0.45 + Vec3{0, 0, pd("handsSteep", 0.7)}), y = normalized(cross(z, Vec3{0, 0, -1})), x = cross(y, z), palm = palmLocal(side);
+            Mat3 Rt;
+            for (int r = 0; r < 3; ++r) { Rt(r, 0) = r == 0 ? x.x : r == 1 ? x.y : x.z; Rt(r, 1) = r == 0 ? y.x : r == 1 ? y.y : y.z; Rt(r, 2) = r == 0 ? z.x : r == 1 ? z.y : z.z; }
+            const std::pair<Vec3, double> pts[4] = {{palm, 1.0}, {{0, 0, 0}, 0.3}, {sim_->body().segments()[js[2]].distal, 0.2}, {palm + Vec3{0, 0.05, 0}, 0.2}};
+            Pose arm = pose;
+            arm[js[0]] = {1.0, 0.95, -0.8}; arm[js[1]] = {1.3, 0, -1.5}; arm[js[2]] = {-1.1, 0, 0};   // (the elbows out)
+            double* var[7] = {&arm[js[0]].x, &arm[js[0]].y, &arm[js[0]].z, &arm[js[1]].x, &arm[js[1]].z, &arm[js[2]].x, &arm[js[2]].y};
+            double ref[7];
+            for (int k = 0; k < 7; ++k) ref[k] = *var[k];
+            const double free = std::max(0.0, 1 - s / 0.13), keep = 0.01 + 0.5 * free * free;   // (out of reach still he goes toward the pose he will have there)
+            solveLimb<7, 19>(var, 19, [&](std::array<double, 19>& r) {
+                Vec3 a; Mat3 Rh;
+                armFk(side, p0, R0, arm, a, Rh);
+                for (int i = 0; i < 4; ++i) {
+                    const Vec3 d = (a + Rh * pts[i].first - on - Rt * (pts[i].first - palm)) * pts[i].second;
+                    r[3 * i] = d.x; r[3 * i + 1] = d.y; r[3 * i + 2] = d.z;
+                }
+                for (int k = 0; k < 7; ++k) r[12 + k] = keep * (*var[k] - ref[k]);
+            });
+            arm[js[1]].x = std::max(arm[js[1]].x, 0.0);
+            for (int k = 0; k < 3; ++k) landArm_[side][k] = arm[js[k]];
+            if (std::getenv("TUMBLE_KIN_DEBUG3") && !inRollout_ && !kinDry_) {
+                Vec3 a; Mat3 Rh;
+                armFk(side, p0, R0, arm, a, Rh);
+                const Vec3 d = a + Rh * palm - on;
+                std::fprintf(stderr, "    hands t=%.4f side %d w %.2f palm off by (%.3f %.3f %.3f) shoulder %.2f %.2f %.2f elbow %.2f %.2f wrist %.2f %.2f\n", s, side, w, d.x, d.y, d.z, *var[0], *var[1], *var[2], *var[3], *var[4], *var[5], *var[6]);
+            }
+        }
+        for (int k = 0; k < 3; ++k) pose[js[k]] += (landArm_[side][k] - pose[js[k]]) * w;
     }
 }
 
@@ -1809,6 +1882,7 @@ void PassController::kinStart(double since) {
         kinTr_ = std::clamp(3 * (x.p0.z - pe.z) / std::max(1.0, -x.v0.z), pd("fallMin", 0.11), pd("fallLong", 0.16));
     }
     landStep_ = landDeep_ = landSave_ = landWide_ = 0;
+    landHands_ = false;
     landSlow_ = 1;
     rebound_ = {};
     if (mat && !falling_) rebound_ = reboundIn(sim_->body(), ph);
@@ -1996,6 +2070,15 @@ void PassController::kinStart(double since) {
             landSave_ = std::clamp((off - stick) / (most - stick), 0.05, 1.0);
             landStep_ = (shrt >= 0 ? -1.0 : 1.0) * (0.15 + 0.4 * landSave_);
             wide();
+            landHands_ = shrt > pd("handsFrom", 0.28) && landFront_.x < -0.5;   // (forward is where he falls short: not after a half twist)
+            if (landHands_) {
+                landDeep_ = 0;
+                landStep_ = -0.3;
+                landWide_ *= 0.45;
+                const Vec3 mid = (kinFoot_[0].ball + kinFoot_[1].ball) * 0.5;
+                for (int side = 0; side < 2; ++side)
+                    landPalm_[side] = {mid.x + pd("handsFront", 0.28) * landFront_.x, mid.y + std::copysign(pd("handsWide", 0.3), kinFoot_[side].ball.y - kinFoot_[1 - side].ball.y), 0.02};
+            }
         }
         if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
             std::fprintf(stderr, "   landing: %.1f deg short, %.1f deg off in all, step %.2f m, comes down at %.2f m/s: %.3f m deeper, stands up in %.2f x the time, turning on at (%.2f %.2f %.2f)\n", deg(shrt), deg(off), landStep_,
@@ -2084,6 +2167,7 @@ void PassController::kinStep(double dt) {
         }
     }
     if (falling_) armsOffFloor(p1, q1, qa, dt);
+    else if (landHands_ && id() == SkillId::Landing) onHands(t, p1, q1, qa);
     else if (landSave_ > 0 && id() == SkillId::Landing) balance(t, qa);
     // (The last step of a contact goes past its end: he moves only for a part of
     // it, so his joints go on as fast as before. As much slower as that part was
@@ -2113,7 +2197,7 @@ void PassController::kinStep(double dt) {
         if (tau >= 1.0 - 1e-6 && id() != SkillId::Landing) std::fprintf(stderr, "   slip %.3f m, lowest contact point %.3f m, vcom before takeoff (%.2f %.2f)\n", worst, minz, sim_->state().vcom.x, sim_->state().vcom.z);
     }
     if (id() == SkillId::Landing) {
-        if (t - tLanding_ < (falling_ ? kinTc_ : rebound_.on ? rebound_.down + kinTc_ - rebound_.down0 : p("landHold"))) return;
+        if (t - tLanding_ < (falling_ ? kinTc_ : rebound_.on ? rebound_.down + kinTc_ - rebound_.down0 : p("landHold") + (landHands_ ? 0.2 : 0.0))) return;
         kin_ = false;
         finished_ = true;
         if (falling_) { crashed_ = true; crashReason_ = fallOver_ ? "over-rotated" : "came down short"; }
@@ -2123,6 +2207,7 @@ void PassController::kinStep(double dt) {
         r.standAt = 0.27;
         r.stuck = !falling_ && landStep_ == 0;
         r.step = falling_ ? 0.0 : std::hypot(landStep_, landWide_);
+        r.hands = !falling_ && landHands_;
         return;
     }
     if (tau >= 1.0 - 1e-6) kinFinish();
