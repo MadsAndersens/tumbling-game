@@ -63,6 +63,8 @@ void Frontend::init(Host h) {
     else host_.elite(data_.elite);
     host_.keyHelp(data_.keyHelp);
     host_.camera(data_.camera, data_.zoom);
+    mine_ = tumbler::load();
+    dress(ownTumbler());
     seed_ = uint32_t(std::time(nullptr));
     titleSoon_ = std::async(std::launch::async, titlePass);
     if (const char* s = std::getenv("TUMBLE_SEED")) {   // tests: the same opponents, and the title pass from the first frame
@@ -188,6 +190,7 @@ void Frontend::ready(Mode m) {
     screen_ = Screen::None;
     since_ = 0;
     held_ = {};
+    dress(ownTumbler());
     host_.stand();
     host_.speed(1.0);
 }

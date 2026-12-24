@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 #include "score.hpp"
+#include "tumbler.hpp"
 
 namespace career {
 
@@ -63,5 +64,17 @@ bool opensTrack(State& s, const Places& p);
 std::string lockedBecause(const State& s, const Places& p, int event);
 Gain forLesson();                     // done for the first time
 void earn(State& s, const Gain& g);
+
+// Mads 2026-12-24: his own way of tumbling (Style, "Your tumbler") depends on what
+// he can do: low and fast whips take the speed and the technique for them. Which
+// quality opens which end of a slider, and how fast, is ours [GUESS]: a quarter of
+// the way for every two steps, all of it from 8 on. The loose ends (flat whips,
+// open tucks and pikes, knees apart, wide arms) are open to everybody.
+struct Reach { float Style::*part; int end; std::vector<int> needs; };   // end -1 or 1; needs: qualities
+const std::vector<Reach>& reaches();
+float reach(const State& s, float Style::*part, int end);      // 0..1, how far he gets towards that end
+Style within(const State& s, const Style& wish);               // the wish as far as he can do it
+// What the next bit towards that end takes ("Run-up speed 4 and Technique 4"); empty when it is all open.
+std::string reachNeeds(const State& s, float Style::*part, int end);
 
 }  // namespace career

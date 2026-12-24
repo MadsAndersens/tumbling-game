@@ -126,6 +126,28 @@ int main() {
     pl[3] = 2;
     yes("an old medal does not skip the locked track", !career::lockedBecause(career::State{}, pl, 4).empty() && career::lockedBecause(b, pl, 4).empty());
 
+    // ---- his own style goes as far as his levels
+    {
+        career::State c;
+        Style fast;   // low and fast, everything tight
+        fast.whipHeight = -1; fast.whipArch = -0.5f; fast.layoutArch = -1; fast.pike = 1; fast.tuck = 1; fast.knees = 1; fast.arms = 1;
+        Style loose;
+        loose.whipArch = -1; loose.pike = -1; loose.tuck = -1; loose.knees = -1; loose.arms = -1;
+        const Style now = career::within(c, fast);
+        yes("a beginner gets nothing of low and fast", now.whipHeight == 0 && now.layoutArch == 0 && now.pike == 0 && now.tuck == 0 && now.knees == 0 && now.arms == 0 && now.whipArch == -0.5f);
+        yes("the loose ends are open to him", career::within(c, loose) == loose);
+        c.steps[0] = 8;
+        yes("speed alone does not make low whips", career::within(c, fast).whipHeight == 0 && career::reachNeeds(c, &Style::whipHeight, -1) == "Technique 2");
+        c.steps[3] = 5;
+        yes("half of the technique, half of the way", career::within(c, fast).whipHeight == -0.5f && career::reachNeeds(c, &Style::whipHeight, -1) == "Technique 6");
+        yes("nobody is pushed further than he chose", career::within(c, Style{}).plain());
+        c.steps = {8, 8, 8, 8, 8};
+        bool all = career::within(c, fast) == fast;
+        for (const auto& p : tumbler::presets()) all = all && career::within(c, p.style) == p.style;
+        for (const auto& r : career::reaches()) all = all && career::reachNeeds(c, r.part, r.end).empty();
+        yes("at 8 everywhere every style is open", all);
+    }
+
     // ---- saved and read again
     const auto dir = std::filesystem::temp_directory_path() / "tumble_score_test";
     std::filesystem::remove_all(dir);
