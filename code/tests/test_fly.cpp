@@ -7,6 +7,7 @@
 // sequences of keys: twists in a single and in doubles, up to four of them, and
 // changes of the shape on the way. And how he takes off: the speed from the
 // whips and the moment of the press decide how high and how far he goes.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -839,6 +840,19 @@ int main() {
         }
         std::printf(" of the flight\n");
         check(late, "... Shift let go early he eases off and finishes the last twist late");
+        // (Shift held until late, or to the end: the last turn runs out in its own time, whenever he lets go)
+        const auto l = flyAll({pass(6, {keys("up 0-0.55, shift 0-1.15"), END}), pass(6, {keys("up 0-0.55, shift 0-1.25"), END}), pass(6, {keys("up 0-0.3, shift 0-1.25"), END}), pass(6, {keys("left 0-0.62, shift 0-1.25"), END}),
+                               pass(6, {keys("up 0-0.85, shift 0-1.22"), END}), pass(3, {keys("up 0-0.85, shift 0-1.05"), END}), pass(3, {keys("left 0-0.72, shift 0-1.1"), END})});
+        note(l);
+        double stop = 0;   // the largest part of his fastest twist that is gone within 0.05 s
+        for (const auto& x : l) {
+            std::vector<double> w;   // (turns per second, every 5 ms)
+            for (size_t i = 2; i + 2 < x.twist.size(); ++i) w.push_back(std::fabs(x.twist[i + 2] - x.twist[i - 2]) / 0.02);
+            const double most = *std::max_element(w.begin(), w.end());
+            for (size_t i = 0; i + 10 < w.size(); ++i) stop = std::max(stop, (w[i] - w[i + 10]) / most);
+        }
+        std::printf("     Shift let go late: he loses at most %.2f of his fastest twist within 0.05 s\n", stop);
+        check(stop < 0.75, "... let go late the last twist runs out as softly, and never stops dead");
     }
     // he may change his shape at any time, as often as he likes; the last key let go is the kick-out
     {

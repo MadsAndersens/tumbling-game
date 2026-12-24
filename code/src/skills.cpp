@@ -6,6 +6,7 @@
 #include <mutex>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 
 namespace tumble {
@@ -2894,6 +2895,33 @@ static std::array<double, kArmVars> besideLegs(const Body& body, Pose q, Body::F
     return add;
 }
 
+// No two of his whips are the same, and his arms are never quite level with each other: three
+// filmed in a row differ by 5 to 10 degrees in hips and knees and by 10 to 20 in the arms.
+// Adds what is different this time to the pose at the part s of a flight (nothing as he leaves
+// the floor and as he lands): on the way up and over, and while he snaps his feet down.
+static void ownWay(Pose& q, double s, int which, double much) {
+    const auto draw = [&](int k) {   // (-1 to 1, always the same for the same flight)
+        uint32_t h = (uint32_t)which * 0x9E3779B1u ^ (uint32_t)(k + 1) * 0x85EBCA77u;
+        h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+        return h / 2147483647.5 - 1;
+    };
+    const auto part = [&](double from, double to) { return s <= from || s >= to ? 0.0 : (0.5 - 0.5 * std::cos(2 * kPi * (s - from) / (to - from))) * much * kPi / 180; };
+    const double up = part(0, 0.72), snap = part(0.36, 1);
+    q[Lumbar].x += 2.0 * draw(0) * up;
+    q[Neck].x += 4.0 * (draw(1) * up + draw(2) * snap);
+    const double arms = 7 * draw(3) * up + 6 * draw(4) * snap, wide = 4 * draw(5) * up, hips = 3.5 * draw(6) * up + 6 * draw(7) * snap, knees = 2.5 * (1 + draw(8)) * up + 3 * (1 + draw(9)) * snap;
+    for (int side = 0; side < 2; ++side) {
+        const auto own = [&](int k) { return draw(10 + 10 * side + k); };
+        Vec3 &sh = q[side ? ShoulderR : ShoulderL], &el = q[side ? ElbowR : ElbowL], &hip = q[side ? HipR : HipL], &knee = q[side ? KneeR : KneeL], &foot = q[side ? AnkleR : AnkleL];
+        sh.x += arms + 5 * own(0) * up + 4 * own(1) * snap;
+        sh.y += wide + 3.5 * own(2) * up + 3 * own(3) * snap;
+        el.x += 5 * (1 + own(4)) * up + 4 * (1 + own(5)) * snap;
+        hip.x += hips + 0.8 * own(6) * (up + snap);
+        knee.x += knees + 0.8 * (1 + own(7)) * (up + snap);
+        foot.x += 3 * own(8) * up;
+    }
+}
+
 // Over a flight, a pose every dt: his hands and forearms go round thighs and shins and rest
 // on them. What it takes is spread in time, so he does it with one smooth movement (the turn
 // of the hand over longer); how he begins and how he ends stays as it is. He holds on while
@@ -3101,6 +3129,7 @@ void PassController::planFlight(bool takeoff, double lack, int pass, const Reach
             const Pose a = air->at(armAt(s));
             for (int j : kWrapJoints) q[j] = a[j];
         }
+        if (real(cur_) == SkillId::Whip) ownWay(q, s, cur_ + 64 * (int)pd("pass", 0), pd("varied", 1.0));
         if (twist && !ball) {
             const double d = facing + twist->at(after) - clipTwist->at(s).twist;
             for (int j : {Lumbar, Thoracic, HipL, HipR}) q[j] = Body::jointAngles(j, rotZ(-d) * Body::jointRotation(j, q[j]) * rotZ(d));
@@ -3753,6 +3782,7 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
         w.in = w.run = w.out = w.to = w.inBy = 0;
         if (!w.off) w.from = w.r0 = 0;
     }
+    const AirTwist was = w;
     const double going = w.to;
     double r0 = 0;
     // (straight on after Up in a double: the turns are spread over the time that is
@@ -3774,7 +3804,8 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     if (w.even && w.held && going > to + 0.1 && needs(going) <= pd("evenKeeps", 1.1) * fast) to = going;   // (as many as he was going for)
     if (all && w.with > to + 0.1 && w.with - made < 1.25 * turn && needs(w.with) <= 1.25 * std::max(fast, r0)) to = w.with;
     const bool set = w.off && going == 0;   // (off the floor with it: that is one turn at least)
-    if (!set && needs(to) > (still ? 1.25 : 1.05) * std::max(fast, r0)) {   // no time left for it: he doesn't begin (straight he may still, that goes faster), or it runs out as planned
+    const double can = std::max(fast, r0), quickest = still ? std::max(can, std::min(1.25 * can, pd("lateStart", 27.0))) : 1.05 * can;
+    if (!set && needs(to) > quickest) {   // no time left for it: he doesn't begin (straight he may still, that goes faster), or it runs out as planned
         w.on = made >= 0.1 || !still;
         return w;
     }
@@ -3798,6 +3829,8 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
         w.ease = 0;
     }
     else w.ease = w.even && !w.held && pace > 0 ? std::max(0.0, 1 - quick / pace) : 0.0;
+    // (as many turns as before, and only less time to slow down in: he stays with what he was doing)
+    if (going > 0 && std::fabs(w.to - going) < 0.1 && w.out < was.out - 0.005 && was.end() < t + T - 0.02) return was;
     return w;
 }
 
