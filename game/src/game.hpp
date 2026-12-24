@@ -248,6 +248,7 @@ private:
     bool planned_ = false;
     bool free_ = false;
     bool air5_ = false;          // on the air track
+    int passNo_ = 0;       // how many free passes there were before this one: no two of them get the same whips
     std::vector<double> pressT_;   // per element: sim time Space chose it (-1 = not the player)
     std::vector<double> touchT_;   // per element: touchdown that started it
     std::vector<tumble::SkillId> autoSeq_;
