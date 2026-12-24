@@ -580,20 +580,22 @@ bool PassController::highTime(double t) const {
 
 void PassController::hold(Shape s) {
     if (s == held_) return;
-    const bool tight = s == Shape::Tight || held_ == Shape::Tight;
+    auto either = [&](Shape a) { return s == a || held_ == a; };
+    const double until = either(Shape::Tight) ? kLateUp : either(Shape::Tuck) ? kLateTuck : 0.0;
     held_ = s;
     if (!isFree(cur_)) return;
     if (phase_ == Phase::Flight && kinAir_ && clipAirPlaying_ && flyToClip_) keysChanged();
-    else keysOnFloor(tight);
+    else keysOnFloor(until);
 }
 
 // The keys have changed while he is on the floor. For the straight double he lets
-// himself fall back further, as long as there is time for it (takeoffSkill); with
+// himself fall back further, for a tuck his arms come up no higher than his
+// shoulders, as long as there is time for it (`until` s after the touchdown); with
 // Shift down as well he sets the twist going. (Once he has, he takes off as he is.)
-void PassController::keysOnFloor(bool tight) {
+void PassController::keysOnFloor(double until) {
     const double t = sim_->state().t, on = t - tContactStart_;
     if (phase_ != Phase::FeetContact || !kin_ || falling_ || offTurn(t) > 0) return;
-    if (tight && on < kLateUp) {
+    if (on < until) {
         flyAs(shapeSkill(held_, shift_));
         startContact(on);
     }
@@ -2120,6 +2122,7 @@ void PassController::kinStep(double dt) {
         r.comOverFeet = 0;
         r.standAt = 0.27;
         r.stuck = !falling_ && landStep_ == 0;
+        r.step = falling_ ? 0.0 : std::hypot(landStep_, landWide_);
         return;
     }
     if (tau >= 1.0 - 1e-6) kinFinish();
@@ -2679,10 +2682,13 @@ void PassController::flyPoses(MotorProgram& m, double t, double T, int n, const 
     // the floor (the contact starts from the pose he has).
     const Pose now = m.pose(t), nowRate = m.velocity(t), at0 = at(0), end = at(T);
     double far = 0, need = 0, needArm = 0, needEnd = 0;   // how far, and how long that takes at least
+    const bool into = !takeoff && fly_.on && !fly_.out;   // (into a shape the knees come up first and the hands meet them, as filmed: his arms don't chop down)
     for (int j = 1; j < kNumSeg; ++j) {
         const bool arm = j >= Neck && j <= WristR;
-        const double d = norm(now[j] - at0[j]), pace = takeoff ? 1e9 : jointPace(j);
+        const double d = norm(now[j] - at0[j]);
+        double pace = takeoff ? 1e9 : jointPace(j);
         if (!arm) far = std::max(far, d);
+        if (into && (j == ShoulderL || j == ShoulderR)) pace = std::min(pace, pd("armsPace", 8.5));
         (arm ? needArm : need) = std::max(arm ? needArm : need, d / pace);
         if (goal) needEnd = std::max(needEnd, norm(goal->pose[j] - end[j]) / pace);
     }
@@ -3083,7 +3089,7 @@ double PassController::momentumIn(Shape s) const {
     // goes into it later, or with the arms wrapped for a twist)
     const double late = twist_.held ? 1.0 : smooth01((fly_.t0 - reports_.back().tTakeoff) / 0.2);
     const double low = mat ? 1.5 * (1 - smooth01((kinAirEnd_ - reports_.back().tTakeoff - 1.37) / 0.05)) : 0.0;   // (he pulls tighter there, see below)
-    const double tuck = pd("tuckL", mat ? 59.0 - low : 58.2) * (1 - late) + pd("tuckLateL", mat ? 62.3 : 63.5) * late;
+    const double tuck = pd("tuckL", mat ? 60.0 - low : 59.2) * (1 - late) + pd("tuckLateL", mat ? 62.3 : 63.5) * late;
     return spin * std::min(pd("tuckLMax", 72.0), tuck * quick);
 }
 
@@ -3168,6 +3174,26 @@ static Pose closedPike(Pose q) {
     return q;
 }
 
+// Going for three he pulls his knees apart, as the triple filmed from the end of
+// the track is done (2026 Worlds final, replay at 15.3 to 18.5 s: the knees 1.5 to
+// 1.7 times the width of his shorts apart, 55 to 60 cm on this body): 56 cm between
+// the knees, the feet 28 cm apart, the hands still on the shins, so the elbows go
+// out as well. The hips are bent a little less, by as much as keeps the moment of
+// inertia what it was: he turns over exactly as with the knees together. The
+// numbers are anim/cowboy.py applied to the held tuck (the double's clip at 0.53).
+static Pose kneesApart(Pose q, double w) {
+    const double out = 0.5074, was = 0.1222;   // the hips out to the side: wide, and in the clips' tuck (rad)
+    for (int side = 0; side < 2; ++side) {
+        Vec3& hip = q[side ? HipR : HipL];
+        const double s = w * std::clamp((out - hip.y) / (out - was), 0.0, 1.0);   // (as far as he is not wide already)
+        hip += Vec3{-0.0701, 0.3853, 0.1073} * s;
+        q[side ? ShoulderR : ShoulderL] += Vec3{-0.0949, 0.0956, 0.2178} * s;
+        q[side ? ElbowR : ElbowL] += Vec3{-0.2322, 0, 0.2839} * s;
+        q[side ? WristR : WristL] += Vec3{0.1374, 0, 0} * s;
+    }
+    return q;
+}
+
 Pose PassController::heldPose(double since, double wrap) const {
     const ShapeParts& p = partsOf(fly_.shape);
     const ClipPhase& a = airOf(p.clip);
@@ -3184,6 +3210,11 @@ Pose PassController::heldPose(double since, double wrap) const {
             const ClipPhase& three = airOf(SkillId::TripleBackTuck);
             const Pose r = three.at(std::min((since + fly_.s0 * a.duration) / three.duration, 0.72));
             for (int j = 1; j < kNumSeg; ++j) q[j] = q[j] * (1 - m) + r[j] * m;
+        }
+        if (fly_.last) {   // too late for a clean double he is going for three: knees apart
+            const double F = kinAirEnd_ - reports_.back().tTakeoff;
+            const double w = smooth01((F - pd("tuckPullT", 1.2)) / 0.08) * smooth01((since - pd("tuckWideAt", 0.66)) / pd("tuckWideIn", 0.25));
+            if (w > 0) q = kneesApart(q, w);
         }
     }
     return wrapped(q, fly_.shape, wrap);
@@ -4776,7 +4807,7 @@ void PassController::input(Input in) {
     if (isFree(cur_)) {   // (decided in the air, see hold(); what is held as he takes off counts from then on)
         if (in != Input::TwistHold && in != Input::TwistRelease) return;
         if (phase_ == Phase::Flight && kinAir_ && clipAirPlaying_ && flyToClip_) airTwist(shift_);
-        else keysOnFloor(false);
+        else keysOnFloor(0);
         return;
     }
     if (playing_) return;   // (nothing to shape in the round-off)

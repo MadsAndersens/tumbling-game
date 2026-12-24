@@ -108,6 +108,7 @@ struct SkillReport {
     // Landing (last element): balance at the end of the landing phase
     double comOverFeet = 0;      // horizontal COM offset from the middle of the feet along x (m)
     bool stuck = false;          // COM over the feet and almost stopped
+    double step = 0;             // ... or how far he had to step to save it (m, along the track and to the side)
     double standAt = -1;         // landing: time from touchdown to the start of the stand-up
     // A salto decided in the air (SkillId::Salto; id is what it became)
     bool free = false;
@@ -195,8 +196,8 @@ public:
     // element after it. Known from the takeoff of the double.
     bool forcedHandspring(int idx) const { return exitKind_ > 0 && idx == exitIdx_ + 1 && idx >= cur_; }
     static constexpr double kLateChoice = 0.08, kLateLanding = 0.08;
-    // s after the touchdown until which the tight straight shape still changes the takeoff
-    static constexpr double kLateUp = 0.025;
+    // s after the touchdown until which the tight straight shape and the tuck still change the takeoff
+    static constexpr double kLateUp = 0.025, kLateTuck = 0.05;
     // He stands on his feet (the contact of an element, or the landing).
     bool onFeet() const { return phase_ == Phase::FeetContact; }
     // Where the pass is to end: element n (counted from 0, the round-off) is to
@@ -448,7 +449,7 @@ private:
     bool highTime(double t) const;
     Shape wanted() const;
     void keysChanged();
-    void keysOnFloor(bool tight);
+    void keysOnFloor(double until);
     void goInto(Shape s);
     void kickOut(bool forced = false);
     void flyShape();

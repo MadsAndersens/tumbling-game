@@ -242,6 +242,43 @@ static Off space(const std::vector<SkillId>& before, double at, Shape held = Sha
     }
 }
 
+// Left goes down `at` s after the takeoff into the last salto (or -1: while he is still
+// coming down into it) and is let go after `until` s: how he goes into the tuck.
+struct Tucks {
+    double arm = 0, shins = 9, up = 0;    // his arms' fastest turn (deg/s), from the key until the hands are on the shins (s), how far up the arms are as he takes off (deg)
+    double knees[2] = {9, 0};             // least and most of what is between his knees while he is tucked (m)
+    SkillId id = SkillId::Salto;
+};
+static Tucks tuckAt(double at, double until) {
+    Tucks o;
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0; good["beat"] = -0.03;
+    int planned = 0;
+    double since = -1; Vec3 was;
+    while (!pc.finished() && sim.state().t < 25) {
+        const int cur = pc.currentSkill();
+        if (planned <= cur && planned <= 7) { ++planned; pc.setElement(planned, planned < 7 ? SkillId::Whip : planned == 7 ? SkillId::Salto : SkillId::Landing, planned > 7 ? Params{} : good); }
+        const auto& r = pc.reports();
+        const double t = cur == 7 && r.back().tTakeoff > 0 ? sim.state().t - r.back().tTakeoff : -1;
+        if (at < 0 ? cur == 7 || (cur == 6 && r.back().tTakeoff > 0) : t >= at) pc.hold(t < until ? Shape::Tuck : Shape::Open);
+        if (cur > 7) { o.id = r[7].id; break; }
+        if (t >= 0 && t < until && sim.state().t - since >= 0.005) {
+            const auto k = sim.kinematics();
+            const Vec3 arm = k.R[Thorax].transpose() * (k.R[UpperArmR] * normalized(body.segments()[UpperArmR].distal));
+            if (since > 0 && t > 0.01) o.arm = std::max(o.arm, std::atan2(norm(cross(arm, was)), dot(arm, was)) * 57.2958 / (sim.state().t - since));
+            else o.up = sim.jointAngle(ShoulderR, 0) * 57.2958;
+            was = arm; since = sim.state().t;
+            const Vec3 knee = k.origin[KneeR], shin = k.origin[AnkleR] - knee, hand = k.origin[HandR] - knee;
+            if (t >= at && norm(hand - shin * std::clamp(dot(hand, shin) / dot(shin, shin), 0.0, 1.0)) < 0.12) o.shins = std::min(o.shins, t - std::max(0.0, at));
+            if (t > 0.3) { const double d = norm(k.origin[KneeR] - k.origin[KneeL]); o.knees[0] = std::min(o.knees[0], d); o.knees[1] = std::max(o.knees[1], d); }
+        }
+        pc.step(4e-4);
+    }
+    return o;
+}
+
 // Up goes down `at` s after his feet: how he takes off for the double straight.
 static Off lateUp(double at) {
     Off o;
@@ -460,6 +497,15 @@ int main() {
         check(up, "... and he never stops on the way up, however late Space or Up comes");
         check(deep, "... for a double straight he goes deeper into the floor when Up is down in time; later he takes off as for any other");
     }
+    // into the tuck: knees first, the hands meet them (the filmed ones: 0.16 to 0.26 s from overhead to the shins)
+    {
+        const Tucks early = tuckAt(-1, 0.65), late = tuckAt(0.03, 0.65), three = tuckAt(-1, 1.2);
+        std::printf("     into the tuck: arms %.0f deg up at the takeoff, hands on the shins after %.2f s; Left 0.03 s after it: %.0f deg, %.2f s, no faster than %.0f deg/s; knees %.2f to %.2f m apart, going for three (%s) %.2f\n",
+                    early.up, early.shins, late.up, late.shins, late.arm, early.knees[0], early.knees[1], skillName(three.id), three.knees[1]);
+        check(early.up < 95 && early.shins < 0.2, "Left down as he lands: his arms come up to the shoulders only, and his knees up to his hands");
+        check(late.up > 130 && late.arm < 1100 && late.shins > 0.14 && late.shins < 0.24, "... pressed after the takeoff they come down from overhead, and don't chop");
+        check(three.id == SkillId::TripleBackTuck && early.id == SkillId::DoubleBackTuck && three.knees[1] > 0.5 && early.knees[1] < 0.35, "... and going for three he pulls his knees apart");
+    }
     // easier: higher, a mistimed Space costs less, and there is more room to let go
     {
         std::vector<std::vector<El>> jobs;
@@ -569,6 +615,7 @@ int main() {
         for (int i : {0, 1, 2, 3}) for (int k = 1; k < 4; ++k) gain &= speed(i, k) > speed(i, k - 1) - 0.02;
         check(gain, "... and every whip gives him some back");
         check(f[6].r.back().stuck && !f[8].crashed && !f[8].r.back().stuck && !f[9].crashed && !f[9].r.back().stuck, "on the mat: stuck, or a step when it was too early or too late");
+        check(f[6].r.back().step == 0 && f[8].r.back().step > 0.15 && f[9].r.back().step > 0.15, "... and the report says how far he stepped");
         check(f[10].crashed && f[10].why == "came down short" && f[11].crashed && f[11].why == "over-rotated", "... or a fall");
         // (in between two of them he is short of the one or over the other, a fall only right in the middle)
         std::vector<std::vector<El>> any;

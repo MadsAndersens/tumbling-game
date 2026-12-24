@@ -15,8 +15,9 @@ and so does the film of the Worlds 2025 team final (last skills at 16, 34, 66, 7
                 and past the thighs to the front again for the landing
   straight      the same at first, then down to his sides
   tuck, pike    arms not over the head: out in a T at the takeoff, elbows bent, and
-                from there to the shins; he is tucked 0.15 s after the takeoff
-                (some keep the arms low all the way)
+                from there to the shins; the knees are past 90 degrees 0.1 s after
+                the takeoff and the tuck is closed after 0.3 s (some keep the arms
+                low all the way)
   coming down   arms out to the sides once more to steady himself
 
 What is seen from the side stays as it was traced, but for the tuck, which is keyed
@@ -109,11 +110,13 @@ LOST = [(0, 85), (0.1, 90), (0.2, 91), (0.3, 82), (0.4, 67), (0.5, 53), (0.6, 47
 DOWN = [(0, 0), (0.03, 2), (0.08, 12), (0.14, 26), (0.2, 34), (0.27, 33), (0.35, 23), (0.43, 10), (0.5, 0)]
 
 # The tuck from the touchdown (-0.1 s) to 0.15 s after the takeoff, read off the
-# double tuck at 109.3 s, the triple at 6.5 s (both from the side) and the takeoffs
-# from behind. Then the clip's own tuck, earlier than it was.
+# triple at 6.5 s (from the side: knees at 90 degrees after 0.11 s, closed after 0.3)
+# and the takeoffs from behind. Then the clip's own tuck, earlier than it was. (Until
+# 2026-12-24 it was closed after 0.2 s, as in the double at 109.3 s; but that one is
+# turned too far.)
 TUCK = {
-    (HIP, FLEX): [(-0.1, 53), (-0.075, 45), (-0.05, 36), (-0.025, 28), (0, 24.5), (0.02, 28), (0.04, 38), (0.06, 51), (0.08, 63.5), (0.1, 74), (0.12, 81.5), (0.15, 88)],
-    (KNEE, FLEX): [(-0.1, 36), (-0.075, 31), (-0.05, 25), (-0.025, 22.5), (0, 29), (0.02, 43), (0.04, 60), (0.06, 76), (0.08, 88), (0.1, 97), (0.12, 103), (0.15, 109)],
+    (HIP, FLEX): [(-0.1, 53), (-0.075, 45), (-0.05, 36), (-0.025, 28), (0, 24), (0.02, 27), (0.04, 34.5), (0.06, 45), (0.08, 55.5), (0.1, 65), (0.12, 72.5), (0.15, 80)],
+    (KNEE, FLEX): [(-0.1, 36), (-0.075, 31), (-0.05, 25), (-0.025, 22.5), (0, 28), (0.02, 40), (0.04, 54.5), (0.06, 68.5), (0.08, 80), (0.1, 88.5), (0.12, 95), (0.15, 101)],
     (LUM, FLEX): [(-0.1, 1), (-0.075, -1), (-0.05, -3), (-0.025, -4.5), (0, -5), (0.02, -3.5), (0.04, 0), (0.06, 5), (0.08, 10), (0.1, 14.5), (0.12, 18.5), (0.15, 22.5)],
     (THO, FLEX): [(-0.1, -3), (-0.05, -4), (0, -4), (0.04, -3), (0.08, -1), (0.12, 1.5), (0.15, 3)],
     (SH, FLEX): [(-0.1, 85), (-0.075, 90), (-0.05, 92), (-0.025, 89), (0, 82), (0.03, 72), (0.06, 61), (0.09, 53), (0.12, 50), (0.15, 50)],
@@ -121,7 +124,7 @@ TUCK = {
     (SH, ROT): [(-0.1, 0), (0.03, 0), (0.06, -12), (0.09, -34), (0.12, -58), (0.15, -78)],
     (EL, FLEX): [(-0.1, 8), (-0.07, 34), (-0.045, 52), (-0.02, 47), (0, 35), (0.03, 26), (0.06, 21), (0.09, 17), (0.12, 15), (0.15, 20)],
 }
-TUCKED = [(0.15, 0.345), (0.2, 0.39), (0.28, 0.45), (0.4, 0.53), (0.55, 0.61), (0.68, 0.68)]   # (then as it was at)
+TUCKED = [(0.15, 0.27), (0.2, 0.315), (0.3, 0.39), (0.42, 0.48), (0.55, 0.575), (0.68, 0.68)]   # (then as it was at)
 
 
 # The landing on the mat: feet 25 cm apart, toes and knees turned out a little, arms
