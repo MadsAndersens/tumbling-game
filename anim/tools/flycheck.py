@@ -263,7 +263,7 @@ def main():
         runs = [(x.strip(), plan_of(x)) for x in o['plan'].split(';') if x.strip()]
     else:
         runs = [('held %.2f s' % h if h > 0 and keys != 'none' else 'nothing held', [(k, 0.0, h) for k in keys.split('+')] if h > 0 and keys != 'none' else []) for h in holds]
-    keep = o['keep'] or tempfile.mkdtemp(prefix='flycheck_'); os.makedirs(keep, exist_ok=True)
+    keep = os.path.abspath(o['keep']) if o['keep'] else tempfile.mkdtemp(prefix='flycheck_'); os.makedirs(keep, exist_ok=True)
     space = None if o['space'] is None else float(o['space'])
     seq, presses, takeoff, at = approach(root, o['whips'], space)
     by = 'Space' if space is None else 'Space by script %+.3f s from the touchdown' % space

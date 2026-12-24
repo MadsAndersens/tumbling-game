@@ -146,7 +146,7 @@ def main():
         o[k] = type(o[k])(args[i + 1]) if o[k] is not None else args[i + 1]; i += 2
     beats = sorted(float(x) for x in o['beats'].split(',')) if o['beats'] else BEATS
     keys = fc.plan_of(o['keys']) if o['keys'] else []
-    keep = o['keep'] or tempfile.mkdtemp(prefix='beatcheck_'); os.makedirs(keep, exist_ok=True)
+    keep = os.path.abspath(o['keep']) if o['keep'] else tempfile.mkdtemp(prefix='beatcheck_'); os.makedirs(keep, exist_ok=True)
     after = fc.plan_of(o['after']) if o['after'] else []
     seq = ','.join(['whip'] * o['whips'] + ['salto'] * bool(after)); at = o['whips'] + 1 + bool(after); before = []; first = ''
     if after:                                           # the salto he takes off out of: its keys go by its own takeoff

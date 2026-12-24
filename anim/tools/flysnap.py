@@ -159,7 +159,7 @@ def main():
         o[k] = type(o[k])(args[i + 1]) if o[k] is not None else args[i + 1]; i += 2
     plans = [words(fc.plan_of(p)) for p in o['plan'].split(';') if p.strip()] if o['plan'] else own_plans()
     plans += random_plans(o['random'], o['seed'])
-    keep = o['keep'] or tempfile.mkdtemp(prefix='flysnap_'); os.makedirs(keep, exist_ok=True)
+    keep = os.path.abspath(o['keep']) if o['keep'] else tempfile.mkdtemp(prefix='flysnap_'); os.makedirs(keep, exist_ok=True)
     space = None if o['space'] is None else float(o['space'])
     seq, presses, takeoff, at = fc.approach(root, o['whips'], space)
     pace = clip_pace()

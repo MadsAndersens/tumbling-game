@@ -138,7 +138,7 @@ def main():
     else:
         holds = [float(x) for x in o['holds'].split(',')]
         plans = [','.join('%s:0-%.2f' % (k, h) for k in o['keys'].split('+')) for h in holds]; labels = ['held %.2f s' % h for h in holds]
-    keep = o['keep'] or tempfile.mkdtemp(prefix='aftercheck_'); os.makedirs(keep, exist_ok=True)
+    keep = os.path.abspath(o['keep']) if o['keep'] else tempfile.mkdtemp(prefix='aftercheck_'); os.makedirs(keep, exist_ok=True)
     space = None if o['space'] is None else float(o['space'])
     seq, presses, takeoff, at = fc.approach(root, o['whips'], space)
     pace = clip_pace()

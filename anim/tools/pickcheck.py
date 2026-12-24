@@ -90,7 +90,7 @@ def main():
             print(__doc__); return 2
         o[k] = type(o[k])(args[i + 1]) if o[k] is not None else args[i + 1]; i += 2
     skills = o['skills'].split(','); leads = [float(x) for x in o['leads'].split(',')]
-    keep = o['keep'] or tempfile.mkdtemp(prefix='pickcheck_'); os.makedirs(keep, exist_ok=True)
+    keep = os.path.abspath(o['keep']) if o['keep'] else tempfile.mkdtemp(prefix='pickcheck_'); os.makedirs(keep, exist_ok=True)
     with ThreadPool(o['jobs']) as pool:
         got = {(s, l): (st, m) for s, l, st, m in pool.map(run, [(harness, code, s, l, o['whips'], keep, o['before']) for s in skills for l in leads])}
     bad = 0

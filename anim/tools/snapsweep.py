@@ -62,7 +62,7 @@ def main():
         k = args[i][2:]; v = args[i + 1]; i += 2
         o[k] = (v.split(',') if k in ('prev', 'next') else [float(x) for x in v.split(',')] if k == 'leads'
                 else int(v) if k in ('whips', 'jobs') else float(v) if k in ('before', 'after') else v)
-    keep = o['keep'] or tempfile.mkdtemp(prefix='snapsweep_')
+    keep = os.path.abspath(o['keep']) if o['keep'] else tempfile.mkdtemp(prefix='snapsweep_')
     os.makedirs(keep, exist_ok=True)
     jobs = [(harness, code, o['whips'], a, b, l, o['before'], o['after'], keep, o['default'])
             for a in o['prev'] for b in o['next'] for l in o['leads']]

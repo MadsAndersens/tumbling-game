@@ -119,7 +119,7 @@ def main():
             print(__doc__); return 2
         o[k] = type(o[k])(args[i + 1]) if o[k] is not None else args[i + 1]; i += 2
     plans = [p.strip() for p in o['plan'].split(';') if p.strip()]
-    keep = o['keep'] or tempfile.mkdtemp(prefix='kneecheck_'); os.makedirs(keep, exist_ok=True)
+    keep = os.path.abspath(o['keep']) if o['keep'] else tempfile.mkdtemp(prefix='kneecheck_'); os.makedirs(keep, exist_ok=True)
     space = None if o['space'] is None else float(o['space'])
     seq, presses, takeoff, at = fc.approach(root, o['whips'], space)
     with ThreadPoolExecutor(o['jobs']) as ex:
