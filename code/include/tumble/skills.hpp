@@ -447,6 +447,7 @@ private:
         double at[kTries] = {}, lands[4][kTries] = {};   // how far round (somersaults) he comes down by himself, let go at these moments: out of a single (he kills the rotation), a double, a triple
         double late = 0;                 // how much too late he let go (s)
         double ahead = 0;                // how much further round than he should he comes down for that (rad)
+        double from = 0;                 // over-rotated in the middle of a pass: how far into the handspring's contact (0 to 1) he is as he comes down
         int fall = 0;                    // it is too much to land: -1 he comes down short, +1 over-rotated
         bool falls = false;              // ... and flyShort_ is how much shorter than that fall begins
         double extra = 0;                // the spin (rad/s) that is added to land as planned, after letting go
@@ -653,6 +654,7 @@ private:
     bool landTarget(LandTarget& g) const;
     double landAhead_ = 0;         // how much further round than in the next element's clip he comes down (rad)
     double aheadFor(int n, double v0) const;
+    double beginsAt(int n) const;
     double leaveSpeed(int n, double v0) const;
     struct Reached { double ahead, far; };   // a try: landAhead_ and how much further round than that he came (rad)
     void planFlight(bool takeoff, double lack = 0, int pass = 0, const Reached* last = nullptr);

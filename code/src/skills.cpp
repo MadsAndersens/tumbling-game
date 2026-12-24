@@ -1864,6 +1864,7 @@ void PassController::kinStart(double since) {
             // to the deepest point: he would stop rising and be thrown up from there)
             kinLate0_ = isFree(cur_) ? std::min({double(i) / m, pd("spaceFrom", 0.8), since / kinTc_}) : std::min(double(i) / m, pd("lateFrom", 0.4));
         }
+        else kinLate0_ = beginsAt(cur_);
         const double clip = kinTc_ * (1 - kinLate0_);   // what is left of the clip's contact
         double left = clip;
         if (late)
@@ -1889,18 +1890,20 @@ void PassController::kinStart(double since) {
             left = std::max(left, (up - (com.z - sole.z)) / (pd("riseMost", 0.85) * guideEndV_.z));
         }
         if (surface == Surface::AirTrack) left = std::max(left, pd("airStay", 1.35) * clip);   // (it never throws him off as quickly)
+        const bool leaning = !late && kinLate0_ > 0;
+        if (leaning) left = std::min(1.9 * clip, std::max(left, on("overStay", 0.095, 0.135)));   // (he falls from high up: that takes time to stop)
         // (in a salto decided in the air that is all in all: a key that comes late costs no time)
         const double longest = std::min(std::max(left, on("feetMost", 0.12, 0.175) + (late ? pd("lateMore", 0.01) - (isFree(cur_) ? since : 0.0) : 0.0)), 1.9 * clip);
         left = std::clamp(way / std::max(0.5, one.second), std::min(left, longest), longest);
         double more = way < one.first * left ? one.first * left - way : way > one.second * left ? one.second * left - way : 0.0;
         // (at most about as far as into a whip)
-        more = over + std::clamp(more, -pd("lateBack", 0.35), std::clamp(pd("leaveOver", 0.54) - off0.x, 0.05, 0.75));
+        more = over + std::clamp(more, -pd("lateBack", 0.35), std::clamp((leaning ? pd("overLeave", 0.8) : pd("leaveOver", 0.54)) - off0.x, 0.05, 0.75));
         const double r = std::hypot(off0.x, onFloor ? off0.z + f0.z : off0.z);
         lean = std::asin(std::clamp((off0.x + more) / r, -0.9, 0.9)) - std::asin(off0.x / r);
         offFar = r;
         offClip = std::asin(off0.x / r);
         offBeat = std::asin(std::clamp((off0.x + over) / r, -0.9, 0.9));
-        if (late || left > clip * 1.01) {
+        if (late || kinLate0_ > 0 || left > clip * 1.01) {
             kinLate_ = left;
             kinSlow_ = 2 * clip / left - 1;
         }
@@ -2386,6 +2389,10 @@ double PassController::leaveSpeed(int n, double v0) const {
     return get("guideVx", 3.0) + get("saltoCarryVx", 0.4) * more;
 }
 
+// How far into its contact element n begins (0 to 1): the handspring he is thrown into
+// over-rotated goes on from where he comes down for it, leaning back already.
+double PassController::beginsAt(int n) const { return forcedHandspring(n) && pass_[n] == SkillId::BackHandspring ? fly_.from : 0.0; }
+
 bool PassController::landTarget(LandTarget& g) const {
     const int n = cur_ + 1;
     if (!clipDrivesFeet(n)) return false;
@@ -2393,15 +2400,18 @@ bool PassController::landTarget(LandTarget& g) const {
     if (!c) return false;
     for (const auto& ph : c->phases) {
         if (ph.kind != "feet") continue;
-        g.pose = ph.samples.front();
-        const double h = 1e-3;
-        const Pose q1 = ph.at(h / ph.duration);
+        // (over-rotated he is some way into the handspring already: leaning back, on the way to his hands)
+        const double from = beginsAt(n), h = 1e-3;
+        Vec3 p;
+        ph.rootAt(from, p, g.q);
+        g.pose = ph.at(from);
+        const Pose q1 = ph.at(from + h / ph.duration);
         for (int j = 1; j < kNumSeg; ++j) g.rate[j] = (q1[j] - g.pose[j]) / h;
-        g.q = ph.rootQ.front();
         // A half or 1 1/2 twist lands facing forward. The landings on the mat
         // for them do; any other pose is turned half about his long axis.
         if (std::fmod(skillTwists(real(cur_)) + 1e-9, 1.0) > 0.25 && g.q.toMat()(0, 0) < 0) g.q = g.q * Quat::fromAxisAngle({0, 0, 1}, kPi);
         g.comZ = sampleCom(sim_->body(), ph, 0).z;
+        if (from > 0) g.comZ += comAbove(sim_->body(), g.pose, g.q) - comAbove(sim_->body(), ph.samples.front(), ph.rootQ.front());
         if (landAhead_ != 0) {
             // Coming in slowly (out of a salto) he can't land with his feet as
             // far in front of him as in the clip, where he comes in fast: he
@@ -2428,7 +2438,7 @@ double PassController::aheadFor(int n, double v0) const {
     const Body& body = sim_->body();
     for (const auto& ph : c->phases) {
         if (ph.kind != "feet") continue;
-        const Vec3 c0 = sampleCom(body, ph, 0);
+        const Vec3 c0 = sampleCom(body, ph, size_t(std::lround(beginsAt(n) * (ph.samples.size() - 1))));
         const double way = sampleCom(body, ph, ph.samples.size() - 1).x - c0.x;
         const double slow = surface == Surface::AirTrack ? pd("airPace", 0.68) : 1.0;   // (there he goes along so much more slowly than the speed that counts)
         const double can = wayOver(v0, slow * leaveSpeed(n, v0 / slow), std::max(ph.duration, on("feetMost", 0.12, 0.175))).second;
@@ -3664,7 +3674,7 @@ void PassController::takeBack() {
     if (!decided_) return;
     decided_ = false;
     fly_.fall = 0; fly_.falls = false;
-    fly_.ahead = fly_.late = fly_.extra = 0;
+    fly_.ahead = fly_.late = fly_.extra = fly_.from = 0;
     fallOver_ = false;
     flyMiss_ = flyShort_ = 0;
     const size_t n = cur_ + 1;
@@ -3780,7 +3790,19 @@ void PassController::kickOut(bool forced) {
         after_ = plans();
         // (let go late his legs stay in, and he turns further by himself than he was reckoned to: flyShape)
         const double needs = o.came < 0 ? fly_.extra : -fly_.extra, late = 1 - smooth01((kinAirEnd_ - t - 0.3) / 0.15);
-        if (o.came == 0 || needs < (o.came < 0 ? pd("spurMost", 3.0) : pd("brakeMost", 5.0)) + 1.5 + 2 * late) return;
+        if (o.came == 0 || needs < (o.came < 0 ? pd("spurMost", 3.0) : pd("brakeMost", 5.0)) + 1.5 + 2 * late) {
+            // Over-rotated he goes on turning, and comes down leaning back, on the way into
+            // the handspring already (as far as that takes no push).
+            if (!mat && o.came > 0) {
+                for (double from = this->on("overFrom", 0.6, 0.4);; from -= 0.15) {
+                    fly_.from = from > 0.01 ? from : 0.0;
+                    flyShape();
+                    if (fly_.from == 0 || fly_.extra <= 0) break;
+                }
+                after_ = plans();
+            }
+            return;
+        }
         // (so late, with so little time left, he can't get his feet under him)
     }
     log("a fall");
@@ -4726,9 +4748,11 @@ void PassController::closeSkillLoads() {
 void PassController::beginSkill(int idx) {
     clipAirPlaying_ = false;
     const int fall = fly_.fall;
+    const double from = beginsAt(idx);
     fly_ = {};
     decided_ = false;
     fly_.fall = fall;   // (the landing begins with it)
+    fly_.from = from;   // (and the handspring)
     twist_ = {};
     closeSkillLoads();
     // Down far too short for what was to come next: the pass ends here, with

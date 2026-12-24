@@ -121,6 +121,7 @@ struct Flown {
     double knees = 9;     // the lowest his knees come above the mat in the last landing (m)
     std::vector<double> twist;   // how far he has twisted in the last salto, every 5 ms from its takeoff on (turns)
     std::vector<double> knee;    // ... and how far his left knee is bent there (deg)
+    std::vector<double> over;    // ... and how fast his whole body turns over (deg/s)
     PassController::Air said;   // what the screen could say just before the last key was let go
     Feet feet;
 };
@@ -229,6 +230,7 @@ static Flown fly(const std::vector<El>& p) {
                 f.twist.push_back(pc.twistAngle() / (2 * kPi));
                 const auto k = sim.kinematics();
                 f.knee.push_back(std::acos(std::clamp(dot(k.R[ThighL].col(2), k.R[ShankL].col(2)), -1.0, 1.0)) * 180 / kPi);
+                f.over.push_back(sim.state().L.y / k.inertia.m[1][1] * 180 / kPi);
             }
             if (p.back().id == SkillId::Landing && cur == (int)p.size()) for (int s : {KneeL, KneeR}) f.knees = std::min(f.knees, sim.kinematics().origin[s].z);
             if (air && joints.most > f.joint) { f.joint = joints.most; f.where = std::string(segName(joints.which)) + " " + std::to_string(t - pc.reports()[cur].tTakeoff).substr(0, 5) + " s after the takeoff"; }
@@ -731,6 +733,27 @@ int main() {
             }
         std::printf("     let go less than 0.3 s before the landing, or never: his knees at most %.0f deg/s, and never more than %.1f deg straighter than he lands\n", fast, again);
         check(fast < 1100 && again < 4, "let go very late: his legs go from the tuck straight to how he lands, as in the filmed triple");
+    }
+    // let go too late in the middle of a pass he turns on until he is down, and is
+    // leaning back by then, on his way into the handspring
+    {
+        const double at[] = {0.4, 0.45, 0.9};
+        std::vector<std::vector<El>> jobs;
+        for (double a : at) jobs.push_back(level(pass(3, {held(Shape::Tuck, a), W}), 1));
+        const auto f = flyAll(jobs);
+        note(f);
+        int hands = 0;
+        double slow = 1e9;
+        for (size_t j = 0; j < f.size(); ++j) {
+            hands += f[j].r.size() > 5 && f[j].r[5].id == SkillId::BackHandspring;
+            for (size_t i = size_t((at[j] + 0.2) / 0.0052); i + 15 < f[j].over.size(); ++i) {   // (on average over 0.05 s, up to 0.03 s before he is down)
+                double sum = 0;
+                for (size_t k = 0; k < 10; ++k) sum += f[j].over[i + k];
+                slow = std::min(slow, sum / 10);
+            }
+        }
+        std::printf("     let go too late in the middle of a pass: he turns over at %.0f deg/s or faster until he is down\n", slow);
+        check(hands == (int)f.size() && slow > 60, "too late: he goes on turning until he is down, he does not stand still in the air");
     }
     // nothing corrects a kick-out that comes too early or too late
     {
