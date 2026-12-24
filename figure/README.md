@@ -41,7 +41,12 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   head right): baseColor (alpha = baked thinness/SSS mask), its normal map, and ORM (baked
   AO, roughness from its specular map). Hair, eyes and mouth are in the head mesh and
   texture, so v5 has no `hair` or `eyes` primitives.
-* **Kit**: the v4 singlet and shorts shells over it; skin under them is hidden.
+* **Kit**: singlet and shorts cut straight out of the body surface (`tools/blender/cut_kit.py`),
+  offset 3.5 and 6 mm, with the skin's own weights; skin under them is hidden.
+* **Shoulder correction**: `out/shoulder_correction.bin` belongs to `out/gymnast.glb`. Always copy,
+  replace and commit the two together: the file lists vertices of that one glb. `tools/blender/build.sh`
+  makes both from a glb written by `make_figure.py`; see `tools/blender/README.md`.
+  `make_all.sh` runs it (numpy only, no Blender).
 * **Toes** (2026-12-22): two visual-only bones (24 toe_l, 25 toe_r) at the ball of each foot,
   weighted from the avatar's Toe0 bones. The physics has one foot segment, so
   `bone_pose.hpp` bends them itself (`toeBend`): when the heel lifts with the ball of the foot
@@ -99,6 +104,13 @@ The v4 notes below describe the MakeHuman build.
   as `tumble_figure::bindPose()`.
 * **Helper bones** (8, not in the physics): shoulders, elbows, hips and knees
   take half the limb's swing and the full twist.
+  In the game the shoulder is different: with the arms overhead the upper arm is
+  turned up to ~160 deg about its own axis, and all of that at one joint wrings
+  the skin into a thin neck. `skinMatrices(..., &armTurn)` therefore takes 55% of
+  the turn off the upper arm bone; the vertex shader gives it back from the
+  shoulder (none) to 90% of the way to the elbow (all), and the shoulder helper
+  takes half of the rest. `tools/blender/game_skin.py` mirrors it: change both,
+  then rebuild the shoulder correction.
 * **glb contract** (agreed with the game): primitives body, singlet, shorts,
   hair, eyes; each has TEXCOORD_0, TANGENT (B = w cross(N,T), points up the
   image, OpenGL green-up normal maps), baseColor (sRGB), normal, and one ORM
@@ -203,6 +215,9 @@ uses (layout 4.46 m/s, double back 4.83, double full 4.5). The default
 round-off → back handspring entry currently crashes in the physics, so it is
 not exported.
 
+The woman and the heads for the game's "Your tumbler": `tools/make_looks.sh <avatar dir>` (about five
+minutes, see its first lines), into `out/looks/`.
+
 ## Known gaps and next steps
 
 1. Tuck/pike volume loss (12% / 8%): add dual-quaternion skinning in the
@@ -215,7 +230,11 @@ not exported.
    cameras, clearly CG in close-up.
 5. Twisting clips are our own motor program, not the physics' skills. When the
    physics' FullTwist/DoubleFull change to a chest wrap, drop `twist_clips`.
-6. No self-collision. Female body not done.
+6. No self-collision.
+
+## People of the hall
+
+`out/props/people.bin` holds everybody the game shows in the hall (45 Rocketbox avatars with two levels of detail, clothing masks and motion clips), made by `tools/hall_people.py` from the files named in `assets/rocketbox/README.md`; `tools/hall_people.txt` lists them. The static glbs below were used before it.
 
 ## Hall props (static people)
 

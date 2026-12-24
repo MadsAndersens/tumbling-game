@@ -102,6 +102,73 @@ def pose_fingers(prims, names, joints):
         p["P"] = out / np.maximum(p["W"].sum(1, keepdims=True), 1e-9)
     return prims
 
+# parts of an avatar's own clothes that lie on the skin as loose strips: (primitive, uv box) of the faces left out
+DROP = {"sports_female_01": [("body", (0.30, 0.785, 0.70, 0.826))]}
+
+def drop_strips(prims, model):
+    for name, (u0, v0, u1, v1) in DROP.get(model, []):
+        for p in prims:
+            if name not in p["name"]: continue
+            c = p["UV"][p["F"]].mean(1)
+            on = (c[:, 0] > u0) & (c[:, 0] < u1) & (c[:, 1] > v0) & (c[:, 1] < v1)
+            p["F"] = p["F"][~on]
+            print(f"{model}: {int(on.sum())} faces of the avatar's own straps left out", flush=True)
+            keep, F = np.unique(p["F"], return_inverse=True)
+            p["F"] = F.reshape(-1, 3)
+            for k in ("P", "UV", "J", "W"): p[k] = p[k][keep]
+    return athletic_chest(zip_slits(prims) if model in DROP else prims, model)
+
+# An athlete's chest under a tight leotard: (z from, z to, half width, share of the relief taken out), source metres
+CHEST = {"sports_female_01": (1.13, 1.34, 0.17, 0.55)}
+
+def athletic_chest(prims, model):
+    if model not in CHEST: return prims
+    lo, hi, half, share = CHEST[model]
+    from scipy import sparse
+    for p in prims:
+        if "body" not in p["name"]: continue
+        P = p["P"]; key = np.round(P / 1e-5).astype(np.int64)
+        _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.ravel()
+        X = P[first]; F = inv[p["F"]]
+        up = np.clip(np.minimum(X[:, 2] - lo, hi - X[:, 2]) / 0.05, 0, 1); side = np.clip((half - np.abs(X[:, 1])) / 0.05, 0, 1)
+        w = up * side * np.clip(X[:, 0] / 0.03, 0, 1); w = w * w * (3 - 2 * w)
+        E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); n = len(X)
+        A = sparse.coo_matrix((np.ones(2 * len(E)), (np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]])), shape=(n, n)).tocsr(); A.data[:] = 1
+        M = sparse.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+        Y = X.copy()
+        for _ in range(60): Y += w[:, None] * 0.5 * (M @ Y - Y)
+        X = X + share * (Y - X)
+        p["P"] = X[inv]
+    return prims
+
+def zip_slits(prims, reach=0.010, below=1.55):
+    """The strips were sewn into slits in the skin: draw the two lips of each slit together (weld() then joins them)."""
+    from scipy.spatial import cKDTree
+    P = np.vstack([p["P"] for p in prims]); off = np.cumsum([0] + [len(p["P"]) for p in prims])
+    F = np.vstack([p["F"] + o for p, o in zip(prims, off)])
+    key = np.round(P / 1e-5).astype(np.int64)
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.ravel()
+    E = np.sort(np.vstack([inv[F[:, [0, 1]]], inv[F[:, [1, 2]]], inv[F[:, [2, 0]]]]), 1)
+    u, c = np.unique(E, axis=0, return_counts=True)
+    edge = u[c == 1]; edge = edge[P[first][edge][:, :, 2].max(1) < below]          # (not the eye sockets)
+    joined = {tuple(e) for e in u.tolist()}
+    b = np.unique(edge); X = P[first].copy(); tree = cKDTree(X[b])
+    group = {int(v): int(v) for v in b}
+    def root(v):
+        while group[v] != v: v = group[v]
+        return v
+    for i, v in enumerate(b):                                                      # its nearest neighbour on the other lip
+        near = sorted((np.linalg.norm(X[b[j]] - X[v]), int(b[j])) for j in tree.query_ball_point(X[v], reach) if j != i)
+        near = [w for _, w in near if tuple(sorted((int(v), w))) not in joined]
+        if near: group[root(int(v))] = root(near[0])
+    sets = {}
+    for v in b: sets.setdefault(root(int(v)), []).append(int(v))
+    for m in sets.values(): X[m] = X[m].mean(0)
+    X = X[inv]
+    for p, o in zip(prims, off): p["P"] = X[o:o + len(p["P"])]
+    print(f"slits: {len(b)} edge vertices drawn into {len(sets)}", flush=True)
+    return prims
+
 def weld(prims, atlas_u):
     """One welded vertex set across primitives (position match), faces with per-corner atlas UVs."""
     P = np.vstack([p["P"] for p in prims])
@@ -115,6 +182,9 @@ def weld(prims, atlas_u):
         u0, du = atlas_u[k]
         uv = p["UV"].copy(); uv[:, 0] = u0 + du * uv[:, 0]
         FUV.append(uv[p["F"]]); part.append(np.full(len(p["F"]), k))
+    for k, f in enumerate(F):                                    # (faces that zip_slits closed up)
+        ok = (f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])
+        F[k], FUV[k], part[k] = f[ok], FUV[k][ok], part[k][ok]
     return P[first], np.vstack(F), np.vstack(FUV), np.concatenate(part), first
 
 
@@ -124,7 +194,7 @@ def _rot(a, b):
     K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
     return np.eye(3) + K + K @ K / (1 + c)
 
-TAGS = {"sports_male_01": "m021", "sports_male_02": "m301", "sports_male_03": "m300", "sports_male_04": "m026"}
+TAGS = {"sports_male_01": "m021", "sports_male_02": "m301", "sports_male_03": "m300", "sports_male_04": "m026", "sports_female_01": "f021"}
 EYE_LOOK = np.array([1.0, 0.0, -0.09])   # straight ahead, a touch down (physics bind: facing +x, z up)
 
 def aim_eyes(V, F, FUV, glb):
@@ -163,6 +233,7 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     """Returns V (physics bind pose), tris, eye centres (l, r: (centre, radius)), segment weights W (n,16),
     per-corner atlas UVs FUV, face part index (0 body, 1 head)."""
     names, joints, prims = load(glb)
+    prims = drop_strips(prims, os.path.basename(glb)[:-4])
     prims = sorted(prims, key=lambda p: [o in p["name"] for o in order].index(True) if any(o in p["name"] for o in order) else 9)
     for p in prims: p["P0"] = p["P"].copy()   # weld on the unposed positions: same vertex order for any hand pose
     prims = pose_fingers(prims, names, joints)

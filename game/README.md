@@ -46,9 +46,11 @@ Always build Release: the physics is ~10x slower in Debug.
 
 ## Controls (Mads chose "shape at Space" 2026-12-20)
 
-Space starts a pass: animated run-up, round-off, back handspring, then the
-salto picked by the keys held with Space (all simulated live from the
-round-off hand contact on).
+Space starts the run-up. **Space again during the run asks for the
+round-off**, which comes at the next left step that leads into it; without a
+second Space the athlete takes two more steps and then does it anyway. From the
+round-off's landing on everything is simulated live. Keys held with a Space
+pick the salto:
 
 | Held with Space | Salto |
 |---|---|
@@ -62,35 +64,76 @@ In the salto's flight: hold Left = tuck (release opens), Left+Down within
 60 ms = pike, hold Shift = twist (release unwraps), Down = open (in a layout:
 hand the spotting and landing to the autopilot from that moment).
 
+Twisting (hold to twist): Shift down starts the twist (also when pressed
+before takeoff) and the arms stay wrapped while it is held; letting go opens
+the arms and he finishes the turn he is in. A counter at the top right shows
+the half turns (yellow while held, then the amount he will land), with a tick
+sound at each half turn and a lower click on release. Coach rounds towards
+whole turns: a half comes only from a clearly early release. A 1/2 or 1 1/2
+lands facing forward, so the pass ends there. Captures write the ticks to
+audio.wav next to the frames (TUMBLE_NO_AUDIO turns live sound off; sound is
+miniaudio, public domain / MIT-0, in third_party/).
+
+**Impact sounds**: every foot, hand or body touchdown plays a recorded hit
+(`src/impacts.*` decides which and how loud, from the contact forces and the
+speed he comes down with). Kinds: step (run-up, louder with speed), hand
+(round-off, handspring), feet (round-off and whips), big (feet back on the
+track after a big salto), mat. The WAV files in `sounds/` are cut from the 2025
+World Championships men's team final by `tools/cut_hits.py`, which lists the
+video time of each hit; the hall noise and voices are filtered out. They come
+from someone else's recording: fine for private use, replace them before the
+game is published. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
+are picked up by themselves. M turns the sound off and on. Captures print each
+hit with its time and write it to audio.wav.
+
 **Free play** (8 elements, Space in each element picks the next; Up =
 handspring, Down = whip, no Space = land) is built and switches on by itself
 when the engine gets `PassController::chooseNext` (CMake checks for it,
 `TUMBLE_HAS_CHOOSE_NEXT`). Until then the pass is the fixed round-off,
 handspring, salto above.
 
-**Timing (free play, v1).** Space for each element is graded by how long
-before the touchdown that starts it was pressed: **Perfect** 0.12-0.28 s
-(calling the next skill as the feet come down), **Good** up to 0.5 s,
-**Early** before that, **Late** under 0.12 s (engine 41f6bcb falls then; the
-physics thread is asked to make a late choice safe). The grade shows next to
-each done element in the strip and in the result ("Timing N / M", 2 per
-Perfect, 1 per Good). Planned with the physics thread: the grade becomes
-override `punch` (1 / 0.5 / 0) so good timing gives a slightly stronger
-contact within physical limits, and a twist assist snaps the twist to the
-nearest half or full turn in Coach.
+**Timing (free play).** Space for the next element is graded against the
+touchdown it is pressed for: **Perfect** from about 0.08 s before to 0.07 s
+after the feet land (press as the feet come down), **Good** 0.10-0.45 s
+before, **Early** earlier than that. The grade is sent to the engine as the
+punch (1 / 0.6 / 0.2): a good contact turns speed into height. A press that
+comes too late for that contact, or no press at all, gets a weak whip
+("Missed") so the pass carries on; it only stops at the end mat, after a half
+twist or on a fall. The grade shows in the element strip and the result
+("Timing N / M", 2 per Perfect, 1 per Good).
 
 | Key | |
 |---|---|
-| A | assist: **Coach** (default; the autopilot times the opening and the landing) / **Elite** (you time the opening) |
-| 1-8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
-| P | replay the last attempt at 0.35x |
+| A | difficulty: **Easy** / **Medium** (default) / **Hard** (tight timing, no KICK OUT bar outside the lessons, twists not rounded); `--level 0-2` or `TUMBLE_LEVEL` for one run |
+| F1-F8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
 | T | slow motion 0.4x for live play |
-| C | camera: broadcast side, three-quarter, low, down the track, judges (end-on from behind the landing mat) |
-| R | reset, H help, F12 screenshot, Esc quit |
+| C | camera: side, follow from behind (angled), follow straight behind, follow from ahead (angled), low, judges (end-on from behind the landing mat) |
+| Z, mouse wheel | zoom: Z steps normal, wide, close |
+| R | reset, H help, F12 screenshot, Esc pause |
 
 Key presses are applied at their exact time inside the 0.4 ms physics step,
 not at the next frame. If the physics can't keep up (slow CPU), time slows
 down instead of jumping.
+
+## Menus, lessons, scoring, replays
+
+`frontend.*` holds every screen outside the pass and is told by `main.cpp` when
+a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
+`compete.*` the opponents, `replay.*` the cuts and cameras, `save.*` the files.
+Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
+
+Checks:
+
+```bash
+cmake --build build --target score_test && build/score_test    # difficulty against the published table
+build/tumbling_game --bot 0.15       # plays all lessons by following their cues, 0.15 s late: each must read "done"
+build/tumbling_game --ui "0.5:down,0.7:enter,2:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.12:left:0,16:p" \
+    --ui-len 30 --fps 1 --shots out/ # the whole game by script, pictures into out/ (see runUi in main.cpp)
+```
+
+Under Linux without a screen put `xvfb-run -a` in front. `TUMBLE_SAVE_DIR` keeps
+such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
+`--bot` after every change of the engine or the controls.
 
 ## Headless capture (visual checks)
 
@@ -102,8 +145,14 @@ down instead of jumping.
 ./build/tumbling_game --live --elite --takeoff left --script "1.26:left:1,1.55:left:0" --shots out/
 # free play (once the engine has chooseNext): "t:space+left:1" = Space with Left held
 ./build/tumbling_game --live --free --takeoff up --script "0.6:space+left:1" --shots out/
-# options: --cam 0-4 (4 = judges end-on), --slow 0.35, --from/--to t, --no-hud, --elite,
+# a Space before 0 asks for the round-off ("-1.5:space:1"); at -0.86 or later it
+# comes after two extra steps. Without one the script gets the shortest run.
+# options: --cam 0-5 (0 side, 1 follow from ahead, 2 low, 3 follow straight behind, 4 judges end-on, 5 follow from behind), --venue 0-3 (see Venues), --zoom 0.75-1.6, --slow 0.35, --from/--to t, --no-hud, --elite,
 #          --no-plan (live pass without the planned technique), --fps 0 = simulate only
+#          TUMBLE_FRAMING=1 in front: no pictures, reports whether the whole body stays in view
+#          --clip FILE (show a tumble-clip/1 JSON, no simulation)
+#          --cam-file FILE (camera per time, lines "t ex ey ez ax ay az fovy")
+#          --track-file FILE (write "t x y z" of the centre of mass, to build a --cam-file from)
 ```
 
 ## What is drawn
@@ -111,7 +160,7 @@ down instead of jumping.
 * **Arena**: lit stands with a crowd, LED boards, overhead lighting aimed
   at the track (key light with soft shadow map, fill, strong rim, hemisphere ambient),
   distance haze, broadcast depth of field, ACES tone mapping, 4x MSAA.
-* **Rod floor track**: FIG 25 m x 2 m plus 10 m run-up, top at z = 0, 0.3 m
+* **Rod floor track**: 26 m x 2 m plus 14 m run-up, top at z = 0, 0.3 m
   platform, lane lines 1.5 m apart, 1.2 m panels. The surface dips under the
   feet by the sim's contact depth, spread over ~0.65 m (rods spread the load).
 * **Landing mat**: FIG 6 x 3 x 0.3 m with the 4 x 2 m landing zone marked. The
@@ -119,7 +168,7 @@ down instead of jumping.
   surface depression (`xstate().sMat`, up to ~5 cm on a double back), with a
   local dent under each sole point, and shallow creases radiate from the
   feet in the bowl. Its edge is placed right behind the heel at the final
-  takeoff contact. In free play it is fixed at the end of a 25 m track.
+  takeoff contact. In free play it starts 24.5 m after the round-off's hands.
 * **Gymnast**: `gymnast.glb` (MakeHuman-based mesh, singlet, shorts, hair),
   24 bones from `tumble_figure::skinMatrices`. glTF textures are used when
   present (baseColor sRGB, normal map +Y, ORM with R=AO G=roughness, alphaMode
@@ -127,18 +176,30 @@ down instead of jumping.
   material factors. Skin has wrapped diffuse with a red subsurface tint whose
   strength follows the body texture's alpha (thinness), plus light through
   ears and fingers from behind; kit has a fabric sheen.
-  `TUMBLE_FIGURE_GLB=path` loads another figure (e.g. `figure/out_next`).
-* **Run-up and hurdle** (`leadin.cpp`, visual only): a planned sprint gait.
-  Footfalls are planned back from the hurdle and the round-off lunge and the
-  legs are solved by two-link IK, so stance feet stay planted and never sink.
-  Explosive start, forward lean, knee drive, arm drive from the shoulder;
-  long low hurdle with the arms swinging from behind to overhead.
+  `TUMBLE_FIGURE_GLB=path` loads another figure (with the `shoulder_correction.bin` next to it, if any).
+* **Run-up** (`runup.cpp`): one recorded whole-body movement, like the
+  round-off (see "The round-off" in `../code/README.md`): shake-out, lean, six
+  accelerating steps (0.5 to 1.5 m, up to 6.4 m/s), then the traced last steps,
+  hurdle and round-off. Standing feet don't slide and every flight is
+  ballistic. `run_up_motion.inc` runs from the start to the last left push-off,
+  `run_stride_motion.inc` is the pair of steps added when the round-off is
+  asked for late (0.48 s and 3.05 m more). The start stays in place; the hands,
+  the pass and the mat move along the track.
 * **Standing**: before and after a pass the athlete breathes (deeper after
   the pass), the head drifts, and after the salute the arms come down to the
   sides. Upper body only; feet stay put. `TUMBLE_NO_LIFE=1` turns it off.
-* **Cameras**: height follows slowly so views don't nod on landings; the
+* **Cameras** (`CameraRig` in main.cpp): the three follow cameras run along with him,
+  closer in the run-up, and draw back at the round-off so that whole saltos fit. Camera and
+  zoom are remembered. In all views the height follows slowly so views don't nod on landings; the
   judges view is a fixed tripod with a slow zoom. Recorded at 240 Hz and drawn
   with slerped segment rotations, so playback at any speed is smooth.
+* **Shoulder correction** (`src/shoulder_fix.cpp`): if `shoulder_correction.bin` lies next to
+  the glb, the skin and singlet round each shoulder get offsets that depend on the arm's
+  rotation, so the armpit doesn't fold into a shelf with the arms overhead. The shape comes
+  from Blender (relaxed skin over 180 poses). The file belongs to one glb and must be made
+  again when the figure's mesh or weights change; another vertex count is refused, and the
+  game then runs without it. The blend side of the shoulder helper is judged from an arm held
+  forward, so the skin no longer jumps when the arm passes vertical.
 * **Skinning**: dual-quaternion (DQS). Each bone's dual quaternion is
   flipped on the CPU to agree with its parent along the helper chain (thorax ->
   shoulder helper -> upper arm -> elbow helper -> forearm, likewise for the
@@ -168,9 +229,8 @@ down instead of jumping.
   with adaptive off, which is deterministic and real time. Before a pass is
   planned, layout, tuck and full twist still land; the doubles may not.
   Drop this when the engine's non-adaptive transitions land.
-* **Run-up** (`src/leadin.cpp`): stand, sprint, hurdle, lunge, then a 0.25 s
-  blend into the engine's round-off start pose at its start velocity
-  (5 m/s). Animation, not physics.
+* **The run-up is one speed**: it always arrives at 6.5 m/s
+  (`kRoundOffRunSpeed`), and at most one extra pair of steps fits the track.
 * **Elite** works on the passes with tight timing windows, e.g. tuck from
   takeoff (~1.25 s) to ~1.55 s, layout Down at 1.5-1.7 s, full twist release
   Shift by ~1.35 s; later openings sit down or bounce.
@@ -182,24 +242,78 @@ down instead of jumping.
   full fail in the engine's own CLI too, so the demos are passes now.
   Handspring/whip links (BHS-BHS, whip) crash; physics is retuning them.
 
-## Motion capture credit
+## Where the run-up comes from
 
-The run-up (src/leadin.cpp) takes its cadence, contact time, forefoot strike,
-swing-foot path and arm swing from one stride of the CMU Graphics Lab Motion
-Capture Database, subject 143 trial 01 (sprint, about 6.5 m/s),
-http://mocap.cs.cmu.edu. The database was created with funding from NSF
-EIA-0196217. CMU allows the data to be used in products (not resold as raw
-data). The stride is baked into src/sprint_cycle.inc (64 samples per channel),
-scaled to our leg length and blended down at low speed.
+The last three steps, the hurdle and the round-off are traced from the same
+broadcast footage as the engine's round-off, with the same open question about
+rights (see `../code/README.md`). The start and the steps before were solved to
+join them: step lengths and rhythm follow end-on footage of World Championships
+run-ups, and the leg and arm movement follows the traced steps. The older run
+built from the CMU motion capture database is gone.
 
 ## Files
 
 ```
 src/main.cpp         window, input, states (idle/live/result/demo/replay), cameras, HUD, capture
 src/game.*           LiveRun (player-driven pass, free play), PassPlanner, DemoRun, timeline, element names
-src/leadin.*         animated run-up into the round-off
+src/runup.*          recorded run-up into the round-off (tables: run_up_motion.inc, run_stride_motion.inc,
+                     made with ../code/tools/clip2inc.py)
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
+src/venues.cpp       the halls he tumbles in (see Venues)
+src/creator.cpp      the screen "Your tumbler" (part of Frontend)
+src/tumbler.*        what the player chose: looks, colours, style, ready-made styles, the file tumbler.txt
+src/wardrobe.*       puts the looks on the figure: head, skin and hair colours, clothes
+src/style.*          bends the drawn body into the player's own tumbling style
 src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the physics Z-up frame
 src/hud.*            2D overlay (stb_easy_font)
 src/gfx.*            math and GL helpers
 ```
+
+## Your tumbler
+
+- **Clothes** are the body's own surface moved out by 3 mm. Their edges and patterns are formulas on the
+  standing body in `wardrobe_shaders.inc`, painted once into textures when the look changes; skin well under
+  cloth is not drawn. The shoulder correction moves them with the skin.
+- **Heads** (`figure/out/looks`, made by `figure/tools/make_looks.sh`) are put on along a sloping cut at the
+  neck; `make_heads.py` (CUT) and `Wardrobe::putHead` must have the same numbers. A mask tells hair from skin.
+- **The man in his team kit** is `gymnast.glb` as it is, drawn exactly as before.
+- **Style** is worked out from each moment of the pass and changes only what is drawn: hands and feet on the
+  floor stay where the physics has them, the centre of mass too. Only the height of the whips goes into the
+  engine (`LiveRun::whipHeight`).
+- `TUMBLE_TUMBLER="body 1,top 2,layout_arch 0.5"` sets a tumbler for a test run (names as in tumbler.txt).
+- After a change of the engine run `cmake --build build --target style_test && build/style_test`: joint speeds,
+  feet, hands and centre of mass over whole passes in the extreme styles.
+
+## Venues
+
+`venue.hpp` lists the places he tumbles in; `--venue 0-3` forces one (captures without it are in the big arena).
+
+| | Venue | Used for |
+|---|---|---|
+| 0 | Local gym | free training, lessons |
+| 1 | Town sports hall | Club cup |
+| 2 | National arena | National championship |
+| 3 | World championships | World final, title screen, replays from before there were venues |
+
+- `Frontend::venue()` decides where he is, `Event::venue` where a competition is held, `Recording::venue` where a replay was done.
+- `venues.cpp` builds the halls 0-2 and holds the light, haze, mat colours and stands of all four (`venueLook`, `bleachers`);
+  `hall.cpp` builds 3; `hall_kit.hpp` has the parts they share. The people of each are in `crowd.cpp`.
+- Keep |y| < 3.2 and y 3.2 to 7.5 free of things: the athlete and the cameras are there. Hang lamps, roofs and flags in the
+  list that casts no shadow (`over`), because the hall's shadows are taken from straight above.
+- A hall is built the first time it is shown (`TUMBLE_HALL_INFO=1` prints size and time) and kept.
+- Pictures for them: `tools/make_venue_textures.py`. All names and marks are made up.
+
+## Rendering
+
+- `scene.cpp` draws a frame, `shaders.cpp` holds the GLSL (`kCommon` = the light every surface shares),
+  `post.cpp` the lens and the picture, `hall.cpp` the arena, `crowd.cpp` the people, `env.hpp` what they share.
+- Light: three groups of arena lights, each with its own soft shadow of the athlete (sharp where he touches,
+  wide from high up), and the hall's own light from a picture taken of it once at the first frame.
+- Picture: contact shade, motion blur (shutter 1/170 s), mild depth of field, bloom, tone curve, sharpening.
+  The HUD is drawn after it. `Camera::dof` sets the depth of field per shot (0 sharp, 1 live, 2-3 replay).
+- **G** switches low / medium / high. The scene is drawn at most 810 / 1200 / 1800 lines high and scaled to the
+  window; in live play it steps down by itself when the machine cannot keep up.
+- Tests: `TUMBLE_QUALITY=0..2`, `NO_DOF=1`, `NO_BLUR=1`, `TUMBLE_EXPOSURE`, `TUMBLE_GLCHECK=1` (reports GL errors),
+  `CROWD_QUICK=1` (faster start of captures), `CROWD_CHEER=0..1`.
+- Speed: `TUMBLE_BENCH=1 ./build/tumbling_game --demo "back_tuck" --size 2560x1600 --shots /tmp` prints the time per frame. `TUMBLE_BENCH=2` also prints the time per stage (hall, crowd, athlete, picture); it waits for the GPU between stages, so the total is a little higher.
+- Hall textures: `tools/make_hall_textures.py`. People: `figure/tools/hall_people.py` (Microsoft Rocketbox, MIT).

@@ -1,0 +1,24 @@
+// The tumbler's own style, put on the drawn body only: a deeper arch, a tighter
+// pike, knees apart. The physics, the marks and the timing do not know of it (one
+// exception, made in game.cpp: how high the whips go is asked of the engine).
+//
+// It is worked out from the picture alone (joint angles and the flight of the centre
+// of mass), so live passes, replays and old recordings all get it. It fades
+// in after the takeoff and is gone before the feet or hands come down; the
+// centre of mass stays where it is, and hands that hold the legs keep their hold.
+#pragma once
+#include "game.hpp"
+#include "tumbler.hpp"
+
+namespace style {
+
+// How much of each shape he is in, 0..1 (for tests and the preview).
+struct Shape { double air = 0, open = 0, pike = 0, tuck = 0, whip = 0; };
+Shape shapeOf(const Sample& s);
+
+Sample apply(const Sample& s, const Style& st);
+
+// Height of the whips for the engine ("whipHeight", 1 = as usual).
+double whipHeight(const Style& st);
+
+}  // namespace style

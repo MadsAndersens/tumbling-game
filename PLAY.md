@@ -1,0 +1,111 @@
+# Play the tumbling game
+
+Without developer tools: use a packaged download for Mac, Windows or Linux
+(how they are made: [packaging/README.md](packaging/README.md)). To build it yourself:
+
+## Start it on a Mac
+
+Once (if not done before): `xcode-select --install` and `brew install cmake`.
+
+```bash
+git clone https://github.com/MadsAndersens/tumbling-game.git
+cd tumbling-game
+cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/tumbling_game
+```
+
+After a later `git pull` the last two build lines are enough. If CMake
+complains after a pull, delete `build/` and run the three lines again.
+
+## The menus
+
+The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
+
+- **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
+- **Free training**: tumble as you like in your local gym, every pass gets a score.
+- **Competition**: Club cup, National championship or World final. Each has its own hall: the town sports hall, the national arena and the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+- **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
+- **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly).
+
+After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.
+In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
+Esc in a pass = pause. F11 = full screen.
+
+How a pass is scored (FIG Code of Points 2025-2028): difficulty adds up what he
+lands, with +1 for each skill worth 4.4 or more after the first. Execution starts from
+20 for eight skills (two less for each one missing); six judges take off up to
+0.5 per skill and the two middle marks count. The kick-out, the height, the
+body line and the landing decide. A fall costs 2 and the skill. The pass has to
+end with a salto on the mat, more than eight skills cost 2. In training a pass
+without a last salto costs nothing; in a competition it costs 2.
+
+The pass fits itself to the track: the whips before the eighth skill stretch
+or shorten a little (at most 0.4 m each) so the eighth takes off 0.8-2.85 m
+before the mat. A double mid-track let go cleanly keeps its speed and fits; a
+short or late one may not, and then the pass ends where it really ends.
+Takeoff timing decides the height of a salto: Space just as his feet come
+down is Perfect; early = high, short and slow to turn; late = long and low.
+
+Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
+`~/.local/share/power-tumbling`).
+
+## Keys in a pass
+
+| When | Keys | What happens |
+|---|---|---|
+| Ready | Space | start the run-up |
+| Run-up | Space | round-off at the next step that fits (no press: two more steps, then he goes anyway) |
+| Whips | nothing | whips run by themselves and build speed |
+| Before a landing | Space | take off into a salto from that landing |
+| | Space + Down | back handspring instead (hands down to the track; `TUMBLE_HANDSPRING_UP=1` = the old Space + Up) |
+| In the salto | nothing | layout: he opens and kills the rotation (a single) |
+| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
+| | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips) |
+| | hold Left + Down | pike (held long: double back pike) |
+| | hold Shift | twist, on its own key: Shift alone = a single that keeps twisting (2 twists out of the round-off, 3 after 2-3 whips, 4 after 4); a tap = a full (a half onto the mat) |
+| | Up + Shift | about one twist per somersault: full-full (let go about 0.8 s) |
+| | let go of Up, keep Shift | he twists faster: the earlier Up goes, the more twists and the more evenly they are spread. On the mat after 5 whips, Up let go at 0.15-0.35 s = Killer (2 saltos, 4 twists), at 0.45-0.7 s = Miller. For the smoothest Miller let go of Up at 0.2 s and of Shift at about 0.9 s. Pressing Up again on the way keeps it going: he goes for the somersault once more and keeps the twist |
+| | change keys | any shape at any time: tuck a double straight that runs short; pike can't twist (Shift snaps him straight); the last key let go is the kick-out |
+| | KICK OUT cue | a bar closes in from both sides; let go as it closes on the middle line (aim for it, don't wait for it): mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
+| Any time | A | difficulty Easy / Medium / Hard, also in Settings (Hard: tight timing, no KICK OUT bar outside the lessons, no twist rounding) |
+| | K | show the keys you hold, lit (checks that your keyboard sends every combination) |
+| | C | camera: side, follow from behind, straight behind, from ahead, low, judges |
+| | Z or mouse wheel | zoom in and out |
+| | T / G / M / R / H / Esc | slow motion / graphics quality (low, medium, high; starts on medium) / sound off and on / back to ready / help / pause |
+| | F1-F8 | demo passes |
+
+Kick-out: on the beat = clean (best speed after). Too early = short: a high,
+wobbly whip and less speed. Too late = over: a forced back handspring. Only right
+between two counts is it a fall. The counter top right shows the somersaults
+so far and what he lands if you let go now (short / over, red "fall"). The pass ends on the landing mat, on a half twist or
+a fall. (The old pick-at-Space keys with 2/3: TUMBLE_PICK_AT_SPACE=1.)
+
+## What works (checked headless on Linux, built on macOS in CI)
+
+- Run-up, round-off, whips and handsprings from the video clips.
+- Decide at each landing: Space in the air picks the skill that takes off
+  from the coming landing (press as the feet come down).
+- Any skill after any skill: all 272 pairs of the 17 elements (each into
+  each, then a whip and a layout) stick in a scripted Perfect run. Out of the
+  round-off a triple, Miller or straight full-full only sticks when well
+  timed; otherwise he comes up short (too little speed, as in real life).
+- Big skills mid-pass and at the end: double layout, triple back, full-full
+  (straight and tuck), Miller, double back, also straight out of the round-off.
+- A fall plays out (hands, then he sits down) before the result shows.
+- Speed builds with good whips and drops after big skills; an early miss in a
+  double layout comes down short into a higher whip, a late one over-rotates
+  into a handspring.
+- Hold-to-twist on straight saltos (half, full, double full), with the counter
+  and a tick per half turn; doubles and the Miller take their twist from Space.
+- On screen: element strip, speed with the gain or loss per takeoff, distance
+  to the landing mat, result panel; also in replays and videos.
+
+## Known not working yet
+
+- A final salto after 5 whips lands on the track about 2 m before the mat
+  (the pass ends there, stuck); 6 whips reach the mat.
+- A badly timed last takeoff at high speed can bounce on the mat.
+- Not tested on a real graphics card or with live keyboard play by a person
+  yet (all checks are scripted and rendered headless); the new figure, the
+  lighting change and the sound have only run on the build machine.

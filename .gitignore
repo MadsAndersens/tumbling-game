@@ -1,5 +1,6 @@
 # Build outputs
 build/
+build-*/
 cmake-build-*/
 *.o
 *.a
@@ -12,8 +13,10 @@ node_modules/
 # Generated figure/replay outputs (regenerate with figure/tools/make_all.sh, code/tools/*)
 figure/out/*
 !figure/out/gymnast.glb
+!figure/out/shoulder_correction.bin
 !figure/out/skeleton.json
 !figure/out/props/
+!figure/out/looks/
 replays/
 
 # Python / editor
@@ -26,3 +29,7 @@ __pycache__/
 
 # Generated preview bundle (npm run build in figure/viewer)
 figure/viewer/bundle.js
+
+# Packages (packaging/pack.sh)
+build-package/
+dist/

@@ -51,6 +51,7 @@ struct M4 {
 M4 perspective(float fovyRad, float aspect, float zn, float zf);
 M4 ortho(float l, float r, float b, float t, float zn, float zf);
 M4 lookAt(const V3& eye, const V3& at, const V3& up);
+M4 inverse(const M4& m);
 M4 translate(const V3& t);
 M4 scale(const V3& s);
 

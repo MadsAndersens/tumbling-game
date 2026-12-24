@@ -1,5 +1,6 @@
 #include "gfx.hpp"
 #include <cstdio>
+#include <utility>
 #include <stdexcept>
 
 namespace gfx {
@@ -28,6 +29,22 @@ M4 lookAt(const V3& eye, const V3& at, const V3& up) {
     r(2, 0) = -f.x; r(2, 1) = -f.y; r(2, 2) = -f.z;
     r(0, 3) = -dot(s, eye); r(1, 3) = -dot(u, eye); r(2, 3) = dot(f, eye);
     return r;
+}
+M4 inverse(const M4& a) {      // Gauss-Jordan in double: used to follow pixels back to the last frame
+    double m[4][8];
+    for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) { m[r][c] = a(r, c); m[r][c + 4] = r == c; }
+    for (int c = 0; c < 4; ++c) {
+        int p = c;
+        for (int r = c + 1; r < 4; ++r) if (std::fabs(m[r][c]) > std::fabs(m[p][c])) p = r;
+        for (int k = 0; k < 8; ++k) std::swap(m[c][k], m[p][k]);
+        const double d = m[c][c];
+        if (d == 0) return M4::identity();
+        for (int k = 0; k < 8; ++k) m[c][k] /= d;
+        for (int r = 0; r < 4; ++r) if (r != c) { const double f = m[r][c]; for (int k = 0; k < 8; ++k) m[r][k] -= f * m[c][k]; }
+    }
+    M4 o;
+    for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) o(r, c) = float(m[r][c + 4]);
+    return o;
 }
 M4 translate(const V3& t) { M4 r = M4::identity(); r(0, 3) = t.x; r(1, 3) = t.y; r(2, 3) = t.z; return r; }
 M4 scale(const V3& s) { M4 r = M4::identity(); r(0, 0) = s.x; r(1, 1) = s.y; r(2, 2) = s.z; return r; }
