@@ -680,17 +680,18 @@ bool LiveRun::chooseNext(SkillId next) {
         const double lead = predictedLead();
         // in contact: by the time since the touchdown (the engine takes a pick
         // up to 0.045 s into a whip contact, 0.08 s into a salto landing)
-        const double lateWin = cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045;
+        const double wide = air5_ ? 1.5 : 1.0;   // (the air track gives half as long again for every key, like the engine)
+        const double lateWin = (cur >= 1 && cur - 1 < int(pass_.size()) && isSaltoId(pass_[cur - 1]) ? 0.08 : 0.045) * wide;
         const double sinceTd = cur < int(touchT_.size()) && touchT_[cur] >= 0 ? sim_.time() - touchT_[cur] : 0.0;
         const LevelTuning lt = tuning(level());
-        std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= lt.perfectInContact * lateWin ? "Perfect" : sinceTd <= lt.goodInContact * lateWin ? "Good" : "Late") : lead <= lt.perfectLead ? "Perfect" : lead <= lt.goodLead ? "Good" : "Early";
+        std::string g = carried_ ? "Good" : late ? "Late" : pc_.onFeet() ? (sinceTd <= lt.perfectInContact * lateWin ? "Perfect" : sinceTd <= lt.goodInContact * lateWin ? "Good" : "Late") : lead <= lt.perfectLead * wide ? "Perfect" : lead <= lt.goodLead * wide ? "Good" : "Early";
 #ifdef TUMBLE_TAKEOFF_BEAT
         // a salto's takeoff (engine 9a86f49): Perfect -0.10 to +0.02 s around the
         // feet, Early before (high, short, turns slowly), Late after (long and low)
         std::string say = g;
         if (!carried_ && !late && isSaltoId(next)) {
             const double beat = pc_.onFeet() ? sinceTd : -lead;
-            g = beat < -0.10 ? "Early" : beat <= 0.02 ? "Perfect" : "Late";
+            g = beat < -0.10 * wide ? "Early" : beat <= 0.02 * wide ? "Perfect" : "Late";
             say = g == "Early" ? "Early: high, turns slowly" : g == "Late" ? "Late: long and low" : g;
         }
         if (!carried_) flash(say);

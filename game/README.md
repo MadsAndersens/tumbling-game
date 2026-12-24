@@ -263,7 +263,8 @@ own choices, not measurements. Kept in `progress.txt` with the rest.
 
 The air track is a surface of the engine's (`LiveRun::freePlay(..., airTrack)`), five
 skills in `LiveRun::skills()` and for the judges (`PassOutcome::skills`), and `Layout::air` for the
-picture. `career::missing` says what the eight-skill track still takes (`kTrackNeeds` and a medal), `career::lockedBecause` which competition is open; the
+picture. The limits for the grade of a press on Space are half as wide again there, like the engine's
+own (`chooseNext`). `career::missing` says what the eight-skill track still takes (`kTrackNeeds` and a medal), `career::lockedBecause` which competition is open; the
 lessons marked `air` in `lessons.cpp` are on it. To look at both without the menus:
 
 ```bash
