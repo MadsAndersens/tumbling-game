@@ -65,7 +65,7 @@ static std::vector<El> pass(int whips, std::initializer_list<El> rest) {
 // His feet as they are drawn (PassController::shown()), looked at every 5 ms.
 struct Feet {
     double point = -99;   // the least pointed they are in the air, from 0.05 s after the takeoff to 0.03 s before he is down (deg, toes up +)
-    double hang = -99;    // slope of the sole just before he comes down (deg, toes up +): the least steep one
+    double hang = -99;    // slope of the sole just before the toes touch (deg, toes up +): the least steep one
     double late = 0;      // how far they still are from where the simulator has them 0.07 s after that (deg)
     double bent = -99;    // the furthest an ankle is bent (deg, toes up +) ...
     double fast = 0;      // ... and the fastest it moves (deg/s)
@@ -73,15 +73,18 @@ struct Feet {
     bool same = true;     // everything else, and all of the round-off, is drawn where the simulator has it
     double was[2] = {}, sole = 0, last = -1, down = 99;
     std::vector<double> flight;   // the less pointed foot, look by look
-    bool air = false;
+    bool air = false, falling = false;   // (falling: he is down, but short, on his hands, and his toes are still on their way)
     void look(const PassController& pc, const Simulator& sim) {
         const auto k = pc.shown(), as = sim.kinematics();
         const double t = sim.state().t;
         const bool roundOff = pc.currentSkill() == 0, up = !pc.onFeet() && !roundOff;
         if (air && !up) {
-            ++landings; hang = std::max(hang, sole); down = t;
+            ++landings; down = t; falling = true;
             for (size_t i = 10; i + 6 < flight.size(); ++i) point = std::max(point, flight[i]);
         }
+        double toes = 9;
+        for (size_t i = 0; i < k.cp.size(); ++i) if (sim.body().contacts()[i].seg == FootL) toes = std::min(toes, k.cp[i].z);
+        if (falling && toes < 0.05) { hang = std::max(hang, sole); falling = false; }
         if (!air) flight.clear();
         auto ankle = [](const Kinematics& q, int f) {
             const Vec3 toes = q.R[f ? ShankR : ShankL].transpose() * q.R[f ? FootR : FootL].col(0);
@@ -422,6 +425,7 @@ struct Wild {
     bool finished = false, crashed = false;
     std::string why, skills, where;
     double joint = 0, jump = 0, under = 0;
+    double wrong = 0, cross = 0, slide = 0;   // a knee or an elbow past straight (deg), the left foot past the right one (m); how far a hand slides that is on the floor in a fall (m)
     int saltos = 0, whole = 0;   // ... and those that end on a half or whole twist
     Feet feet;
 };
@@ -435,6 +439,7 @@ static void play(Wild& w) {
     int planned = 0; bool shift = false;
     double nextShape = 0.3 * rnd(), nextShift = 0.8 * rnd();
     Joints joints; Turning turning;
+    double palm[2] = {1e9, 1e9};
     while (!pc.finished() && sim.state().t < 25) {
         const int cur = pc.currentSkill();
         const double t = sim.state().t;
@@ -461,6 +466,15 @@ static void play(Wild& w) {
             w.feet.look(pc, sim);
             if (air && joints.most > w.joint) { w.joint = joints.most; w.where = std::string(segName(joints.which)) + " in " + skillName(r.back().id) + ", " + std::to_string(sim.state().t - r.back().tTakeoff).substr(0, 5) + " s after the takeoff"; }
             if (!pc.crashed()) for (int s : {(int)Head, (int)HandL, (int)HandR, (int)KneeL, (int)KneeR, (int)HipL}) w.under = std::max(w.under, -k.origin[s].z);
+            for (int j : {KneeL, KneeR, ElbowL, ElbowR}) if (cur > 0) w.wrong = std::max(w.wrong, -57.2958 * sim.jointAngle(j, 0));
+            if (cur > 0) w.cross = std::max(w.cross, dot(k.origin[FootR] - k.origin[FootL], k.R[Pelvis].col(1)));
+            for (size_t i = 0; i < k.cp.size(); ++i) {
+                const int seg = body.contacts()[i].seg;
+                if ((seg != HandL && seg != HandR) || r.back().id != SkillId::Landing || k.cp[i].z > 0.025) continue;
+                double& at = palm[seg == HandR];
+                if (at > 1e8) at = k.cp[i].x;
+                w.slide = std::max(w.slide, std::fabs(k.cp[i].x - at));
+            }
         }
     }
     w.finished = pc.finished(); w.crashed = pc.crashed(); w.why = pc.crashReason();
@@ -1076,6 +1090,15 @@ int main() {
         std::printf("     %zu passes with keys at random, %d saltos, %d falls; fastest joint %.0f deg/s, largest jerk %.3f deg\n", wild.size(), saltos, falls, fast, step);
         check(ended == (int)wild.size() && odd == 0, "keys pressed at random: every pass ends on the feet or in a fall that belongs to it");
         check(whole == saltos, "... and every twist ends on a half or a whole turn");
+        double wrong = 0, cross = 0, slide = 0;
+        int low = 0;
+        for (const auto& w : wild) {
+            wrong = std::max(wrong, w.wrong); cross = std::max(cross, w.cross);
+            if (w.why == "came down short") { ++low; slide += w.slide; }
+        }
+        std::printf("     %d of the falls onto hands and knees: the hands slide %.2f m on average, the feet %.3f m past each other at most; knees and elbows %.1f deg past straight at most\n", low, slide / std::max(1, low), cross, wrong);
+        check(wrong < 2, "... no knee and no elbow bends the wrong way");
+        check(low > 50 && slide < 0.15 * low && cross < 0.03, "... and short, his hands stay about where he puts them and his legs don't cross");
     }
     std::printf("     fastest joint in the air %.0f deg/s, largest jerk of the body %.3f deg in 0.4 ms, slowest key %.1f ms\n", joint, jump, slowest);
     check(joint < kJoint && jump < kJump, "no joint jerks and the body never jumps");
