@@ -3755,7 +3755,9 @@ void PassController::kickOut(bool forced) {
         after_ = plans();
         log(o.came == 0 ? "clean" : o.came < 0 ? "short" : "over");
         flyShape();
-        if (o.came == 0 || std::fabs(fly_.extra) < (o.came < 0 ? pd("spurMost", 3.0) : pd("brakeMost", 5.0)) + 1.5) return;
+        // (let go late his legs stay in, and he turns further by himself than he was reckoned to: flyShape)
+        const double needs = o.came < 0 ? fly_.extra : -fly_.extra, late = 1 - smooth01((kinAirEnd_ - t - 0.3) / 0.15);
+        if (o.came == 0 || needs < (o.came < 0 ? pd("spurMost", 3.0) : pd("brakeMost", 5.0)) + 1.5 + 2 * late) return;
         // (so late, with so little time left, he can't get his feet under him)
     }
     log("a fall");
