@@ -1,5 +1,6 @@
 #include "game.hpp"
 #include "runup.hpp"
+#include <map>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -49,6 +50,7 @@ Sample Timeline::at(double t) const {
     r.com = a.com + (b.com - a.com) * u;
     r.vcom = a.vcom + (b.vcom - a.vcom) * u;
     r.sMat = float(a.sMat + (b.sMat - a.sMat) * u);
+    r.form = u < 0.5 ? a.form : b.form;
     r.fist = float(a.fist + (b.fist - a.fist) * u);
     r.twist = (a.twist < 0 || b.twist < 0) ? (u < 0.5 ? a.twist : b.twist) : float(a.twist + (b.twist - a.twist) * u);
     r.twistTarget = u < 0.5 ? a.twistTarget : b.twistTarget;
@@ -291,6 +293,7 @@ void judgeFields(const SkillReport& r, ElementResult& e) {
     e.shape = r.free ? r.shape : r.id == SkillId::BackPike ? Shape::Pike : isTuckSkill(r.id) ? Shape::Tuck : Shape::Tight;
     e.came = r.came;
     e.kickOut = r.kickOut;
+    e.style = r.style;
 }
 }  // namespace
 
@@ -447,9 +450,7 @@ std::shared_ptr<const PassResult> PassPlanner::get(const std::vector<SkillId>& p
 LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const PassResult> plan, bool locateTakeoff, const Athlete& who, bool airTrack)
     : sim_(body_), pass_(pass), last_(int(pass.size()) - 1), pc_(sim_, pass, liveParams(pass, plan.get())), assist_(assist), planned_(plan != nullptr) {
     // INTERIM: the look-ahead costs seconds of CPU; a plan carries its result.
-#ifdef TUMBLE_HAS_ATHLETE
     pc_.athlete = who;
-#endif
 #ifdef TUMBLE_HAS_AIR_TRACK
     if (airTrack) pc_.surface = Surface::AirTrack;
 #endif
@@ -460,7 +461,7 @@ LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const P
     pc_.twistSnap = assist_;   // Coach: a twist the player starts ends on the nearest half turn
 #endif
     pc_.reset(entrySpeed(pass_));
-    if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(body_, false).samples;
+    if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(body_, false, pc_.runPace()).samples;
     clock_ = tl_.s.empty() ? 0.0 : tl_.s.front().t;
     record();
     if (plan) {
@@ -551,7 +552,22 @@ double freePlayTrackEnd(const Athlete& who, bool airTrack) {
     return (hx < 1e8 ? hx : sim.state().com.x) + freeTrackFromHands(who, airTrack);
 }
 
-double freeTrackFromHands(const Athlete& who, bool airTrack) { (void)who; return airTrack ? 15.5 : kFreeTrackFromHands[LiveRun::level()]; }   // SHIM
+double freeTrackFromHands(const Athlete& who, bool airTrack) {
+    static const double beyond[3] = {2.10, 1.51, 0.95};   // m from where his last salto takes off to the mat, by level
+    const int lv = LiveRun::level();
+    if (!airTrack && who.speed == 1 && who.strength == 1 && who.rotation == 1 && who.technique == 1) return kFreeTrackFromHands[lv];
+    static std::mutex mu;
+    static std::map<std::array<double, 6>, double> known;
+    const std::array<double, 6> key{who.speed, who.strength, who.rotation, who.technique, double(lv), double(airTrack)};
+    std::lock_guard<std::mutex> hold(mu);
+    if (const auto it = known.find(key); it != known.end()) return it->second;
+#ifdef TUMBLE_HAS_AIR_TRACK
+    const double way = airTrack ? PassController::wayTo(LiveRun::kAirSkills - 1, who, lv, Surface::AirTrack) : PassController::wayTo(LiveRun::kFreeSkills - 1, who, lv);
+#else
+    const double way = PassController::wayTo(airTrack ? LiveRun::kAirSkills - 1 : LiveRun::kFreeSkills - 1, who, lv);
+#endif
+    return known[key] = way + beyond[lv];
+}
 
 // Punch timing: Space for element i+1 is pressed around element i's
 // contact. press time p, touchdown td and takeoff to of element i.
@@ -842,7 +858,7 @@ void LiveRun::apply(const KeyEvent& e) {
 }
 
 double LiveRun::addRunSteps() {
-    RunUp r = makeRunUp(body_, true);
+    RunUp r = makeRunUp(body_, true, pc_.runPace());
     const double longer = tl_.t0() - r.samples.front().t;
     handX_ = r.handX;
     extraSteps_ = true;
@@ -956,6 +972,7 @@ void LiveRun::releaseTwist() {
 void LiveRun::record() {
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
     shiftSample(tl_.s.back(), 0, handX_);
+    if (!pc_.reports().empty()) tl_.s.back().form = float(pc_.reports().back().style);
     if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.out ? 9.0 : av.toBest); b.airLands = av.falls ? -2 : av.lands; b.airCame = av.came; b.airName = av.landsAs;
         if (flyTwist() && (av.twisting || av.twist > 0.05)) { b.twist = float(av.twist); b.twistHeld = av.twisting; b.twistTarget = float(av.twisting ? av.twistTo : 0.0); } }
     if (flyTwist()) {
@@ -1003,7 +1020,7 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             while (ei < events.size() && events[ei].t <= until) apply(events[ei++]);
             clock_ = until;
         };
-        const double leave = runUpLeaveTime();
+        const double leave = runUpLeaveTime() / pc_.runPace();
         if (!go_ && !extraSteps_ && clock_ < leave && tEnd >= leave) {
             play(leave);
             if (!go_) {   // nobody has asked for the round-off yet: two more steps

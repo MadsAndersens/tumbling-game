@@ -42,7 +42,7 @@ Upgrades (or U after a training pass) you spend it on five qualities, ten steps 
 | Quality | What it does |
 |---|---|
 | Run-up speed | faster into the round-off and through the whips |
-| Strength | more height from the same speed, less lost after a bad landing |
+| Strength | more height from the same speed |
 | Rotation | turns and twists faster |
 | Technique | timing forgives more, and he keeps more speed out of skills and whips |
 | Style | cleaner lines: the judges take less off |

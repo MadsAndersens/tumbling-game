@@ -18,6 +18,7 @@ Shape shapeOf(const Sample& s);
 
 Sample apply(const Sample& s, const Style& st);
 
+// `s.form` is put on as well: below 1 his feet, knees and arms are looser (upgrade "Style").
 // Height of the whips for the engine ("whipHeight", 1 = as usual).
 double whipHeight(const Style& st);
 

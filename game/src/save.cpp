@@ -174,6 +174,7 @@ bool writeReplay(uint32_t id, const Recording& r) {
     }
     o.put(uint8_t(r.venue));   // these last, so that older versions still read the file
     o.num(r.out.step); o.put(uint8_t(r.out.hands)); o.put(uint8_t(r.airTrack));
+    for (const auto& e : r.out.elements) o.num(e.style);
     return replaceFile(replayPath(id), o.b);
 }
 
@@ -218,6 +219,11 @@ bool readReplay(uint32_t id, Recording& r) {
     if (const double step = in.num(); in.ok) q.out.step = step;
     q.out.hands = in.get<uint8_t>() && in.ok;
     q.airTrack = in.get<uint8_t>() && in.ok;
+    for (auto& e : q.out.elements) if (const double v = in.num(); in.ok) e.style = v;
+    for (size_t i = 0, k = 0; i < q.tl.s.size() && !q.out.elements.empty(); ++i) {
+        while (k + 1 < q.out.elements.size() && q.tl.s[i].t >= q.out.elements[k + 1].tTakeoff) ++k;
+        q.tl.s[i].form = float(q.out.elements[k].style);
+    }
     r = std::move(q);
     return true;
 }

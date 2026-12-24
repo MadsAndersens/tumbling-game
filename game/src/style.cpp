@@ -86,7 +86,8 @@ Shape shapeOf(const Sample& s) {
 }
 
 Sample apply(const Sample& s, const Style& st) {
-    if (st.plain()) return s;
+    const double loose = 1 - std::clamp(double(s.form), 0.0, 1.0);
+    if (st.plain() && loose < 0.005) return s;
     const Shape q = shapeOf(s);
     if (q.air <= 0.001) return s;
     std::array<Vec3, kNumSeg> a{};
@@ -116,6 +117,16 @@ Sample apply(const Sample& s, const Style& st) {
         knee = std::clamp(knee + (q.air * q.tuck * st.tuck * (st.tuck > 0 ? 12 : 18) + std::max(0.0, back) * 6) * kDeg, 0.0, std::max(knee, 148 * kDeg));
     }
 
+    // a beginner's form: toes not pointed, knees soft, legs a little apart [GUESS]
+    if (loose > 0) {
+        const double k = q.air * loose, line = k * std::max(q.open, q.pike);
+        for (int j : {int(FootL), int(FootR)}) a[size_t(j)].x *= 1 - 0.55 * k;
+        for (int j : {int(HipL), int(HipR)}) a[size_t(j)].y += line * 4.5 * kDeg;
+        a[KneeL].x += line * 17 * kDeg;
+        a[KneeR].x += line * 12 * kDeg;
+        a[HipL].x += line * 5 * kDeg;
+    }
+
     Sample r = s;
     for (int i = 1; i < kNumSeg; ++i) {
         const size_t n = size_t(i), p = size_t(seg[n].parent);
@@ -123,11 +134,13 @@ Sample apply(const Sample& s, const Style& st) {
         r.o[n] = r.o[p] + r.R[p] * seg[n].jointPos;
     }
     // arms beside the body in a stretched salto: wider or closer. Not when they are up, in front, or wrapped for a twist
-    for (int side = 0; side < 2 && st.arms != 0; ++side) {
+    for (int side = 0; side < 2; ++side) {
+        const double wide = st.arms - loose * (side ? 0.75 : 0.25);   // (loose: one arm out more than the other)
+        if (wide == 0) continue;
         const size_t u = side ? size_t(UpperArmR) : size_t(UpperArmL);
         const Vec3 d = r.R[Thorax].transpose() * (r.o[u + 2] - r.o[u]) * (1 / 0.52);
         const double out = std::atan2(side ? -d.y : d.y, std::max(0.05, -d.z));
-        const double w = q.air * q.open * ramp(0.35, 0.85, -d.z) * (1 - ramp(0.35, 0.65, std::fabs(d.x))) * st.arms;
+        const double w = q.air * q.open * ramp(0.35, 0.85, -d.z) * (1 - ramp(0.35, 0.65, std::fabs(d.x))) * wide;
         const double by = w < 0 ? -w * 20 * kDeg : -w * 0.9 * std::max(0.0, out - 7 * kDeg);
         const Mat3 turn = about(r.R[Thorax].col(0), side ? -by : by);
         const Vec3 at = r.o[u];

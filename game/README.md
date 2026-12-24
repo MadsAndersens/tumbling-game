@@ -258,7 +258,7 @@ lesson pay, and the five qualities. Their steps (0 to 10) become a
 `tumble::Athlete` (0 to 1 each), which `LiveRun::freePlay` hands to the engine when the pass
 starts; the engine decides what it does to the pass. 1 everywhere is the tumbler as
 he is without a career, and lessons, demos, scripts and the title pass use that. Only `style`
-never reaches the physics: `score.cpp` takes it off the execution. The numbers are our
+never reaches the physics: `score.cpp` takes it off the execution, and `style.cpp` draws looser feet, knees and arms (`Sample::form`). The numbers are our
 own choices, not measurements. Kept in `progress.txt` with the rest.
 
 The air track is a surface of the engine's (`LiveRun::freePlay(..., airTrack)`), five

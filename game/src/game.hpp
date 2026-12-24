@@ -16,10 +16,6 @@
 #include "tumble/motion.hpp"
 #include "tumble/skills.hpp"
 
-#ifndef TUMBLE_HAS_ATHLETE
-namespace tumble { struct Athlete { double speed = 1, strength = 1, rotation = 1, technique = 1, style = 1; }; }   // SHIM
-#endif
-
 // One recorded moment: enough to skin the figure and deform the floor.
 struct Sample {
     double t = 0;
@@ -31,6 +27,7 @@ struct Sample {
     bool onMat = false;
     float sMat = 0;                    // landing-mat surface depression from the engine (m)
     int skill = 0;
+    float form = 1;                    // how clean his lines are, 0 a beginner .. 1 (tumble::Athlete::style; drawn by style.cpp)
     float fist = 0;                    // hands closed as in running (0 relaxed or flat, 1 running)
     float twist = -1;                  // player twist: turns about the long axis since takeoff (-1 = not twisting)
     float twistTarget = 0;             // turns the twist will end on (0 while still open-ended)
@@ -286,6 +283,7 @@ std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
 // whips and saltos then makes 8 onto the mat (96 passes a level with human
 // errors: 92 of 94, 81 of 84, 53 of 54; with 24.0 for all 50, 73, 49).
 constexpr double kFreeTrackFromHands[3] = {25.7, 24.9, 24.0};
+// Somebody slower needs the mat nearer: the engine plays his pass to find out (kept, so that is done once).
 double freeTrackFromHands(const tumble::Athlete& who = {}, bool airTrack = false);   // of the level that is set
 double freePlayTrackEnd(const tumble::Athlete& who = {}, bool airTrack = false);
 

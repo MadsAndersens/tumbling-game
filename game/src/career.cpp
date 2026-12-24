@@ -9,7 +9,7 @@ const std::array<Quality, kQualities>& qualities() {
         {"speed", "Run-up speed", "Faster into the round-off and through the whips.",
          "He runs in faster and his whips reach a higher top speed. Big skills fit earlier in the pass, and the last one goes higher."},
         {"strength", "Strength", "Higher saltos from the same speed.",
-         "He gets more height out of the speed he has, and loses less when a landing goes wrong."},
+         "He gets more height out of the speed he has: more time in the air for everything he does up there."},
         {"rotation", "Rotation", "Turns and twists faster.",
          "He turns faster in the tuck, the pike and the straight position, and twists faster. Doubles, triples and Millers come round in time."},
         {"technique", "Technique", "Timing forgives more, and he keeps his speed.",
@@ -57,13 +57,13 @@ void Gain::add(const std::string& what, int xp) {
     total += xp;
 }
 
-// About 35 for a beginner's clean pass and 120 for one that wins the World
-// final. All fifty steps cost 16500: some two hundred passes, fewer with
+// About 30 for a clean single at the end of a pass, 45 for a double, 150 for one that wins the World
+// final. All fifty steps cost 16500: some two hundred passes, with
 // competitions and new skills.
 Gain forPass(State& s, const score::Card& c, int level) {
     Gain g;
     if (c.elements.empty()) return g;
-    double v = c.total + 5 * c.D;
+    double v = c.total + 8 * c.D;
     if (c.fell) v *= 0.5;
     g.add("Pass", std::max(5, int(std::lround(v))));
     if (level >= 2) g.add("Hard", int(std::lround(0.3 * v)));

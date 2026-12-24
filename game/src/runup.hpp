@@ -15,10 +15,11 @@ struct RunUp {
 // extraSteps: two more running steps before the hurdle, for a player who asks
 // for the round-off late. The start stays where it is in the hall, so the run
 // takes longer and the hands land further on.
-RunUp makeRunUp(const tumble::Body& body, bool extraSteps);
+// pace: how fast he runs next to the best (1), PassController::runPace.
+RunUp makeRunUp(const tumble::Body& body, bool extraSteps, double pace = 1);
 
 // Left toe-off where the run either goes into the hurdle or takes the two
-// extra steps: the last moment to ask for the short run (s, t < 0).
+// extra steps: the last moment to ask for the short run (s, t < 0; at pace 1).
 double runUpLeaveTime();
 
 // The same moment seen dt later and dx further down the hall.

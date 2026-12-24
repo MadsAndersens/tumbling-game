@@ -54,13 +54,16 @@ int main() {
             s.*f[k] = v;
             styles.emplace_back(std::string(n[k]) + (v < 0 ? " -1" : " +1"), s);
         }
+    styles.emplace_back("loose form", Style{});
     double usual = 0;   // the fastest a joint moves without a style, m/s against the centre of mass
     for (const auto& st : styles) {
         std::printf("%s\n", st.first.c_str());
-        double worstT = 0; int worstI = 0, worstP = 0; style::Shape shape_; double floor = 0, com = 0, extra = 0, head = 9, tight = 999, stretch = 0;
-        for (const Timeline& tl : tls) {
+        double worstT = 0; int worstI = 0, worstP = 0; int pass = -1; style::Shape shape_; double floor = 0, com = 0, extra = 0, head = 9, tight = 999, stretch = 0;
+        for (Timeline tl : tls) {
+            if (st.first == "loose form") for (auto& s : tl.s) s.form = 0;
             Sample p0, q0;
             bool have = false;
+            ++pass;
             for (double t = -0.2; t <= tl.t1(); t += 1 / 120.0) {
                 const Sample p = tl.at(t), q = style::apply(p, st.second);
                 double move = 0, f = 0;
@@ -78,7 +81,7 @@ int main() {
                     for (int i = 0; i < kNumSeg; ++i) {
                         const double was = norm((p.o[size_t(i)] - p.com) - (p0.o[size_t(i)] - p0.com)) * 120, now = norm((q.o[size_t(i)] - q.com) - (q0.o[size_t(i)] - q0.com)) * 120;
                         usual = std::max(usual, was);
-                        if (now - was > extra) { extra = now - was; worstT = t; worstI = i; worstP = int(&tl - tls.data()); shape_ = style::shapeOf(p); }
+                        if (now - was > extra) { extra = now - was; worstT = t; worstI = i; worstP = pass; shape_ = style::shapeOf(p); }
                     }
                 const auto shape = style::shapeOf(p);
                 if (shape.pike > 0.9 && shape.air > 0.9) { head = std::min(head, headToKnees(q)); tight = std::min(tight, fold(q)); }
