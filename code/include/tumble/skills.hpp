@@ -118,12 +118,25 @@ struct SkillReport {
     double twistFirst = 0;       // the twists he had made after the first somersault
     double kickOut = 0;          // s he let go too late (+) or too early (-)
     int came = 0;                // how he came down: -1 short, 0 clean, +1 over-rotated
+    double style = 1;            // how clean his lines were, 0 to 1: Athlete::style, a little more or less from skill to skill (for judges and pictures: it changes nothing else)
     std::array<double, kNumSeg> peakMoment{};
 };
 
 // What a tumbler calls a salto decided in the air, by its somersaults, twists and
 // shapes: "Quad full", "Double full-in", "Miller", "Killer", "Double back pike" ...
 std::string saltoName(const SkillReport& r);
+
+// What a tumbler can do, each from 0 (one from a club who has just begun with this) to 1
+// (world class: the one everything in here is tuned for). The difficulty (`level`) comes on
+// top. No skill is ever refused: with less he tries, and comes up short.
+#define TUMBLE_HAS_ATHLETE 1
+struct Athlete {
+    double speed = 1;       // how fast he comes in, and how fast his whips get
+    double strength = 1;    // how high he gets with the speed he has
+    double rotation = 1;    // how fast he turns in a shape, and twists
+    double technique = 1;   // how exactly Space and the kick-out have to be timed, and the speed he keeps in whips and out of saltos
+    double style = 1;       // how clean his lines are
+};
 
 struct Frame {
     double t;
@@ -224,6 +237,16 @@ public:
     double timeToLanding() const;
     SkillId nextSkill() const { return cur_ + 1 < (int)variant_.size() ? variant_[cur_ + 1] : SkillId::Landing; }
     const std::vector<SkillId>& pass() const { return variant_; }
+    // Who is tumbling: set it before reset(), for the whole pass. runPace() is how fast he
+    // runs in next to the best (1): the run-up is to be shown that much slower. reset() takes
+    // the speed of the best, as ever.
+    Athlete athlete;
+    double runPace() const { return runPace(athlete); }
+    static double runPace(const Athlete& a) { return able(a.speed, 0.86); }
+    // How far from the hands of his round-off he comes down for element n when there is nothing
+    // but whips before it (m, his centre of mass): where the mat has to be. It plays the pass
+    // to find out (0.1 s) and keeps nothing: any thread may ask for any tumbler.
+    static double wayTo(int n, const Athlete& a, double level);
     bool autopilot = true;          // issue inputs automatically
     // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
     // variations of the contact technique in short look-ahead simulations and
@@ -305,6 +328,12 @@ private:
     double predictLandingH(bool openNow, double arms = -1) const;
     double p(const char* key) const;
     double pd(const char* key, double def) const;   // optional param
+    static double able(double v, double least) { return least + (1 - least) * (v < 0 ? 0 : v > 1 ? 1 : v); }   // (`least` for a beginner)
+    int thisTime() const { return cur_ + 64 * (int)pd("pass", 0); }   // which flight it is: this element, of this pass
+    double whipTop() const;
+    double whipLoss(bool outOfSalto) const;
+    double styleNow() const;
+    double window(const char* key, double hard, double medium, double easy) const { return byLevel(key, hard, medium, easy) * able(athlete.technique, pd("abTime", 0.75)); }
     double byLevel(const char* key, double hard, double medium, double easy) const;   // ... with a default for each level ("level" 2, 1, 0; 2 if the game says nothing)
     Params buildParams(int i, const Params& overrides) const;
     static double wristSupport();
