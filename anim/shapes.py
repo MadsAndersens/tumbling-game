@@ -315,9 +315,9 @@ def engine_pike():
 
 
 def clip_pose(name, t):
-    """Joint angles of a clip t seconds after its takeoff (repo clips, else the project's shared folder)."""
-    from paths import CLIPS
-    for d in (CLIPS, '/mnt/project-files/tumbling/clips/'):
+    """Joint angles of a clip t seconds after its takeoff (repo clips, else those under TUMBLE_SHARED)."""
+    from paths import CLIPS, SHARED
+    for d in [CLIPS] + ([SHARED + 'clips/'] if SHARED else []):
         p = os.path.join(d, name + '.json')
         if os.path.exists(p):
             c = json.load(open(p))

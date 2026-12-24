@@ -5,21 +5,24 @@
     <root>/figure/out/  skeleton.json of the game figure
     <root>/poser/web/   the pose tool's web folder; the renderer draws the figure with it
 
-When this folder is a scratch copy without those neighbours, the project's shared folder is used instead.
+When this folder is a scratch copy without those neighbours, TUMBLE_SHARED names a second root with the same
+layout, tried after this one.
 Environment variables move single places: TUMBLE_CLIPS, TUMBLE_SKELETON, TUMBLE_POSER_WEB, TUMBLE_ANIM_DATA,
 TUMBLE_ANIM_OUT."""
 import os
 
 ANIM = os.path.dirname(os.path.abspath(__file__)) + '/'
 ROOT = os.path.dirname(ANIM.rstrip('/')) + '/'
-SHARED = '/mnt/project-files/tumbling/'
+SHARED = os.environ.get('TUMBLE_SHARED', '')
+if SHARED and not SHARED.endswith('/'):
+    SHARED += '/'
 
 
 def _place(var, rel):
     if os.environ.get(var):
         return os.environ[var]
     for base in (ROOT, SHARED):
-        if os.path.exists(base + rel):
+        if base and os.path.exists(base + rel):
             return base + rel
     return ROOT + rel
 

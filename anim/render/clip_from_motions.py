@@ -13,7 +13,7 @@ landing absorption after it.
 import json, math, sys
 
 import os
-MOTIONS = os.environ.get('TUMBLE_POSER_WEB', '/mnt/project-files/tumbling/poser/web/').rstrip('/') + '/motions.json'
+MOTIONS = (os.environ.get('TUMBLE_POSER_WEB') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'poser', 'web')).rstrip('/') + '/motions.json'
 HZ = 120
 
 

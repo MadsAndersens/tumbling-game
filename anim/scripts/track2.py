@@ -3,12 +3,13 @@
 usage: track2.py dir first last cx cy H threads [out.json]
   dir: frames f_%03d.png (file index = n + 1), first/last: frame numbers n, cx cy: athlete centre in frame `first`,
   H: crop height in source px (about 1.25 x standing height). Writes {n: {xy[26][2], score[26], c}}.
+  TUMBLE_MODELS: the folder with the downloaded models (here rtm/m.onnx); they are not in the repository.
 """
 import cv2, json, sys, numpy as np, onnxruntime as ort, os
 d, first, last, cx, cy, H, thr = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6]), int(sys.argv[7])
 outp = sys.argv[8] if len(sys.argv) > 8 else d + '.json'
 o = ort.SessionOptions(); o.intra_op_num_threads = thr
-S = ort.InferenceSession(os.environ.get('TUMBLE_MODELS', '/home/user/work/dl') + '/rtm/m.onnx', o, providers=['CPUExecutionProvider']); inn = S.get_inputs()[0].name
+S = ort.InferenceSession(os.environ['TUMBLE_MODELS'] + '/rtm/m.onnx', o, providers=['CPUExecutionProvider']); inn = S.get_inputs()[0].name
 M = np.array([123.675, 116.28, 103.53]); D = np.array([58.395, 57.12, 57.375])
 k = H / 185.
 

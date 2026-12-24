@@ -10,9 +10,11 @@ the camera axes of the original frame: x right, y down, z away from the camera.
 Saved per frame: k2 (70x2 image px), k3 (70x3 m), sk (127x3 m, MHR skeleton joint centres),
 cam_t, focal, global_rot, body_pose (as returned, i.e. in the turned crop), ang (crop rotation, deg),
 err (median gap to RTMPose / torso length), swap (left/right closer to RTMPose when swapped).
+
+TUMBLE_MODELS: the folder with the downloaded models (here SAM3DBody-cpp, built); they are not in the repository.
 """
 import sys, json, ctypes as C, numpy as np, cv2, time, os
-R = os.environ.get('TUMBLE_MODELS', '/home/user/work/dl') + '/SAM3DBody-cpp'
+R = os.environ['TUMBLE_MODELS'] + '/SAM3DBody-cpp'
 sys.path.insert(0, R + '/python')
 import fsb_capi as F
 

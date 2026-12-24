@@ -14,6 +14,7 @@ ask; do not decide it yourself.
 | `code/clips/` | The movements, one text file per skill and per join |
 | `game/` | The app: OpenGL 3.3 and GLFW. `src/main.cpp` window and input, `src/game.*` the live pass, `src/scene.*` rendering |
 | `figure/` | The 3D gymnast; Python scripts build `out/gymnast.glb` |
+| `anim/`, `clips/` | Python scripts that build the skill clips (`clips/*.json`) from video measurements in `anim/data/`, and tools that check them. `python3 anim/rebuild.py` remakes every clip and compares it with the published one |
 
 Each folder's `README.md` explains it in depth. Read the one for the folder you work in.
 

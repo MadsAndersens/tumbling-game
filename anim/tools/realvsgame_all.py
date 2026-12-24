@@ -14,8 +14,10 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
 --frames    where the videos' frames are, as f_001.png, f_002.png ... (frame n is file n + 1). Default
             /tmp/tumble_frames, filled when empty: laym/, twm/ and tuckm/ are Mads's three videos cut whole from
             --uploads with ffmpeg (about 1 GB); whip/ and dbt/ are the two cuts of the Worlds broadcast the tracks
-            were made from, copied from anim/ref_frames in the shared project folder; dl/, tb/, ff/ and mi/ (the
+            were made from, copied from anim/ref_frames (here or under TUMBLE_SHARED); dl/, tb/, ff/ and mi/ (the
             big skills) are cut from the broadcast file among --uploads.
+--uploads   the folder with the source videos, under the names in UPLOADS and BROADCAST below (default: the
+            environment's TUMBLE_UPLOADS). The videos are not in the repository.
 --work      scratch folder for the game's pictures and the film's frames (default /tmp/realvsgame)
 --whips     how many whips come before the skill (default 6: round-off, six whips and the skill are the eight
             elements of a pass, and the skill lands on the end mat. With 5 the skill is the seventh element: it
@@ -147,13 +149,15 @@ def ensure_frames(root, uploads):
             continue
         os.makedirs(os.path.join(root, d), exist_ok=True)
         if d in UPLOADS:
+            if not os.path.exists(os.path.join(uploads, UPLOADS[d])):
+                sys.exit('no frames for %s: put them into %s as f_001.png, f_002.png ..., or name the folder with the source videos (--uploads or TUMBLE_UPLOADS)' % (d, os.path.join(root, d)))
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', os.path.join(uploads, UPLOADS[d]), '-vsync', '0', os.path.join(root, d, 'f_%03d.png')], check=True)
         elif d in CUTS and os.path.exists(os.path.join(uploads, BROADCAST)):
             a, n = CUTS[d]
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', os.path.join(uploads, BROADCAST), '-vf', "select='between(n\\,%d\\,%d)'" % (a, a + n - 1), '-vsync', '0',
                             os.path.join(root, d, 'f_%03d.png')], check=True)
         else:
-            for base in (os.path.join(paths.ANIM, 'ref_frames', d), os.path.join(paths.SHARED, 'anim', 'ref_frames', d)):
+            for base in [os.path.join(paths.ANIM, 'ref_frames', d)] + ([os.path.join(paths.SHARED, 'anim', 'ref_frames', d)] if paths.SHARED else []):
                 if os.path.exists(os.path.join(base, 'f_001.png')):
                     shutil.copytree(base, os.path.join(root, d), dirs_exist_ok=True); break
             else:
@@ -414,7 +418,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('game_root'); ap.add_argument('out_dir'); ap.add_argument('--tag', default='game'); ap.add_argument('--only')
     ap.add_argument('--no-film', action='store_true'); ap.add_argument('--frames', default='/tmp/tumble_frames'); ap.add_argument('--before', default='whip', choices=sorted(BEFORE)); ap.add_argument('--fly', action='store_true'); ap.add_argument('--reuse', action='store_true'); ap.add_argument('--whips', type=int, default=6)
-    ap.add_argument('--uploads', default='/mnt/project-files/uploads/hearth'); ap.add_argument('--work', default='/tmp/realvsgame'); ap.add_argument('--jobs', type=int, default=3)
+    ap.add_argument('--uploads', default=os.environ.get('TUMBLE_UPLOADS', '')); ap.add_argument('--work', default='/tmp/realvsgame'); ap.add_argument('--jobs', type=int, default=3)
     a = ap.parse_args()
     skills = [s for s in SKILLS if (not a.only or s['key'] in a.only.split(',')) and (not a.fly or 'fly' in s)]
     if a.before == 'bhs':                                   # said on the sheets and in the film

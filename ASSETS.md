@@ -14,6 +14,8 @@ its own scripts. The parts below come from elsewhere.
 | Hall textures, boards, scoreboards | `game/assets/hall/` | Drawn by `game/tools/make_*_textures.py`; events and sponsors are invented | GPL-3.0, this project |
 | Impact sounds | `game/sounds/` | Cut from a 2025 World Championships broadcast by `game/tools/cut_hits.py` | **Not ours and not covered by the GPL.** Do not reuse them. The downloads leave them out, and the game then makes its own sounds |
 | Body and tumbling measurements | `code/`, `tumbling_reference_data.json` | Published papers, cited where they are used | Facts and figures, cited |
+| Skill clips before they become the engine's tables | `clips/` | Made by the scripts in `anim/` from the measurements in `anim/data/`, some parts by hand; [which script makes which clip](anim/README.md) | See [Movement data](#movement-data) |
+| Joint positions, 3D poses and camera motion measured in the source videos | `anim/data/` | Measured from video of real tumblers by the scripts in `anim/scripts/`, which run the pose models RTMPose-x and SAM 3D Body; [which video each file is from](anim/README.md). No video and neither model is in the repository | See [Movement data](#movement-data) |
 
 ## Movement data
 
@@ -21,8 +23,11 @@ its own scripts. The parts below come from elsewhere.
 `code/src/round_off_motion.inc`, `game/src/run_up_motion.inc` and
 `game/src/run_stride_motion.inc` hold joint angles over time. Many were traced
 from video of real tumblers, including a World Championships broadcast, and
-then adjusted; others were made by hand. They contain no picture or sound from
-the videos and name no athlete.
+then adjusted; others were made by hand. `clips/*.json` hold the same movements
+one step earlier, one file per skill, and `anim/data/` holds what was measured in
+the videos to make them: where the joints are in each frame, in pixels, 3D poses
+estimated from single frames, and how the camera moved. None of these files
+contains a picture or sound from the videos or names an athlete.
 
 **The rights to the source videos have not been cleared**, and the project's
 license cannot grant rights this project does not hold. Check this yourself before you

@@ -65,9 +65,11 @@ else if (o['times-file']) times = JSON.parse(fs.readFileSync(o['times-file'], 'u
 else { const fps = +(o.fps || 25), a = +(o.from || 0), b = o.to !== undefined ? +o.to : T * (loops || 1); times = []; for (let k = 0; a + k / fps <= b + 1e-9; k++) times.push(a + k / fps); }
 const cz = o['floor-row'] !== undefined ? (+o['floor-row'] - H / 2) / (pxm * Math.cos(pitch * Math.PI / 180)) : +(o.cz ?? 1);
 
-// the pose tool's web folder draws the figure: --web, TUMBLE_POSER_WEB, <repo>/poser/web/, else the project's shared folder
+// the pose tool's web folder draws the figure: --web, TUMBLE_POSER_WEB, <repo>/poser/web/, else poser/web/ under TUMBLE_SHARED
 const repoWeb = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../poser/web') + '/';
-const web = webCache(o.web || process.env.TUMBLE_POSER_WEB || (fs.existsSync(repoWeb) ? repoWeb : '/mnt/project-files/tumbling/poser/web/'));
+const webDir = o.web || process.env.TUMBLE_POSER_WEB || (fs.existsSync(repoWeb) || !process.env.TUMBLE_SHARED ? repoWeb : path.join(process.env.TUMBLE_SHARED, 'poser/web/'));
+if (!fs.existsSync(path.join(webDir, 'figure.json'))) { console.error('The pose tool\'s web folder is not at ' + webDir + ': pass --web DIR or set TUMBLE_POSER_WEB.'); process.exit(2); }
+const web = webCache(webDir);
 fs.mkdirSync(o.out, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
