@@ -1378,9 +1378,9 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
         const double ang = norm(f.turn);
         Mat3 Rt = ang > 1e-9 ? Quat::fromAxisAngle(f.turn, ang * fade).toMat() * Rc : Rc;
         Vec3 target{f.ball.x, f.ball.y, (ac + Rc * ball).z + f.dz * fade};
-        if (landHands_ && id() == SkillId::Landing) {   // down on his hands he is on his toes: the heels come up
-            const double s = t - kinT0_, up = pd("handsHeel", 0.6) * partOf((s - 0.05) / 0.13) * (1 - partOf((s - 0.45) / 0.35));
-            Rt = Quat::fromAxisAngle(cross({0, 0, 1}, landFront_), up).toMat() * Rt;
+        if (landHands_ && id() == SkillId::Landing) {   // down on his hands he is on his toes: the heels come up, and in, so his knees go out beside his chest
+            const double s = t - kinT0_, down = partOf((s - 0.05) / 0.13) * (1 - partOf((s - 0.45) / 0.35)), up = pd("handsHeel", 0.6) * down;
+            Rt = rotZ((side ? -1 : 1) * pd("handsKnees", 0.3) * down) * Quat::fromAxisAngle(cross({0, 0, 1}, landFront_), up).toMat() * Rt;
             target.z += 0.04 * std::sin(up);
         }
         if (falling_ && fallOver_ && t > kinT0_ + fallLift_) {   // up as he rolls back, and down again where the clip has them
@@ -1647,6 +1647,7 @@ void PassController::onHands(double t, const Vec3& p0, const Quat& q, Pose& pose
             }
         }
         for (int k = 0; k < 3; ++k) pose[js[k]] += (landArm_[side][k] - pose[js[k]]) * w;
+        if (s > kHandsOff) pose[js[0]].y += pd("handsPast", 0.4) * 4 * w * (1 - w);   // (out past his knee on the way up)
     }
 }
 
@@ -2101,10 +2102,10 @@ void PassController::kinStart(double since) {
             if (landHands_) {
                 landDeep_ = 0;
                 landStep_ = -0.3;
-                landWide_ *= 0.45;
+                landWide_ *= pd("handsStepWide", 0.1);
                 const Vec3 mid = (kinFoot_[0].ball + kinFoot_[1].ball) * 0.5;
                 for (int side = 0; side < 2; ++side)
-                    landPalm_[side] = {mid.x + pd("handsFront", 0.28) * landFront_.x, mid.y + std::copysign(pd("handsWide", 0.3), kinFoot_[side].ball.y - kinFoot_[1 - side].ball.y), 0.02};
+                    landPalm_[side] = {mid.x + pd("handsFront", 0.28) * landFront_.x, mid.y + std::copysign(pd("handsWide", 0.35), kinFoot_[side].ball.y - kinFoot_[1 - side].ball.y), 0.02};
             }
         }
         if (std::getenv("TUMBLE_KIN_DEBUG") && !inRollout_)
@@ -2778,6 +2779,167 @@ static Wrap wrapOf(SkillId s) {
 }
 static const int kWrapJoints[] = {Neck, ShoulderL, ElbowL, WristL, ShoulderR, ElbowR, WristR};
 
+// ---- his hands go round his legs, not through them
+//
+// How thick the legs of the drawn figure are (cm): every 4 cm down from the joint, every 30
+// degrees round from the front (0) over the outside (90) to the back (180) and the inside.
+constexpr double kShankThick[11][12] = {
+    {6.6, 5.8, 5.2, 4.7, 5.0, 5.3, 5.9, 6.0, 5.6, 5.7, 6.4, 6.6}, {5.5, 5.3, 5.3, 5.4, 5.5, 5.7, 6.1, 6.2, 5.9, 5.9, 5.9, 5.8},
+    {5.4, 5.3, 5.4, 5.5, 5.8, 6.2, 6.8, 6.8, 6.4, 6.1, 6.1, 5.9}, {4.9, 5.1, 5.4, 5.5, 5.9, 7.1, 7.4, 7.5, 6.8, 6.3, 6.1, 5.6},
+    {4.2, 4.5, 4.8, 5.2, 6.1, 7.3, 7.8, 7.6, 6.7, 6.2, 5.9, 4.7}, {3.5, 3.9, 4.4, 4.9, 6.0, 7.2, 7.7, 7.3, 6.5, 5.7, 4.6, 3.8},
+    {2.8, 3.1, 3.8, 4.6, 5.8, 6.7, 7.4, 6.8, 5.9, 4.5, 3.7, 3.1}, {2.5, 2.8, 3.3, 4.2, 5.5, 6.6, 7.1, 6.3, 5.2, 3.8, 3.3, 2.6},
+    {2.5, 2.9, 3.2, 3.9, 4.8, 6.0, 6.4, 5.8, 4.4, 3.4, 3.1, 2.7}, {3.2, 3.1, 3.2, 3.5, 4.3, 5.3, 5.9, 5.2, 4.1, 3.3, 3.1, 3.0},
+    {4.5, 4.5, 3.8, 3.7, 3.9, 4.7, 5.4, 5.1, 3.9, 3.8, 3.8, 4.5}};
+constexpr double kThighThick[11][12] = {   // (above 8 cm it is his hip)
+    {11.5, 11.2, 9.6, 7.8, 7.1, 6.9, 6.9, 7.7, 8.1, 9.3, 10.4, 11.4}, {11.5, 11.2, 9.6, 7.8, 7.1, 6.9, 6.9, 7.7, 8.1, 9.3, 10.4, 11.4},
+    {11.5, 11.2, 9.6, 7.8, 7.1, 6.9, 6.9, 7.7, 8.1, 9.3, 10.4, 11.4}, {11.0, 10.7, 9.4, 7.6, 6.5, 6.4, 6.8, 7.3, 7.7, 8.5, 9.8, 10.9},
+    {10.6, 10.4, 9.2, 7.4, 6.4, 6.5, 6.8, 7.5, 7.9, 8.6, 9.5, 10.5}, {10.2, 9.9, 9.1, 7.0, 6.0, 6.2, 6.9, 7.5, 7.8, 8.5, 9.3, 10.1},
+    {9.6, 9.3, 8.1, 6.4, 5.7, 6.0, 6.8, 7.4, 7.7, 8.4, 9.0, 9.6}, {8.9, 8.6, 7.3, 5.8, 5.2, 5.7, 6.6, 7.2, 7.3, 8.1, 8.7, 8.7},
+    {8.1, 7.7, 7.0, 5.6, 4.8, 5.3, 6.1, 6.6, 6.8, 7.4, 8.0, 7.9}, {7.1, 6.6, 5.9, 5.1, 4.6, 5.0, 5.9, 6.2, 6.1, 6.9, 7.2, 7.3},
+    {6.7, 6.2, 5.2, 4.7, 5.0, 5.3, 5.9, 6.0, 5.6, 6.1, 6.6, 6.7}};
+
+// How deep a ball of radius r at p (in the segment's frame) is in that part of the leg (m),
+// and which way is out of it. -1 if it is more than `near` outside.
+static double inLeg(const double (&thick)[11][12], double from, double side, const Vec3& p, double r, double near, Vec3& way) {
+    const double z = -p.z, zc = std::clamp(z, from, 0.40), far = (from > 0 ? 0.115 : 0.078) + r + near;
+    if (std::fabs(z - zc) > 0.08 || p.x * p.x + p.y * p.y > far * far) return -1;
+    const double rho = std::sqrt(p.x * p.x + p.y * p.y);
+    const double a = std::atan2(p.y * side, p.x) * 6 / kPi + 12, u = zc / 0.04;
+    const int i = std::min(9, (int)u), k = (int)a;
+    const double v = u - i, w = a - k;
+    auto row = [&](int n) { return thick[n][k % 12] * (1 - w) + thick[n][(k + 1) % 12] * w; };
+    const double R = 0.01 * (row(i) * (1 - v) + row(i + 1) * v), over = z - zc;
+    if (std::fabs(over) >= R) return -1;
+    // (right inside he takes them out to the front and to his side)
+    const double off = std::min(1.0, rho / 0.03);
+    way = Vec3{p.x, p.y, 0} * (off / std::max(1e-6, rho)) + Vec3{0.8, 0.6 * side, 0} * (1 - off);
+    way = way / std::max(1e-6, norm(way));
+    return std::sqrt(R * R - over * over) + r - rho;
+}
+
+// What the joints of one arm have to add for forearm and hand to lie on the legs and not in
+// them: shoulder (3), elbow, the forearm's turn and the wrist. grip (0 to 1): he holds on,
+// so a palm that is less than 7 cm off his leg comes onto it. On the way there it is
+// forearm and palm that go round the leg; the hand turns to it as it takes hold.
+constexpr int kArmVars = 6;
+static double* armVar(Pose& q, int side, int k) {
+    Vec3 &sh = q[side ? ShoulderR : ShoulderL], &el = q[side ? ElbowR : ElbowL], &wr = q[side ? WristR : WristL];
+    double* v[kArmVars] = {&sh.x, &sh.y, &sh.z, &el.x, &el.z, &wr.x};
+    return v[k];
+}
+static std::array<double, kArmVars> besideLegs(const Body& body, Pose q, Body::Frame& f, int side, double grip) {
+    struct Ball { bool hand; Vec3 at; double r; bool palm = false; };   // (left; the thumb is on the +y side, the palm on the +x side)
+    static const Ball balls[] = {{false, {0, 0, -0.07}, 0.040}, {false, {0, 0, -0.13}, 0.036}, {false, {0, 0, -0.19}, 0.029},
+                                 {true, {0, 0, 0}, 0.023}, {true, {0, 0, -0.04}, 0.026, true}, {true, {0, 0, -0.08}, 0.026, true},
+                                 {true, {0.005, 0.040, -0.055}, 0.014}, {true, {0.018, 0.048, -0.092}, 0.010}, {true, {0, -0.027, -0.05}, 0.015}, {true, {0, -0.028, -0.085}, 0.014},
+                                 {true, {0.022, 0.018, -0.12}, 0.011}, {true, {0.022, -0.018, -0.11}, 0.011}, {true, {0.048, -0.009, -0.118}, 0.008}, {true, {0.040, 0.006, -0.142}, 0.008}, {true, {0.026, 0.018, -0.155}, 0.008}};
+    const int sh = side ? ShoulderR : ShoulderL, el = side ? ElbowR : ElbowL, wr = side ? WristR : WristL;
+    const int fore = side ? ForearmR : ForearmL, hand = side ? HandR : HandL, up = side ? UpperArmR : UpperArmL;
+    static const double stiff[kArmVars] = {0.006, 0.006, 0.006, 0.006, 0.0006, 0.0012}, least[kArmVars] = {-9, -9, -9, 0.02, -2.97, -0.6}, most[kArmVars] = {9, 9, 9, 2.5, 0.1, 0.9};
+    std::array<double, kArmVars> add{};
+    for (int it = 0; it < 6; ++it) {
+        for (int j : {sh, el, wr}) {   // (the rest of him stays as it is in f)
+            const Segment& s = body.segments()[j];
+            f.o[j] = f.o[s.parent] + f.R[s.parent] * s.jointPos;
+            f.R[j] = f.R[s.parent] * Body::jointRotation(j, q[j]);
+        }
+        double A[kArmVars][kArmVars + 1] = {};
+        bool any = false;
+        Vec3 ax[kArmVars], o[kArmVars] = {f.o[up], f.o[up], f.o[up], f.o[fore], f.o[fore], f.o[hand]};
+        for (const Ball& b : balls) {
+            const int seg = b.hand ? hand : fore;
+            const Vec3 p = f.o[seg] + f.R[seg] * Vec3{b.at.x, side ? -b.at.y : b.at.y, b.at.z};
+            const auto lies = [&](int leg, int part, Vec3& out) {   // (how deep in that part of that leg, and the way out)
+                const int s = part ? (leg ? ShankR : ShankL) : (leg ? ThighR : ThighL);
+                const Vec3 at = f.R[s].transpose() * (p - f.o[s]);
+                const double near = b.palm && leg == side ? 0.07 : 0.0;
+                const double d = part ? inLeg(kShankThick, 0.0, leg ? -1 : 1, at, b.r, near, out) : inLeg(kThighThick, 0.08, leg ? -1 : 1, at, b.r, near, out);
+                out = f.R[s] * out;
+                return d;
+            };
+            const double own = b.hand && !b.palm && b.at.y != 0 ? 0.15 + 0.85 * grip : 1.0;
+            const auto count = [&](double d, const Vec3& out, double w) {
+                if (!any) {
+                    for (int k = 0; k < 3; ++k) ax[k] = f.R[Thorax] * Body::jointAngVel(sh, q[sh], Vec3{k == 0 ? 1.0 : 0.0, k == 1 ? 1.0 : 0.0, k == 2 ? 1.0 : 0.0});
+                    ax[3] = f.R[up] * Body::jointAngVel(el, q[el], Vec3{1, 0, 0});
+                    ax[4] = f.R[up] * Body::jointAngVel(el, q[el], Vec3{0, 0, 1});
+                    ax[5] = f.R[fore] * Body::jointAngVel(wr, q[wr], Vec3{1, 0, 0});
+                    any = true;
+                }
+                double J[kArmVars];
+                for (int k = 0; k < kArmVars; ++k) J[k] = k == 5 && !b.hand ? 0.0 : dot(out, cross(ax[k], p - o[k]));
+                for (int r = 0; r < kArmVars; ++r) { for (int c = 0; c < kArmVars; ++c) A[r][c] += w * J[r] * J[c]; A[r][kArmVars] += w * J[r] * d; }
+            };
+            double most = -1;
+            Vec3 to;
+            for (int leg = 0; leg < 2; ++leg) for (int part = 0; part < 2; ++part) {
+                Vec3 out;
+                const double d = lies(leg, part, out);
+                if (d > 0) count(d, out, own);
+                if (leg == side && d > most) { most = d; to = out; }
+            }
+            if (b.palm && grip > 0 && most <= 0 && most > -0.07) count(most, to, 0.5 * grip * smooth01((0.07 + most) / 0.03));
+        }
+        if (!any) break;
+        for (int k = 0; k < kArmVars; ++k) A[k][k] += stiff[k];
+        for (int c = 0; c < kArmVars; ++c) for (int r = 0; r < kArmVars; ++r) if (r != c) { const double m = A[r][c] / A[c][c]; for (int k = c; k <= kArmVars; ++k) A[r][k] -= m * A[c][k]; }
+        double moved = 0;
+        for (int k = 0; k < kArmVars; ++k) {
+            double& v = *armVar(q, side, k);
+            const double x = std::clamp(v + std::clamp(A[k][kArmVars] / A[k][k], -0.25, 0.25), std::min(v, least[k]), std::max(v, most[k])) - v;
+            v += x; add[k] += x; moved = std::max(moved, std::fabs(x));
+        }
+        if (moved < 0.004) break;
+    }
+    return add;
+}
+
+// Over a flight, a pose every dt: his hands and forearms go round thighs and shins and rest
+// on them. What it takes is spread in time, so he does it with one smooth movement (the turn
+// of the hand over longer); how he begins and how he ends stays as it is. He holds on while
+// he is folded and the hand goes along with the shin.
+static void roundLegs(const Body& body, std::vector<Pose>& q, double dt) {
+    const int n = (int)q.size();
+    if (n < 6) return;
+    const int arm = (int)std::lround(0.035 / dt), turn = 2 * arm;   // (poses to both sides)
+    std::vector<Body::Frame> f(n);
+    std::vector<std::array<Vec3, 2>> palm(n);   // (in the frame of the shin)
+    for (int i = 0; i < n; ++i) {
+        f[i] = body.fk(q[i]);
+        for (int side = 0; side < 2; ++side) palm[i][side] = f[i].R[side ? ShankR : ShankL].transpose() * (f[i].o[side ? HandR : HandL] + f[i].R[side ? HandR : HandL] * Vec3{0, 0, -0.06} - f[i].o[side ? ShankR : ShankL]);
+    }
+    std::vector<std::array<double, 2>> grip(n);
+    for (int i = 0; i < n; ++i) for (int side = 0; side < 2; ++side) {
+        const int a = std::max(0, i - 1), b = std::min(n - 1, i + 1);
+        const double v = norm(palm[b][side] - palm[a][side]) / ((b - a) * dt), hip = q[i][side ? HipR : HipL].x;
+        grip[i][side] = smooth01((2.5 - v) / 1.5) * smooth01((hip - 1.05) / 0.52);
+    }
+    const int every = dt < 0.02 ? 2 : 1;   // (every second pose is enough)
+    for (int pass = 0; pass < 3; ++pass) {
+        std::vector<std::array<double, 2 * kArmVars>> add(n);
+        bool any = false;
+        for (int i = every; i < n - 1; i += every) for (int side = 0; side < 2; ++side) {
+            const auto a = besideLegs(body, q[i], f[i], side, grip[i][side]);
+            for (int k = 0; k < kArmVars; ++k) { add[i][kArmVars * side + k] = a[k]; any |= a[k] != 0; }
+        }
+        if (!any) return;
+        for (int i = 1; i < n - 1; ++i) {
+            const double w = smooth01(i * dt / 0.05) * smooth01((n - 1 - i) * dt / 0.05);
+            for (int c = 0; c < 2 * kArmVars; ++c) {
+                const int wide = c % kArmVars < 4 ? arm : turn;
+                double sum = 0, all = 0;
+                for (int k = -wide; k <= wide; ++k) {
+                    if ((i + k + n * every) % every) continue;
+                    const double h = 1 + std::cos(kPi * k / (wide + 1.0));
+                    all += h;
+                    if (i + k > 0 && i + k < n - 1) sum += h * add[i + k][c];
+                }
+                *armVar(q[i], c / kArmVars, c % kArmVars) += sum * w / all;
+            }
+        }
+    }
+}
+
 // Puts the poses of a flight on the motor program, n of them over the T seconds
 // from now to its end: at(x), x seconds from now, from the pose and the speed
 // the joints have now and into the pose the next element starts in (goal, if
@@ -2837,6 +2999,7 @@ void PassController::flyPoses(MotorProgram& m, double t, double T, int n, const 
             if (!takeoff) q[i][j] += (nowRate[j] - (at1[j] - at0[j]) / dt) * (over * u * (1 - u) * (1 - u));   // (and he goes over from how the joints are moving)
         }
     }
+    if (&m == &sim_->motor() && !inRollout_ && pd("roundLegs", 1.0) > 0) roundLegs(sim_->body(), q, dt);
     m.setPose(now, nowRate, t);   // nothing scheduled earlier is left over
     Pose r{};
     for (int i = 1; i < n; ++i) {

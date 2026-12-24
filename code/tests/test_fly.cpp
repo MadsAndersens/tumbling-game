@@ -247,9 +247,10 @@ static Off space(const std::vector<SkillId>& before, double at, Shape held = Sha
 struct Tucks {
     double arm = 0, shins = 9, up = 0;    // his arms' fastest turn (deg/s), from the key until the hands are on the shins (s), how far up the arms are as he takes off (deg)
     double knees[2] = {9, 0};             // least and most of what is between his knees while he is tucked (m)
+    double palms[2] = {9, 0};             // least there ever is from the middle of a palm to the middle of a shin, and most while he holds on (m)
     SkillId id = SkillId::Salto;
 };
-static Tucks tuckAt(double at, double until) {
+static Tucks tuckAt(double at, double until, Shape shape = Shape::Tuck) {
     Tucks o;
     Body body; Simulator sim(body);
     PassController pc(sim, {SkillId::RoundOff});
@@ -262,7 +263,7 @@ static Tucks tuckAt(double at, double until) {
         if (planned <= cur && planned <= 7) { ++planned; pc.setElement(planned, planned < 7 ? SkillId::Whip : planned == 7 ? SkillId::Salto : SkillId::Landing, planned > 7 ? Params{} : good); }
         const auto& r = pc.reports();
         const double t = cur == 7 && r.back().tTakeoff > 0 ? sim.state().t - r.back().tTakeoff : -1;
-        if (at < 0 ? cur == 7 || (cur == 6 && r.back().tTakeoff > 0) : t >= at) pc.hold(t < until ? Shape::Tuck : Shape::Open);
+        if (at < 0 ? cur == 7 || (cur == 6 && r.back().tTakeoff > 0) : t >= at) pc.hold(t < until ? shape : Shape::Open);
         if (cur > 7) { o.id = r[7].id; break; }
         if (t >= 0 && t < until && sim.state().t - since >= 0.005) {
             const auto k = sim.kinematics();
@@ -273,6 +274,16 @@ static Tucks tuckAt(double at, double until) {
             const Vec3 knee = k.origin[KneeR], shin = k.origin[AnkleR] - knee, hand = k.origin[HandR] - knee;
             if (t >= at && norm(hand - shin * std::clamp(dot(hand, shin) / dot(shin, shin), 0.0, 1.0)) < 0.12) o.shins = std::min(o.shins, t - std::max(0.0, at));
             if (t > 0.3) { const double d = norm(k.origin[KneeR] - k.origin[KneeL]); o.knees[0] = std::min(o.knees[0], d); o.knees[1] = std::max(o.knees[1], d); }
+            for (int side = 0; side < 2; ++side) {
+                double near = 9;
+                for (int leg : {KneeL, KneeR}) for (double z : {0.04, 0.08}) {
+                    const int h = side ? HandR : HandL, a = leg == KneeL ? AnkleL : AnkleR;
+                    const Vec3 p = k.origin[h] + k.R[h] * Vec3{0, 0, -z} - k.origin[leg], s = k.origin[a] - k.origin[leg];
+                    near = std::min(near, norm(p - s * std::clamp(dot(p, s) / dot(s, s), 0.0, 1.0)));
+                }
+                o.palms[0] = std::min(o.palms[0], near);
+                if (t > 0.45) o.palms[1] = std::max(o.palms[1], near);
+            }
         }
         pc.step(4e-4);
     }
@@ -286,6 +297,8 @@ struct Hands {
     double hips = 9, knees = 9;           // how low his hips and his knees come (m)
     double lean = 99, tall = 0;           // in the end: his trunk from upright (deg), and how high his hips are (m)
     double hand[2] = {9, 9};              // ... and his hands over his shoulders, left and right (m)
+    double past = 9;                      // least from the middle of a hand to the middle of a shin or foot (m)
+    double chest = 9;                     // how far his knees are out to the side while his hands are on the mat, from the middle of his chest (m)
     bool fell = true;
     SkillReport r;
 };
@@ -310,6 +323,11 @@ static Hands handsAt(double until, double level) {
             for (const auto& cp : body.contacts()) if (cp.name == "palm_r") { at = k.origin[cp.seg] + k.R[cp.seg] * cp.local; palm = at.z; }
             if (palm < 0.03) { if (o.on > t) o.on = t; else if (t < 0.38) o.slid += norm(at - was); o.off = t; }
             was = at;
+            for (int h : {HandL, HandR}) for (int a : {KneeL, KneeR, AnkleL, AnkleR}) {
+                const Vec3 from = k.origin[a], s = (a == KneeL ? k.origin[AnkleL] : a == KneeR ? k.origin[AnkleR] : from + k.R[a] * Vec3{0.15, 0, -0.05}) - from, p = k.origin[h] + k.R[h] * Vec3{0, 0, -0.06} - from;
+                o.past = std::min(o.past, norm(p - s * std::clamp(dot(p, s) / dot(s, s), 0.0, 1.0)));
+            }
+            if (t > 0.2 && t < 0.42) for (int a : {KneeL, KneeR}) o.chest = std::min(o.chest, std::fabs((k.R[Thorax].transpose() * (k.origin[a] - k.origin[Thorax])).y));
             o.hips = std::min(o.hips, k.origin[Pelvis].z);
             o.knees = std::min({o.knees, k.origin[KneeL].z, k.origin[KneeR].z});
             o.lean = std::acos(std::clamp(k.R[Pelvis].col(2).z, -1.0, 1.0)) * 57.2958; o.tall = k.origin[Pelvis].z;
@@ -464,7 +482,7 @@ int main() {
         for (int w = 0; w < 7; ++w) for (const El& e : {W, END}) jobs.push_back(pass(w, {salto(Shape::Tuck, 2), e}));
         const double at[] = {-0.3, -0.15, -0.03, 0.03, 0.08};
         for (int w : {3, 5}) for (double b : at) jobs.push_back(pass(w, {beat(salto(Shape::Tuck, 2), b), W, W}));
-        for (const char* k : {"up 0-0.88", "up 0-0.5, left 0.5-0.9"}) jobs.push_back(pass(5, {beat(keys(k), -0.15), W, W}));
+        for (const char* k : {"up 0-0.88", "up 0-0.5, left 0.5-0.96"}) jobs.push_back(pass(5, {beat(keys(k), -0.15), W, W}));
         const auto f = flyAll(jobs);
         note(f);
         bool rising = true;
@@ -542,6 +560,10 @@ int main() {
     // into the tuck: knees first, the hands meet them (the filmed ones: 0.16 to 0.26 s from overhead to the shins)
     {
         const Tucks early = tuckAt(-1, 0.65), late = tuckAt(0.03, 0.65), three = tuckAt(-1, 1.2);
+        const Tucks pike = tuckAt(-1, 0.65, Shape::Pike);
+        std::printf("     hands and shins: palms %.1f to %.1f cm from the middle of the shin in a tuck, %.1f with Left pressed late, %.1f to %.1f in a pike\n", 100 * early.palms[0], 100 * early.palms[1], 100 * late.palms[0], 100 * pike.palms[0], 100 * pike.palms[1]);
+        check(early.palms[0] > 0.065 && late.palms[0] > 0.058 && pike.palms[0] > 0.08, "his hands go round his legs, never through them");
+        check(early.palms[1] < 0.09 && pike.palms[1] < 0.105, "... and lie on them while he holds on");
         std::printf("     into the tuck: arms %.0f deg up at the takeoff, hands on the shins after %.2f s; Left 0.03 s after it: %.0f deg, %.2f s, no faster than %.0f deg/s; knees %.2f to %.2f m apart, going for three (%s) %.2f\n",
                     early.up, early.shins, late.up, late.shins, late.arm, early.knees[0], early.knees[1], skillName(three.id), three.knees[1]);
         check(early.up < 95 && early.shins < 0.2, "Left down as he lands: his arms come up to the shoulders only, and his knees up to his hands");
@@ -660,14 +682,16 @@ int main() {
         check(f[6].r.back().step == 0 && f[8].r.back().step > 0.15 && f[9].r.back().step > 0.15, "... and the report says how far he stepped");
         check(f[10].crashed && f[10].why == "came down short" && f[11].crashed && f[11].why == "over-rotated", "... or a fall");
         check(!f[6].r.back().hands && !f[8].r.back().hands && !f[9].r.back().hands, "... a little short he doesn't need his hands");
-        bool all = true;
+        bool all = true, past = true;
         for (int level = 0; level < 3; ++level) {
             const Hands h = handsAt(0.5, level);
-            std::printf("     clearly short, level %d: hands on the mat from %.2f to %.2f s, they move %.0f mm there, hips down to %.2f m, knees to %.2f; then the trunk %.0f deg from upright, hips at %.2f m\n",
-                        level, h.on, h.off, 1000 * h.slid, h.hips, h.knees, h.lean, h.tall);
+            std::printf("     clearly short, level %d: hands on the mat from %.2f to %.2f s, they move %.0f mm there, hips down to %.2f m, knees to %.2f and %.2f to the side, never less than %.3f m from a hand to a shin or a foot; then the trunk %.0f deg from upright, hips at %.2f m\n",
+                        level, h.on, h.off, 1000 * h.slid, h.hips, h.knees, h.chest, h.past, h.lean, h.tall);
+            past &= h.chest > 0.22 && h.past > 0.075;
             all &= !h.fell && h.r.hands && !h.r.stuck && h.r.step > 0.2 && h.on > 0.07 && h.on < 0.2 && h.off > 0.35 && h.off < 0.55 && h.slid < 0.03 && h.hips > 0.42 && h.hips < 0.55 && h.knees > 0.1 && h.lean < 12 && h.tall > 0.85;
         }
         check(all, "clearly short: down onto his hands beside his feet, and up again");
+        check(past, "... his knees beside his chest, and the foot that steps goes past his hand");
         const Hands show[3] = {handsAt(0.9, 1), handsAt(0.7, 1), handsAt(0.5, 1)};   // stuck, a step, hands on the mat
         for (const Hands& h : show) std::printf("     step %.2f m%s: his hands in the end %+.2f and %+.2f m over his shoulders\n", h.r.step, h.r.hands ? ", hands on the mat" : "", h.hand[0], h.hand[1]);
         check(show[0].r.step == 0 && show[0].hand[0] > 0.35 && show[0].hand[1] < 0 && show[0].hand[1] > -0.3, "stuck: he throws one arm up");
