@@ -30,6 +30,7 @@ does not work yet, are in [PLAY.md](PLAY.md).
 | [`code/`](code/README.md) | The engine: body model, physics, skills, the clips the movements come from, tests |
 | [`game/`](game/README.md) | The game: window, input, camera, hall, sound, menus, lessons, scoring, replays |
 | [`figure/`](figure/README.md) | The 3D gymnast, and the scripts that build him |
+| [`packaging/`](packaging/README.md) | Makes the downloads for macOS, Windows and Linux |
 | `tumbling_reference_data.json` | Published measurements of the sport that the engine is compared with |
 
 How well the physics matches published measurements, including where it does
