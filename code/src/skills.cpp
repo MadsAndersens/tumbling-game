@@ -1063,6 +1063,33 @@ double chestDown(double s) { return partOf(s / 0.17) * (1 - partOf((s - kHandsOf
 double handsDown(double s) { return partOf(s / 0.11) * (1 - partOf((s - kHandsOff) / 0.4)); }
 }  // namespace
 
+// On his feet he shows it. As he straightens up his arms open out to the sides, level 0.5 s
+// after the feet, and go on to a little over his shoulders; when he has it at once, without a
+// step, he throws one of them on up, leans away under it, and both come back a little. (The
+// last landings of the 2025 team final: 36.3, 81.4 and 141.4 s, 99.7 s for the one arm. Nobody
+// lifts them in front of him and over his head, as he did here until 2026-12-24.) Who had his
+// hands on the mat has nothing to show: his arms stay down and he looks at the floor.
+void PassController::showLanding(double t, Pose& pose) const {
+    const double s = kinTau(t) * kinTc_ - (rebound_.on ? rebound_.down0 : 0.0);   // s after the feet, at the pace he stands up with
+    const double w = partOf((s - 0.14) / 0.16);
+    if (w <= 0) return;
+    const double one = landHands_ || landSave_ > 0 ? 0.0 : partOf((s - 0.42) / 0.5), top = one * (1 - partOf((s - 0.85) / 0.55));
+    for (int side = 0; side < 2; ++side) {
+        const int sh = side ? ShoulderR : ShoulderL, el = side ? ElbowR : ElbowL;
+        Vec3 arm{1.05 - 0.5 * partOf((s - 0.2) / 0.5), 0.66 + 0.91 * partOf((s - 0.2) / 0.34) + 0.24 * partOf((s - 0.4) / 0.8), 0};
+        double bend = 0.12 + 0.55 * (1 - partOf((s - 0.2) / 0.35)), turn = -1.6;
+        arm += side ? Vec3{0, -0.3 * one, 0} : Vec3{-0.45 * one, 0.45 * one + 0.35 * top, 0};   // (the arm on the far side for who watches from beside the track)
+        if (landHands_) { arm = {0.2, 0.4, 0}; bend = 0.4; turn = -1.2; }
+        pose[sh] += (arm - pose[sh]) * w;
+        pose[el].x += (bend - pose[el].x) * w;
+        pose[el].z += (turn - pose[el].z) * w;
+    }
+    pose[Lumbar].y -= 0.09 * one + 0.09 * top;
+    pose[Thoracic].y -= 0.11 * one + 0.1 * top;
+    pose[Neck].y += 0.1 * one + 0.1 * top;
+    if (landHands_) pose[Neck].x += 0.3 * partOf((s - 0.5) / 0.5);
+}
+
 double PassController::kinTau(double t) const {
     double s = t - kinT0_;
     if (kinLate_ > 0) {   // longer on the floor than in the clip: slower at first, at the clip's own speed again by the takeoff
@@ -2167,8 +2194,11 @@ void PassController::kinStep(double dt) {
         }
     }
     if (falling_) armsOffFloor(p1, q1, qa, dt);
-    else if (landHands_ && id() == SkillId::Landing) onHands(t, p1, q1, qa);
-    else if (landSave_ > 0 && id() == SkillId::Landing) balance(t, qa);
+    else if (id() == SkillId::Landing) {
+        showLanding(t, qa);
+        if (landHands_) onHands(t, p1, q1, qa);
+        else if (landSave_ > 0) balance(t, qa);
+    }
     // (The last step of a contact goes past its end: he moves only for a part of
     // it, so his joints go on as fast as before. As much slower as that part was
     // short they left the COM up to 1 m/s off the takeoff speed, which was made
@@ -2778,7 +2808,7 @@ void PassController::flyPoses(MotorProgram& m, double t, double T, int n, const 
         if (goal) needEnd = std::max(needEnd, norm(goal->pose[j] - end[j]) / pace);
     }
     const double out = std::min(0.2, 0.7 * T), part = std::min(std::clamp(T / 0.08, 0.0, 1.0), out / std::max(1e-6, needEnd));
-    const double dt = T / (n - 1), in = std::max(std::min(std::clamp(far / 5, 0.1, 0.28), 0.6 * T), need), inArm = std::max(std::min(armBlend_, 0.6 * T), needArm);
+    const double dt = T / (n - 1), in = std::max(std::min(std::clamp(far / 5, 0.1, 0.28), 0.6 * T), need), inArm = std::max(std::min(!takeoff && fly_.on && fly_.out ? std::clamp(pd("letGoArms", 0.25) * T, armBlend_, 0.22) : armBlend_, 0.6 * T), needArm);   // (letting go of his legs, the arms take as long as the legs)
     const Pose at1 = at(dt);
     // With hardly any time left he goes straight to the next pose, as far
     // as he gets, and not by way of the clip's.
@@ -3285,9 +3315,10 @@ Pose PassController::heldPose(double since, double wrap) const {
     const double x = since / a.duration * (fly_.shape == Shape::Pike ? pd("pikeQuick", 1.3) : 1.0), in = std::max(0.0, p.in - fly_.s0), more = p.hold - p.in;
     Pose q = a.at(x < in ? fly_.s0 + x : p.in + more * (1 - std::exp(-(x - in) / (1.3 * more))));
     if (fly_.shape == Shape::Pike) {   // the longer he holds it the further he folds in toward his knees
-        const double m = smooth01((since - pd("pikeFoldAt", 0.15)) / pd("pikeFoldIn", 0.4));
-        const Pose r = closedPike(q);
+        const double m = smooth01((since - pd("pikeFoldAt", 0.15)) / pd("pikeFoldIn", 0.4)), arms = smooth01((since - pd("pikeArmsAt", 0.15)) / pd("pikeArmsIn", 0.3));
+        const Pose r = closedPike(q), b = a.at(std::min(fly_.s0 + x, pd("pikeArmsTo", 0.31)));
         for (int j = 1; j < kNumSeg; ++j) q[j] = q[j] * (1 - m) + r[j] * m;
+        for (int j : {ShoulderL, ElbowL, WristL, ShoulderR, ElbowR, WristR}) q[j] = b[j] * (1 - arms) + r[j] * arms;
     }
     if (fly_.shape == Shape::Tuck) {   // high enough for three he tucks as in the triple: at once, and tighter and tighter
         const double m = tighter(since);
@@ -3327,9 +3358,13 @@ Pose PassController::openPose(double since, double T, double wrap) const {
         double open = (p.open - p.out) * a.duration / pd("kickQuick", 1.15), reach = (1 - p.reach) * a.duration;
         // (let go late he has no time to wait, and goes through it all the faster)
         if (const double all = open + reach + (p.reach - p.open) * a.duration; all > T) { open *= T / all; reach *= T / all; }
-        q = a.at(since < open ? p.out + (p.open - p.out) * since / open
-               : since < T - reach ? p.open + (p.reach - p.open) * (since - open) / (T - reach - open)
-                                   : p.reach + (1 - p.reach) * (since - T + reach) / reach);
+        const double at = since < open ? p.out + (p.open - p.out) * since / open
+                        : since < T - reach ? p.open + (p.reach - p.open) * (since - open) / (T - reach - open)
+                                            : p.reach + (1 - p.reach) * (since - T + reach) / reach;
+        q = a.at(at);
+        // (his hands let go to the sides and out of the way: in the clip they went down between his shins with them)
+        const Pose r = a.at(std::max(at, p.open));
+        for (int j : {ShoulderL, ElbowL, WristL, ShoulderR, ElbowR, WristR}) q[j] = r[j];
     }
     for (int j = 1; j < kNumSeg; ++j) q[j] = q[j] * (1 - m) + b[j] * m;
     return wrapped(q, Shape::Open, wrap, tight);
@@ -3587,20 +3622,25 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     // Out of a shape with both keys at once: done at four fifths of the flight, as filmed)
     const double left = to - made, pace = std::min(r0, fast), F = kinAirEnd_ - reports_.back().tTakeoff;
     const double filmed = (left - 0.5 * r0 * in) / std::max(0.02, T - pd("twistFifth", 0.2) * F - 0.5 * in - 0.5 * out);
-    const double quick = std::max(needs(to), w.even ? (w.held ? 0.0 : pace) : w.held ? 0.85 * fast : all && held_ == Shape::Open ? std::clamp(filmed, pace, std::max(pace, 0.75 * fast)) : std::max(0.75 * fast, pace));
+    // (Shift let go in such a double: he opens a little and twists more slowly, down to 0.6 of
+    // it, to be done with the last turn at 0.86 of the flight or nearly, as filmed)
+    const double easy = std::clamp((left - 0.5 * r0 * in) / std::max(0.02, T - pd("evenLast", 0.14) * F - 0.5 * in - 0.5 * out), pd("evenEase", 0.6) * pace, pace);
+    const double quick = std::max(needs(to), w.even ? (w.held ? 0.0 : easy) : w.held ? 0.85 * fast : all && held_ == Shape::Open ? std::clamp(filmed, pace, std::max(pace, 0.75 * fast)) : std::max(0.75 * fast, pace));
     w.rate = quick;
     w.run = (left - 0.5 * (r0 + quick) * w.in - 0.5 * quick * w.out) / quick;
     if (w.run < 0) {   // (nearly there: he turns more slowly from now on, or just lets it run out)
         w.run = 0;
         w.rate = (left - 0.5 * r0 * w.in) / (0.5 * (w.in + w.out));
         if (w.rate < 0) { w.in = 0; w.rate = r0; w.out = 2 * left / r0; }
+        w.ease = 0;
     }
+    else w.ease = w.even && !w.held && pace > 0 ? std::max(0.0, 1 - quick / pace) : 0.0;
     return w;
 }
 
 double PassController::wrapAt(const AirTwist& w, double t) const {
     if (!w.on) return 0;
-    return (w.inBy + (1 - w.inBy) * smooth01((t - w.since) / pd("wrapIn", 0.18))) * (1 - smooth01((t - (w.end() - w.out - 0.02)) / pd("wrapOut", 0.2)));
+    return (w.inBy + (1 - w.inBy) * smooth01((t - w.since) / pd("wrapIn", 0.18))) * (1 - w.ease * smooth01((t - w.t0) / std::max(0.12, w.in))) * (1 - smooth01((t - (w.end() - w.out - 0.02)) / pd("wrapOut", 0.2)));
 }
 
 // Shift goes down or is let go.

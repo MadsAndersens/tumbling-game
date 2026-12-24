@@ -285,6 +285,7 @@ struct Hands {
     double on = 9, off = 0, slid = 0;     // when they are on the mat (s after his feet), and how far they move there before he pushes off (m)
     double hips = 9, knees = 9;           // how low his hips and his knees come (m)
     double lean = 99, tall = 0;           // in the end: his trunk from upright (deg), and how high his hips are (m)
+    double hand[2] = {9, 9};              // ... and his hands over his shoulders, left and right (m)
     bool fell = true;
     SkillReport r;
 };
@@ -312,6 +313,7 @@ static Hands handsAt(double until, double level) {
             o.hips = std::min(o.hips, k.origin[Pelvis].z);
             o.knees = std::min({o.knees, k.origin[KneeL].z, k.origin[KneeR].z});
             o.lean = std::acos(std::clamp(k.R[Pelvis].col(2).z, -1.0, 1.0)) * 57.2958; o.tall = k.origin[Pelvis].z;
+            o.hand[0] = k.origin[HandL].z - k.origin[UpperArmL].z; o.hand[1] = k.origin[HandR].z - k.origin[UpperArmR].z;
         }
         pc.step(4e-4);
     }
@@ -666,6 +668,11 @@ int main() {
             all &= !h.fell && h.r.hands && !h.r.stuck && h.r.step > 0.2 && h.on > 0.07 && h.on < 0.2 && h.off > 0.35 && h.off < 0.55 && h.slid < 0.03 && h.hips > 0.42 && h.hips < 0.55 && h.knees > 0.1 && h.lean < 12 && h.tall > 0.85;
         }
         check(all, "clearly short: down onto his hands beside his feet, and up again");
+        const Hands show[3] = {handsAt(0.9, 1), handsAt(0.7, 1), handsAt(0.5, 1)};   // stuck, a step, hands on the mat
+        for (const Hands& h : show) std::printf("     step %.2f m%s: his hands in the end %+.2f and %+.2f m over his shoulders\n", h.r.step, h.r.hands ? ", hands on the mat" : "", h.hand[0], h.hand[1]);
+        check(show[0].r.step == 0 && show[0].hand[0] > 0.35 && show[0].hand[1] < 0 && show[0].hand[1] > -0.3, "stuck: he throws one arm up");
+        check(show[1].r.step > 0 && !show[1].r.hands && std::max(std::fabs(show[1].hand[0] - 0.15), std::fabs(show[1].hand[1] - 0.15)) < 0.12, "... with a step both arms are out to the sides");
+        check(show[2].r.hands && std::max(show[2].hand[0], show[2].hand[1]) < -0.4, "... after hands on the mat they stay down");
         // (in between two of them he is short of the one or over the other, a fall only right in the middle)
         std::vector<std::vector<El>> any;
         for (Shape sh : {Shape::Tuck, Shape::Tight}) for (int i = 1; i <= 24; ++i) any.push_back(pass(3, {held(sh, 0.04 * i), W, W}));
@@ -793,6 +800,21 @@ int main() {
             spread &= !g[i].crashed && x.came == 0 && std::fabs(x.twistFirst - 2) < 0.25;
         }
         check(spread, "... Up let go early the twists are spread as on film: two in the first somersault, then two (Killer) or one (Miller)");
+        // (Shift let go early in a Miller: the last twist takes until late in the flight, as on film, instead of stopping at 0.7 of it)
+        const auto m = flyAll({pass(7, {keys("up 0-0.25, shift 0-0.75"), END}), pass(7, {keys("up 0-0.35, shift 0-0.8"), END}), pass(7, {keys("up 0-0.45, shift 0-0.85"), END})});
+        note(m);
+        bool late = true;
+        std::printf("     Miller, Shift let go at 0.75, 0.80, 0.85 s: his twist is done at");
+        for (const auto& x : m) {
+            const double end = x.twist.back();
+            size_t i = 0;
+            while (i < x.twist.size() && std::fabs(x.twist[i] - end) > 0.03) ++i;
+            const double at = double(i) / x.twist.size();
+            std::printf(" %.2f", at);
+            late &= saltoName(x.r[x.r.size() - 2]) == "Miller" && !x.crashed && x.r[x.r.size() - 2].came == 0 && at > 0.73 && at < 0.92;
+        }
+        std::printf(" of the flight\n");
+        check(late, "... Shift let go early he eases off and finishes the last twist late");
     }
     // he may change his shape at any time, as often as he likes; the last key let go is the kick-out
     {

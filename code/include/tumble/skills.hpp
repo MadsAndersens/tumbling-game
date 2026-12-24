@@ -431,6 +431,7 @@ private:
         double with = 0, last = -1;      // the turns (rad) he was going to do as long as Shift and a shape were held together, and when the first of the two was let go ...
         bool even = false;               // Up let go first in a double straight: the turns he still does are spread over the time that is left
         bool all = false;                // ... the other one just after it: that is one kick-out, he does them all
+        double ease = 0;                 // ... Shift let go: how much slower he twists for the rest of it (0 to 1), his arms open as far
         double end() const { return t0 + in + run + out; }
         bool ends(double t) const { return on && t > end() - out; }   // the last turn runs out
     } twist_;
@@ -531,6 +532,7 @@ private:
     Saving saving(double t) const;
     void balance(double t, Pose& pose) const;
     void onHands(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    void showLanding(double t, Pose& pose) const;
     double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
     double landSlow_ = 1;            // ... and how much longer he takes to stand up
     Vec3 landFront_{-1, 0, 0};       // ... the way he faces
