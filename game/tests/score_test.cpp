@@ -91,7 +91,7 @@ int main() {
     yes("a new skill pays once", first.total > again.total && again.parts.size() == 1);
     yes("Hard pays more, a fall less", hard.total > again.total && fall.total < again.total && fall.total > 0);
     yes("an empty pass pays nothing", career::forPass(s, score::Card{}, 1).total == 0);
-    yes("gold over silver, World over Club", career::forPlace(0, 1, true).total > career::forPlace(0, 2, true).total && career::forPlace(2, 1, true).total > career::forPlace(1, 1, true).total && career::forPlace(0, 7, false).total > 0);
+    yes("gold over silver, World over Club", career::forPlace(0, 1, true).total > career::forPlace(0, 2, true).total && career::forPlace(4, 1, true).total > career::forPlace(3, 1, true).total && career::forPlace(0, 7, false).total > 0);
     s.xp = 0;
     int all = 0;
     for (int i = 0; i < career::kSteps; ++i) all += career::price(i);
@@ -110,11 +110,21 @@ int main() {
     near("five count in full there", a5.maxE, 14);
     yes("nothing missing", a5.valid == 5 && a5.landing.value == 0);
     career::State b;
-    yes("a beginner starts on it", b.airTrack);
-    PassOutcome tuck = five;
-    tuck.elements[4] = el(3, "Back tuck", 3.4, 1);
-    yes("a single is not enough to move on", !career::movesOn(b, score::judge(tuck, tl, 10), 5) && b.airTrack);
-    yes("a double is, once", career::movesOn(b, a5, 5) && !b.airTrack && !career::movesOn(b, a5, 5));
+    career::Places pl{};
+    yes("a beginner starts on it", b.airTrack && !b.trackOpen);
+    yes("only the first competition is open", career::lockedBecause(b, pl, 0).empty() && !career::lockedBecause(b, pl, 1).empty() && !career::lockedBecause(b, pl, 2).empty());
+    b.steps = career::kTrackNeeds;
+    yes("qualities alone do not open the track", !career::opensTrack(b, pl) && career::missing(b, pl).size() == 1);
+    pl = {1, 4, 0, 0, 0};
+    yes("a medal opens the next, fourth place does not", career::lockedBecause(b, pl, 1).empty() && !career::opensTrack(b, pl));
+    pl[1] = 3;
+    b.steps[3] = 2;
+    yes("the medal alone does not either", !career::opensTrack(b, pl) && !career::lockedBecause(b, pl, 2).empty());
+    b.steps[3] = 3;
+    yes("both do, once", career::opensTrack(b, pl) && !b.airTrack && b.trackOpen && !career::opensTrack(b, pl));
+    yes("then the Club cup, and no further", career::lockedBecause(b, pl, 2).empty() && !career::lockedBecause(b, pl, 3).empty() && !career::lockedBecause(b, pl, 4).empty());
+    pl[3] = 2;
+    yes("an old medal does not skip the locked track", !career::lockedBecause(career::State{}, pl, 4).empty() && career::lockedBecause(b, pl, 4).empty());
 
     // ---- saved and read again
     const auto dir = std::filesystem::temp_directory_path() / "tumble_score_test";
@@ -125,10 +135,10 @@ int main() {
     setenv("TUMBLE_SAVE_DIR", dir.string().c_str(), 1);
 #endif
     save::Data d;
-    d.career.xp = 77; d.career.earned = 500; d.career.steps = {1, 2, 3, 4, 10}; d.career.guest = true; d.career.airTrack = false; d.career.movedOn = true; d.career.landed = {"Double back tuck", "Miller"};
+    d.career.xp = 77; d.career.earned = 500; d.career.steps = {1, 2, 3, 4, 10}; d.career.guest = true; d.career.airTrack = false; d.career.trackOpen = true; d.place = {1, 2, 3, 4, 5}; d.career.landed = {"Double back tuck", "Miller"};
     yes("stored", save::store(d));
     const save::Data g = save::load();
-    yes("career comes back", g.career.xp == 77 && g.career.earned == 500 && g.career.steps == d.career.steps && g.career.guest && !g.career.airTrack && g.career.movedOn && g.career.landed == d.career.landed);
+    yes("career comes back", g.career.xp == 77 && g.career.earned == 500 && g.career.steps == d.career.steps && g.career.guest && !g.career.airTrack && g.career.trackOpen && g.place == d.place && g.career.landed == d.career.landed);
     std::filesystem::remove_all(dir);
     std::printf("clean pass: D %.1f E %.1f\n%s\n", c.D, c.E, fails ? "FAILED" : "score: all ok");
     return fails != 0;

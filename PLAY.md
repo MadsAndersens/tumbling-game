@@ -25,7 +25,7 @@ The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goe
 - **Upgrades**: spend the XP you earn on your tumbler (see below).
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Free training**: tumble as you like in your local gym, every pass gets a score.
-- **Competition**: Club cup, National championship or World final. Each has its own hall: the town sports hall, the national arena and the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+- **Competition**: five of them, and a medal in one opens the next. The Gym open and the Regional air track cup are on the air track with five skills; the Club cup, the National championship and the World final are on the eight-skill track. Each is in its own hall, from your gym to the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 - **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly).
 
@@ -47,16 +47,17 @@ Upgrades (or U after a training pass) you spend it on five qualities, ten steps 
 | Technique | timing forgives more, and he keeps more speed out of skills and whips |
 | Style | cleaner lines: the judges take less off |
 
-**The air track.** A career begins on the air track of the local gym. It sends him
-higher and slower than the real track, so there is more time for every key, and a
-pass is five skills instead of eight. End one with a double on your feet and he
-moves on to the real track, with a bonus. Under Upgrades you can change between the
-two at any time. The first five lessons are on the air track too; competitions are
-always on the real one.
+**The air track and the eight-skill track.** A career begins on the air track. It
+sends him higher and slower than the real track, so there is more time for every key,
+and a pass is five skills. You open the eight-skill track with a medal in the
+Regional air track cup and enough upgrades: Run-up speed 3, Strength 3, Technique 3
+and Rotation 2. The Upgrades screen shows what is missing. After that you choose the
+track for free training there.
 
 With all steps he is the world-class tumbler. No skill is locked: a beginner may
-try a Miller, and comes up short. To try everything at once, switch free training
-to the world-class tumbler under Upgrades; he earns no XP. The lessons always use him.
+try a Miller, and comes up short. For free play outside the career, switch free
+training to the world-class tumbler under Upgrades: both tracks are open to him, and
+he earns no XP. The lessons always use him; the first five are on the air track.
 
 How a pass is scored (FIG Code of Points 2025-2028): difficulty adds up what he
 lands, with +1 for each skill worth 4.4 or more after the first. Execution starts from

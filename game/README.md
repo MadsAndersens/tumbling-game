@@ -263,7 +263,7 @@ own choices, not measurements. Kept in `progress.txt` with the rest.
 
 The air track is a surface of the engine's (`LiveRun::freePlay(..., airTrack)`), five
 skills in `LiveRun::skills()` and for the judges (`PassOutcome::skills`), and `Layout::air` for the
-picture. `career::movesOn` decides when free training changes to the real track; the
+picture. `career::missing` says what the eight-skill track still takes (`kTrackNeeds` and a medal), `career::lockedBecause` which competition is open; the
 lessons marked `air` in `lessons.cpp` are on it. To look at both without the menus:
 
 ```bash
@@ -309,8 +309,8 @@ src/gfx.*            math and GL helpers
 
 | | Venue | Used for |
 |---|---|---|
-| 0 | Local gym | free training, lessons |
-| 1 | Town sports hall | Club cup |
+| 0 | Local gym | free training, lessons, Gym open |
+| 1 | Town sports hall | Regional air track cup, Club cup |
 | 2 | National arena | National championship |
 | 3 | World championships | World final, title screen, replays from before there were venues |
 

@@ -10,7 +10,7 @@
 
 class Competition {
 public:
-    struct Event { const char* name; int venue; const char* about; double dLow, dHigh, eLow, eHigh, fall; };
+    struct Event { const char* name; int venue; bool airTrack; const char* about; double dLow, dHigh, eLow, eHigh, fall; };   // airTrack: five skills
     static const std::vector<Event>& events();
 
     struct Row {

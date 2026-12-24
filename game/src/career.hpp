@@ -24,8 +24,8 @@ struct State {
     int earned = 0;                   // in all
     std::array<int, kQualities> steps{};
     bool guest = false;               // free training with the world-class tumbler instead of his own (no XP)
-    bool airTrack = true;             // free training is on the air track, where everybody starts: higher, slower, five skills
-    bool movedOn = false;             // he has shown that he is ready for the real track
+    bool airTrack = true;             // free training is on the air track: higher, slower, five skills
+    bool trackOpen = false;           // his own tumbler may go on the eight-skill track (see missing())
     std::set<std::string> landed;     // skills landed at least once
 };
 
@@ -47,9 +47,20 @@ struct Gain {
 Gain forPass(State& s, const score::Card& c, int level);
 // The end of a competition: his place in the last final he was in.
 Gain forPlace(int event, int place, bool medalFinal);
-// Ready for the real track: a whole pass on the air track that ends with a double
-// on his feet. True once; free training moves over then.
-bool movesOn(State& s, const score::Card& c, int skills);
+// Mads 2026-12-24: the eight-skill track has to be opened in the career, by
+// getting on in the competitions and with some speed, strength and technique.
+// The rest of the ladder: a medal in each competition opens the next.
+constexpr std::array<int, kQualities> kTrackNeeds = {3, 3, 2, 3, 0};   // steps of each quality [GUESS]
+constexpr int kEvents = 5;            // Gym open, Regional air track cup, Club cup, National championship, World final
+constexpr int kAirEvents = 2;         // the first ones are on the air track
+using Places = std::array<int, kEvents>;   // best place in each, 0 = none yet
+bool medal(int place);
+// What is still missing for the eight-skill track, in words; empty when open.
+std::vector<std::string> missing(const State& s, const Places& p);
+// To call after a competition or an upgrade: true when the track opens now.
+bool opensTrack(State& s, const Places& p);
+// Why he can't enter a competition yet; empty when he can.
+std::string lockedBecause(const State& s, const Places& p, int event);
 Gain forLesson();                     // done for the first time
 void earn(State& s, const Gain& g);
 

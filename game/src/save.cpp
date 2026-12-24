@@ -92,13 +92,14 @@ Data load() {
         else if (k == "lessons") is >> d.lessonsDone;
         else if (k == "passes") is >> d.passes;
         else if (k == "stuck") is >> d.stuck;
-        else if (k == "places") { for (int& p : d.place) is >> p; }
+        else if (k == "places") { for (int i = career::kAirEvents; i < career::kEvents; ++i) is >> d.place[i]; }   // (as before there were the air track ones)
+        else if (k == "air_places") { for (int i = 0; i < career::kAirEvents; ++i) is >> d.place[i]; }
         else if (k == "highest") record(d.highest);
         else if (k == "hardest") record(d.hardest);
         else if (k == "fastest") record(d.fastest);
         else if (k == "xp") is >> d.career.xp >> d.career.earned;
         else if (k == "guest") is >> d.career.guest;
-        else if (k == "air_track") is >> d.career.airTrack >> d.career.movedOn;
+        else if (k == "air_track") is >> d.career.airTrack >> d.career.trackOpen;
         else if (k == "landed") { std::string s; is >> std::ws; std::getline(is, s); if (!s.empty()) d.career.landed.insert(s); }
         else if (k == "quality") {
             std::string q;
@@ -130,13 +131,15 @@ bool store(const Data& d) {
     o.precision(10);
     o << "muted " << d.muted << "\nelite " << d.elite << "\nlevel " << d.level << "\nkey_help " << d.keyHelp << "\nlesson_slow " << d.lessonSlow
       << "\ncamera " << d.camera << ' ' << d.zoom << "\nlessons " << d.lessonsDone << "\npasses " << d.passes << "\nstuck " << d.stuck << "\nplaces";
-    for (int p : d.place) o << ' ' << p;
+    for (int i = career::kAirEvents; i < career::kEvents; ++i) o << ' ' << d.place[i];
+    o << "\nair_places";
+    for (int i = 0; i < career::kAirEvents; ++i) o << ' ' << d.place[i];
     o << '\n';
     auto record = [&](const char* k, const Record& r) { if (r.value > 0) o << k << ' ' << r.value << ' ' << r.skill << '\n'; };
     record("highest", d.highest); record("hardest", d.hardest); record("fastest", d.fastest);
     for (const auto& b : d.best) o << "best " << b.total << ' ' << b.D << ' ' << b.E << ' ' << b.when << ' ' << b.id << ' ' << b.skills << '\n';
     for (const auto& b : d.best) if (b.level >= 0) o << "best_level " << b.id << ' ' << b.level << '\n';
-    o << "xp " << d.career.xp << ' ' << d.career.earned << "\nair_track " << d.career.airTrack << ' ' << d.career.movedOn << "\nguest " << d.career.guest << '\n';
+    o << "xp " << d.career.xp << ' ' << d.career.earned << "\nair_track " << d.career.airTrack << ' ' << d.career.trackOpen << "\nguest " << d.career.guest << '\n';
     for (int i = 0; i < career::kQualities; ++i) o << "quality " << career::qualities()[i].key << ' ' << d.career.steps[i] << '\n';
     for (const auto& s : d.career.landed) o << "landed " << s << '\n';
     return replaceFile(fs::path(directory()) / "progress.txt", o.str());

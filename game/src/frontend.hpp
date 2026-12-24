@@ -67,12 +67,14 @@ public:
     // Who does the next pass: his own tumbler as far as he has trained him. The
     // lessons are made for the world-class one, and free training can have him too.
     tumble::Athlete athlete() const { return ownTumbler() ? career::athlete(data_.career) : career::worldClass(); }
-    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Training && data_.career.airTrack; }
+    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Contest ? Competition::events()[contest_.event()].airTrack : data_.career.airTrack || !mayLeaveAirTrack(); }
+    // Only his own tumbler has to earn the eight-skill track; the borrowed one is free play.
+    bool mayLeaveAirTrack() const { return data_.career.trackOpen || data_.career.guest; }
 
 private:
     enum class Screen { None, Title, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler };
     enum class Mode { Training, Lesson, Contest };
-    struct Item { std::string label, note; std::function<void()> go; bool done = false; };
+    struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false; };
     struct Rect { float x, y, w, h; };
 
     void open(Screen s);
@@ -141,6 +143,7 @@ private:
     bool counts_ = true, tableNext_ = false;
     std::vector<std::string> news_;                      // records of this pass
     career::Gain gain_;                                  // XP of this pass, on the table of this place
+    bool opened_ = false;                                // the eight-skill track has just been opened
     double bought_ = -9;                                 // clock_ of the last upgrade
     Recording stored_;
     ReplayShow show_;

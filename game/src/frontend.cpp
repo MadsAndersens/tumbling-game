@@ -75,6 +75,7 @@ void Frontend::init(Host h) {
 // ---------------------------------------------------------------- flow
 void Frontend::open(Screen s) {
     screen_ = s;
+    opened_ = false;
     since_ = 0;
     sel_ = 0;
     items_.clear();
@@ -108,16 +109,24 @@ void Frontend::open(Screen s) {
             add(career::qualities()[i].name, career::qualities()[i].what, [this, i] {
                 if (!career::train(data_.career, i)) return;
                 bought_ = clock_;
+                opened_ = career::opensTrack(data_.career, data_.place);
                 keep();
+                if (opened_) { open(Screen::Upgrades); sel_ = i; opened_ = true; }   // (the line below it has changed)
             });
-        add(std::string("Training on: ") + (data_.career.airTrack ? "air track" : "tumbling track"), "The air track sends him higher and slower, so there is more time for every key. A pass is five skills. The tumbling track is the real one: eight skills, as in competitions.", [this] {
+        const bool may = mayLeaveAirTrack();
+        std::string need;
+        for (const auto& m : career::missing(data_.career, data_.place)) need += (need.empty() ? "" : ", ") + m;
+        add(std::string("Training on: ") + (data_.career.airTrack || !may ? "air track" : "eight-skill track"),
+            may ? "The air track sends him higher and slower, and a pass is five skills. The eight-skill track is the real one, as in the big competitions." : "To open the eight-skill track you still need: " + need + ".", [this] {
+            if (!mayLeaveAirTrack()) return;
             data_.career.airTrack = !data_.career.airTrack;
             keep();
             const int at = sel_;
             open(Screen::Upgrades);
             sel_ = at;
         });
-        add(std::string("Free training: ") + (data_.career.guest ? "world-class tumbler" : "your own tumbler"), "Train with your own tumbler to earn XP, or borrow the world-class one to try everything. He earns nothing.", [this] {
+        items_.back().locked = !may;
+        add(std::string("Free training: ") + (data_.career.guest ? "world-class tumbler" : "your own tumbler"), "Train with your own tumbler to earn XP, or borrow the world-class one for free play: every track is open to him, and he earns nothing.", [this] {
             data_.career.guest = !data_.career.guest;
             keep();
             const int at = sel_;
@@ -128,6 +137,11 @@ void Frontend::open(Screen s) {
         const auto& ev = Competition::events();
         for (int i = 0; i < int(ev.size()); ++i) {
             const int p = data_.place[i];
+            if (const std::string why = career::lockedBecause(data_.career, data_.place, i); !why.empty()) {
+                add(ev[i].name, std::string(ev[i].about) + " " + why, [] {});
+                items_.back().locked = true;
+                continue;
+            }
             add(ev[i].name, std::string(venueLook(ev[i].venue).name) + ". " + ev[i].about + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
         }
     } else if (s == Screen::Best) {
@@ -307,10 +321,6 @@ void Frontend::passOver(Recording r, bool counts) {
         if (contest) contest_.finishPass(card_);
         if (mode_ != Mode::Lesson && ownTumbler()) {
             gain_ = career::forPass(data_.career, card_, LiveRun::level());
-            if (mode_ == Mode::Training && last_.airTrack && career::movesOn(data_.career, card_, last_.out.skills)) {
-                gain_.add("Ready for the real track", 100);
-                news_.push_back("You are ready for the real track: eight skills. The next pass is on it.");
-            }
         }
         career::earn(data_.career, gain_);
         keep();
@@ -368,7 +378,11 @@ bool Frontend::key(int k, bool down) {
                 gain_ = {};
                 // the competition is over for him: XP for his place
                 if (contest_.round() == 1 || contest_.place() > 4) {
-                    gain_ = career::forPlace(contest_.event(), contest_.place(), contest_.round() == 1);
+                    // (the first final gives places too: fifth to eighth)
+                    const int ev = contest_.event(), place = contest_.place();
+                    if (data_.place[ev] == 0 || place < data_.place[ev]) data_.place[ev] = place;
+                    opened_ = career::opensTrack(data_.career, data_.place);
+                    gain_ = career::forPlace(ev, place, contest_.round() == 1);
                     career::earn(data_.career, gain_);
                     keep();
                 }
@@ -386,11 +400,8 @@ bool Frontend::key(int k, bool down) {
     }
     if (screen_ == Screen::Table) {
         if (enter || k == GLFW_KEY_SPACE || k == GLFW_KEY_ESCAPE) {
-            const int ev = contest_.event(), place = contest_.place();
+            const int ev = contest_.event();
             if (contest_.goOn()) { ready(Mode::Contest); return true; }
-            // the first final gives places too: fifth to eighth
-            if (data_.place[ev] == 0 || place < data_.place[ev]) data_.place[ev] = place;
-            keep();
             host_.stand();
             open(Screen::Events);
             sel_ = ev;
@@ -443,7 +454,7 @@ void Frontend::list(Hud& h, float x, float y, float size, float gap, float width
         const float hh = size * 1.12f;
         rects_.push_back({x - size * 0.3f, y, width, hh});
         if (on) h.box(x - size * 0.3f, y, h.width(items_[i].label, size, Face::Display) + size * 0.65f, hh, size * 0.08f, kChalk);
-        h.type(x, y + hh * 0.78f, items_[i].label, size, Face::Display, on ? kNight : kChalk.alpha(0.88f));
+        h.type(x, y + hh * 0.78f, items_[i].label, size, Face::Display, items_[i].locked ? (on ? kNight.alpha(0.55f) : kDusk.alpha(0.5f)) : on ? kNight : kChalk.alpha(0.88f));
         y += hh + gap;
     }
 }
@@ -535,6 +546,7 @@ void Frontend::drawUpgrades(Hud& h) {
         for (int k = 0; k < career::kSteps; ++k) {
             const bool fresh = i == sel_ && k == have - 1 && clock_ - bought_ < 0.6;
             const float grow = fresh ? 6 * u * float(1 - (clock_ - bought_) / 0.6) : 0;
+            if (!c.trackOpen && k == career::kTrackNeeds[i] - 1 && k >= have) h.frame(bx + k * (bw + 8 * u) - 4 * u, by - 4 * u, bw + 8 * u, 30 * u, 6 * u, 3 * u, kMint);   // so far for the eight-skill track
             h.box(bx + k * (bw + 8 * u), by - grow, bw, 22 * u + 2 * grow, 4 * u, k < have ? (fresh ? kChalk : kSun) : kChalk.alpha(i == sel_ && k == have ? 0.34f : 0.16f));
         }
         h.type(x + 1130 * u, r.y + r.h * 0.72f, p ? std::to_string(p) + " XP" : "Best", 36 * u, Face::Narrow, !p ? kMint : c.xp >= p ? kChalk : kDusk.alpha(0.6f), Align::Right);
@@ -545,7 +557,9 @@ void Frontend::drawUpgrades(Hud& h) {
     y += 44 * u;
     if (sel_ < int(items_.size())) for (const auto& l : h.wrap(items_[sel_].note, 1160 * u, 28 * u, Face::Body)) { h.type(x, y, l, 28 * u, Face::Body, kChalk); y += 38 * u; }
     const int p = sel_ < career::kQualities ? career::price(c.steps[sel_]) : 0;
-    const std::string does = sel_ >= career::kQualities ? "Change" : !p ? "At its best" : c.xp >= p ? "Buy for " + std::to_string(p) + " XP" : std::to_string(p - c.xp) + " XP missing";
+    if (opened_) h.type(x + 620 * u, 176 * u, "The eight-skill track is open!", 64 * u, Face::Display, kSun);
+    else if (!c.trackOpen) h.type(x + 620 * u, 176 * u, "Green frame: needed for the eight-skill track", 26 * u, Face::Body, kMint);
+    const std::string does = sel_ >= career::kQualities ? (sel_ < int(items_.size()) && items_[sel_].locked ? "Locked" : "Change") : !p ? "At its best" : c.xp >= p ? "Buy for " + std::to_string(p) + " XP" : std::to_string(p - c.xp) + " XP missing";
     hints(h, {{"Enter", does}, {"Esc", "Back"}});
 }
 
@@ -743,6 +757,7 @@ void Frontend::drawTable(Hud& h) {
     }
     if (first && place <= 4) h.type(x, y + 44 * u, "The medal final starts from zero. Saltos you have shown do not count again.", 28 * u, Face::Body, kChalk);
     if (gain_.total > 0) drawGain(h, x, y + (first ? 40 : 52) * u, gain_);
+    if (opened_) h.type(x, y + (first ? 120 : 132) * u, "The eight-skill track is open to you now.", 40 * u, Face::Display, kSun);
     hints(h, {{"Enter", first && place <= 4 ? "Medal final" : "Finish"}});
 }
 
@@ -813,7 +828,7 @@ void Frontend::drawReady(Hud& h) {
         }
         y += 34 * u;
         lines("Let go to open up for the landing.", kChalk);
-        if (data_.career.airTrack) lines(data_.career.movedOn ? "On the air track: five skills." : "On the air track: five skills. End them with a double on your feet to move on to the real track.", kSun);
+        if (airTrack()) lines(mayLeaveAirTrack() ? "On the air track: five skills." : "On the air track: five skills. Medals and upgrades open the eight-skill track.", kSun);
         lines(data_.career.guest ? "With the world-class tumbler: no XP." : std::string(career::rank(data_.career)) + ", " + std::to_string(data_.career.xp) + " XP", kDusk);
     }
     hints(h, {{"Space", "Run"}, {"C", "Camera"}, {"Z", "Zoom"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});

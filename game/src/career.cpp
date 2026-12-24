@@ -74,20 +74,42 @@ Gain forPass(State& s, const score::Card& c, int level) {
 }
 
 Gain forPlace(int event, int place, bool medalFinal) {
-    static const int win[] = {150, 400, 1000};
+    static const int win[kEvents] = {80, 200, 300, 500, 1000};
     Gain g;
     if (place < 1) return g;
     const double share = !medalFinal ? 0.1 : place == 1 ? 1.0 : place == 2 ? 0.6 : place == 3 ? 0.4 : 0.25;
     static const char* names[] = {"Gold", "Silver", "Bronze", "Fourth place"};
-    g.add(medalFinal ? names[std::clamp(place, 1, 4) - 1] : "Taking part", int(std::lround(share * win[std::clamp(event, 0, 2)])));
+    g.add(medalFinal ? names[std::clamp(place, 1, 4) - 1] : "Taking part", int(std::lround(share * win[std::clamp(event, 0, kEvents - 1)])));
     return g;
 }
 
-bool movesOn(State& s, const score::Card& c, int skills) {
-    if (s.movedOn || c.fell || c.valid < skills || c.elements.empty() || c.elements.back().somersaults < 2) return false;
-    s.movedOn = true;
+namespace {
+const char* const kMedalIn[kEvents] = {"the Gym open", "the Regional air track cup", "the Club cup", "the National championship", "the World final"};
+}
+
+bool medal(int place) { return place >= 1 && place <= 3; }
+
+std::vector<std::string> missing(const State& s, const Places& p) {
+    std::vector<std::string> m;
+    if (s.trackOpen) return m;
+    if (!medal(p[kAirEvents - 1])) m.push_back(std::string("a medal in ") + kMedalIn[kAirEvents - 1]);
+    for (int i = 0; i < kQualities; ++i)
+        if (s.steps[i] < kTrackNeeds[i]) m.push_back(std::string(qualities()[i].name) + " " + std::to_string(kTrackNeeds[i]));
+    return m;
+}
+
+bool opensTrack(State& s, const Places& p) {
+    if (s.trackOpen || !missing(s, p).empty()) return false;
+    s.trackOpen = true;
     s.airTrack = false;
     return true;
+}
+
+std::string lockedBecause(const State& s, const Places& p, int event) {
+    if (event <= 0 || event >= kEvents) return "";
+    if (event == kAirEvents) return s.trackOpen ? "" : "Opens with the eight-skill track, see Upgrades.";
+    if (event > kAirEvents && !s.trackOpen) return std::string("Opens with the eight-skill track and a medal in ") + kMedalIn[event - 1] + ".";
+    return medal(p[event - 1]) ? "" : std::string("Opens with a medal in ") + kMedalIn[event - 1] + ".";
 }
 
 Gain forLesson() {
