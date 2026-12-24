@@ -63,7 +63,7 @@ void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper
 
 }  // namespace
 
-double whipHeight(const Style& st) { return 1 + (st.whipHeight < 0 ? 0.10 : 0.40) * std::clamp(double(st.whipHeight), -1.0, 1.0); }
+double whipHeight(const Style& st) { return 1 + (st.whipHeight < 0 ? 0.15 : 0.20) * std::clamp(double(st.whipHeight), -1.0, 1.0); }
 
 Shape shapeOf(const Sample& s) {
     Shape q;
@@ -108,7 +108,7 @@ Sample apply(const Sample& s, const Style& st) {
         a[size_t(j)].x += (fold - back * 11) * kDeg;
         // knees apart or together
         const double k = q.air * q.tuck * st.knees;
-        if (k < 0) a[size_t(j)].y += -k * 24 * kDeg;
+        if (k < 0) a[size_t(j)].y += std::min(-k * 24, std::max(0.0, 34 - a[size_t(j)].y / kDeg)) * kDeg;   // (going for three they are 29 degrees out already)
         else a[size_t(j)].y += k * 0.85 * (2 * kDeg - a[size_t(j)].y);
     }
     for (int j : {int(KneeL), int(KneeR)}) {

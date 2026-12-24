@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "platform.hpp"
 
 #define MA_NO_DECODING
 #define MA_NO_ENCODING
@@ -17,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <random>
 
 namespace audio {
 namespace {
@@ -65,16 +67,52 @@ std::vector<float> readWav(const std::string& path) {
 
 constexpr int kImpacts = 5;
 using Bank = std::vector<std::vector<float>>;
+
+// Stands in for a kind of hit without recordings: a falling low tone (the track
+// giving way), its overtone, and a short burst of low-passed noise (skin or feet
+// on the carpet). Levels and tone follow the measured recordings: most of the
+// sound at 80-320 Hz on the track, a deeper and rougher thud on the mat.
+std::vector<float> thud(Impact k, int variant) {
+    struct Form { double hz, drop, ring, noise, noiseTau, cut, peak, len; };
+    static const Form forms[kImpacts] = {
+        {125, 0.25, 0.022, 0.50, 0.010, 900, 0.53, 0.16},    // step
+        {118, 0.20, 0.026, 0.35, 0.008, 700, 0.60, 0.16},    // hand
+        {112, 0.45, 0.050, 0.45, 0.016, 800, 0.66, 0.42},    // feet
+        {102, 0.55, 0.075, 0.45, 0.022, 900, 0.76, 0.60},    // big
+        {58, 0.60, 0.050, 0.95, 0.045, 1600, 0.80, 0.45},    // mat
+    };
+    const Form& f = forms[int(k)];
+    std::mt19937 rng(unsigned(int(k) * 16 + variant));
+    auto vary = [&](double by) { return 1 + by * (double(rng()) / 4294967295.0 * 2 - 1); };   // the same on every system
+    const double hz = f.hz * vary(0.07), ring = f.ring * vary(0.12), noise = f.noise * vary(0.2), over = 2.1 * vary(0.05);
+    const double a = 1 - std::exp(-2 * M_PI * f.cut / kRate);
+    std::vector<float> v(size_t(f.len * kRate));
+    double phase = 0, lp1 = 0, lp2 = 0, top = 1e-9;
+    for (size_t i = 0; i < v.size(); ++i) {
+        const double t = double(i) / kRate;
+        phase += 2 * M_PI * hz * (1 + f.drop * std::exp(-t / 0.018)) / kRate;
+        lp1 += a * (double(rng()) / 2147483647.5 - 1 - lp1);
+        lp2 += a * (lp1 - lp2);
+        const double tone = std::sin(phase) * std::exp(-t / ring) + 0.8 * std::sin(over * phase) * std::exp(-t / (0.75 * ring));
+        const double x = std::min(1.0, t / 0.002) * std::min(1.0, (f.len - t) / 0.02) * (tone + 4 * noise * lp2 * std::exp(-t / f.noiseTau));
+        v[i] = float(x);
+        top = std::max(top, std::fabs(x));
+    }
+    for (float& x : v) x *= float(f.peak / top);
+    return v;
+}
 const Bank& bank(Impact k) {
     static const std::vector<Bank> all = [] {
         static const char* names[kImpacts] = {"step", "hand", "feet", "big", "mat"};
         std::vector<Bank> b(kImpacts);
         for (int i = 0; i < kImpacts; ++i)
             for (int n = 1;; ++n) {
-                auto v = readWav(std::string(GAME_ASSET_DIR) + "/sounds/" + names[i] + "_" + std::to_string(n) + ".wav");
+                auto v = readWav(platform::gameFile(std::string("sounds/") + names[i] + "_" + std::to_string(n) + ".wav"));
                 if (v.empty()) break;
                 b[i].push_back(std::move(v));
             }
+        for (int i = 0; i < kImpacts; ++i)
+            if (b[i].empty()) for (int n = 0; n < 4; ++n) b[i].push_back(thud(Impact(i), n));
         return b;
     }();
     return all[int(k)];

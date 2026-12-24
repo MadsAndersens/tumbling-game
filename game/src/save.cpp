@@ -60,6 +60,10 @@ struct In {
 
 std::string directory() {
     if (const char* d = std::getenv("TUMBLE_SAVE_DIR")) return d;
+#ifdef _WIN32
+    const char* roaming = std::getenv("APPDATA");
+    return std::string(roaming ? roaming : ".") + "/Power Tumbling";
+#else
     const char* home = std::getenv("HOME");
     const std::string h = home ? home : ".";
 #ifdef __APPLE__
@@ -67,6 +71,7 @@ std::string directory() {
 #else
     if (const char* x = std::getenv("XDG_DATA_HOME")) return std::string(x) + "/power-tumbling";
     return h + "/.local/share/power-tumbling";
+#endif
 #endif
 }
 
@@ -149,7 +154,8 @@ bool writeReplay(uint32_t id, const Recording& r) {
         o.put(uint16_t(q->cp.size()));
         for (size_t j = 0; j < q->cp.size(); ++j) { o.num(q->cp[j].x); o.num(q->cp[j].y); o.num(q->cp[j].z); o.num(j < q->cpForce.size() ? q->cpForce[j] : 0); }
     }
-    o.put(uint8_t(r.venue));   // last, so that older versions still read the file
+    o.put(uint8_t(r.venue));   // these last, so that older versions still read the file
+    o.num(r.out.step); o.put(uint8_t(r.out.hands));
     return replaceFile(replayPath(id), o.b);
 }
 
@@ -190,7 +196,9 @@ bool readReplay(uint32_t id, Recording& r) {
         q.tl.s.push_back(std::move(s));
     }
     if (!in.ok || q.tl.s.size() < 2) return false;
-    if (const int v = in.get<uint8_t>(); in.ok && v < kVenues) q.venue = v;   // (older files end here)
+    if (const int v = in.get<uint8_t>(); in.ok && v < kVenues) q.venue = v;   // (older files end before this, or after it)
+    if (const double step = in.num(); in.ok) q.out.step = step;
+    q.out.hands = in.get<uint8_t>() && in.ok;
     r = std::move(q);
     return true;
 }

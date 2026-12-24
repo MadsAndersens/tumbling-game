@@ -63,7 +63,15 @@ int main() {
     yes("on the track, not the mat", std::fabs(score::judge(o, tl, 40).P - 0.4) < 1e-9);
     PassOutcome late = o;
     late.elements[7].came = 1; late.elements[7].kickOut = 0.15;
-    yes("a late kick-out costs", score::judge(late, tl, 20).E < c.E - 0.3);
+    yes("a late kick-out costs", score::judge(late, tl, 20).E < c.E - 0.1);
+    yes("... but he stood the landing", score::judge(late, tl, 20).landing.value == 0);
+    late.stuck = false; late.step = 0.3;
+    const score::Card small = score::judge(late, tl, 20);
+    late.step = 0.55;
+    const score::Card big = score::judge(late, tl, 20);
+    yes("a step costs by its length", small.landing.value == 0.2 && big.landing.value == 0.3 && small.E < c.E - 0.3 && big.E < small.E);
+    late.hands = true;
+    near("hands on the mat (19.2.2.2)", score::judge(late, tl, 20).landingDeduction, 1.0);
     std::printf("clean pass: D %.1f E %.1f\n%s\n", c.D, c.E, fails ? "FAILED" : "score: all ok");
     return fails != 0;
 }

@@ -176,16 +176,12 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
     c.onMat = xEnd > trackEnd;
 
     // ---- the landing: only the largest fault counts (19.2.2)
+    // (What he did on the mat, not how well he let go: that is a fault of the salto.)
     if (o.crashed) c.landing = {1.0, "Fall"};
-    else if (!c.elements.empty()) {
-        const ElementResult& e = o.elements.back();
-        double v = o.stuck ? 0.0 : 0.2;
-        if (e.came != 0) v = std::max(v, 0.3);
-        else if (std::fabs(e.kickOut) > 0.05) v = std::max(v, 0.1);
-        if (v > 0) c.landing = {v, v >= 0.3 ? "Big step on the landing" : "Small step on the landing"};
-    }
+    else if (o.hands) c.landing = {0.5, "Hands on the mat"};   // (19.2.2.2)
+    else if (!c.elements.empty() && !o.stuck) c.landing = o.step > 0.4 ? Fault{0.3, "Big step on the landing"} : Fault{0.2, "Small step on the landing"};
     if (done > kElements && c.landing.value < 1.0) c.landing = {1.0, std::to_string(done) + " elements, only 8 are allowed"};
-    c.landingDeduction = c.landing.value >= 1.0 ? 2.0 : panel(c.landing.value, 0.3, strict, rng);
+    c.landingDeduction = c.landing.value >= 0.5 ? 2 * c.landing.value : panel(c.landing.value, 0.3, strict, rng);   // (no judge sees a fall or a hand otherwise)
 
     // ---- penalties
     if (!o.crashed && !c.elements.empty()) {

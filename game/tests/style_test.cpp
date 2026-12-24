@@ -103,7 +103,8 @@ int main() {
         for (double t = 0.3; t < 3.0; t += 0.01) top[k] = std::max(top[k], tl.at(t).com.z);
     }
     std::printf("top of the whips: low %.2f, normal %.2f, high %.2f m\n", top[0], top[1], top[2]);
-    if (!(top[0] < top[1] && top[1] + 0.1 < top[2])) { ++bad; std::printf("FAIL whip height\n"); }
+    if (!(top[0] + 0.06 < top[1] && top[1] + 0.06 < top[2]))   // to be seen both ways
+        { ++bad; std::printf("FAIL whip height\n"); }
     std::printf(bad ? "%d FAILED\n" : "all ok\n", bad);
     return bad ? 1 : 0;
 }

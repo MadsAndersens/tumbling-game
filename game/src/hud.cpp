@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "platform.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -91,7 +92,7 @@ bool Hud::init() {
     int ax = 1, ay = 1, row = 0;
     for (int k = 0; k < 3; ++k) {
         Font& f = font_[k];
-        const std::string path = std::string(GAME_ASSET_DIR) + "/fonts/" + files[k];
+        const std::string path = platform::gameFile(std::string("fonts/") + files[k]);
         std::ifstream in(path, std::ios::binary);
         f.data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
         stbtt_fontinfo info;

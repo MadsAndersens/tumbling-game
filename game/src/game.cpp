@@ -146,6 +146,24 @@ Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowe
     // upright only: trunk axis close to vertical and hips high
     const Vec3 up = s.R[Thorax] * Vec3{0, 0, 1};
     if (up.z < 0.8 || s.o[Pelvis].z < 0.7) return s;
+    if (lowerArms) {
+        // after a while the arms come down to the sides and he stands straight: the
+        // rotation of each segment relative to its parent is slerped to the standing
+        // pose's, so an arm ends untwisted (a world-space swing leaves it rolled 180 deg)
+        static const Sample stand = standingSample(0);
+        const double u = std::clamp((tSince - 1.2) / 0.9, 0.0, 1.0);
+        const double e = u * u * (3 - 2 * u);
+        const auto& segs = body.segments();
+        for (int i = Lumbar; e > 0 && i <= HandR; ++i) {   // (trunk, head and arms, each after its parent)
+            const int par = segs[i].parent;
+            const Mat3 cur = s.R[par].transpose() * s.R[i];
+            const Mat3 tgt = stand.R[par].transpose() * stand.R[i];
+            Vec3 axis; double ang;
+            logRot(cur.transpose() * tgt, axis, ang);
+            const Mat3 Rw = s.R[par] * (cur * axisAngle(axis, ang * e));
+            rotateSubtree(s, body, i, s.o[i], Rw * s.R[i].transpose());
+        }
+    }
     const Vec3 lat = s.R[Pelvis] * Vec3{0, 1, 0};       // body's left
     const double rate = 0.23 + 0.35 * effort;           // breaths per second
     const double ph = 2 * kPi * rate * tSince;
@@ -158,28 +176,8 @@ Sample secondaryMotion(const Sample& in, double tSince, double effort, bool lowe
     }
     // head: slow drift, a little nod with the breath
     const double nod = 0.02 * std::sin(2 * kPi * 0.11 * tSince) + 0.4 * br;
-    const double turn = 0.05 * std::sin(2 * kPi * 0.07 * tSince + 1.0);
+    const double turn = 0.05 * std::sin(2 * kPi * 0.07 * tSince + 1.0) * std::clamp(tSince / 1.5, 0.0, 1.0);   // (from where he looks to begin with)
     rotateSubtree(s, body, Head, s.o[Head], axisAngle(s.R[Thorax] * Vec3{0, 0, 1}, turn) * axisAngle(lat, nod));
-    if (lowerArms) {
-        // after the salute the arms come down to the sides: each arm segment's
-        // rotation relative to its parent is slerped to the standing pose's, so
-        // the arm ends untwisted (a world-space swing leaves it rolled 180 deg)
-        static const Sample stand = standingSample(0);
-        const double u = std::clamp((tSince - 1.2) / 0.9, 0.0, 1.0);
-        const double e = u * u * (3 - 2 * u);
-        const auto& segs = body.segments();
-        for (int arm : {UpperArmL, UpperArmR})
-            for (int i : {arm, arm + 1, arm + 2}) {
-                const int par = segs[i].parent;
-                const Mat3 cur = s.R[par].transpose() * s.R[i];
-                const Mat3 tgt = stand.R[par].transpose() * stand.R[i];
-                const Mat3 D = cur.transpose() * tgt;
-                Vec3 axis; double ang;
-                logRot(D, axis, ang);
-                const Mat3 Rw = s.R[par] * (cur * axisAngle(axis, ang * e));
-                rotateSubtree(s, body, i, s.o[i], Rw * s.R[i].transpose());
-            }
-    }
     return s;
 }
 
@@ -407,7 +405,7 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
     PassOutcome& o = res.outcome;
     o.finished = true; o.crashed = pc.crashed(); o.reason = pc.crashReason();
     for (const auto& r : pc.reports()) {
-        if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
+        if (r.id == SkillId::Landing) { o.stuck = r.stuck; o.step = r.step; o.hands = r.hands; continue; }
         ElementResult e;
         e.technique = skillName(r.id);
         e.name = classify(r, isTuckSkill(r.id), r.id == SkillId::BackPike);
@@ -567,7 +565,7 @@ double LiveRun::speedChange(double* at) const {
     for (int i = int(reps.size()) - 1; i >= 1; --i)
         if (reps[i].tTakeoff > 0 && reps[i - 1].tTakeoff > 0) {
             if (at) *at = reps[i].tTakeoff;
-            return reps[i].vTakeoff.x - reps[i - 1].vTakeoff.x;
+            return reps[i].vTakeoff.x / reps[i].pace - reps[i - 1].vTakeoff.x / reps[i - 1].pace;
         }
     if (at) *at = -1;
     return 0;
@@ -641,6 +639,7 @@ bool LiveRun::chooseNext(SkillId next) {
         }
     }
     if (idx >= kMaxElements) return false;   // pass full
+    if (free_ && idx >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return false;   // eight skills done
 #ifdef TUMBLE_HAS_CHOOSE_NEXT
     // Replaces that element and cuts the pass after it.
     // the same element pressed again: keep the first press (and its punch)
@@ -919,6 +918,7 @@ void LiveRun::flash(const std::string& g) {
 void LiveRun::autoFillAfter(int cur) {
     if (!free_ || cur >= int(pass_.size()) || pass_[cur] == SkillId::Landing) return;
     if (int(pass_.size()) > cur + 1 || cur + 1 >= kMaxElements) return;
+    if (cur + 1 >= kFreeSkills && !std::getenv("TUMBLE_NO_EIGHT")) return;   // eight skills done: he stands
     // (a salto that he goes on from takes off flatter than a last one. It goes
     // about 3.8 m for a double and 2.6 m for a single; a whip he can go on from
     // needs another 3 m)
@@ -1154,7 +1154,7 @@ PassOutcome LiveRun::outcome() const {
     const auto& reps = pc_.reports();
     for (size_t i = 0; i < reps.size(); ++i) {
         const auto& r = reps[i];
-        if (r.id == SkillId::Landing) { o.stuck = r.stuck; continue; }
+        if (r.id == SkillId::Landing) { o.stuck = r.stuck; o.step = r.step; o.hands = r.hands; continue; }
         ElementResult e;
         e.technique = skillName(r.id);
         const bool player = playerElement(int(i));
@@ -1172,7 +1172,7 @@ PassOutcome LiveRun::outcome() const {
 #endif
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
-        e.vx = r.vTakeoff.x;
+        e.vx = r.vTakeoff.x / r.pace;
         judgeFields(r, e);
         // a salto that came down short (a fall before its touchdown was counted):
         // named by what was tried, with the time it was in the air

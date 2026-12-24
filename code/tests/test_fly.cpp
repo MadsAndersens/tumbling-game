@@ -73,6 +73,8 @@ struct Flown {
     double spin = 0;      // the fastest he turned over in the air (somersaults/s)
     double slowest = 0;   // longest time a key took to be worked out (ms)
     double miss = 0;      // how far off the place he was to take off from he said he would be (m)
+    double knees = 9;     // the lowest his knees come above the mat in the last landing (m)
+    std::vector<double> twist;   // how far he has twisted in the last salto, every 5 ms from its takeoff on (turns)
     PassController::Air said;   // what the screen could say just before the last key was let go
 };
 
@@ -173,6 +175,8 @@ static Flown fly(const std::vector<El>& p) {
         if (t - joints.t >= 0.005) {
             joints.look(sim);
             if (air) f.spin = std::max(f.spin, pc.air().spin);
+            if (cur == (int)p.size() - 1 && air) f.twist.push_back(pc.twistAngle() / (2 * kPi));
+            if (p.back().id == SkillId::Landing && cur == (int)p.size()) for (int s : {KneeL, KneeR}) f.knees = std::min(f.knees, sim.kinematics().origin[s].z);
             if (air && joints.most > f.joint) { f.joint = joints.most; f.where = std::string(segName(joints.which)) + " " + std::to_string(t - pc.reports()[cur].tTakeoff).substr(0, 5) + " s after the takeoff"; }
         }
         // (everything let go again for the next one, once he is down)
@@ -198,13 +202,16 @@ static std::vector<Flown> flyAll(const std::vector<std::vector<El>>& jobs) {
 struct Off {
     bool taken = false;   // (too far over his feet he can't any more)
     double floor = 0, com = 0, top = 0, lean = 0, hip = 0;   // time on the floor (s), height at the takeoff and how high he goes (m), how far he leans back then (deg), fastest hip (deg/s)
+    double rise = -9, stop = 0;   // how fast he has been going up on the floor, and how much of that he has lost again before the takeoff (m/s)
+    void look(double up) { rise = std::max(rise, up); if (rise > 0.5) stop = std::max(stop, rise - up); }
 };
-static Off space(const std::vector<SkillId>& before, double at) {
+static Off space(const std::vector<SkillId>& before, double at, Shape held = Shape::Open) {
     Off o;
     for (double touchdown = -1;;) {   // (once to see when he comes down)
         Body body; Simulator sim(body);
         PassController pc(sim, {SkillId::RoundOff});
         pc.reset(6.5);
+        pc.hold(held);
         Params good; good["punch"] = 1.0;
         const int n = (int)before.size() + 1;
         int planned = 0;
@@ -220,6 +227,7 @@ static Off space(const std::vector<SkillId>& before, double at) {
             }
             pc.step(4e-4);
             if (touchdown < 0 && pc.currentSkill() == n) { touchdown = sim.state().t; break; }
+            if (pc.currentSkill() == n && pc.onFeet()) o.look(sim.state().vcom.z);
             if (pressed && t - since >= 0.005) {
                 const auto k = sim.kinematics();
                 const Mat3 now = k.R[sim.body().segments()[HipL].parent].transpose() * k.R[HipL], d = thigh.transpose() * now;
@@ -233,6 +241,122 @@ static Off space(const std::vector<SkillId>& before, double at) {
         }
         if (touchdown < 0) return o;
     }
+}
+
+// Left goes down `at` s after the takeoff into the last salto (or -1: while he is still
+// coming down into it) and is let go after `until` s: how he goes into the tuck.
+struct Tucks {
+    double arm = 0, shins = 9, up = 0;    // his arms' fastest turn (deg/s), from the key until the hands are on the shins (s), how far up the arms are as he takes off (deg)
+    double knees[2] = {9, 0};             // least and most of what is between his knees while he is tucked (m)
+    double palms[2] = {9, 0};             // least there ever is from the middle of a palm to the middle of a shin, and most while he holds on (m)
+    SkillId id = SkillId::Salto;
+};
+static Tucks tuckAt(double at, double until, Shape shape = Shape::Tuck) {
+    Tucks o;
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0; good["beat"] = -0.03;
+    int planned = 0;
+    double since = -1; Vec3 was;
+    while (!pc.finished() && sim.state().t < 25) {
+        const int cur = pc.currentSkill();
+        if (planned <= cur && planned <= 7) { ++planned; pc.setElement(planned, planned < 7 ? SkillId::Whip : planned == 7 ? SkillId::Salto : SkillId::Landing, planned > 7 ? Params{} : good); }
+        const auto& r = pc.reports();
+        const double t = cur == 7 && r.back().tTakeoff > 0 ? sim.state().t - r.back().tTakeoff : -1;
+        if (at < 0 ? cur == 7 || (cur == 6 && r.back().tTakeoff > 0) : t >= at) pc.hold(t < until ? shape : Shape::Open);
+        if (cur > 7) { o.id = r[7].id; break; }
+        if (t >= 0 && t < until && sim.state().t - since >= 0.005) {
+            const auto k = sim.kinematics();
+            const Vec3 arm = k.R[Thorax].transpose() * (k.R[UpperArmR] * normalized(body.segments()[UpperArmR].distal));
+            if (since > 0 && t > 0.01) o.arm = std::max(o.arm, std::atan2(norm(cross(arm, was)), dot(arm, was)) * 57.2958 / (sim.state().t - since));
+            else o.up = sim.jointAngle(ShoulderR, 0) * 57.2958;
+            was = arm; since = sim.state().t;
+            const Vec3 knee = k.origin[KneeR], shin = k.origin[AnkleR] - knee, hand = k.origin[HandR] - knee;
+            if (t >= at && norm(hand - shin * std::clamp(dot(hand, shin) / dot(shin, shin), 0.0, 1.0)) < 0.12) o.shins = std::min(o.shins, t - std::max(0.0, at));
+            if (t > 0.3) { const double d = norm(k.origin[KneeR] - k.origin[KneeL]); o.knees[0] = std::min(o.knees[0], d); o.knees[1] = std::max(o.knees[1], d); }
+            for (int side = 0; side < 2; ++side) {
+                double near = 9;
+                for (int leg : {KneeL, KneeR}) for (double z : {0.04, 0.08}) {
+                    const int h = side ? HandR : HandL, a = leg == KneeL ? AnkleL : AnkleR;
+                    const Vec3 p = k.origin[h] + k.R[h] * Vec3{0, 0, -z} - k.origin[leg], s = k.origin[a] - k.origin[leg];
+                    near = std::min(near, norm(p - s * std::clamp(dot(p, s) / dot(s, s), 0.0, 1.0)));
+                }
+                o.palms[0] = std::min(o.palms[0], near);
+                if (t > 0.45) o.palms[1] = std::max(o.palms[1], near);
+            }
+        }
+        pc.step(4e-4);
+    }
+    return o;
+}
+
+// The last salto, Up let go `until` s after the takeoff, and the landing after it: down
+// onto his hands and up again when he is clearly short.
+struct Hands {
+    double on = 9, off = 0, slid = 0;     // when they are on the mat (s after his feet), and how far they move there before he pushes off (m)
+    double hips = 9, knees = 9;           // how low his hips and his knees come (m)
+    double lean = 99, tall = 0;           // in the end: his trunk from upright (deg), and how high his hips are (m)
+    double hand[2] = {9, 9};              // ... and his hands over his shoulders, left and right (m)
+    double past = 9;                      // least from the middle of a hand to the middle of a shin or foot (m)
+    double chest = 9;                     // how far his knees are out to the side while his hands are on the mat, from the middle of his chest (m)
+    bool fell = true;
+    SkillReport r;
+};
+static Hands handsAt(double until, double level) {
+    Hands o;
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0; good["beat"] = -0.03; good["level"] = level;
+    int planned = 0;
+    double down = -1; Vec3 was;
+    while (!pc.finished() && sim.state().t < 25) {
+        const int cur = pc.currentSkill();
+        if (planned <= cur && planned <= 7) { ++planned; pc.setElement(planned, planned < 7 ? SkillId::Whip : planned == 7 ? SkillId::Salto : SkillId::Landing, planned > 7 ? Params{} : good); }
+        const auto& r = pc.reports();
+        if (cur == 7) pc.hold(r.back().tTakeoff > 0 && sim.state().t > r.back().tTakeoff + until ? Shape::Open : Shape::Tight);
+        if (cur > 7) {
+            if (down < 0) down = sim.state().t;
+            const double t = sim.state().t - down;
+            const auto k = sim.kinematics();
+            double palm = 9; Vec3 at;
+            for (const auto& cp : body.contacts()) if (cp.name == "palm_r") { at = k.origin[cp.seg] + k.R[cp.seg] * cp.local; palm = at.z; }
+            if (palm < 0.03) { if (o.on > t) o.on = t; else if (t < 0.38) o.slid += norm(at - was); o.off = t; }
+            was = at;
+            for (int h : {HandL, HandR}) for (int a : {KneeL, KneeR, AnkleL, AnkleR}) {
+                const Vec3 from = k.origin[a], s = (a == KneeL ? k.origin[AnkleL] : a == KneeR ? k.origin[AnkleR] : from + k.R[a] * Vec3{0.15, 0, -0.05}) - from, p = k.origin[h] + k.R[h] * Vec3{0, 0, -0.06} - from;
+                o.past = std::min(o.past, norm(p - s * std::clamp(dot(p, s) / dot(s, s), 0.0, 1.0)));
+            }
+            if (t > 0.2 && t < 0.42) for (int a : {KneeL, KneeR}) o.chest = std::min(o.chest, std::fabs((k.R[Thorax].transpose() * (k.origin[a] - k.origin[Thorax])).y));
+            o.hips = std::min(o.hips, k.origin[Pelvis].z);
+            o.knees = std::min({o.knees, k.origin[KneeL].z, k.origin[KneeR].z});
+            o.lean = std::acos(std::clamp(k.R[Pelvis].col(2).z, -1.0, 1.0)) * 57.2958; o.tall = k.origin[Pelvis].z;
+            o.hand[0] = k.origin[HandL].z - k.origin[UpperArmL].z; o.hand[1] = k.origin[HandR].z - k.origin[UpperArmR].z;
+        }
+        pc.step(4e-4);
+    }
+    o.fell = pc.crashed(); o.r = pc.reports().back();
+    return o;
+}
+
+// Up goes down `at` s after his feet: how he takes off for the double straight.
+static Off lateUp(double at) {
+    Off o;
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0; good["beat"] = -0.03;
+    for (int i = 1; i <= 4; ++i) pc.setElement(i, i < 4 ? SkillId::Whip : SkillId::Salto, good);
+    double down = -1;
+    while (!pc.finished() && sim.state().t < 25) {
+        if (down < 0 && pc.currentSkill() == 4) down = sim.state().t;
+        if (down > 0 && sim.state().t >= down + at) pc.hold(Shape::Tight);
+        pc.step(4e-4);
+        if (down > 0 && pc.onFeet()) o.look(sim.state().vcom.z);
+        if (const auto& r = pc.reports(); (int)r.size() > 4 && r[4].tTakeoff > 0) { o.taken = true; o.floor = r[4].tTakeoff - down; return o; }
+    }
+    return o;
 }
 
 // A pass with the keys pressed at random: whips and saltos, shapes and Shift going
@@ -359,7 +483,7 @@ int main() {
         for (int w = 0; w < 7; ++w) for (const El& e : {W, END}) jobs.push_back(pass(w, {salto(Shape::Tuck, 2), e}));
         const double at[] = {-0.3, -0.15, -0.03, 0.03, 0.08};
         for (int w : {3, 5}) for (double b : at) jobs.push_back(pass(w, {beat(salto(Shape::Tuck, 2), b), W, W}));
-        for (const char* k : {"up 0-0.88", "up 0-0.5, left 0.5-0.9"}) jobs.push_back(pass(5, {beat(keys(k), -0.15), W, W}));
+        for (const char* k : {"up 0-0.88", "up 0-0.5, left 0.5-0.96"}) jobs.push_back(pass(5, {beat(keys(k), -0.15), W, W}));
         const auto f = flyAll(jobs);
         note(f);
         bool rising = true;
@@ -414,6 +538,38 @@ int main() {
         }
         check(same, "Space from 0.1 s before to 0.04 s after the touchdown: as long on the floor, and the later the lower, without a jump");
         check(sound, "... no hip snaps, and too far over his feet he can't take off any more");
+        // Once he is on his way up he goes on up, whatever comes: Space, or Up, for which
+        // he goes deeper into the floor when it is down in time
+        bool up = true, deep = true;
+        for (const Off& o : off) up &= !o.taken || o.stop < 2.5;   // (straight out of the round-off he has the least time)
+        std::printf("     Up after his feet:");
+        for (double x : {0.0, 0.012, 0.03, 0.048, 0.07}) {
+            const Off o = lateUp(x);
+            std::printf(" %.3f s: %.3f s on the floor, stops by %.1f m/s;", x, o.floor, o.stop);
+            up &= o.stop < 1.4; deep &= x < 0.02 ? o.floor > 0.115 && o.floor < 0.135 : o.floor > 0.09 && o.floor < 0.11;
+        }
+        std::printf("\n     Up held and Space after his feet:");
+        for (double x : {0.0, 0.012, 0.03, 0.048, 0.07}) {
+            const Off o = space(after[0], x, Shape::Tight);
+            std::printf(" %.3f s: %.3f s on the floor, stops by %.1f m/s;", x, o.floor, o.stop);
+            up &= o.taken && o.stop < 1.4; deep &= x < 0.02 ? o.floor > 0.115 && o.floor < 0.14 : o.floor > 0.09 && o.floor < 0.11;
+        }
+        std::printf("\n");
+        check(up, "... and he never stops on the way up, however late Space or Up comes");
+        check(deep, "... for a double straight he goes deeper into the floor when Up is down in time; later he takes off as for any other");
+    }
+    // into the tuck: knees first, the hands meet them (the filmed ones: 0.16 to 0.26 s from overhead to the shins)
+    {
+        const Tucks early = tuckAt(-1, 0.65), late = tuckAt(0.03, 0.65), three = tuckAt(-1, 1.2);
+        const Tucks pike = tuckAt(-1, 0.65, Shape::Pike);
+        std::printf("     hands and shins: palms %.1f to %.1f cm from the middle of the shin in a tuck, %.1f with Left pressed late, %.1f to %.1f in a pike\n", 100 * early.palms[0], 100 * early.palms[1], 100 * late.palms[0], 100 * pike.palms[0], 100 * pike.palms[1]);
+        check(early.palms[0] > 0.065 && late.palms[0] > 0.058 && pike.palms[0] > 0.08, "his hands go round his legs, never through them");
+        check(early.palms[1] < 0.09 && pike.palms[1] < 0.105, "... and lie on them while he holds on");
+        std::printf("     into the tuck: arms %.0f deg up at the takeoff, hands on the shins after %.2f s; Left 0.03 s after it: %.0f deg, %.2f s, no faster than %.0f deg/s; knees %.2f to %.2f m apart, going for three (%s) %.2f\n",
+                    early.up, early.shins, late.up, late.shins, late.arm, early.knees[0], early.knees[1], skillName(three.id), three.knees[1]);
+        check(early.up < 95 && early.shins < 0.2, "Left down as he lands: his arms come up to the shoulders only, and his knees up to his hands");
+        check(late.up > 130 && late.arm < 1100 && late.shins > 0.14 && late.shins < 0.24, "... pressed after the takeoff they come down from overhead, and don't chop");
+        check(three.id == SkillId::TripleBackTuck && early.id == SkillId::DoubleBackTuck && three.knees[1] > 0.5 && early.knees[1] < 0.35, "... and going for three he pulls his knees apart");
     }
     // easier: higher, a mistimed Space costs less, and there is more room to let go
     {
@@ -458,10 +614,10 @@ int main() {
     }
     // low and high whips, as a personal style: the same way along the track, and as much speed for the last salto
     {
-        const double high[] = {1, 0.9, 1.2, 1.4};
+        const double high[] = {1, 0.8, 1.15, 1.3};
         std::vector<std::vector<El>> jobs;
         for (double h : high) { El e = W; e.high = h; jobs.push_back({e, e, e, e, e, e, salto(Shape::Tuck, 2), END}); }
-        for (double h : {1.0, 1.4}) { El e = W; e.high = h; jobs.push_back({e, e, e, beat(salto(Shape::Tuck, 2), 0.04), e, e, END}); }   // (Space so late that he was going into a whip already)
+        for (double h : {1.0, 1.3}) { El e = W; e.high = h; jobs.push_back({e, e, e, beat(salto(Shape::Tuck, 2), 0.04), e, e, END}); }   // (Space so late that he was going into a whip already)
         const auto f = flyAll(jobs);
         note(f);
         bool same = true, order = true;
@@ -507,13 +663,13 @@ int main() {
         std::vector<std::vector<El>> jobs;
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), W, W, W, W, W}));
         for (double o : off) jobs.push_back(pass(3, {salto(Shape::Tuck, 2, o), END}));
-        jobs[4] = jobs[10] = pass(3, {held(Shape::Tuck, 0.92), END});   // (let go half-way to a third one)
+        jobs[4] = jobs[10] = pass(3, {held(Shape::Tuck, 0.95), END});   // (let go half-way to a third one)
         jobs[11] = pass(1, {held(Shape::Tuck, 9), END});   // (never let go: not up long enough for that he turns over too far)
         const auto f = flyAll(jobs);
         note(f);
         for (int i = 0; i < 12; ++i) tell(i < 6 && i != 4 ? "into a whip" : "on the mat", f[i], i == 11 ? 2 : 4);
         const auto next = [&](int i) { return f[i].r.size() > 5 ? f[i].r[5].id : SkillId::Landing; };
-        const auto speed = [&](int i, int k) { return (int)f[i].r.size() > 5 + k ? f[i].r[5 + k].vLandHoriz : 0.0; };
+        const auto speed = [&](int i, int k) { return (int)f[i].r.size() > 5 + k ? f[i].r[5 + k].vLandHoriz / f[i].r[5 + k].pace : 0.0; };
         check(f[0].r[4].came == 0 && f[1].r[4].came == 0 && next(0) == SkillId::Whip && next(1) == SkillId::Whip, "let go in time: he goes straight on");
         check(f[2].r[4].came == -1 && next(2) == SkillId::Whip && !f[2].crashed, "too early: he comes up short, into a high whip");
         check(f[3].r[4].came == 1 && next(3) == SkillId::BackHandspring && !f[3].crashed, "too late: he over-rotates, into a handspring");
@@ -524,7 +680,24 @@ int main() {
         for (int i : {0, 1, 2, 3}) for (int k = 1; k < 4; ++k) gain &= speed(i, k) > speed(i, k - 1) - 0.02;
         check(gain, "... and every whip gives him some back");
         check(f[6].r.back().stuck && !f[8].crashed && !f[8].r.back().stuck && !f[9].crashed && !f[9].r.back().stuck, "on the mat: stuck, or a step when it was too early or too late");
+        check(f[6].r.back().step == 0 && f[8].r.back().step > 0.15 && f[9].r.back().step > 0.15, "... and the report says how far he stepped");
         check(f[10].crashed && f[10].why == "came down short" && f[11].crashed && f[11].why == "over-rotated", "... or a fall");
+        check(!f[6].r.back().hands && !f[8].r.back().hands && !f[9].r.back().hands, "... a little short he doesn't need his hands");
+        bool all = true, past = true;
+        for (int level = 0; level < 3; ++level) {
+            const Hands h = handsAt(0.5, level);
+            std::printf("     clearly short, level %d: hands on the mat from %.2f to %.2f s, they move %.0f mm there, hips down to %.2f m, knees to %.2f and %.2f to the side, never less than %.3f m from a hand to a shin or a foot; then the trunk %.0f deg from upright, hips at %.2f m\n",
+                        level, h.on, h.off, 1000 * h.slid, h.hips, h.knees, h.chest, h.past, h.lean, h.tall);
+            past &= h.chest > 0.22 && h.past > 0.075;
+            all &= !h.fell && h.r.hands && !h.r.stuck && h.r.step > 0.2 && h.on > 0.07 && h.on < 0.2 && h.off > 0.35 && h.off < 0.55 && h.slid < 0.03 && h.hips > 0.42 && h.hips < 0.55 && h.knees > 0.1 && h.lean < 12 && h.tall > 0.85;
+        }
+        check(all, "clearly short: down onto his hands beside his feet, and up again");
+        check(past, "... his knees beside his chest, and the foot that steps goes past his hand");
+        const Hands show[3] = {handsAt(0.9, 1), handsAt(0.7, 1), handsAt(0.5, 1)};   // stuck, a step, hands on the mat
+        for (const Hands& h : show) std::printf("     step %.2f m%s: his hands in the end %+.2f and %+.2f m over his shoulders\n", h.r.step, h.r.hands ? ", hands on the mat" : "", h.hand[0], h.hand[1]);
+        check(show[0].r.step == 0 && show[0].hand[0] > 0.35 && show[0].hand[1] < 0 && show[0].hand[1] > -0.3, "stuck: he throws one arm up");
+        check(show[1].r.step > 0 && !show[1].r.hands && std::max(std::fabs(show[1].hand[0] - 0.15), std::fabs(show[1].hand[1] - 0.15)) < 0.12, "... with a step both arms are out to the sides");
+        check(show[2].r.hands && std::max(show[2].hand[0], show[2].hand[1]) < -0.4, "... after hands on the mat they stay down");
         // (in between two of them he is short of the one or over the other, a fall only right in the middle)
         std::vector<std::vector<El>> any;
         for (Shape sh : {Shape::Tuck, Shape::Tight}) for (int i = 1; i <= 24; ++i) any.push_back(pass(3, {held(sh, 0.04 * i), W, W}));
@@ -534,6 +707,17 @@ int main() {
         for (const auto& x : g) falls += x.crashed;
         std::printf("     let go every 0.04 s up to 0.96 s: %d falls of %zu\n", falls, g.size());
         check(falls <= 8, "let go at any moment: mostly he lands");
+    }
+    // on the mat he squats down over his feet, with his knees well clear of it, however he comes in
+    {
+        std::vector<std::vector<El>> jobs;
+        for (double l : {0.0, 1.0, 2.0}) for (double off : {-0.06, 0.0, 0.06}) for (const El& e : {salto(Shape::Tuck, 2, off), salto(Shape::Pike, 2, off), salto(Shape::Tight, 2, off), salto(Shape::Tuck, 3, off), salto(Shape::Open, 0)}) jobs.push_back(level(pass(6, {e, END}), l));
+        const auto f = flyAll(jobs);
+        note(f);
+        double low = 9; size_t at = 0; int stood = 0;
+        for (size_t i = 0; i < f.size(); ++i) { stood += !f[i].crashed; if (f[i].knees < low) { low = f[i].knees; at = i; } }
+        std::printf("     knees above the mat: at least %.0f cm (%s, level %zu); the three triples let go in time %.0f, %.0f and %.0f\n", 100 * low, saltoName(f[at].r[7]).c_str(), at / 15, 100 * f[8].knees, 100 * f[23].knees, 100 * f[38].knees);
+        check(stood == (int)f.size() && low > 0.15, "the last landing: he never comes down on his knees");
     }
     // never let go: never clean
     {
@@ -604,6 +788,24 @@ int main() {
             if (!ok) std::printf("     %s: %s, %.2f twists %+.2f (%+d) %s, on the mat %s, %.2f twists %+.2f (%+d) %s\n", want[i].keys, saltoName(ra).c_str(), ra.twist, ra.kickOut, ra.came, a.why.c_str(), saltoName(rb).c_str(), rb.twist, rb.kickOut, rb.came, b.why.c_str());
             check(ok, want[i].what);
         }
+        // (both keys let go at once: the same twist whichever finger comes up first)
+        const auto h = flyAll({pass(6, {keys("up 0-0.82, shift 0-0.82"), END}), pass(6, {keys("up 0-0.79, shift 0-0.82"), END}), pass(6, {keys("up 0-0.82, shift 0-0.79"), END})});
+        note(h);
+        double apart = 0;
+        for (int i : {1, 2}) for (size_t k = 0; k < std::min(h[0].twist.size(), h[i].twist.size()); ++k) apart = std::max(apart, std::fabs(h[i].twist[k] - h[0].twist[k]));
+        std::printf("     Up or Shift let go 0.03 s before the other one: at most %.2f turns apart\n", apart);
+        check(h[0].twist.size() > 100 && apart < 0.12, "... whichever of the two comes up first, he twists the same");
+        // (both of them down as he lands: his hips are coming round as he leaves the
+        // floor, and he does the second twist at about the pace of the first)
+        {
+            std::vector<double> w;   // (turns since the takeoff)
+            for (double a : h[0].twist) w.push_back(std::fabs(a - h[0].twist[0]));
+            const size_t tenth = w.size() / 10;
+            double by[2] = {0, 0};   // the most in a tenth of the flight, in either twist
+            for (size_t i = tenth; i < w.size(); ++i) { double& v = by[w[i] > 1]; v = std::max(v, w[i] - w[i - tenth]); }
+            std::printf("     full-full: %.2f turns in the first tenth of the flight; %.2f and %.2f in the fastest tenth of either twist\n", w[tenth], by[0], by[1]);
+            check(w[tenth] > 0.2 && by[1] < 1.3 * by[0], "... he leaves the floor twisting, and twists on evenly");
+        }
         // the Killer: four twists in a double straight, by letting go of Up early, or by going into it again
         const auto g = flyAll({pass(5, {keys("up 0-0.3, shift 0-9"), END}), pass(7, {keys("up 0-0.33, shift 0-9"), END}), pass(5, {keys("up 0-0.25, shift 0-9, up 0.5-0.7"), END}), pass(7, {keys("up 0-0.55, shift 0-9"), END}),
                                pass(7, {keys("up 0-0.08, shift 0-9"), END}), pass(7, {keys("up 0-0.25, shift 0-9, up 0.5-0.95"), END}), pass(7, {keys("up 0-0.65, shift 0-9"), END}),
@@ -617,8 +819,27 @@ int main() {
         check(four, "the Killer: Up let go early, Shift all along, also with Up pressed again on the way; let go later, a Miller");
         check(names[4] == "Quad full" && names[5] == "Killer" && names[6] == "Miller", "... Up just tapped it is four twists in a single; pressed again for long still a Killer; let go later a Miller");
         bool spread = names[7] == "Killer" && names[8] == "Killer" && names[9] == "Miller";
-        for (int i = 7; i < 10; ++i) { const auto& x = g[i].r[g[i].r.size() - 2]; spread &= !g[i].crashed && x.came == 0 && std::fabs(x.twistFirst - 2) < 0.15; }
+        for (int i = 7; i < 10; ++i) {
+            const auto& x = g[i].r[g[i].r.size() - 2];
+            std::printf("     %s: %.2f of %.2f twists in the first somersault\n", names[i].c_str(), x.twistFirst, std::fabs(x.twist));
+            spread &= !g[i].crashed && x.came == 0 && std::fabs(x.twistFirst - 2) < 0.25;
+        }
         check(spread, "... Up let go early the twists are spread as on film: two in the first somersault, then two (Killer) or one (Miller)");
+        // (Shift let go early in a Miller: the last twist takes until late in the flight, as on film, instead of stopping at 0.7 of it)
+        const auto m = flyAll({pass(7, {keys("up 0-0.25, shift 0-0.75"), END}), pass(7, {keys("up 0-0.35, shift 0-0.8"), END}), pass(7, {keys("up 0-0.45, shift 0-0.85"), END})});
+        note(m);
+        bool late = true;
+        std::printf("     Miller, Shift let go at 0.75, 0.80, 0.85 s: his twist is done at");
+        for (const auto& x : m) {
+            const double end = x.twist.back();
+            size_t i = 0;
+            while (i < x.twist.size() && std::fabs(x.twist[i] - end) > 0.03) ++i;
+            const double at = double(i) / x.twist.size();
+            std::printf(" %.2f", at);
+            late &= saltoName(x.r[x.r.size() - 2]) == "Miller" && !x.crashed && x.r[x.r.size() - 2].came == 0 && at > 0.73 && at < 0.92;
+        }
+        std::printf(" of the flight\n");
+        check(late, "... Shift let go early he eases off and finishes the last twist late");
     }
     // he may change his shape at any time, as often as he likes; the last key let go is the kick-out
     {

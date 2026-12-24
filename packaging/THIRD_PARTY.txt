@@ -1,0 +1,81 @@
+Power Tumbling uses work by others. Thank you.
+
+======================================================================
+The athlete and the people in the hall: Microsoft Rocketbox Avatar Library
+https://github.com/microsoft/Microsoft-Rocketbox   (MIT License, below)
+Copyright (c) 2020 Microsoft
+Changed for this game: fitted to the physics body, new kit, retouched
+textures, simplified crowd.
+
+cgltf   https://github.com/jkuhlmann/cgltf   (MIT License, below)
+Copyright (c) 2018-2021 Johannes Kuhlmann
+
+jsmn, in cgltf   https://github.com/zserge/jsmn   (MIT License, below)
+Copyright (c) 2010 Serge A. Zaitsev
+
+stb_image, stb_image_write, stb_truetype, stb_easy_font
+https://github.com/nothings/stb   (MIT License, below)
+Copyright (c) 2017 Sean Barrett
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+======================================================================
+miniaudio   https://miniaud.io   (public domain, or MIT No Attribution)
+Copyright David Reid
+
+OpenGL loader made with glad   https://glad.dav1d.de
+(WTFPL or CC0-1.0, and Apache-2.0 for the Khronos specifications,
+https://www.apache.org/licenses/LICENSE-2.0)
+
+======================================================================
+Barlow typeface   https://github.com/jpt/barlow
+SIL Open Font License 1.1: see OFL.txt next to the fonts
+
+======================================================================
+GLFW   https://www.glfw.org   (zlib License)
+
+Copyright (c) 2002-2006 Marcus Geelnard
+
+Copyright (c) 2006-2019 Camilla Löwy
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would
+   be appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not
+   be misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source
+   distribution.
+
+======================================================================
+Windows version only: the GCC runtime libraries (GPL 3 with the GCC Runtime
+Library Exception, https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html)
+and winpthreads from mingw-w64 (MIT License, above)
+Copyright (c) 2011 mingw-w64 project
+Parts of winpthreads: Copyright (c) 2015 Lockless Inc., BSD 3-clause License

@@ -1,5 +1,6 @@
 #include "scene.hpp"
 #include "hall.hpp"
+#include "platform.hpp"
 #include "shaders.hpp"
 #include "style.hpp"
 #include <algorithm>
@@ -70,8 +71,8 @@ void Renderer::setVenue(int v) {
 
 bool Renderer::loadFigure(int body, std::string* err) {
     const char* glb = std::getenv("TUMBLE_FIGURE_GLB");   // test another figure
-    const std::string looks = LOOKS_DIR;
-    const std::string path = glb ? glb : body ? looks + "/woman.glb" : FIGURE_GLB;
+    const std::string looks = platform::figureFile("looks");
+    const std::string path = glb ? glb : body ? looks + "/woman.glb" : platform::figureFile("gymnast.glb");
     FigureMesh next;
     if (!next.load(path, err)) return false;
     figure_.unload();
@@ -97,7 +98,7 @@ bool Renderer::setLook(const Look& look, std::string* err) {
     if (l.body != loadedBody_ && !loadFigure(l.body, err)) return false;
     // the team kit on the standard man is the glb as it is
     const bool plain = l == Look{} && !std::getenv("TUMBLE_DRESS");
-    if (!(plain && !dressed_) && !wardrobe_.dress(figure_, shoulderFix_, l, LOOKS_DIR, err)) return false;
+    if (!(plain && !dressed_) && !wardrobe_.dress(figure_, shoulderFix_, l, platform::figureFile("looks"), err)) return false;
     dressed_ |= !plain;
     // cut-outs keep the GPU from skipping hidden pixels: only when a part needs them
     bool cut = false;
@@ -151,6 +152,8 @@ GLuint makeNoiseTexture() {
     return t;
 }
 constexpr float kShadowSpan = 5.4f, kShadowRange = 15.f;
+// How far his fingers close round the leg he holds on to (0 relaxed, 1 the fist of the run-up).
+constexpr float kHoldLegs = 0.5f;
 constexpr int kShadowUnit = 0, kShadowCmpUnit = 1, kEnvUnit = 2, kNoiseUnit = 3, kTexUnit = 7, kHallShadowUnit = 8;
 }  // namespace
 
@@ -602,9 +605,16 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     {
         auto sm = [](double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return float(t * t * (3 - 2 * t)); };
         const float fl = 1 - sm(0.12, 0.40, s.o[tumble::HandL].z), fr = 1 - sm(0.12, 0.40, s.o[tumble::HandR].z);
+        // (and they close round the shin he holds on to in a tuck or a pike)
+        auto grip = [&](int h, int knee, int ankle) {
+            const tumble::Vec3 palm = s.o[h] + s.R[h] * tumble::Vec3{0, 0, -0.07} - s.o[knee], shin = s.o[ankle] - s.o[knee];
+            const double u = std::clamp(tumble::dot(palm, shin) / tumble::dot(shin, shin), 0.0, 1.0);
+            return kHoldLegs * (1 - sm(0.095, 0.15, tumble::norm(palm - shin * u)));
+        };
         const float run = 0.8f * s.fist;
         hand[0] = fl; hand[1] = fr;
-        hand[2] = run * (1 - fl); hand[3] = run * (1 - fr);
+        hand[2] = std::max(run, grip(tumble::HandL, tumble::KneeL, tumble::AnkleL)) * (1 - fl);
+        hand[3] = std::max(run, grip(tumble::HandR, tumble::KneeR, tumble::AnkleR)) * (1 - fr);
         if (std::getenv("TUMBLE_NO_HANDS")) hand[0] = hand[1] = hand[2] = hand[3] = 0;
     }
 
@@ -719,7 +729,10 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         float press[16 * 4] = {};
         int n = 0;
         for (size_t j = 0; j < s.cp.size() && n < 16; ++j) {
-            const float depth = float(-s.cp[j].z);
+            // (on his toes the figure's toes bend and stay level with the ball of the foot, toeBend(),
+            // the engine's stiff foot goes in with its tip: the floor gives as deep as the foot that is seen)
+            const bool toe = j > 0 && j % 4 == 3;   // palm, heel, ball, toe of each side
+            const float depth = float(-(toe ? std::max(s.cp[j].z, s.cp[j - 1].z) : s.cp[j].z));
             if (depth <= 0.f) continue;
             press[n * 4 + 0] = float(s.cp[j].x); press[n * 4 + 1] = float(s.cp[j].y); press[n * 4 + 2] = depth;
             ++n;

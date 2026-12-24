@@ -9,6 +9,7 @@
 #include <vector>
 #include "env.hpp"
 #include "hall.hpp"
+#include "platform.hpp"
 #include "stb_image.h"
 
 namespace hallkit {
@@ -18,7 +19,7 @@ constexpr float F = kFloorZ;
 constexpr float kPi = 3.14159265f;
 
 inline GLuint loadTexture(const char* name, bool repeat) {
-    const std::string path = std::string(GAME_ASSET_DIR) + "/assets/hall/" + name;
+    const std::string path = platform::gameFile(std::string("assets/hall/") + name);
     int w = 0, h = 0, n = 0;
     unsigned char* px = stbi_load(path.c_str(), &w, &h, &n, 4);
     static unsigned char grey[4] = {90, 90, 100, 255};

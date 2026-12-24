@@ -26,6 +26,8 @@
 #include "frontend.hpp"
 #include "audio.hpp"
 #include "impacts.hpp"
+#include "platform.hpp"
+#include "save.hpp"
 #include "scene.hpp"
 #include "style.hpp"
 #include "score.hpp"
@@ -434,17 +436,19 @@ struct App {
 
     // Advance the game by dt wall seconds; returns the sample to draw.
     Sample update(double dt) {
-        // standing still (idle or after a pass): breathing, head drift, arms down after the salute
-        if (state != lastState) { stillClock = 0; lastState = state; }
-        stillClock += dt;
-        if (state == State::Idle || state == State::DemoWait)
-            return secondaryMotion(updateCore(dt), stillClock + 3.0, 0.0, false);
-        if (state == State::Result)
-            return secondaryMotion(updateCore(dt), stillClock, std::exp(-stillClock / 6.0), true);
-        return updateCore(dt);
+        // standing still (idle or after a pass): breathing, head drift, and after a while his arms come down
+        const State was = state;
+        const Sample s = updateCore(dt);
+        switch (was) {
+            case State::Idle: case State::DemoWait: idleClock += dt; restClock = 0; return secondaryMotion(s, idleClock + 3.0, 0.0, false);
+            case State::Live: restClock = live && live->done() ? restClock + dt : 0; break;   // (from the moment he stands, not only once the result is up)
+            case State::DemoPlay: case State::Replay: restClock = std::max(0.0, t - lastTimeline.t1()); break;
+            case State::Result: restClock += dt; break;
+        }
+        idleClock = 0;
+        return restClock > 0 ? secondaryMotion(s, restClock, std::exp(-restClock / 6.0), true) : s;
     }
-    State lastState = State::Idle;
-    double stillClock = 0;
+    double idleClock = 0, restClock = 0;   // s since he stands there at all, since he stands still at the end of a pass
 
     Sample updateCore(double dt) {
         fade = std::max(0.0, fade - dt * 3.0);
@@ -790,7 +794,7 @@ struct App {
                     std::snprintf(b, sizeof b, "%-20s %.1f      %.2f m  %s", e.name.c_str(), e.somersault, e.peakCom, grade(e).c_str());
                 lines.push_back(b);
             }
-            std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : "Landed (step)");
+            std::string verdict = lastOutcome.crashed ? "Fall: " + lastOutcome.reason : (lastOutcome.stuck ? "Stuck landing" : lastOutcome.hands ? "Landed (hands on the mat)" : "Landed (step)");
             lines.push_back(verdict);
             if (!lastOutcome.note.empty()) lines.push_back(lastOutcome.note);
             // final skill: height and length, and why
@@ -1265,8 +1269,8 @@ int main(int argc, char** argv) {
         else if (a == "--zoom") o.zoom = std::stod(next());
         else if (a == "--slow") o.slow = std::stod(next());
         else if (a == "--no-hud") o.hud = false;
-        else if (a == "--elite") { o.elite = true; LiveRun::level() = 2; setenv("TUMBLE_LEVEL", "2", 1); }
-        else if (a == "--level") { LiveRun::level() = std::clamp(std::stoi(next()), 0, 2); setenv("TUMBLE_LEVEL", std::to_string(LiveRun::level()).c_str(), 1); o.elite = LiveRun::level() == 2; }
+        else if (a == "--elite") { o.elite = true; LiveRun::level() = 2; platform::setEnv("TUMBLE_LEVEL", "2"); }
+        else if (a == "--level") { LiveRun::level() = std::clamp(std::stoi(next()), 0, 2); platform::setEnv("TUMBLE_LEVEL", std::to_string(LiveRun::level()).c_str()); o.elite = LiveRun::level() == 2; }
         else if (a == "--no-plan") o.plan = false;
         else if (a == "--free") o.free = true;
         else if (a == "--clip") o.clip = next();
@@ -1280,19 +1284,26 @@ int main(int argc, char** argv) {
     }
     const bool headless = !o.shotsDir.empty();
 
-    if (!glfwInit()) { std::fprintf(stderr, "glfwInit failed\n"); return 1; }
+#ifdef TUMBLE_PACKAGED
+    if (!headless) platform::logTo(save::directory());
+#endif
+    glfwSetErrorCallback([](int, const char* what) { std::fprintf(stderr, "glfw: %s\n", what); });
+    auto fail = [&](const std::string& what) { platform::fatal(what, !headless); return 1; };
+    glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE);   // paths on the command line stay relative to where it was started
+    if (!glfwInit()) return fail("The window system could not be started (glfwInit failed).");
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
     if (headless) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     app.win = glfwCreateWindow(o.width, o.height, "Power Tumbling", nullptr, nullptr);
-    if (!app.win) { std::fprintf(stderr, "cannot create an OpenGL 3.3 window\n"); return 1; }
+    if (!app.win) return fail("This computer's graphics cannot open an OpenGL 3.3 window. Installing the newest graphics driver usually helps.");
     glfwMakeContextCurrent(app.win);
-    if (!gladLoadGL(glfwGetProcAddress)) { std::fprintf(stderr, "cannot load OpenGL\n"); return 1; }
+    if (!gladLoadGL(glfwGetProcAddress)) return fail("OpenGL could not be loaded.");
+    std::fprintf(stderr, "graphics: %s, OpenGL %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)), reinterpret_cast<const char*>(glGetString(GL_VERSION)));
     glfwSwapInterval(1);
     std::string err;
-    if (!app.renderer.init(&err) || !app.hud.init()) { std::fprintf(stderr, "renderer: %s\n", err.c_str()); return 1; }
+    if (!app.renderer.init(&err) || !app.hud.init()) return fail("The game's files could not be read, or the graphics could not be set up. Unpack the whole download, and keep the program together with its files.\n\n" + err);
     int fbw, fbh;
     glfwGetFramebufferSize(app.win, &fbw, &fbh);
     app.wear(tumbler::load());

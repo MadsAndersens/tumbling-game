@@ -148,7 +148,7 @@ struct MatEnd {
     bool taken = false, finished = false, crashed = false, stuck = false;
     double off = -1, down = -1;   // the jump out of it: feet off the floor and on it again (s after the touchdown)
     double top = 0;               // height of the COM in it (m)
-    double slide = 0;             // how far a foot moves while it is on the floor (m; not the step after a missed one)
+    double slide = 0;             // how far a foot moves while it stands on the floor (m; not the one that steps after a missed one)
     double joint = 0;             // fastest joint, over 5 ms (deg/s)
 };
 static void endOnMat(MatEnd& e) {
@@ -164,6 +164,7 @@ static void endOnMat(MatEnd& e) {
     double t0 = -1;
     Vec3 put[2];
     bool down[2] = {false, false};
+    double moved[2] = {0, 0};
     std::deque<Pose> past;
     const std::vector<int> joints = {Lumbar, Thoracic, HipL, KneeL, AnkleL, HipR, KneeR, AnkleR, ShoulderL, ShoulderR};
     while (!pc.finished() && sim.state().t < 14) {
@@ -187,7 +188,11 @@ static void endOnMat(MatEnd& e) {
         for (int i : {0, 1}) {
             if (on < 0) down[i] = false;
             else if (!down[i] && ball[i].z < -0.002) { down[i] = true; put[i] = ball[i]; }
-            if (down[i] && ball[i].z < (e.off < 0 ? -0.002 : 0.005) && (e.good || on < 0.18)) e.slide = std::max(e.slide, std::hypot(ball[i].x - put[i].x, ball[i].y - put[i].y));
+            if (down[i] && ball[i].z < (e.off < 0 ? -0.002 : 0.005)) {
+                const double m = std::hypot(ball[i].x - put[i].x, ball[i].y - put[i].y);
+                if (e.good || on < 0.1) e.slide = std::max(e.slide, m);
+                else if (on < 0.55) moved[i] = std::max(moved[i], m);   // (one foot steps, the other stands until that one has caught him)
+            }
         }
         Pose q;
         for (int j : joints) q[j] = {sim.jointAngle(j, 0), sim.jointAngle(j, 1), sim.jointAngle(j, 2)};
@@ -195,6 +200,7 @@ static void endOnMat(MatEnd& e) {
         if (past.size() > 13) past.pop_front();
         for (int j : joints) e.joint = std::max(e.joint, norm(past.back()[j] - past.front()[j]) / 0.0048 * 57.2958);
     }
+    e.slide = std::max(e.slide, std::min(moved[0], moved[1]));
     e.finished = pc.finished(); e.crashed = pc.crashed(); e.stuck = !e.crashed && pc.reports().back().stuck;
 }
 

@@ -73,6 +73,8 @@ struct ElementResult {
 struct PassOutcome {
     std::vector<ElementResult> elements;
     bool finished = false, crashed = false, stuck = false;
+    double step = 0;           // the last landing: how far he had to step to save it (m); 0 = he stood it, or not known (old replays)
+    bool hands = false;        // ... or that he went down onto his hands and got up again
     std::string reason;
     std::string note;          // free play: short pass, landed off the mat
     int timingScore = 0;       // free play: 2 per Perfect, 1 per Good
@@ -140,6 +142,10 @@ public:
     // that touchdown is the landing. At most kMaxElements. Needs the engine's
     // PassController::chooseNext (see freePlayAvailable()).
     static constexpr int kMaxElements = 24;   // safety cap: the end mat ends the pass
+    // Free play: a pass is eight skills, round-off included (FIG; Mads 2026-12-23:
+    // "the nine skills thing is the most annoying thing"). After the eighth he
+    // stands, on the mat or, if the pass came out short, where he lands.
+    static constexpr int kFreeSkills = 8;
     // The run-up goes on until Space is pressed again: the round-off starts at
     // the next left toe-off after it (keys held then can still change the
     // element after the round-off). Without a press it starts by itself after
@@ -184,7 +190,7 @@ public:
     bool twisting() const { return twistHeld_; }
     double somersault() const { return pc_.somersaultAngle(); }
     // Free-play feedback
-    double speed() const { return sim_.state().vcom.x; }     // horizontal speed now (m/s)
+    double speed() const { return pc_.speedCarried(); }     // horizontal speed he carries (m/s; a whip flies slower along than that)
     double timeToTouchdown() const { return predictedLead(); }   // s until his feet come down; 1 while he is on them
     // Speed change at the last takeoff: horizontal takeoff speed minus the one
     // before it (whips build speed, big skills spend it). at = takeoff time, -1 none.
@@ -312,7 +318,7 @@ Sample sampleFrom(const tumble::Simulator& sim, int skill);
 std::vector<Sample> motionSamples(const tumble::Body& body, const tumble::RefMotion& clip, double t0, double t1, int skill = 0);
 // Small life on a standing body (visual only, no physics): breathing in the
 // chest and shoulders, a slow weight shift in the head, and after a pass the
-// arms come down from the salute. tSince: seconds since the pose was reached;
+// arms come down to his sides and he stands straight. tSince: seconds since the pose was reached;
 // effort 0 = rested, 1 = just finished a pass (deeper, faster breaths).
 // Feet are never moved. A body that isn't upright is left as it is.
 Sample secondaryMotion(const Sample& s, double tSince, double effort, bool lowerArms);

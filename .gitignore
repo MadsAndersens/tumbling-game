@@ -29,3 +29,7 @@ __pycache__/
 
 # Generated preview bundle (npm run build in figure/viewer)
 figure/viewer/bundle.js
+
+# Packages (packaging/pack.sh)
+build-package/
+dist/
