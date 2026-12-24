@@ -450,7 +450,8 @@ private:
         int fall = 0;                    // it is too much to land: -1 he comes down short, +1 over-rotated
         bool falls = false;              // ... and flyShort_ is how much shorter than that fall begins
         double extra = 0;                // the spin (rad/s) that is added to land as planned, after letting go
-        double push = 0, helped = 0;     // ... the momentum that takes, and the share of what he had in the shape that was help (helpAt): neither is his own when he goes into one again
+        double helped = 0;               // the share of the momentum he had in the shape that was help (helpAt): it is not his own when he goes into one again
+        int goes = 0;                    // how often he has gone into one
         double folded = 0, before = 0;   // when he first went into a tuck or a pike; and how much of the time he has been in one counts for what he needs now
         double makesUp = 0;              // the momentum he has got on top for what he has lost in between
         double blend = 0;                // ... and what is missing to the momentum he had just before he went into it (it fades in 0.1 s)
@@ -514,6 +515,7 @@ private:
     Outcome outcome(double t, bool forced = false) const;
     static Outcome landsAs(int all, double left, double spur, double brake, const std::function<double(int)>& off, const std::function<double(int)>& late, const std::function<bool(int)>& open);
     bool highTime(double t) const;
+    int mostRounds(double over) const;
     Shape wanted() const;
     void keysChanged();
     void keysOnFloor(double until);

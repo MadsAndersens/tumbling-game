@@ -115,6 +115,7 @@ struct Flown {
     double jump = 0;      // largest change of how far the body turns in 0.4 ms, from one such step to the next, in the air (deg)
     double jumpAt = 0;    // ... s after the takeoff
     double spin = 0;      // the fastest he turned over in the air (somersaults/s)
+    double back = 0;      // the furthest he turned back again in the last salto (somersaults)
     double slowest = 0;   // longest time a key took to be worked out (ms)
     double miss = 0;      // how far off the place he was to take off from he said he would be (m)
     double knees = 9;     // the lowest his knees come above the mat in the last landing (m)
@@ -178,6 +179,7 @@ static Flown fly(const std::vector<El>& p) {
     for (const El& e : p) keyed.push_back(keysOf(e.keys));
     Shape shape = Shape::Open;
     bool twists = false;
+    double round = 0;
     while (!pc.finished() && sim.state().t < 25) {
         const int cur = pc.currentSkill();
         if (planned <= cur && planned < (int)p.size()) {
@@ -223,6 +225,7 @@ static Flown fly(const std::vector<El>& p) {
             f.feet.look(pc, sim);
             if (air) f.spin = std::max(f.spin, pc.air().spin);
             if (cur == (int)p.size() - 1 && air) {
+                if (const auto a = pc.air(); a.salto) { round = std::max(round, a.som); f.back = std::max(f.back, round - a.som); }
                 f.twist.push_back(pc.twistAngle() / (2 * kPi));
                 const auto k = sim.kinematics();
                 f.knee.push_back(std::acos(std::clamp(dot(k.R[ThighL].col(2), k.R[ShankL].col(2)), -1.0, 1.0)) * 180 / kPi);
@@ -947,9 +950,9 @@ int main() {
     // (With Shift down every tap on Left once gave him the push of a twisting tuck
     // anew: three somersaults a second, and a clean triple with four twists.)
     {
-        auto tapped = [](const char* key, double every, double part, double from) {   // (down for that part of every so many seconds)
+        auto tapped = [](const char* key, double every, double part, double from, double to = 1.6) {   // (down for that part of every so many seconds)
             std::string k;
-            for (double t = from; t < 1.6; t += every) { char b[64]; std::snprintf(b, sizeof b, "%s%s %.3f-%.3f", k.empty() ? "" : ", ", key, std::max(0.0, t), t + part * every); k += b; }
+            for (double t = from; t < to; t += every) { char b[64]; std::snprintf(b, sizeof b, "%s%s %.3f-%.3f", k.empty() ? "" : ", ", key, std::max(0.0, t), t + part * every); k += b; }
             return k;
         };
         std::vector<std::vector<El>> jobs;
@@ -963,21 +966,28 @@ int main() {
             add("shift 0-9, " + tapped("up", every, part, 0));
             add(tapped("left", every, part, 0) + ", " + tapped("up", every, part, 0.5 * every));
             add("left 0-9, " + tapped("down", every, part, 0));
+            add("shift 0-9, " + tapped("left", every, part, 0) + ", " + tapped("up", every, part, 0.75 * every));
         }
+        const size_t last = jobs.size();
+        for (double every : {0.08, 0.12, 0.2}) { how.push_back("shift 0-1.2, " + tapped("left", every, 0.5, 0, 1.2)); jobs.push_back(pass(3, {keys(how.back()), W, W})); }
         const auto f = flyAll(jobs);
         note(f);
-        double fast = 0;
-        int three = 0;
+        double fast = 0, back = 0;
+        int three = 0, four = 0;
         for (size_t i = 0; i < f.size(); ++i) {
-            const auto& r = f[i].r[7];
-            const bool gift = skillSomersaults(r.id) == 3 && r.twist > 0.5 && !f[i].crashed;
-            if (f[i].spin > 2.8 || gift) std::printf("     %.60s ..: %.2f somersaults/s, %s %+d\n", how[i].c_str(), f[i].spin, saltoName(r).c_str(), r.came);
+            const auto& r = f[i].r[i < last ? 7 : 4];
+            const bool gift = skillSomersaults(r.id) == 3 && r.twist > 0.5 && !f[i].crashed, more = i >= last && skillSomersaults(r.id) == 2 && r.twist > 3.5;
+            if (f[i].spin > 2.8 || f[i].back > 0.2 || gift || more) std::printf("     %.60s ..: %.2f somersaults/s, %.2f back, %s %+d\n", how[i].c_str(), f[i].spin, f[i].back, saltoName(r).c_str(), r.came);
             fast = std::max(fast, f[i].spin);
+            back = std::max(back, f[i].back);
             three += gift;
+            four += more;
         }
-        std::printf("     keys tapped fast, %zu ways: at most %.2f somersaults/s\n", how.size(), fast);
+        std::printf("     keys tapped fast, %zu ways: at most %.2f somersaults/s, and %.2f back before he lands\n", how.size(), fast, back);
         check(fast < 2.8, "keys tapped fast: he turns no faster than in a triple with Left held");
         check(three == 0, "... and it makes no twisting triple");
+        check(four == 0, "... nor four twists in a tucked double in the middle of a pass");
+        check(back < 0.2, "... and tapped down to the floor he doesn't turn back in the air");
     }
     // what the screen says he gets for letting go now is what he gets
     {
