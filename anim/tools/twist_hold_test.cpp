@@ -11,7 +11,9 @@
 // the touchdown it takes off from, which is how a player decides as he goes; GRADE="4:0.2:-1" then gives element 4
 // a badly timed press, punch 0.2, early; AUTO_WHIP=1 sets a weak whip after every element as it begins, which is
 // what a pick replaces in the game; SET="3:reach:3.75,4:reach:3.75" gives single elements a parameter of the
-// engine, here how far two whips are to go, in every way of picking). hold 0: the clip plays. hold 1: Input::TwistHold is given
+// engine, here how far two whips are to go, in every way of picking; ATHLETE=0.5 or ATHLETE="speed,strength,rotation,
+// technique,style" says who is tumbling on engines that have Athlete, 0 a beginner and 1 world class, which is the
+// default). hold 0: the clip plays. hold 1: Input::TwistHold is given
 // press_s after the takeoff (press_s < 0: before the feet leave, as the game does when Shift is already down) and
 // Input::TwistRelease release_s after the takeoff. coach = PassController::twistSnap. Without quiet it prints the
 // motor's shoulder and elbow angles every 1/60 s of the flight; the last line is the result. frames.json: the last
@@ -89,6 +91,16 @@ int main(int argc, char** argv) {
     const bool autoWhip = getenv("AUTO_WHIP") && atoi(getenv("AUTO_WHIP"));
     PassController pc(sim, pickLead >= 0 ? std::vector<SkillId>{pass[0], pass[1]} : pass);
     pc.twistSnap = snap;
+#ifdef TUMBLE_HAS_ATHLETE
+    if (const char* at = getenv("ATHLETE")) {      // who is tumbling: "0.5" for all five, or "speed,strength,rotation,technique,style" (0 beginner, 1 world class)
+        double v[5]; const int n = sscanf(at, "%lf,%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3, v + 4);
+        if (n == 1) v[1] = v[2] = v[3] = v[4] = v[0];
+        if (n == 1 || n == 5) { pc.athlete.speed = v[0]; pc.athlete.strength = v[1]; pc.athlete.rotation = v[2]; pc.athlete.technique = v[3]; pc.athlete.style = v[4]; }
+        else { fprintf(stderr, "ATHLETE takes one number or five\n"); return 2; }
+    }
+#else
+    if (getenv("ATHLETE")) { fprintf(stderr, "this engine has no Athlete: ATHLETE cannot be set\n"); return 2; }
+#endif
     pc.reset(6.5);
     if (pickLead >= 0) { Params g; g["punch"] = 1.0; withSet(1, g); pc.setElement(1, pass[1], g); }
     const int idx = whips + 1;
