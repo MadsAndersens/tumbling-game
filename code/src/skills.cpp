@@ -1343,7 +1343,9 @@ void PassController::kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& po
                 const Vec3 d = (a + Rf * pts[i].first - target - Rt * (pts[i].first - ball)) * (pts[i].second * hold);
                 r[3 * i] = d.x; r[3 * i + 1] = d.y; r[3 * i + 2] = d.z;
             }
-            for (int k = 0; k < 5; ++k) r[3 * np + k] = (0.004 + 0.046 * (1 - hold)) * (*var[k] - ref[k]);   // light pull toward the clip (m per rad)
+            // light pull toward the clip (m per rad); more on the thigh's turn, which hardly
+            // moves the foot of a leg that is nearly straight and would run away there
+            for (int k = 0; k < 5; ++k) r[3 * np + k] = ((k == 2 ? 0.012 : 0.004) + 0.046 * (1 - hold)) * (*var[k] - ref[k]);
             // out of reach: before the knee is quite straight the heel comes up instead
             const double nearly = std::max(0.0, 0.25 - pose[knee].x);
             r[3 * np + 5] = 0.4 * hold * (1 - over) * nearly * nearly;
@@ -1709,7 +1711,8 @@ void PassController::kinStart(double since) {
         const auto one = wayOver(v0, v1, 1.0);   // per second
         // (and long enough that he is not thrown up faster than he leaves the floor)
         if (guideEndOk_ && guideEndV_.z > 1) left = std::max(left, (off0.z - (com.z - sole.z)) / (pd("riseMost", 0.85) * guideEndV_.z));
-        const double longest = std::min(std::max(left, pd("feetMost", 0.12) + (late ? pd("lateMore", 0.01) : 0.0)), 1.9 * clip);
+        // (in a salto decided in the air that is all in all: a key that comes late costs no time)
+        const double longest = std::min(std::max(left, pd("feetMost", 0.12) + (late ? pd("lateMore", 0.01) - (isFree(cur_) ? since : 0.0) : 0.0)), 1.9 * clip);
         left = std::clamp(way / std::max(0.5, one.second), std::min(left, longest), longest);
         double more = way < one.first * left ? one.first * left - way : way > one.second * left ? one.second * left - way : 0.0;
         // (at most about as far as into a whip)
