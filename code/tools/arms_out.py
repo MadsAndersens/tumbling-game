@@ -134,6 +134,20 @@ LAND = [(0, 28), (0.06, 35), (0.12, 40), (0.2, 38), (0.35, 30), (0.5, 26), (0.65
 HIP_Y, THIGH, SHANK, BALL = 0.082, 0.4074, 0.4188, (0.1239, -0.0675)   # the body's (Body::segments): hips off the middle, hip to knee, knee to ankle, ankle to the ball of the foot
 
 
+# From there to the shins his hands keep facing down. (In the clip the forearms turned over
+# at once and the upper arms a little later: with the arms nearly straight all that did was
+# to flip his palms up and down again, 80 degrees each way in 0.05 s.)
+def palms_down(rows, dur, root):
+    old = [list(r) for r in rows]
+    for k, r in enumerate(rows):
+        t = dur * k / (len(rows) - 1)
+        for s, e in zip(SH, EL):
+            up, low = root + 3 * s + ROT, root + 3 * e + ROT
+            both = r[up] + r[low]; both = R(-170) + (both - R(-170)) * smooth((t - 0.1) / 0.4)   # which way the hand faces: from the takeoff's to that of the tight tuck
+            if t < 0.27: r[up] = at(old, 0.27 / dur)[up] * smooth((t - 0.03) / 0.24)
+            r[low] = both - r[up]
+
+
 def names(j):
     return j if isinstance(j, tuple) else (j,)
 
@@ -181,6 +195,7 @@ def arms_out(c, name):
                         r[i(s, FLEX)] = min(r[i(s, FLEX)], R(139 if feet else curve([(0, 139), (0.05, 136), (0.1, 128), (0.15, 116), (0.2, 103), (0.25, 93), (0.3, 87), (0.36, 82), (0.42, 90)], t)))
             if not feet and not whip:   # before he comes down
                 for s in SH: r[i(s, ABD)] = max(r[i(s, ABD)], R(curve(DOWN, dur - t)))
+    if own == 'double_back_tuck': palms_down(c[2][2], dur, root)
     return True
 
 
