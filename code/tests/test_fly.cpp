@@ -1105,6 +1105,11 @@ int main() {
             char b[80]; std::snprintf(b, sizeof b, k, t, t);
             jobs.push_back(pass(w, {keys(b), W, W})); at.push_back(w + 1);
         }
+        // (before the mat a tap of Shift is only a half twist)
+        for (int w : {1, 3}) for (double from : {0.05, 0.35}) for (double t : {0.06, 0.1, 0.12, 0.15, 0.25}) {
+            char b[80]; std::snprintf(b, sizeof b, from > 0.3 ? "left 0-0.25, shift %.2f-%.2f" : "shift %.2f-%.2f", from, from + t);
+            jobs.push_back(pass(w, {keys(b), END})); at.push_back(w + 1);
+        }
         const auto f = flyAll(jobs);
         note(f);
         int right = 0, names = 0;

@@ -508,6 +508,7 @@ private:
     AirTwist planTwist(AirTwist w, double t, double T, double fast) const;
     double twistFast(bool out) const;
     void airTwist(bool down);
+    bool tapped(double t) const;
     double wrapAt(const AirTwist& w, double t) const;   // how far the arms are in for the twist, 0 to 1
     SkillId twisted(SkillId id, double first) const;
     double offBy(int k, double t) const;
