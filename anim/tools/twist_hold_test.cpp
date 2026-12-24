@@ -13,7 +13,7 @@
 // what a pick replaces in the game; SET="3:reach:3.75,4:reach:3.75" gives single elements a parameter of the
 // engine, here how far two whips are to go, in every way of picking; ATHLETE=0.5 or ATHLETE="speed,strength,rotation,
 // technique,style" says who is tumbling on engines that have Athlete, 0 a beginner and 1 world class, which is the
-// default). hold 0: the clip plays. hold 1: Input::TwistHold is given
+// default; SURFACE=air puts him on the air track on engines that have one). hold 0: the clip plays. hold 1: Input::TwistHold is given
 // press_s after the takeoff (press_s < 0: before the feet leave, as the game does when Shift is already down) and
 // Input::TwistRelease release_s after the takeoff. coach = PassController::twistSnap. Without quiet it prints the
 // motor's shoulder and elbow angles every 1/60 s of the flight; the last line is the result. frames.json: the last
@@ -100,6 +100,14 @@ int main(int argc, char** argv) {
     }
 #else
     if (getenv("ATHLETE")) { fprintf(stderr, "this engine has no Athlete: ATHLETE cannot be set\n"); return 2; }
+#endif
+#ifdef TUMBLE_HAS_AIR_TRACK
+    if (const char* on = getenv("SURFACE")) {      // what he tumbles on: "track" (the competition track, the default) or "air" (the air track)
+        if (!strcmp(on, "air")) pc.surface = Surface::AirTrack;
+        else if (strcmp(on, "track")) { fprintf(stderr, "SURFACE takes track or air\n"); return 2; }
+    }
+#else
+    if (getenv("SURFACE") && strcmp(getenv("SURFACE"), "track")) { fprintf(stderr, "this engine has no air track: SURFACE cannot be set\n"); return 2; }
 #endif
     pc.reset(6.5);
     if (pickLead >= 0) { Params g; g["punch"] = 1.0; withSet(1, g); pc.setElement(1, pass[1], g); }
