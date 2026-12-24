@@ -29,6 +29,20 @@ double fold(const Sample& s) {   // degrees at the hips between the lines to sho
     const Vec3 h = (s.o[ThighL] + s.o[ThighR]) * 0.5, a = (s.o[UpperArmL] + s.o[UpperArmR]) * 0.5 - h, b = (s.o[ShankL] + s.o[ShankR]) * 0.5 - h;
     return std::acos(std::clamp(dot(a, b) / (norm(a) * norm(b)), -1.0, 1.0)) * 180 / kPi;
 }
+double inShin(const Sample& s) {   // how deep a hand is inside its shin (m, below 0 = outside)
+    static const Body body;
+    double deep = -9;
+    for (int side = 0; side < 2; ++side) {
+        const size_t hand = side ? HandR : HandL, shank = side ? ShankR : ShankL;
+        const Vec3 knee = s.o[shank], down = s.o[shank + 1] - knee;
+        for (double u : {0.0, 0.5, 1.0}) {
+            const Vec3 p = s.o[hand] + s.R[hand] * body.segments()[hand].distal * u;
+            const double x = std::clamp(dot(p - knee, down) / dot(down, down), 0.0, 1.0);
+            deep = std::max(deep, 0.05 - 0.02 * x - norm(p - (knee + down * x)));
+        }
+    }
+    return deep;
+}
 Timeline fly(std::vector<SkillId> seq, double height, bool air = false) {
     LiveRun::whipHeight() = height;
     auto run = LiveRun::freePlay(seq.front(), true, Athlete{}, air);
@@ -145,6 +159,12 @@ int main() {
                 if (hands > 0.02) { ++bad; std::printf("FAIL hands off the shins\n"); }
             }
             if (!(knees[0] > 0.24 && knees[0] <= knees[1] && knees[1] <= knees[2])) { ++bad; std::printf("FAIL knees in the tuck\n"); }
+            // on their way to the shins and off them again the hands don't go through the legs
+            for (const auto& p : tumbler::presets()) {
+                double deep = 0;
+                for (double x = 0; x < last; x += 1 / 120.0) deep = std::max(deep, inShin(style::apply(tl.at(x), p.style)));
+                check(deep < 0.01, (std::string("hand inside a shin (m), ") + p.name).c_str(), deep, 0.01);   // (Cowboy 0.016 to 0.019 when the hands followed late)
+            }
         }
     // the feet: stretched further the cleaner his form, and never pulled up
     {

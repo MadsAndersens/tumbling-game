@@ -56,7 +56,7 @@ void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper
     const double now = std::acos(std::clamp(dot(unit(ue), unit(eh)), -1.0, 1.0));
     double then = std::acos(std::clamp((want * want - a * a - b * b) / (2 * a * b), -1.0, 1.0));
     // out of a straight arm the bend starts gently too (the hand comes to its place as the arm folds)
-    const double ease = 8 * kDeg * (1 - ramp(20 * kDeg, 50 * kDeg, now));
+    const double ease = 24 * kDeg * (1 - ramp(20 * kDeg, 60 * kDeg, now));
     if (then > now && ease > 1e-6) then -= ease * (1 - std::exp(-(then - now) / ease));
     const Mat3 bend = about(axis, then - now);
     R[f] = bend * R[f];
@@ -161,13 +161,13 @@ Sample shape(const Sample& s, const Style& st) {
         const Vec3 at = r.o[u];
         for (size_t i = u; i < u + 3; ++i) { r.R[i] = turn * r.R[i]; r.o[i] = at + turn * (r.o[i] - at); }
     }
-    // hands that hold the legs go with them
+    // hands that hold the legs go with them, from the first moment of the fold on (later they would be inside the shins on their way)
     for (int side = 0; side < 2; ++side) {
         const int upper = side ? int(UpperArmR) : int(UpperArmL);
         const size_t shank = side ? size_t(ShankR) : size_t(ShankL), hand = size_t(upper) + 2;
         const Vec3 local = s.R[shank].transpose() * (s.o[hand] - s.o[shank]);
         const double off = std::hypot(local.x, local.y);
-        const double hold = std::max(q.pike, q.tuck) * (1 - ramp(0.15, 0.45, off)) * (1 - ramp(0.02, 0.30, local.z)) * (1 - ramp(0.42, 0.65, -local.z));
+        const double hold = ramp(0, 0.4, std::max(q.pike, q.tuck)) * (1 - ramp(0.15, 0.45, off)) * (1 - ramp(0.02, 0.30, local.z)) * (1 - ramp(0.42, 0.65, -local.z));
         if (hold <= 0.001) continue;
         const Vec3 want = r.o[shank] + r.R[shank] * local;
         reach(r.R, r.o, upper, r.o[hand] + (want - r.o[hand]) * hold);
