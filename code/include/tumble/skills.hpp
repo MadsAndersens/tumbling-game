@@ -195,6 +195,8 @@ public:
     // element after it. Known from the takeoff of the double.
     bool forcedHandspring(int idx) const { return exitKind_ > 0 && idx == exitIdx_ + 1 && idx >= cur_; }
     static constexpr double kLateChoice = 0.08, kLateLanding = 0.08;
+    // s after the touchdown until which the tight straight shape still changes the takeoff
+    static constexpr double kLateUp = 0.025;
     // He stands on his feet (the contact of an element, or the landing).
     bool onFeet() const { return phase_ == Phase::FeetContact; }
     // Where the pass is to end: element n (counted from 0, the round-off) is to
@@ -514,6 +516,16 @@ private:
     double kinSlow_ = 1;             // the clip's speed there against its own (back to 1 by the takeoff)
     double kinFade_ = 0.06, kinFootFade_ = 0.04;   // how long the joints and the feet take onto the clip
     double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
+    double landSave_ = 0;            // ... how badly it needs that (0 to 1)
+    double landWide_ = 0;            // ... how far it goes out to the side (m along y)
+    int landFoot_ = 0;               // ... and with which foot (0 left, 1 right)
+    struct Saving {
+        double foot[2] = {0, 0};     // how much of the step each foot has made (0 to 1)
+        double body = 0;             // ... and he himself
+        double arms = 0;             // how far his arms are out to balance him (0 to 1)
+    };
+    Saving saving(double t) const;
+    void balance(double t, Pose& pose) const;
     double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
     double landSlow_ = 1;            // ... and how much longer he takes to stand up
     Vec3 landFront_{-1, 0, 0};       // ... the way he faces
@@ -533,6 +545,7 @@ private:
     double kinTau(double t) const;   // where in the contact's clip he is at time t (0 .. 1, beyond when it is over)
     bool falling_ = false;           // he came down too far short to stand it: the fall on feet, hands and knees
     bool fallOver_ = false;          // ... or turned too far: he sits down and rolls back
+    double fallLift_ = 1e9;          // ... with his feet off the floor since then (s after the touchdown)
     bool handsFirst_ = false;        // (so far short that his hands touched down before the feet)
     double tFall_ = -1;   // when the fall began (limp after a crash)
     std::shared_ptr<Clip> kinClip_;  // the clip it plays
