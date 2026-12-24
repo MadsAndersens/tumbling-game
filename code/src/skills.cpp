@@ -2999,7 +2999,12 @@ double PassController::momentumIn(Shape s) const {
     // less time)
     const double quick = std::max(1.0, pd("shapeT", 1.2) / T);
     if (s == Shape::Pike) return spin * std::min(pd("pikeLMax", 90.0), pd("pikeL", mat ? 66.6 : 68.0) * quick);
-    return spin * std::min(pd("tuckLMax", 72.0), pd("tuckL", mat ? 62.3 : 63.5) * quick);
+    // (out of the takeoff he is tucked at once and needs less of it than when he
+    // goes into it later, or with the arms wrapped for a twist)
+    const double late = twist_.held ? 1.0 : smooth01((fly_.t0 - reports_.back().tTakeoff) / 0.2);
+    const double low = mat ? 1.5 * (1 - smooth01((kinAirEnd_ - reports_.back().tTakeoff - 1.37) / 0.05)) : 0.0;   // (he pulls tighter there, see below)
+    const double tuck = pd("tuckL", mat ? 59.0 - low : 58.2) * (1 - late) + pd("tuckLateL", mat ? 62.3 : 63.5) * late;
+    return spin * std::min(pd("tuckLMax", 72.0), tuck * quick);
 }
 
 // The longer he holds a tuck the tighter he pulls it, when it is the last one and
@@ -3012,8 +3017,12 @@ double PassController::tighter(double since) const {
     return smooth01((F - pd("tuckPullT", 1.2)) / 0.08) * (1 - pd("tuckEase", 0.88) * high) * smooth01((since - pd("tuckTighterAt", 0.55)) / (pd("tuckTighter", 0.3) + pd("tuckSlower", 0.35) * high));
 }
 
-// ... and so much momentum it brings him
-double PassController::pulled(double since) const { return fly_.shape == Shape::Tuck ? pd("tuckPull", 4.0) * tighter(since + 0.1) : 0.0; }
+// ... and so much momentum it brings him (on the way he pulls once more when it is
+// too long for a double)
+double PassController::pulled(double since) const {
+    if (fly_.shape != Shape::Tuck) return 0;
+    return fly_.last ? pd("tuckPull", 4.0) * tighter(since + 0.1) : pd("tuckPullOn", 5.0) * smooth01((since - 0.9) / 0.25);
+}
 
 // ... on the way there, `since` seconds after he went into the shape or out of it
 double PassController::momentumAt(double since) const {
@@ -3410,6 +3419,7 @@ void PassController::airTwist(bool down) {
         const bool open = !fly_.on || fly_.out || fly_.shape == Shape::Pike;
         if (open && planTwist(n, t, left, twistFast(true)).to <= w.to) return;   // (no time for another turn)
         w = n;
+        if (!open && fly_.shape == Shape::Tuck && t - fly_.t0 < 0.15) fly_.L1 = std::max(fly_.L1, momentumIn(Shape::Tuck));   // (whichever finger was first)
     } else {
         const bool shape = fly_.on && !fly_.out;
         if (shape) { w.with = w.to; w.last = t; }
