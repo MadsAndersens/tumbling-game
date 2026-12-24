@@ -10,7 +10,12 @@ takeoff). On the game's figure (1.68 m) that is 0.55 to 0.60 m between the knees
 shorts' width apart in the first somersault and about as far as the shorts are wide in the second: 0.2 to 0.35 m.
 The hands hold the shins just under the knees, so the elbows are wide as well.
 
-    python3 cowboy.py [--knees 0.56] [--feet 0.28] [--in ../clips/triple_back_tuck.json] [--out out/triple_back_tuck.json] [--table]
+    python3 cowboy.py [--knees 0.56] [--feet 0.28] [--in ../clips/reference/triple_back_tuck_as_traced.json] [--out out/triple_back_tuck.json] [--table]
+
+Since 2026-12-24 the published triple_back_tuck is this tool's output (the engine holds the knees apart in free
+play by a rule of its own from d04e6a1 on, with the same numbers). The clip as it was traced from the side is kept
+as clips/reference/triple_back_tuck_as_traced.json, and that is what the tool reads. The triple's other clips of
+the big-skill work (_over, _short, _to_link, _to_whip) hold the same tuck and take the same treatment with --in.
 
 What changes, only between the takeoff and the landing, and only as far as the clip's own tuck is closed (the
 clip opens its knees a little with the tuck: that opening, from none to all, is the measure):
@@ -181,7 +186,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--knees', type=float, default=0.56)
     ap.add_argument('--feet', type=float, default=0.28)
-    ap.add_argument('--in', dest='src', default=os.path.join(CLIPS, 'triple_back_tuck.json'))
+    ap.add_argument('--in', dest='src', default=os.path.join(CLIPS, 'reference', 'triple_back_tuck_as_traced.json'))
     ap.add_argument('--out', default=os.path.join(OUT, 'triple_back_tuck.json'))
     ap.add_argument('--keep-fold', action='store_true')
     ap.add_argument('--table', action='store_true')

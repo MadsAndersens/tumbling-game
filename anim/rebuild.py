@@ -6,7 +6,8 @@
 
 A clip counts as the same when every number in it equals the published one. Building blocks that other clips are
 made from (double_back_tuck, whip, whip_to_salto, round_off and the big skills' ways down) are read from the
-published clips folder, not from out/, so one changed builder does not silently change the rest.
+published clips folder, not from out/, so one changed builder does not silently change the rest. The triple back
+tuck is made from the clip as it was traced (clips/reference/triple_back_tuck_as_traced.json) by cowboy.py.
 
 After the comparison every rebuilt clip is searched for one-frame jumps (tools/snapcheck.py --steps): a joint that
 turns much further in one frame than in the frames around it. There should be none."""
@@ -15,7 +16,7 @@ import numpy as np
 from paths import ANIM, OUT, CLIPS
 
 STEPS = [('whip.py', []), ('dbt.py', []), ('variants.py', []), ('build_all.py', []), ('build_all.py', ['--ends']), ('build_all.py', ['--as-filmed']),
-         ('tuck.py', []), ('tuck.py', ['--ends']), ('dbt.py', ['--ends']), ('parts.py', ['--out', OUT]), ('fall.py', [])]
+         ('tuck.py', []), ('tuck.py', ['--ends']), ('dbt.py', ['--ends']), ('cowboy.py', []), ('parts.py', ['--out', OUT]), ('fall.py', [])]
 # published name -> file in out/ (where they differ)
 OUT_NAME = dict(whip='whip_v3', double_back_tuck='dbt_v3', back_layout='back_layout_v1', half_twist='half_twist_v1', full_twist='full_twist_v1',
                 one_half_twist='one_half_twist_v1', double_full='double_full_v1', back_tuck='back_tuck_v1', back_pike='back_pike_v1')
@@ -24,7 +25,7 @@ CLIP_NAMES = ['whip', 'whip_from_round_off', 'whip_to_salto',
               'back_layout', 'back_layout_to_link', 'back_layout_to_whip', 'half_twist', 'full_twist', 'full_twist_to_link', 'full_twist_to_whip',
               'one_half_twist', 'double_full', 'double_full_to_link', 'double_full_to_whip',
               'back_tuck', 'back_tuck_to_link', 'back_tuck_to_whip', 'back_pike', 'back_pike_to_link', 'back_pike_to_whip',
-              'parts', 'twist_poses', 'fall_over',
+              'triple_back_tuck', 'parts', 'twist_poses', 'fall_over',
               'reference/half_twist_as_filmed', 'reference/full_twist_as_filmed', 'reference/one_half_twist_as_filmed', 'reference/double_full_as_filmed']
 
 

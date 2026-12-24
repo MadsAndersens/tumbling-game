@@ -19,10 +19,9 @@ results the clips are built from, and the tools the clips are checked with. The 
     python3 anim/rebuild.py
 
 runs every builder in the order they need each other, writes the clips to `anim/out/` and compares each with the
-published clip in `clips/`. Every line should read `same file` or `same numbers`. As of 2026-12-23 all 32 clips
-and the engine table of the fall do, in a fresh clone: 30 clips byte for byte; `whip` and `double_back_tuck` hold
-the same numbers, but the builders now write one more meta entry and a `0.0` where the published text has
-`-0.0`. The run takes about a minute. Its last line counts one-frame jumps in the rebuilt clips (a joint that
+published clip in `clips/`. Every line should read `same file` or `same numbers`. As of 2026-12-24 all 33 clips
+and the engine table of the fall do, in a fresh clone: 32 clips byte for byte; `double_back_tuck` holds the same
+numbers, but its builder now writes one more meta entry and a `0.0` where the published text has `-0.0`. The run takes about a minute. Its last line counts one-frame jumps in the rebuilt clips (a joint that
 turns much further in one frame than in the frames around it); it should read `none`.
 
 After a change to a builder, the lines of the clips it touches read `DIFFERENT` with the largest difference of
@@ -54,7 +53,7 @@ big skills' exits) are read from `clips/`, not from `out/`. After changing one o
 | `dbt.py --ends` | `double_back_tuck_to_link`, `_to_whip`, `_short`, `_over` | same names | the double back tuck going on mid-pass; the last three join the big skills' exits |
 | `parts.py --out out/` | `parts.json`, `twist_poses.json` | same names | cut out of the published clips, nothing drawn by hand |
 | `fall.py` | `fall_over.json`, `exit_over__landing.clip` | same names | over-rotated last landing: his seat is on the mat 0.15 s after his feet, he rolls back onto his shoulders with the legs up and sits up again, forearms on his knees. Timed by the round-off thread after a filmed fall (Worlds 2025 team final, 8.40 s of that film, seen from behind: version of 2026-12-24); the curves themselves are keyed by hand. The engine's table since d98b914 is this builder's output byte for byte |
-| `cowboy.py [--knees 0.56] [--feet 0.28] [--table]` | `triple_back_tuck.json` | NOT published: a proposal to the round-off thread, which owns the engine (2026-12-24) | the published triple back tuck with the knees apart, as the slow-motion replay of the same triple filmed from the end of the track shows it (2026 Worlds final, 15.3 to 18.5 s: the knees 1.5 to 1.7 times the width of his shorts apart, 55 to 60 cm on the figure; the side-on clip has 28 cm). Hips out 29 degrees, thighs turned so that the feet are 28 cm apart, hips bent a little less so that the moment of inertia is what it was in every frame, arms solved anew with the palms on the same spots of the shins. In free play the held tuck comes from the double's clip, so the engine needs a rule of its own to show it (patch and pictures: shared folder, `clips/review/knees_apart_d98b914.patch`, `end_on_triple_wide_knees.jpg`) |
+| `cowboy.py [--knees 0.56] [--feet 0.28] [--table]` | `triple_back_tuck.json` | `triple_back_tuck` (since 2026-12-24) | the triple back tuck as it was traced from the side (`clips/reference/triple_back_tuck_as_traced.json`, big-skill work), with the knees apart as the slow-motion replay of the same triple filmed from the end of the track shows it (2026 Worlds final, 15.3 to 18.5 s: the knees 1.5 to 1.7 times the width of his shorts apart, 55 to 60 cm on the figure; the side-on clip has 28 cm). Hips out 29 degrees, thighs turned so that the feet are 28 cm apart, hips bent a little less so that the moment of inertia is what it was in every frame, arms solved anew with the palms on the same spots of the shins. Only between 0.06 s after the takeoff and 0.13 s before the landing: takeoff and landing are as traced. In free play the held tuck comes from the double's clip, so the engine holds the knees apart by a rule of its own with the same numbers (engine d04e6a1: only when he goes for three). The triple's other clips of the big-skill work (`_over`, `_short`, `_to_link`, `_to_whip`) take the same treatment with `--in`; widened copies wait in the shared folder under `clips/review/wide_knees/` |
 | `shapes.py [--glb figure.glb] [--sheet]` | `shapes/shapes.json`, `shapes.txt`, `shapes.jpg` (in `anim/shapes/`, not `out/`) | not published as clips: single poses for the engine's salto | the tight wrap for three and four twists (arm fold from two replays of the Worlds broadcast, pulled tight by hand: no such twist is filmed) and the pike three ways: `film_pike`, the fold of the pike in Mads's video at its tightest (trunk 58 degrees from the thighs, head 1.4 thigh lengths from the knees); `double_pike`, the deepest fold proposed for a double (44 degrees, a guess: no piked double is filmed; by shape alone it turns like the filmed double back tuck); `tight_pike`, the closed pike with the chest on the thighs (in the engine since 08431f5, found too deep by Mads on 2026-12-23, kept for comparison). Hands are put on the figure's skin; the text lists how far each pike is folded, what passes through what and the inertia next to the shapes the engine uses |
 
 Shared modules: `tumble_body.py` (Python copy of the engine's body model and forward kinematics), `clip.py`
@@ -166,13 +165,14 @@ Chromium through Playwright, and need Node, OpenCV for Python and ffmpeg.
 
 Built here: `whip`, `whip_from_round_off`, `whip_to_salto`, `double_back_tuck`, `back_layout`, `half_twist`,
 `full_twist`, `one_half_twist`, `double_full`, `back_tuck`, `back_pike`, their exits, `parts`, `twist_poses`,
-`fall_over`.
+`fall_over`, and `triple_back_tuck` (the knees; the motion seen from the side is the big-skill work's).
 
 Read here but built elsewhere, committed as they were published on 2026-12-23 so that a clone can rebuild:
 `round_off`, `back_handspring`, `back_handspring_from_round_off` (round-off work) and `double_layout`,
-`double_layout_to_whip`, `double_layout_short`, `double_layout_over`, `triple_back_tuck`,
-`whip_after_double_layout`, `whip_after_short`, `handspring_after_over` (big skills; their builders are in the
-shared folder under `anim/big/`). If one of them changes, rerun `dbt.py --ends` and `parts.py`.
+`double_layout_to_whip`, `double_layout_short`, `double_layout_over`, `whip_after_double_layout`,
+`whip_after_short`, `handspring_after_over`, `reference/triple_back_tuck_as_traced` (big skills; their builders
+are in the shared folder under `anim/big/`). If one of them changes, rerun `dbt.py --ends` and `parts.py`.
+`triple_back_tuck` itself is made here from that traced clip by `cowboy.py` (knees apart).
 
 ## Limits to know
 
