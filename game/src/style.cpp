@@ -65,6 +65,12 @@ void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper
 
 double whipHeight(const Style& st) { return 1 + (st.whipHeight < 0 ? 0.15 : 0.20) * std::clamp(double(st.whipHeight), -1.0, 1.0); }
 
+// How far each thigh is out to the side in a tuck (degrees; 7 in the clips, 29 in the engine's triple).
+double kneesOut(const Style& st) {
+    const double k = std::clamp(double(st.knees), -1.0, 1.0);
+    return k < 0 ? 16 - 16 * k : 16 - 5 * k;
+}
+
 Shape shapeOf(const Sample& s) {
     Shape q;
     // seconds since the feet left the floor and until they are down, from the flight of the centre of mass
@@ -87,9 +93,8 @@ Shape shapeOf(const Sample& s) {
 
 Sample apply(const Sample& s, const Style& st) {
     const double loose = 1 - std::clamp(double(s.form), 0.0, 1.0);
-    if (st.plain() && loose < 0.005) return s;
     const Shape q = shapeOf(s);
-    if (q.air <= 0.001) return s;
+    if (q.air <= 0.001 || (st.plain() && loose < 0.005 && q.tuck <= 0.001)) return s;
     std::array<Vec3, kNumSeg> a{};
     const auto& seg = body().segments();
     for (int i = 1; i < kNumSeg; ++i) a[size_t(i)] = Body::jointAngles(i, s.R[size_t(seg[size_t(i)].parent)].transpose() * s.R[size_t(i)]);
@@ -107,10 +112,13 @@ Sample apply(const Sample& s, const Style& st) {
     a[Thoracic].x += 0.6 * round * kDeg;
     for (int j : {int(HipL), int(HipR)}) {
         a[size_t(j)].x += (fold - back * 11) * kDeg;
-        // knees apart or together
-        const double k = q.air * q.tuck * st.knees;
-        if (k < 0) a[size_t(j)].y += std::min(-k * 24, std::max(0.0, 34 - a[size_t(j)].y / kDeg)) * kDeg;   // (going for three they are 29 degrees out already)
-        else a[size_t(j)].y += k * 0.85 * (2 * kDeg - a[size_t(j)].y);
+        // knees a little apart in every tuck, as Mads finds it most real; wide is the cowboy
+        Vec3& hip = a[size_t(j)];
+        const double more = kneesOut(st) * kDeg - hip.y;
+        // the engine opens them itself when he goes for three: up to the angle, not on top of it
+        const double out = q.air * q.tuck * (more > 0 ? more : more * 0.5 * std::max(0.0, double(st.knees)));
+        hip.y += out;
+        hip.z += 0.28 * out;    // the shins come along, so the feet stay closer than the knees (as kneesApart in the engine)
     }
     for (int j : {int(KneeL), int(KneeR)}) {
         double& knee = a[size_t(j)].x;
