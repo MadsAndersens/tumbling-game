@@ -302,6 +302,39 @@ static Off space(const std::vector<SkillId>& before, double at, Shape held = Sha
     }
 }
 
+// Space for the next salto `left` s before he comes down from one decided in the air, out of
+// which he was going to do `was`: a full twist (Shift from 0.1 to 0.3 s after the takeoff), a
+// layout, or a layout with Left for the next one down 0.03 s before Space. How far he turns
+// back in the air for it, how slowly he turns over at the least from then on, and how high he
+// goes then.
+enum class From { Full, Layout, LayoutLeft };
+struct Late { bool takesOff = false; double back = 0, slow = 9, top = 0; };
+static Late lateSpace(From from, SkillId was, double left) {
+    Late o;
+    Body body; Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff});
+    pc.reset(6.5);
+    Params good; good["punch"] = 1.0;
+    const SkillId pass[] = {SkillId::Whip, SkillId::Whip, SkillId::Salto, was};
+    int planned = 0, keys = from == From::Full ? 0 : 2;
+    double round = 0;
+    while (!pc.finished() && sim.state().t < 25) {
+        if (planned < 4 && planned <= pc.currentSkill()) { ++planned; pc.setElement(planned, pass[planned - 1], pass[planned - 1] == SkillId::Landing ? Params{} : good); }
+        const auto& r = pc.reports();
+        if (pc.currentSkill() == 3 && r[3].tTakeoff > 0) {
+            const double t = sim.state().t - r[3].tTakeoff, down = pc.timeToLanding();
+            if (keys == 0 && t >= 0.1) { pc.input(Input::TwistHold); keys = 1; }
+            if (keys == 1 && t >= 0.3) { pc.input(Input::TwistRelease); keys = 2; }
+            if (keys == 2 && from == From::LayoutLeft && down <= left + 0.03) pc.hold(Shape::Tuck);
+            if (keys == 2 && down <= left) { Params p = good; p["beat"] = -left; pc.setElement(4, SkillId::Salto, p); keys = 3; }
+            if (const auto a = pc.air(); a.salto) { round = std::max(round, a.som); o.back = std::max(o.back, round - a.som); if (keys == 3) o.slow = std::min(o.slow, a.spin); }
+        }
+        pc.step(4e-4);
+        if (pc.currentSkill() == 4 && r.size() > 4 && r[4].tTakeoff > 0) { o.takesOff = true; o.top = r[4].comTakeoff + sim.state().vcom.z * sim.state().vcom.z / (2 * 9.81); break; }
+    }
+    return o;
+}
+
 // Left goes down `at` s after the takeoff into the last salto (or -1: while he is still
 // coming down into it) and is let go after `until` s: how he goes into the tuck.
 struct Tucks {
@@ -631,6 +664,32 @@ int main() {
         std::printf("\n");
         check(up, "... and he never stops on the way up, however late Space or Up comes");
         check(deep, "... for a double straight he goes deeper into the floor when Up is down in time; later he takes off as for any other");
+    }
+    // ... and out of one decided in the air: he comes down as he was going to, or only a little
+    // less far round. He never turns back in the air for it, and a key that goes down too late
+    // for this one changes nothing in it
+    {
+        const double left[] = {0.25, 0.2, 0.15, 0.1, 0.06, 0.03};
+        const char* const from[] = {"a full twist", "a layout", "a layout, Left 0.03 s before it"};
+        std::vector<Late> late(36);
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> pool;
+        for (int i = 0; i < 4; ++i) pool.emplace_back([&] { for (size_t j; (j = next++) < late.size();) late[j] = lateSpace((From)(j / 12), j / 6 % 2 ? SkillId::Landing : SkillId::Whip, left[j % 6]); });
+        for (auto& t : pool) t.join();
+        bool on = true, back = true, same = true;
+        for (int k = 0; k < 6; ++k) {
+            std::printf("     Space 0.25 to 0.03 s before he comes down from %s %s:", from[k / 2], k % 2 ? "to stand" : "for a whip");
+            for (int i = 0; i < 6; ++i) {
+                const Late& o = late[6 * k + i];
+                if (o.takesOff) std::printf(" %.2f m", o.top); else std::printf(" a fall");
+                std::printf(" (%.0f deg back, %.0f deg/s)%s", 360 * o.back, 360 * o.slow, i < 5 ? "," : "\n");
+                on &= o.takesOff; back &= o.back < 0.03;
+                if (k >= 4) same &= std::fabs(o.slow - late[6 * k + i - 12].slow) < 0.2;
+            }
+        }
+        check(on, "Space at the last moment after a full twist or a layout: he takes off from it");
+        check(back, "... and doesn't turn back in the air for it");
+        check(same, "... and the next one's key, down just before it, changes nothing in this one");
     }
     // into the tuck: knees first, the hands meet them (the filmed ones: 0.16 to 0.26 s from overhead to the shins)
     {

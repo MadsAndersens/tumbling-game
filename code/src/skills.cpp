@@ -3098,9 +3098,27 @@ void PassController::planFlight(bool takeoff, double lack, int pass, const Reach
     if (takeoff) downLate_ = false;
     if (pass == 0) flySlow_ = 1;
     if (!takeoff && fly_.on && (!fly_.out || fly_.shape == Shape::Open || (twist_.on && sim_->state().t < twist_.end()))) {   // (he still holds a shape, or twists)
+        const double t = sim_->state().t;
         // (another landing than he left the floor for: he has only just begun to turn for it)
-        if (!fly_.out && fly_.shape == Shape::Tight && sim_->state().t - fly_.t0 < 0.15) fly_.L1 = momentumIn(Shape::Tight);
+        if (!fly_.out && fly_.shape == Shape::Tight && t - fly_.t0 < 0.15) fly_.L1 = momentumIn(Shape::Tight);
+        // Out of the shape he can turn only a little faster or slower for it than he was going
+        // to (the same limit as further down in here). The rest he comes down further round
+        // than he should for it, or less far.
+        auto adds = [&] { return fly_.extra * (kinAirEnd_ - t); };   // (rad)
+        const double had = adds(), can = pd("lateSpin", 1.5) * (kinAirEnd_ - t);
+        fly_.further = 0;
         flyShape();
+        if (!fly_.out || fly_.fall) return;
+        const double to = std::clamp(adds(), had - can, had + can), base = landAhead_;
+        double off = adds() - to, slope = 1.5;   // (less far round he is down later as well, and turns for longer)
+        for (int i = 0; i < 6 && std::fabs(off) > 0.01; ++i) {
+            const double before = fly_.further, was = off;
+            fly_.further = std::clamp(before - off / slope, pd("aheadLeast", -0.4) - base, pd("aheadFar", 0.9) - base);
+            if (fly_.further == before) break;
+            flyShape();
+            off = adds() - to;
+            slope = std::clamp((off - was) / (fly_.further - before), 0.7, 4.0);
+        }
         return;
     }
     auto c = clipOf(cur_);
@@ -3628,13 +3646,15 @@ void PassController::keysChanged() {
     const Shape s = wanted();
     const double t = sim_->state().t;
     if (decided_ && fly_.fall && kinAirEnd_ - t < pd("shapeLeast", 0.3) && t - fly_.opened >= pd("outTogether", 0.08)) { twist_.key = false; return; }   // (nothing helps him any more)
-    if (!fly_.on) {   // (nothing was held so far: he flies as a layout does)
+    const bool first = !fly_.on;
+    if (first) {   // (nothing was held so far: he flies as a layout does)
         fly_.on = fly_.out = true;
         fly_.opened = reports_.back().tTakeoff;
     }
     if (s != Shape::Open && (fly_.out || s != fly_.shape) && kinAirEnd_ - sim_->state().t >= pd("shapeLeast", 0.3)) goInto(s);
     else if (s == Shape::Open && !fly_.out) kickOut();
     else if (twist_.key) fly_.out ? kickOut() : flyShape();
+    else if (first) fly_.on = fly_.out = false;   // (too late for this one, it is for the next: he flies on as he does)
 }
 
 // He goes into a shape: from the floor, from another one, or again.
@@ -3712,7 +3732,7 @@ void PassController::takeBack() {
     for (size_t i = n; i < pass_.size(); ++i) params_[i] = buildParams((int)i, overrides_[i]);
     sim_->setOnLandingMat(pass_[n] == SkillId::Landing);
     LandTarget goal;
-    landAhead_ = aheadFor((int)n, sim_->state().vcom.x);
+    landAhead_ = aheadFor((int)n, sim_->state().vcom.x) + fly_.further;
     if (landTarget(goal)) kinAirEnd_ = sim_->state().t + fallTime(goal, goal.q);   // (short, or falling, he would have come down later)
 }
 
@@ -3737,7 +3757,7 @@ void PassController::kickOut(bool forced) {
         fly_.goes = goes;
         lastShape_.out = true;
     }
-    landAhead_ = aheadFor(cur_ + 1, sim_->state().vcom.x);
+    landAhead_ = aheadFor(cur_ + 1, sim_->state().vcom.x) + fly_.further;
     fly_.due = landTarget(fly_.goal) ? t + fallTime(fly_.goal, fly_.goal.q) : 0;
     const bool was = fly_.out, on = forced && was;   // (on: he never let go of Shift)
     const bool together = t - twist_.last < pd("outTogether", 0.08);
@@ -4024,7 +4044,7 @@ void PassController::flyShape() {
     const double t = sim_->state().t;
     const Vec3 vcom = sim_->state().vcom;
     const Quat qr = sim_->xstate().q;
-    landAhead_ = fly_.fall ? 0.0 : aheadFor(cur_ + 1, vcom.x) + (fly_.out ? fly_.ahead : 0.0);
+    landAhead_ = fly_.fall ? 0.0 : aheadFor(cur_ + 1, vcom.x) + fly_.further + (fly_.out ? fly_.ahead : 0.0);
     if (!landTarget(goal)) return;
     if (fly_.fall && !fallOver_) for (int j : {ShoulderL, ShoulderR}) goal.pose[j].x += std::max(0.0, flyShort_);   // (as much further down with his head, he reaches for the floor all the same)
     const Quat endQ = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * goal.q;
