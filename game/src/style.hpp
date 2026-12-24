@@ -17,6 +17,8 @@ struct Shape { double air = 0, open = 0, pike = 0, tuck = 0, whip = 0; };
 Shape shapeOf(const Sample& s);
 
 Sample apply(const Sample& s, const Style& st);
+// How far the toes curl along with a pointed foot (radians; `foot` = FootL or FootR).
+double toeCurl(const Sample& s, int foot);
 
 // `s.form` is put on as well: below 1 his feet, knees and arms are looser (upgrade "Style").
 // Every tuck, the plain style's too, is drawn with the knees a little apart.

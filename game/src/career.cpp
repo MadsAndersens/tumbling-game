@@ -15,7 +15,7 @@ const std::array<Quality, kQualities>& qualities() {
         {"technique", "Technique", "Timing forgives more, and he keeps his speed.",
          "A press a little early or late still gives a good takeoff, and a kick-out a little off still lands. He carries more speed out of skills and whips."},
         {"style", "Style", "Cleaner lines, so the judges take less off.",
-         "Knees and feet together, arms still, a long line. The judges take less off every skill. Timing and height stay the same."},
+         "Knees together, toes pointed, arms still, a long line. The judges take less off every skill. Timing and height stay the same."},
     }};
     return q;
 }

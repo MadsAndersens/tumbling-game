@@ -985,7 +985,7 @@ void LiveRun::releaseTwist() {
 void LiveRun::record() {
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill(), pc_.shown()));
     shiftSample(tl_.s.back(), 0, handX_);
-    if (!pc_.reports().empty()) tl_.s.back().form = float(pc_.reports().back().style);
+    tl_.s.back().form = float(pc_.reports().empty() ? pc_.athlete.style : pc_.reports().back().style);
     if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.out ? 9.0 : av.toBest); b.airLands = av.falls ? -2 : av.lands; b.airCame = av.came; b.airName = av.landsAs;
         if (flyTwist() && (av.twisting || av.twist > 0.05)) { b.twist = float(av.twist); b.twistHeld = av.twisting; b.twistTarget = float(av.twisting ? av.twistTo : 0.0); } }
     if (flyTwist()) {

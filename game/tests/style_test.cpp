@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include "runup.hpp"
 #include "style.hpp"
 
 using namespace tumble;
@@ -145,6 +146,42 @@ int main() {
             }
             if (!(knees[0] > 0.24 && knees[0] <= knees[1] && knees[1] <= knees[2])) { ++bad; std::printf("FAIL knees in the tuck\n"); }
         }
+    // the feet: stretched further the cleaner his form, and never pulled up
+    {
+        double was = 0;
+        for (const float form : {0.f, 0.5f, 1.f}) {
+            double least = 999;
+            for (double x = 0; x < tls[0].t1(); x += 1 / 120.0) {
+                Sample p = tls[0].at(x);
+                if (style::shapeOf(p).air < 1 || std::min(p.o[FootL].z, p.o[FootR].z) < 0.95) continue;
+                p.form = form;
+                const Sample q = style::apply(p, Style{});
+                for (int j : {int(FootL), int(FootR)}) least = std::min(least, Body::jointAngles(j, q.R[size_t(j) - 1].transpose() * q.R[size_t(j)]).x * 180 / kPi);
+            }
+            std::printf("form %.1f: feet pointed at least %.0f deg\n", form, least);
+            check(least > std::max(25.0, was + 5), "feet more pointed with better form (deg)", least, std::max(25.0, was + 5));
+            was = least;
+        }
+    }
+    // the run-up: a foot on the floor stays where it is, and does not turn
+    for (bool extra : {false, true}) {
+        double slid = 0, turned = 0;
+        for (int foot : {int(FootL), int(FootR)}) {
+            const Vec3 ball{0.1239, foot == FootL ? 0.0139 : -0.0139, -0.0655};
+            Vec3 at0, across0;
+            bool down = false;
+            for (const Sample& s : makeRunUp(Body(), extra).samples) {
+                if (s.t > -0.68) break;
+                const Vec3 at = s.o[size_t(foot)] + s.R[size_t(foot)] * ball, across = s.R[size_t(foot)].col(1);
+                if (at.z > 0.006) { down = false; continue; }
+                if (!down) { at0 = at; across0 = across; down = true; }
+                slid = std::max(slid, std::hypot(at.x - at0.x, at.y - at0.y));
+                turned = std::max(turned, std::acos(std::clamp(dot(across, across0), -1.0, 1.0)) * 180 / kPi);
+            }
+        }
+        check(slid < 0.02, "run-up: a planted foot slides (m)", slid, 0.02);
+        check(turned < 5, "run-up: a planted foot turns (deg)", turned, 5);
+    }
     std::printf("fastest joint without a style %.1f m/s\n", usual);
     // the engine does the height
     double top[3];
