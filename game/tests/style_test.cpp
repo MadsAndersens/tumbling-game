@@ -19,6 +19,11 @@ double headToKnees(const Sample& s) {
     const Vec3 head = s.o[Head] + s.R[Head] * Vec3{0.02, 0, 0.17}, knees = (s.o[ShankL] + s.o[ShankR]) * 0.5;
     return norm(head - knees);
 }
+double elbow(const Sample& s, int upper) {   // degrees, 0 = straight
+    const size_t u = size_t(upper);
+    const Vec3 a = s.o[u + 1] - s.o[u], b = s.o[u + 2] - s.o[u + 1];
+    return std::atan2(norm(cross(a, b)), dot(a, b)) * 180 / kPi;
+}
 double fold(const Sample& s) {   // degrees at the hips between the lines to shoulders and knees
     const Vec3 h = (s.o[ThighL] + s.o[ThighR]) * 0.5, a = (s.o[UpperArmL] + s.o[UpperArmR]) * 0.5 - h, b = (s.o[ShankL] + s.o[ShankR]) * 0.5 - h;
     return std::acos(std::clamp(dot(a, b) / (norm(a) * norm(b)), -1.0, 1.0)) * 180 / kPi;
@@ -58,11 +63,12 @@ int main() {
     double usual = 0;   // the fastest a joint moves without a style, m/s against the centre of mass
     for (const auto& st : styles) {
         std::printf("%s\n", st.first.c_str());
-        double worstT = 0; int worstI = 0, worstP = 0; int pass = -1; style::Shape shape_; double floor = 0, com = 0, extra = 0, head = 9, tight = 999, stretch = 0;
+        double worstT = 0; int worstI = 0, worstP = 0; int pass = -1; style::Shape shape_; double floor = 0, com = 0, extra = 0, head = 9, tight = 999, stretch = 0, twitch = 0;
         for (Timeline tl : tls) {
             if (st.first == "loose form") for (auto& s : tl.s) s.form = 0;
             Sample p0, q0;
-            bool have = false;
+            bool have = false, turning = false;
+            double was0[2] = {}, now0[2] = {};
             ++pass;
             for (double t = -0.2; t <= tl.t1(); t += 1 / 120.0) {
                 const Sample p = tl.at(t), q = style::apply(p, st.second);
@@ -78,6 +84,17 @@ int main() {
                 for (int i : {int(ForearmL), int(HandL), int(ForearmR), int(HandR)})
                     stretch = std::max(stretch, std::fabs(norm(q.o[size_t(i)] - q.o[size_t(i) - 1]) - norm(p.o[size_t(i)] - p.o[size_t(i) - 1])));
                 if (have)
+                    for (int side = 0; side < 2; ++side) {   // a twitch: the elbow's speed changes from one picture to the next
+                        const int u = side ? int(UpperArmR) : int(UpperArmL);
+                        const double was = elbow(p, u) - elbow(p0, u), now = elbow(q, u) - elbow(q0, u);
+                        if (turning) {
+                            const double e = std::fabs(now - now0[side]) - std::fabs(was - was0[side]);
+                            twitch = std::max(twitch, e);
+                        }
+                        was0[side] = was; now0[side] = now;
+                        turning |= side == 1;
+                    }
+                if (have)
                     for (int i = 0; i < kNumSeg; ++i) {
                         const double was = norm((p.o[size_t(i)] - p.com) - (p0.o[size_t(i)] - p0.com)) * 120, now = norm((q.o[size_t(i)] - q.com) - (q0.o[size_t(i)] - q0.com)) * 120;
                         usual = std::max(usual, was);
@@ -88,6 +105,7 @@ int main() {
                 p0 = p; q0 = q; have = true;
             }
         }
+        check(twitch < 7.5, "elbow twitches (deg per picture, more than without)", twitch, 7.5);   // (10 to 18 when a straight arm was bent at once)
         check(floor < 0.012, "moved while on the floor (m)", floor, 0.012);
         check(com < 0.02, "centre of mass moved (m)", com, 0.02);
         check(stretch < 0.002, "arm got longer (m)", stretch, 0.002);

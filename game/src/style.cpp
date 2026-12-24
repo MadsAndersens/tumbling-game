@@ -46,11 +46,18 @@ void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper
     const size_t u = size_t(upper), f = u + 1, h = u + 2;
     const Vec3 s = o[u];
     const double a = norm(o[f] - s), b = norm(o[h] - o[f]);
-    const double want = std::clamp(norm(to - s), std::fabs(a - b) + 0.02, a + b - 0.002);
+    // stretched further it comes to a straight arm gently, and one that is straight already stays so:
+    // near straight, a millimetre at the hand is several degrees at the elbow and would be a twitch
+    const double is = norm(o[h] - s), room = std::max(0.0, a + b - 0.002 - is), soft = 0.4 * room;
+    double want = std::max(norm(to - s), std::fabs(a - b) + 0.02);
+    if (want > is + room - soft) want = room < 1e-6 ? is : is + room - soft * std::exp(-(want - is - room + soft) / soft);
     const Vec3 ue = o[f] - s, eh = o[h] - o[f];
     const Vec3 axis = R[u].col(1) * -1.0;                            // the elbow is a hinge
     const double now = std::acos(std::clamp(dot(unit(ue), unit(eh)), -1.0, 1.0));
-    const double then = std::acos(std::clamp((want * want - a * a - b * b) / (2 * a * b), -1.0, 1.0));
+    double then = std::acos(std::clamp((want * want - a * a - b * b) / (2 * a * b), -1.0, 1.0));
+    // out of a straight arm the bend starts gently too (the hand comes to its place as the arm folds)
+    const double ease = 8 * kDeg * (1 - ramp(20 * kDeg, 50 * kDeg, now));
+    if (then > now && ease > 1e-6) then -= ease * (1 - std::exp(-(then - now) / ease));
     const Mat3 bend = about(axis, then - now);
     R[f] = bend * R[f];
     R[h] = bend * R[h];
