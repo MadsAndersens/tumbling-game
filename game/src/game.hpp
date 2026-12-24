@@ -184,7 +184,7 @@ public:
     bool twisting() const { return twistHeld_; }
     double somersault() const { return pc_.somersaultAngle(); }
     // Free-play feedback
-    double speed() const { return sim_.state().vcom.x; }     // horizontal speed now (m/s)
+    double speed() const { return pc_.speedCarried(); }     // horizontal speed he carries (m/s; a whip flies slower along than that)
     double timeToTouchdown() const { return predictedLead(); }   // s until his feet come down; 1 while he is on them
     // Speed change at the last takeoff: horizontal takeoff speed minus the one
     // before it (whips build speed, big skills spend it). at = takeoff time, -1 none.

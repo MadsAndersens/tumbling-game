@@ -567,7 +567,7 @@ double LiveRun::speedChange(double* at) const {
     for (int i = int(reps.size()) - 1; i >= 1; --i)
         if (reps[i].tTakeoff > 0 && reps[i - 1].tTakeoff > 0) {
             if (at) *at = reps[i].tTakeoff;
-            return reps[i].vTakeoff.x - reps[i - 1].vTakeoff.x;
+            return reps[i].vTakeoff.x / reps[i].pace - reps[i - 1].vTakeoff.x / reps[i - 1].pace;
         }
     if (at) *at = -1;
     return 0;
@@ -1172,7 +1172,7 @@ PassOutcome LiveRun::outcome() const {
 #endif
         e.somersault = r.somersault; e.twist = r.twist; e.peakCom = r.peakCom; e.flight = r.flightTime;
         e.vz = r.vTakeoff.z; e.landedOnFeet = r.landedOnFeet; e.tTakeoff = r.tTakeoff;
-        e.vx = r.vTakeoff.x;
+        e.vx = r.vTakeoff.x / r.pace;
         judgeFields(r, e);
         // a salto that came down short (a fall before its touchdown was counted):
         // named by what was tried, with the time it was in the air

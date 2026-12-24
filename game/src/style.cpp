@@ -63,7 +63,7 @@ void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper
 
 }  // namespace
 
-double whipHeight(const Style& st) { return 1 + (st.whipHeight < 0 ? 0.10 : 0.40) * std::clamp(double(st.whipHeight), -1.0, 1.0); }
+double whipHeight(const Style& st) { return 1 + (st.whipHeight < 0 ? 0.15 : 0.20) * std::clamp(double(st.whipHeight), -1.0, 1.0); }
 
 Shape shapeOf(const Sample& s) {
     Shape q;
