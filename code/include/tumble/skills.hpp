@@ -514,8 +514,7 @@ private:
     // much too late (s), and he lands clean, short (-1) or over (+1), or falls
     struct Outcome { int k = 1; double late = 0, off = 0; int came = 0; bool fall = false; };
     Outcome outcome(double t, bool forced = false) const;
-    bool standsStill(int k, double t, double much) const;
-    static Outcome landsAs(int all, double left, double spur, double brake, const std::function<double(int)>& off, const std::function<double(int)>& late, const std::function<bool(int)>& open, const std::function<bool(int, double)>& still);
+    static Outcome landsAs(int all, double left, double spur, double brake, const std::function<double(int)>& off, const std::function<double(int)>& late, const std::function<bool(int)>& open);
     bool highTime(double t) const;
     int mostRounds(double over) const;
     Shape wanted() const;

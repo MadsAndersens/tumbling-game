@@ -734,17 +734,6 @@ int main() {
         std::printf("     let go less than 0.3 s before the landing, or never: his knees at most %.0f deg/s, and never more than %.1f deg straighter than he lands\n", fast, again);
         check(fast < 1100 && again < 4, "let go very late: his legs go from the tuck straight to how he lands, as in the filmed triple");
     }
-    // the slowest he turns over once he has let go, from 0.2 s after that to 0.03 s
-    // before he is down (deg/s, on average over 0.05 s)
-    const auto slowTurn = [](const Flown& f, double letGo) {
-        double slow = 1e9;
-        for (size_t i = size_t((letGo + 0.2) / 0.0052); i + 15 < f.over.size(); ++i) {
-            double sum = 0;
-            for (size_t k = 0; k < 10; ++k) sum += f.over[i + k];
-            slow = std::min(slow, sum / 10);
-        }
-        return slow;
-    };
     // let go too late in the middle of a pass he turns on until he is down, and is
     // leaning back by then, on his way into the handspring
     {
@@ -757,30 +746,14 @@ int main() {
         double slow = 1e9;
         for (size_t j = 0; j < f.size(); ++j) {
             hands += f[j].r.size() > 5 && f[j].r[5].id == SkillId::BackHandspring;
-            slow = std::min(slow, slowTurn(f[j], at[j]));
+            for (size_t i = size_t((at[j] + 0.2) / 0.0052); i + 15 < f[j].over.size(); ++i) {   // (on average over 0.05 s, up to 0.03 s before he is down)
+                double sum = 0;
+                for (size_t k = 0; k < 10; ++k) sum += f[j].over[i + k];
+                slow = std::min(slow, sum / 10);
+            }
         }
         std::printf("     let go too late in the middle of a pass: he turns over at %.0f deg/s or faster until he is down\n", slow);
         check(hands == (int)f.size() && slow > 60, "too late: he goes on turning until he is down, he does not stand still in the air");
-    }
-    // ... and for the last landing on Hard. There that is a fall, over-rotated. On the
-    // others he lands it all the same.
-    {
-        const double at[] = {0.38, 0.42, 0.88, 0.9};
-        std::vector<std::vector<El>> jobs;
-        for (int l : {2, 1, 0}) for (double a : at) jobs.push_back(level(pass(6, {held(Shape::Tuck, a), END}), l));
-        const auto f = flyAll(jobs);
-        note(f);
-        int down = 0, lands = 0;
-        double slow = 1e9;
-        for (size_t j = 0; j < 4; ++j) {
-            tell("last, on Hard", f[j], 7);
-            down += f[j].crashed && f[j].r[7].came > 0;
-            slow = std::min(slow, slowTurn(f[j], at[j]));
-        }
-        for (size_t j = 4; j < f.size(); ++j) lands += !f[j].crashed && !f[j].r.back().hands;
-        std::printf("     held too long for the last landing, on Hard: he turns over at %.0f deg/s or faster until he is down\n", slow);
-        check(down == 4 && slow > 80, "held too long for the last landing on Hard: he goes on turning, and falls over-rotated");
-        check(lands == 8, "... on Medium and Easy he lands it with a step");
     }
     // nothing corrects a kick-out that comes too early or too late
     {

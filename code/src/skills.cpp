@@ -533,14 +533,14 @@ static constexpr double kShortBy = 0.45, kOverBy = 0.35, kFallShort = 1.4, kFall
 
 // What becomes of him, coming down so much too far round (rad, for 1 to `all`
 // somersaults) with `left` s to do something about it.
-PassController::Outcome PassController::landsAs(int all, double left, double spur, double brake, const std::function<double(int)>& off, const std::function<double(int)>& late, const std::function<bool(int)>& open, const std::function<bool(int, double)>& still) {
+PassController::Outcome PassController::landsAs(int all, double left, double spur, double brake, const std::function<double(int)>& off, const std::function<double(int)>& late, const std::function<bool(int)>& open) {
     Outcome o;
     double least = 1e9;
     for (int k = 1; k <= all; ++k) {
         const double by = off(k);
         const bool over = by > 0 && open(k);
-        const double much = std::max(0.0, over ? by - kOverBy : -by - kShortBy), need = much / left, most = over ? brake : spur;
-        if (need <= most && need / most + 0.01 * std::fabs(by) < least) { least = need / most + 0.01 * std::fabs(by); o = {k, late(k), by, over ? 1 : -1, over && still(k, much)}; }
+        const double need = std::max(0.0, over ? by - kOverBy : -by - kShortBy) / left, most = over ? brake : spur;
+        if (need <= most && need / most + 0.01 * std::fabs(by) < least) { least = need / most + 0.01 * std::fabs(by); o = {k, late(k), by, over ? 1 : -1, false}; }
     }
     if (least < 1e8) return o;
     for (int k = 1; k <= all; ++k) {
@@ -548,17 +548,6 @@ PassController::Outcome PassController::landsAs(int all, double left, double spu
         if (much < least) { least = much; o = {k, late(k), by, by > 0 ? 1 : -1, true}; }
     }
     return o;
-}
-
-// So much too far round (rad) after k somersaults, let go at the moment t: would he stand
-// still in the air for too long before the last landing? What he has left to turn takes
-// him less time than there is, at the 3 rad/s of a single once he is open. On Hard no
-// more than 0.33 s of that is saved for him: held longer he turns on, comes down leaning
-// back and falls. (0.33: by eye. 9: however long it is. 9.5 kg m2: his inertia from there
-// on, from the model)
-bool PassController::standsStill(int k, double t, double much) const {
-    const double since = t - fly_.t0, left = kinAirEnd_ - t, L = momentumAt(since), pace = (k == 1 ? killTo(L) : momentumOut(L, k, since)) / pd("openInertia", 9.5);
-    return pass_[cur_ + 1] == SkillId::Landing && left - (pace * left - much) / pd("openPace", 3.0) > byLevel("matWaits", 0.33, 9, 9);
 }
 
 // How many somersaults it can be: straight two, unless he is round twice already and
@@ -579,7 +568,7 @@ PassController::Outcome PassController::outcome(double t, bool forced) const {
             // (straight he slows down so little as he opens that a moment more or less hardly shows)
             if (const double l = late(k), by = offBy(k, t); open(k) && ((l >= -window("outEarly", 0.07, 0.1, 0.14) && l <= window("outLate", 0.09, 0.12, 0.16)) || std::fabs(by) < window("outAngle", 0.2, 0.27, 0.35)) && std::fabs(l) < least) { o = {k, l, by, 0, false}; least = std::fabs(l); }
     if (least < 1e8) return o;
-    return landsAs(all, std::max(0.05, kinAirEnd_ - t - 0.05), pd("spurMost", 3.0), pd("brakeMost", 5.0), [&](int k) { return offBy(k, t); }, late, open, [&](int k, double much) { return standsStill(k, t, much); });
+    return landsAs(all, std::max(0.05, kinAirEnd_ - t - 0.05), pd("spurMost", 3.0), pd("brakeMost", 5.0), [&](int k) { return offBy(k, t); }, late, open);
 }
 
 // Is it high time to open, whatever is held? Later he would come down on his
@@ -4141,7 +4130,7 @@ PassController::Outcome PassController::outcomeOpen(const AirTwist& w, double L,
         if (std::fabs(by) <= tol && much < least) { o = {k, late(k), by, 0, false}; least = much; }
     }
     if (least < 1e8) return o;
-    return landsAs(all, std::max(0.05, T - 0.05), pd("spurMost", 3.0), pd("brakeMost", 5.0), off, late, [](int) { return true; }, [](int, double) { return false; });
+    return landsAs(all, std::max(0.05, T - 0.05), pd("spurMost", 3.0), pd("brakeMost", 5.0), off, late, [](int) { return true; });
 }
 
 // When to let go of everything to come down as he should after one, two or three
