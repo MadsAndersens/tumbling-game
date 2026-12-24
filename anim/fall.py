@@ -1,13 +1,16 @@
 """The over-rotated last landing: python3 fall.py [--out DIR] [--sheet]
 
-For a press that comes too late on the last skill. He comes down 25 deg further over than in the engine's
-double_layout__landing clip, feet nearly under him, still travelling backward. He cannot stop it: sits down
-behind his feet, rocks back onto his back with the knees bent and the arms slapping out, sits up again.
+For a kick-out that comes too late on the last skill. He comes down 25 deg further over than in the engine's
+double_layout__landing clip, feet nearly under him, still travelling backward. He cannot stop it: his seat is
+on the mat 0.15 s after his feet, he rolls back onto his shoulders with the legs up and the arms slapping out,
+rocks forward again and stays sitting there, forearms on his knees.
 
-Made by hand (no video example): keyed curves for the pelvis, spine, head and arms; the legs are solved so
-that the balls of the feet stay where they came down (the engine holds them there for the whole phase); once
-he is down, the pelvis height is what rests the skin on the mat (surface.py), so nothing but the feet is
-under the floor. Writes fall_over.json (clip JSON) and exit_over__landing.clip (tumble-clip/2, one feet phase).
+Timed after a real one (Worlds 2025 team final, 8.40 s of that film, seen from behind: feet at 8.40, seat at
+8.53, arms out and down beside the hips to catch himself), the rest keyed by hand: curves for the pelvis,
+spine, head and arms; the legs are solved so that the feet stay where they are while they stand on the mat
+(until LIFT and from DOWN on), in between they are keyed; the pelvis height is what rests the skin on the mat
+(surface.py), so nothing but the feet is under the floor. Writes fall_over.json (clip JSON) and
+exit_over__landing.clip (tumble-clip/2, one feet phase).
 """
 import sys, os, json
 import numpy as np
@@ -23,7 +26,8 @@ D2R = np.pi / 180
 FIRST = DATA + 'ref/double_layout__landing.json'      # the engine's landing after a double layout (round-off thread)
 OVER = 25.0                                        # deg further over than that clip's first pose
 DT, T_END = 1 / 120, 2.0
-T_SEAT = 0.37                                      # the seat reaches the mat
+T_SEAT = 0.15                                      # the seat reaches the mat
+LIFT, DOWN = 0.20, 1.16                            # his feet come off it and down again
 ARM_CLEAR, SKIN_CLEAR = 0.012, 0.004               # m above the mat for the arms / the resting body
 BODY = [S[n] for n in ('pelvis', 'abdomen', 'thorax', 'head', 'thigh_l', 'thigh_r')]
 ARM = {0: [S[n] for n in ('upperarm_l', 'forearm_l', 'hand_l')], 1: [S[n] for n in ('upperarm_r', 'forearm_r', 'hand_r')]}
@@ -54,21 +58,26 @@ def build(verbose=True):
 
     # --- keyed curves (deg unless noted) -------------------------------------------------------------
     deg = lambda keys, v0=None: curve(keys, v0, D2R)
-    beta = deg([(0, b0 / D2R), (0.13, 4), (0.25, -9), (T_SEAT, -21), (0.56, -55), (0.76, -86), (0.90, -93), (1.02, -90),
-                (1.22, -62), (1.46, -24), (1.70, -13), (2.0, -11)], v0=-250)(t)
-    lum = deg([(0, a0[S['abdomen'], 0] / D2R), (0.14, 12), (T_SEAT, 22), (0.60, 14), (0.80, 5), (0.92, 9), (1.20, 26), (1.50, 17), (2.0, 13)])(t)
-    thx = deg([(0, a0[S['thorax'], 0] / D2R), (0.14, 8), (T_SEAT, 15), (0.60, 12), (0.80, 6), (0.92, 8), (1.20, 20), (1.50, 13), (2.0, 11)])(t)
-    neck = deg([(0, a0[S['head'], 0] / D2R), (0.20, 20), (0.42, 33), (0.80, 40), (1.00, 38), (1.25, 28), (1.60, 16), (2.0, 22)])(t)
+    beta = deg([(0, b0 / D2R), (0.07, 6), (T_SEAT, -13), (0.24, -36), (0.34, -66), (0.45, -94), (0.55, -107), (0.64, -109),
+                (0.76, -101), (0.92, -78), (1.06, -53), (1.18, -34), (1.36, -17), (1.60, -9), (2.0, -8)], v0=-330)(t)
+    lum = deg([(0, a0[S['abdomen'], 0] / D2R), (0.07, 11), (T_SEAT, 22), (0.30, 26), (0.45, 25), (0.60, 28), (0.80, 24), (1.10, 24), (1.40, 20), (2.0, 20)])(t)
+    thx = deg([(0, a0[S['thorax'], 0] / D2R), (0.07, 6), (T_SEAT, 13), (0.30, 18), (0.45, 18), (0.60, 20), (0.80, 18), (1.10, 18), (1.40, 17), (2.0, 19)])(t)
+    neck = deg([(0, a0[S['head'], 0] / D2R), (0.10, 22), (0.22, 32), (0.40, 40), (0.64, 42), (0.90, 34), (1.15, 22), (1.45, 24), (2.0, 32)])(t)
     # feet: how far the mat gives under the heels (m), and the toes-up angle of the feet
-    sink = curve([(0, 0.0), (0.10, -0.09), (0.20, -0.04), (T_SEAT, -0.015), (0.60, -0.005), (1.0, 0.0), (2.0, 0.0)], v0=-3.0)(t)
-    toes = deg([(0, 10), (0.05, 1), (0.14, 0), (0.30, 11), (0.46, 15), (0.80, 7), (1.30, 0), (2.0, 0)])(t)
-    # arms: shoulder flex / abd, elbow, forearm turn; the right arm 0.03 s behind the left
-    sh_f = deg([(0, 90), (0.12, 104), (0.26, 55), (0.40, -5), (0.54, -22), (0.66, -24), (1.00, -22), (1.18, 12), (1.46, -28), (2.0, -30)])
-    sh_a = deg([(0, 0), (0.12, 12), (0.26, 34), (0.40, 42), (0.54, 58), (0.66, 64), (1.00, 62), (1.18, 40), (1.46, 20), (2.0, 18)])
-    elb = deg([(0, 0), (0.12, 8), (0.26, 22), (0.40, 18), (0.60, 8), (1.00, 8), (1.18, 30), (1.46, 12), (2.0, 10)])
-    f_rot = deg([(0, a0[S['forearm_l'], 2] / D2R), (0.26, -130), (0.50, -170), (2.0, -170)])
-    # weight of "this arm lies / leans on the mat": slapped out while he is on his back, beside the hips at the end
-    on_mat = curve([(0, 0), (0.56, 0), (0.66, 1), (1.00, 1), (1.12, 0), (1.36, 0), (1.48, 1), (2.0, 1)])
+    sink = curve([(0, 0.0), (0.04, -0.085), (0.10, -0.06), (T_SEAT, -0.02), (LIFT, 0.0), (DOWN, 0.0), (DOWN + 0.05, -0.015), (DOWN + 0.2, 0.0), (2.0, 0.0)], v0=-5.0)(t)
+    toes = deg([(0, 10), (0.03, 2), (0.09, 2), (0.20, 16), (0.30, 25), (1.0, 14), (DOWN, 10), (DOWN + 0.1, 1), (1.4, 0), (2.0, 0)])(t)
+    # ... and under his seat and back
+    give = curve([(0, 0), (T_SEAT, 0), (0.19, 0.055), (0.27, 0.03), (0.40, 0.02), (0.60, 0.015), (0.9, 0.01), (1.2, 0.0), (2.0, 0.0)])(t)
+    # legs in the air: hip, knee, ankle
+    air = [deg(k)(t) for k in ([(0, 124), (0.16, 124), (0.25, 127), (0.36, 123), (0.48, 124), (0.60, 125), (0.72, 121), (0.88, 109), (1.02, 97), (1.16, 91), (2.0, 91)],
+                               [(0, 118), (0.16, 118), (0.25, 98), (0.36, 72), (0.48, 53), (0.60, 48), (0.72, 54), (0.88, 68), (1.02, 80), (1.16, 85), (2.0, 85)],
+                               [(0, 5), (0.16, 8), (0.30, 20), (0.50, 32), (0.80, 28), (1.0, 14), (1.16, 6), (2.0, 6)])]
+    APART = [(0, 0, 0), (-9, 11, 4)]                         # (his right leg goes its own way a little)
+    # arms: shoulder flex / abd, elbow, forearm turn; the right arm a little behind the left
+    sh_f = deg([(0, 90), (0.06, 84), (0.12, 52), (0.19, 8), (0.28, -18), (0.40, -24), (0.90, -22), (1.10, -18), (1.28, 14), (1.48, 52), (1.70, 60), (2.0, 60)])
+    sh_a = deg([(0, 0), (0.06, 26), (0.12, 46), (0.19, 46), (0.28, 52), (0.40, 63), (0.90, 60), (1.10, 34), (1.28, 24), (1.48, 14), (1.70, 10), (2.0, 10)])
+    elb = deg([(0, 0), (0.06, 12), (0.12, 22), (0.19, 24), (0.28, 16), (0.40, 9), (0.90, 10), (1.10, 40), (1.28, 46), (1.48, 34), (1.70, 30), (2.0, 30)])
+    f_rot = deg([(0, a0[S['forearm_l'], 2] / D2R), (0.16, -130), (0.32, -170), (1.05, -170), (1.45, -95), (2.0, -90)])
     # pelvis: distance behind the balls of the feet (m) and, until he sits, height above where it will rest (m)
     A = np.tile(a0, (N + 1, 1, 1))
     A[:, S['abdomen'], 0], A[:, S['thorax'], 0], A[:, S['head'], 0] = lum, thx, neck
@@ -81,19 +90,18 @@ def build(verbose=True):
     heel0 = 0.5 * (bd.contact(R0, o0, 'heel_l') + bd.contact(R0, o0, 'heel_r'))
     ball0 = 0.5 * (bd.contact(R0, o0, 'ball_l') + bd.contact(R0, o0, 'ball_r'))
     u0 = -ball0[0]                                           # pelvis x - ball x in the first pose
-    u = curve([(0, u0), (0.12, u0 + 0.30), (0.25, u0 + 0.495), (T_SEAT, 0.72), (0.55, 0.755), (0.75, 0.76), (2.0, 0.76)], v0=2.8)(t)
+    u = curve([(0, u0), (0.07, u0 + 0.20), (T_SEAT, u0 + 0.41), (0.25, 0.66), (0.38, 0.74), (0.55, 0.79), (0.70, 0.79), (0.95, 0.75), (1.20, 0.72), (2.0, 0.715)], v0=2.9)(t)
+    AWAY = (0.0, -0.09)                                      # where they come down again (left, right): from where they stood
 
-    def legs(i, p, guess):
-        """Hip, knee and ankle of both legs for pelvis position p: heels sink[i] under the mat's top, toes up toes[i]."""
+    def legs(i, p, guess, side, x0=0.0):
+        """Hip, knee and ankle of one leg for pelvis position p: heel sink[i] under the mat's top, toes up toes[i], ball at x0."""
+        sd = 'lr'[side]
         def res(x):
-            a = A[i].copy()
-            for sd in 'lr':
-                a[S['thigh_' + sd], 0], a[S['shank_' + sd], 0], a[S['foot_' + sd], 0] = x
+            a = A[i].copy(); a[S['thigh_' + sd], 0], a[S['shank_' + sd], 0], a[S['foot_' + sd], 0] = x
             q, R, o = B.frame(a, beta[i], p)
-            heel = 0.5 * (bd.contact(R, o, 'heel_l') + bd.contact(R, o, 'heel_r'))
-            ball = 0.5 * (bd.contact(R, o, 'ball_l') + bd.contact(R, o, 'ball_r'))
-            return [ball[0], heel[2] - sink[i], (ball[2] - heel[2]) - 0.182 * np.sin(toes[i])]   # (ball x is 0 in this frame)
-        return least_squares(res, guess, xtol=1e-10, ftol=1e-10).x
+            heel, ball = bd.contact(R, o, 'heel_' + sd), bd.contact(R, o, 'ball_' + sd)
+            return [ball[0] - x0, heel[2] - sink[i], (ball[2] - heel[2]) - 0.182 * np.sin(toes[i])]   # (ball x is 0 in this frame)
+        return least_squares(res, guess, xtol=1e-10, ftol=1e-10, bounds=([-40 * D2R, 2 * D2R, -60 * D2R], [150 * D2R, 160 * D2R, 60 * D2R])).x
 
     def rest_height(i, a):
         """Pelvis height that rests pelvis, trunk, head and thighs on the mat."""
@@ -101,34 +109,43 @@ def build(verbose=True):
         return SKIN_CLEAR - min((sf.pts[s] @ R[s, 2]).min() + o[s, 2] for s in BODY)
 
     # first pose: its own legs, turned with the body; then the pelvis height that puts the heels on the mat
-    x = np.array([a0[S['thigh_l'], 0], a0[S['shank_l'], 0], a0[S['foot_l'], 0]])
+    first = np.array([a0[S['thigh_l'], 0], a0[S['shank_l'], 0], a0[S['foot_l'], 0]])
     z0 = -heel0[2]
     # pelvis height: a fall from z0 onto the resting height at T_SEAT, the resting height after it
     P = np.zeros((N + 1, 3)); P[:, 0] = u                    # ball at x = 0 while building; shifted at the end
-    zr = np.zeros(N + 1); X = np.zeros((N + 1, 3))
+    zr = np.zeros(N + 1); X = np.zeros((2, N + 1, 3))
+    up = np.clip((t - LIFT) / 0.08, 0, 1); up = up * up * (3 - 2 * up)          # 1: his legs go their own way
+    dn = np.clip((t - (DOWN - 0.14)) / 0.14, 0, 1); dn = dn * dn * (3 - 2 * dn)   # 1: they stand again
+    own = up * (1 - dn)
+    def put(a, i):
+        for sd in (0, 1): a[S['thigh_' + 'lr'[sd]], 0], a[S['shank_' + 'lr'[sd]], 0], a[S['foot_' + 'lr'[sd]], 0] = X[sd, i]
+        return a
+    for sd in (0, 1):
+        for i in range(N + 1): X[sd, i] = [air[c][i] + own[i] * APART[sd][c] * D2R for c in range(3)]
+    i_s = int(round(T_SEAT / DT))
     for it in range(3):
-        for i in range(N + 1):
-            a = A[i].copy()
-            if it:
-                for sd in 'lr': a[S['thigh_' + sd], 0], a[S['shank_' + sd], 0], a[S['foot_' + sd], 0] = X[i]
-            else:
-                for sd in 'lr': a[S['thigh_' + sd], 0] = 95 * D2R       # (thighs up, as when he sits: first guess)
-            zr[i] = rest_height(i, a)
-        i_s = int(round(T_SEAT / DT))
-        zr[:i_s - 8] = zr[i_s - 8]                           # (before he sits the resting height means nothing)
-        zr = g(zr)
-        zk = curve([(0, z0), (0.10, 0.60), (0.20, 0.42), (0.30, 0.245), (T_SEAT, zr[i_s])], v0=-4.2)(t)
-        P[:, 2] = np.where(t < T_SEAT, zk, zr)
-        for i in range(N + 1):
-            x = legs(i, P[i], x if i else X[0] if it else x)
-            X[i] = x
-    for sd in 'lr':
-        A[:, S['thigh_' + sd], 0], A[:, S['shank_' + sd], 0], A[:, S['foot_' + sd], 0] = X[:, 0], X[:, 1], X[:, 2]
+        for i in range(N + 1): zr[i] = rest_height(i, put(A[i].copy(), i))
+        zr[:i_s + 1] = zr[i_s]                               # (before he sits the resting height means nothing)
+        zs = g(zr) - give
+        zk = curve([(0, z0), (0.05, z0 - 0.29), (0.10, z0 - 0.54), (T_SEAT, zs[i_s])], v0=-6.0)(t)
+        P[:, 2] = np.where(t < T_SEAT, zk, zs)
+        P[:, 2] = np.where(t < 0.3, gaussian_filter1d(P[:, 2], 1.0, mode='nearest'), P[:, 2]); P[0, 2] = z0
+        for sd in (0, 1):
+            x = first
+            for i in range(N + 1):
+                key = np.array([air[c][i] + own[i] * APART[sd][c] * D2R for c in range(3)])
+                if own[i] < 1:
+                    x = legs(i, P[i], x if t[i] < LIFT + 0.1 else key, sd, AWAY[sd] if t[i] > 0.6 else 0.0)
+                    X[sd, i] = x + own[i] * (key - x)
+                else: X[sd, i] = key
+    for sd in (0, 1):
+        for c, n in enumerate(('thigh_', 'shank_', 'foot_')):
+            y = g(X[sd, :, c]); y[:3] = X[sd, :3, c]; A[:, S[n + 'lr'[sd]], 0] = y
 
     # arms on the mat: shoulder and elbow solved so that the palm is where it slaps down beside him (on his
     # back) and where it leans on the mat behind the hip (sitting at the end); hand flat on the mat
-    w_mat = curve([(0, 0), (0.56, 0), (0.66, 1), (2.0, 1)])            # 1: the palm is on the mat
-    step = curve([(0, 0), (1.02, 0), (1.42, 1), (2.0, 1)])             # 0: slapped out beside him, 1: behind the hip
+    w_mat = curve([(0, 0), (0.13, 0), (0.24, 1), (0.98, 1), (1.20, 0), (2.0, 0)])   # 1: the palm is on the mat
+    step = curve([(0, 0), (2.0, 0)])                                    # 0: slapped out beside him, 1: behind the hip
     REACH, PALM_Z = 0.585, 0.045
 
     def arm_ik(i, side, target, ref):
@@ -189,6 +206,7 @@ def report(t, P, Q, A, beta, ctx):
     print('COM acceleration: up to %.0f m/s2 upward, %.0f downward (free fall is -9.8), %.0f against the travel' % (acc[2:-2, 2].max(), acc[2:-2, 2].min(), acc[2:-2, 0].min()))
     print('lowest skin point except feet and shanks: %.3f m at %.2f s (%s); arms %.3f; soles down to %.3f m' % (low[i], t[i], SEG[lowseg[i]], armlow.min(), feet.min()))
     print('u0 %.3f' % ctx['u0'])
+    print('arms under 0:', ' '.join('%.2f:%.3f' % (t[k], armlow[k]) for k in range(0, N + 1, 3) if armlow[k] < 0.002))
     print('balls of the feet move %.4f m along the track; pelvis ends %.3f m behind them, %.3f high' % (np.ptp(ball[:, 0]), P[-1, 0] - ball[-1, 0], P[-1, 2]))
     for nm, sg in (('hip', 'thigh_l'), ('knee', 'shank_l'), ('ankle', 'foot_l'), ('lumbar', 'abdomen'), ('shoulder', 'upperarm_l'), ('sho abd', 'upperarm_l'), ('elbow', 'forearm_l'), ('wrist', 'hand_l')):
         c = 1 if nm == 'sho abd' else 0

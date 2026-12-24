@@ -53,7 +53,7 @@ big skills' exits) are read from `clips/`, not from `out/`. After changing one o
 | `tuck.py`, `tuck.py --ends` | `back_tuck_v1.json`, `back_pike_v1.json`, exits | `back_tuck`, `back_pike` + `_to_link`, `_to_whip` | Mads's video of standing back saltos (tucked, piked) |
 | `dbt.py --ends` | `double_back_tuck_to_link`, `_to_whip`, `_short`, `_over` | same names | the double back tuck going on mid-pass; the last three join the big skills' exits |
 | `parts.py --out out/` | `parts.json`, `twist_poses.json` | same names | cut out of the published clips, nothing drawn by hand |
-| `fall.py` | `fall_over.json`, `exit_over__landing.clip` | same names | over-rotated last landing. Made by hand from keyed curves: there is no video example |
+| `fall.py` | `fall_over.json`, `exit_over__landing.clip` | same names | over-rotated last landing: his seat is on the mat 0.15 s after his feet, he rolls back onto his shoulders with the legs up and sits up again, forearms on his knees. Timed by the round-off thread after a filmed fall (Worlds 2025 team final, 8.40 s of that film, seen from behind: version of 2026-12-24); the curves themselves are keyed by hand. The engine's table since d98b914 is this builder's output byte for byte |
 | `shapes.py [--glb figure.glb] [--sheet]` | `shapes/shapes.json`, `shapes.txt`, `shapes.jpg` (in `anim/shapes/`, not `out/`) | not published as clips: single poses for the engine's salto | the tight wrap for three and four twists (arm fold from two replays of the Worlds broadcast, pulled tight by hand: no such twist is filmed) and the pike three ways: `film_pike`, the fold of the pike in Mads's video at its tightest (trunk 58 degrees from the thighs, head 1.4 thigh lengths from the knees); `double_pike`, the deepest fold proposed for a double (44 degrees, a guess: no piked double is filmed; by shape alone it turns like the filmed double back tuck); `tight_pike`, the closed pike with the chest on the thighs (in the engine since 08431f5, found too deep by Mads on 2026-12-23, kept for comparison). Hands are put on the figure's skin; the text lists how far each pike is folded, what passes through what and the inertia next to the shapes the engine uses |
 
 Shared modules: `tumble_body.py` (Python copy of the engine's body model and forward kinematics), `clip.py`
@@ -176,7 +176,8 @@ shared folder under `anim/big/`). If one of them changes, rerun `dbt.py --ends` 
 ## Limits to know
 
 * The clips were checked on stills and numbers only. The films of them were made for Mads to judge the motion.
-* `fall_over`, `double_back_tuck_short` and `double_back_tuck_over` have no video example.
+* `double_back_tuck_short` and `double_back_tuck_over` have no video example. `fall_over` is timed after one filmed
+  fall (when the seat and the back reach the mat); its poses are keyed by hand.
 * `back_tuck` and `back_pike` take their shape in the air from standing saltos; their takeoff is the layout's,
   cut down to the angular momentum a single needs.
 * Mid-flight the athlete in the twist videos turns 400 degrees per second. With the model's body the clips
