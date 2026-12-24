@@ -522,7 +522,7 @@ private:
     void goInto(Shape s);
     void kickOut(bool forced = false);
     void flyShape();
-    struct Law { double L1, in, lacks = 0; };   // his momentum goes to L1 within `in` s. (lacks: he is short of twice round all the same, and with more than 1 it is a fall)
+    struct Law { double L1, in, lacks = 0; };   // his momentum goes to L1 within `in` s. (lacks: how far he is short of twice round all the same, rad)
     Outcome outcomeOpen(const AirTwist& w, double L, const Law& law) const;
     Law evenLaw(const AirTwist& w, double L, const Law& other) const;
     struct Lands { double by[3]; };      // how far round he comes down (rad) with each of three such

@@ -945,6 +945,18 @@ int main() {
         check(saltoName(f[8].r[4]).rfind("Full-in", 0) == 0 && !f[8].crashed, "... with a twist in the first somersault");
         check(f[9].r[2].id == SkillId::BackTuck && f[9].r[2].came > 0 && skillSomersaults(f[10].r[2].id) == 2, "a forced handspring is taken back when he closes again: it becomes a double");
         for (int i : {10}) { bool hand = false; for (size_t k = 3; k < f[i].r.size(); ++k) hand |= f[i].r[k].id == SkillId::BackHandspring && f[i].r[2].came <= 0; check(!hand, "... and no handspring follows"); }
+        // (a twisting one was planned as a fall or into a handspring as he let go of the first key, and stayed so: he
+        // landed it cleanly, and the pass was over)
+        const auto g = flyAll({pass(3, {keys("left 0-0.25, shift 0-9"), W, W}), pass(3, {keys("left 0-0.35, shift 0-9"), W, W}), pass(3, {keys("left 0-0.95, shift 0.12-0.95"), W, W}),
+                               pass(3, {keys("left 0-0.95, shift 0-0.95"), W, W}), pass(3, {keys("up 0-0.27, left 0.25-0.65, shift 0-0.65"), W, W}), pass(3, {keys("left 0-0.45, left 0.6-0.9, shift 0-0.45, shift 0.6-0.9"), W, W})});
+        note(g);
+        bool on = true;
+        for (const auto& x : g) {
+            const auto& r = x.r[4];
+            tell("", x, 4);
+            on &= !x.crashed && r.twist > 1 && x.r.size() > 6 && x.r[5].id == (r.came > 0 ? SkillId::BackHandspring : SkillId::Whip);
+        }
+        check(on, "... and after a twisting one that he lands the pass goes on, too");
     }
     // Keys tapped as fast as fingers can: he never turns faster than with the key held.
     // (With Shift down every tap on Left once gave him the push of a twisting tuck

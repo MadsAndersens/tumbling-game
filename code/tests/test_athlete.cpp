@@ -21,11 +21,11 @@ static void check(bool ok, const std::string& what) {
 }
 
 // An element: a whip, or a salto let go `off` s after the moment that is best for `som` somersaults.
-// (`at`: let go so many s after the takeoff instead; `shift`: held from the floor to the end)
-struct El { SkillId id = SkillId::Whip; Shape shape = Shape::Open; int som = 0; double off = 0, at = 0; bool shift = false; };
+// (`at`: let go so many s after the takeoff instead; `shift`: held from the floor until so many s after it)
+struct El { SkillId id = SkillId::Whip; Shape shape = Shape::Open; int som = 0; double off = 0, at = 0, shift = 0; };
 static const El W{};
 static El salto(Shape s, int som, double off = 0) { return {SkillId::Salto, s, som, off}; }
-static El held(Shape s, double at, bool shift = false) { return {SkillId::Salto, s, 0, 0, at, shift}; }
+static El held(Shape s, double at, double shift = 0) { return {SkillId::Salto, s, 0, 0, at, shift}; }
 
 struct Run {
     std::vector<SkillReport> r;
@@ -42,7 +42,7 @@ static Run run(const Athlete& a, int level, const std::vector<El>& p, double mat
     pc.reset(6.5);
     if (mat > 0) pc.aimAt((int)p.size(), mat - 2.7, mat - 1.1);
     Run out;
-    int planned = 0, on = 0, off = 0;
+    int planned = 0, on = 0, off = 0, untwist = 0;
     while (!pc.finished() && sim.state().t < 25) {
         const int cur = pc.currentSkill();
         if (planned <= cur && planned <= (int)p.size()) {
@@ -57,7 +57,8 @@ static Run run(const Athlete& a, int level, const std::vector<El>& p, double mat
             const El& e = p[cur - 1];
             const auto& r = pc.reports().back();
             const double t = r.tTakeoff > 0 ? sim.state().t - r.tTakeoff : -1;
-            if (on < cur) { pc.hold(e.shape); if (e.shift) pc.input(Input::TwistHold); on = cur; }
+            if (on < cur) { pc.hold(e.shape); if (e.shift > 0) pc.input(Input::TwistHold); on = cur; }
+            if (untwist < cur && e.shift > 0 && t >= e.shift) { pc.input(Input::TwistRelease); untwist = cur; }
             if (off < cur && t > 0 && e.at > 0) { if (t >= e.at) { pc.hold(Shape::Open); off = cur; } }
             else if (off < cur && t > 0 && e.shape != Shape::Open)
                 if (const auto air = pc.air(); (int)std::lround(skillSomersaults(air.landsAs)) == e.som && air.kickOut <= -e.off) { pc.hold(Shape::Open); off = cur; out.best = t; }
@@ -157,8 +158,8 @@ int main() {
         std::vector<Run> plain(11), f(44), best(12);
         each(67, [&](size_t j) {
             if (j < 11) plain[j] = run(all(0.1 * j), 1, {W, W, W, W, W, W, salto(Shape::Tight, 2)});
-            else if (j < 55) f[j - 11] = run(all(0.1 * ((j - 11) / 4)), 1, {W, W, W, W, W, W, held(Shape::Tight, at[(j - 11) % 4], true)});
-            else { const size_t i = j - 55; best[i] = run(all(1), (int)i / 4, {W, W, W, held(Shape::Tight, at[i % 4], true)}); }
+            else if (j < 55) f[j - 11] = run(all(0.1 * ((j - 11) / 4)), 1, {W, W, W, W, W, W, held(Shape::Tight, at[(j - 11) % 4], 9)});
+            else { const size_t i = j - 55; best[i] = run(all(1), (int)i / 4, {W, W, W, held(Shape::Tight, at[i % 4], 9)}); }
         });
         // how well he lands it: 0 a fall, 1 short with a step or his hands on the mat, 2 clean
         auto how = [](const Run& r) { return r.crashed ? 0 : r.last().came ? 1 : 2; };
@@ -180,6 +181,26 @@ int main() {
         check(straight <= 5 && miller >= straight && miller <= 6, "... a Miller only for who can do a double straight");
         check(never, "... the better he is, the better it goes");
         check(top, "everything at 1: he lands it on every level, after three whips as well");
+    }
+    // two fingers never go up at exactly the same time: with Shift let go a tenth of a second after
+    // Up, or held on, he comes down at least as well as with both at once
+    {
+        std::vector<Run> f(66);
+        each(66, [&](size_t j) {
+            const double shift[] = {0.55, 0.65, 9};
+            std::vector<El> p(j % 6 < 3 ? 6 : 3, W);
+            p.push_back(held(Shape::Tight, 0.55, shift[j % 3]));
+            if (j % 6 > 2) p.insert(p.end(), {W, W});
+            f[j] = run(all(0.1 * (j / 6)), 1, p);
+        });
+        auto how = [&](size_t j) { return f[j].crashed ? 0 : f[j].r[j % 6 < 3 ? 7 : 4].came ? 1 : 2; };
+        bool same = true;
+        for (size_t j = 0; j < 66; j += 3) {
+            if (j % 6 == 0) std::printf("     all at %.1f, Up let go after 0.55 s, Shift with it, 0.1 s later, never: on the mat", j / 60.0);
+            std::printf(" %d %d %d%s", how(j), how(j + 1), how(j + 2), j % 6 == 0 ? ", on the way" : "\n");
+            same &= how(j + 1) >= how(j) && how(j + 2) >= how(j);
+        }
+        check(same, "Shift let go after Up or held on: never worse than both at once");
     }
     // a double on the way held far too long, or never let go: what he turns too far takes him into
     // a handspring, what is missing into a high whip
