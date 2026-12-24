@@ -109,10 +109,16 @@ SKILLS = [
     # twists that are left are then spread evenly over the rest of the flight, so Up let go early gives the filmed
     # Miller: two of the three twists in the first somersault, the third over the second (first list). Before it he
     # only twisted fast once Up was let go, late (last list: used when no plan of the others is landed as a Miller).
-    # Since engine e966f84 the keys go down 0.1 s before the touchdown, so that the twist starts on the floor (first list).
+    # Since engine e966f84 the keys go down 0.1 s before the touchdown, so that the twist starts on the floor (second list).
+    # On engine d98b914 a grid of key times next to the film's twist at each tenth of the flight (flycheck.py --plan):
+    # Up let go 0.55 s after the takeoff and Shift at 1.00 s twists evenly until nine tenths of the flight, as the
+    # filmed one does (three turns round at 0.86 of its flight), a quarter turn behind it through the middle. Up let
+    # go at 0.25 to 0.50 s is as near on average but has done its three turns at 0.73 to 0.78 and flies on straight;
+    # with Up let go before 0.52 s Shift must come up by 1.00 s, or the twist goes on to a fourth turn (first list).
     dict(key='miller', title='Miller', seq='miller', dir='mi', track='big_mi.json', worlds=('mi', 38), takeoff_t=0.158, land_t=1.355, half=90, mirror=True, src=WORLDS,
          note='The game is mirrored to travel the same way, which turns its twist the other way round.',
-         fly=('plan', 'Miller', [['up:-0.20-0.20,shift:-0.20-0.90', 'up:-0.20-0.25,shift:-0.20-0.90', 'up:-0.20-0.30,shift:-0.20-0.90'],
+         fly=('plan', 'Miller', [['up:-0.20-0.55,shift:-0.20-1.00'],
+                                 ['up:-0.20-0.20,shift:-0.20-0.90', 'up:-0.20-0.25,shift:-0.20-0.90', 'up:-0.20-0.30,shift:-0.20-0.90'],
                                  ['up:0-0.20,shift:0-0.90', 'up:0-0.25,shift:0-0.90', 'up:0-0.30,shift:0-0.90'],
                                  ['up:0-0.50,shift:0-1.30', 'up:0-0.55,shift:0-1.30', 'up:0-0.60,shift:0-1.30', 'up:0-0.65,shift:0-1.30', 'up:0-0.70,shift:0-1.30']])),
 ]
