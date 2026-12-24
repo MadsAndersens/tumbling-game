@@ -293,6 +293,14 @@ struct App {
         l.air = air;
         l.trackEnd = float(x);
         l.trackLen = air ? float(x) + 2.f : Layout{}.trackLen + float(extraRun);   // (an air track is only as long as his pass)
+        // The mat moves with the level and his upgrades, the start of his run
+        // does not (15 m before the round-off's hands): the hands stay on the
+        // track and the run-up strip reaches back past where he stands
+        // (Mads 2026-12-24: on Easy he stood on the floor behind the strip).
+        const float hands = float(freePlayHandsX());
+        if (!air) l.trackLen = std::max(l.trackLen, l.trackEnd - (hands - 0.3f));
+        l.runUp = std::max(Layout{}.runUp, (l.trackEnd - l.trackLen) - (hands - 17.f));
+        if (std::getenv("TUMBLE_LAYOUT_LOG")) std::fprintf(stderr, "layout mat %.2f track from %.2f strip from %.2f hands %.2f\n", l.trackEnd, l.trackEnd - l.trackLen, l.trackEnd - l.trackLen - l.runUp, hands);
         renderer.setLayout(l);
     }
     void stand() { state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; }

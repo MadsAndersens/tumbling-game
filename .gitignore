@@ -33,3 +33,5 @@ figure/viewer/bundle.js
 # Packages (packaging/pack.sh)
 build-package/
 dist/
+*.orig
+*.rej

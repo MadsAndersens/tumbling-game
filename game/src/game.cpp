@@ -464,6 +464,7 @@ LiveRun::LiveRun(std::vector<SkillId> pass, bool assist, std::shared_ptr<const P
     pc_.reset(entrySpeed(pass_));
     if (pass_[0] == SkillId::RoundOff) tl_.s = makeRunUp(body_, false, pc_.runPace()).samples;
     clock_ = tl_.s.empty() ? 0.0 : tl_.s.front().t;
+    if (std::getenv("TUMBLE_LAYOUT_LOG") && !tl_.s.empty()) { double lo = 1e9; for (const auto& s : tl_.s) lo = std::min(lo, s.com.x); std::fprintf(stderr, "run starts at %.2f\n", lo); }
     record();
     if (plan) {
         trackEnd_ = plan->trackEnd;   // same technique, same takeoff point
@@ -540,6 +541,11 @@ std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist, const At
     if (!std::getenv("TUMBLE_NO_AIM")) r->pc_.aimAt(r->skills() - 1, r->trackEnd_ - 2.7, r->trackEnd_ - 1.1);
 #endif
     return r;
+}
+
+double freePlayHandsX() {
+    static const double hx = freePlayTrackEnd() - freeTrackFromHands();
+    return hx;
 }
 
 double freePlayTrackEnd(const Athlete& who, bool airTrack) {
