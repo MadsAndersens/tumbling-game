@@ -296,7 +296,8 @@ src/gfx.*            math and GL helpers
   standing body in `wardrobe_shaders.inc`, painted once into textures when the look changes; skin well under
   cloth is not drawn. The shoulder correction moves them with the skin.
 - **Heads** (`figure/out/looks`, made by `figure/tools/make_looks.sh`) are put on along a sloping cut at the
-  neck; `make_heads.py` (CUT) and `Wardrobe::putHead` must have the same numbers. A mask tells hair from skin.
+  neck; `make_heads.py` (CUT) and `Wardrobe::putHead` must have the same numbers. On the neck the head also takes the body's
+  relief, shading and thinness, or a jagged line shows where it ends. A mask tells hair from skin.
 - **The man in his team kit** is `gymnast.glb` as it is, drawn exactly as before.
 - **Style** is worked out from each moment of the pass and changes only what is drawn: hands and feet on the
   floor stay where the physics has them, the centre of mass too. Only the height of the whips goes into the

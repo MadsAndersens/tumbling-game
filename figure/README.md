@@ -37,6 +37,9 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   girth), Loop-subdivided twice, and keeps the artist's skin weights summed per physics
   segment (Biped Neck/Head/face bones -> head, Spine2/clavicles -> thorax, Spine/Spine1 ->
   abdomen), then the same shoulder spread, chain-only (DQS) and helper split as v4.
+  The avatars stand palms down and the physics bind has the thumbs forward, so the forearm is
+  turned about its own axis on the way, none at the elbow and all at the wrist (`pronate`);
+  taken up in the wrist alone, those 111 to 121 degrees wrung it thin.
 * **Textures**: the avatar's own photo textures, packed into one 4096x2048 atlas (body left,
   head right): baseColor (alpha = baked thinness/SSS mask), its normal map, and ORM (baked
   AO, roughness from its specular map). Hair, eyes and mouth are in the head mesh and
