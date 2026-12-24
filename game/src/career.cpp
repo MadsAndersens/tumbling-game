@@ -63,12 +63,16 @@ void Gain::add(const std::string& what, int xp) {
 Gain forPass(State& s, const score::Card& c, int level) {
     Gain g;
     if (c.elements.empty()) return g;
-    double v = c.total + 8 * c.D;
+    // A salto he only gets round onto his hands is not one he can do yet: its difficulty pays
+    // nothing, or skills far too hard for him would be the quickest XP there is.
+    const score::Element& last = c.elements.back();
+    const double tooHard = c.hands ? last.difficulty + last.bonus : 0;
+    double v = c.total - tooHard + 8 * (c.D - tooHard);
     if (c.fell) v *= 0.5;
-    g.add("Pass", std::max(5, int(std::lround(v))));
+    g.add(c.hands ? "Pass, hands on the mat" : "Pass", std::max(5, int(std::lround(v))));
     if (level >= 2) g.add("Hard", int(std::lround(0.3 * v)));
     for (const auto& e : c.elements)
-        if (e.somersaults > 0 && e.notCounted.empty() && s.landed.insert(e.name).second)
+        if (e.somersaults > 0 && e.notCounted.empty() && !(c.hands && &e == &last) && s.landed.insert(e.name).second)
             g.add("First " + e.name, int(std::lround(20 + 20 * e.worth)));
     return g;
 }

@@ -90,6 +90,16 @@ int main() {
     const career::Gain first = career::forPass(s, c, 1), again = career::forPass(s, c, 1), hard = career::forPass(s, c, 2), fall = career::forPass(s, fc, 1);
     yes("a new skill pays once", first.total > again.total && again.parts.size() == 1);
     yes("Hard pays more, a fall less", hard.total > again.total && fall.total < again.total && fall.total > 0);
+    {
+        PassOutcome h = o;
+        h.stuck = false; h.hands = true;
+        const score::Card hc = score::judge(h, tl, 20);
+        career::State n;
+        const career::Gain hands = career::forPass(n, hc, 1);
+        const auto& name = c.elements.back().name;
+        yes("hands on the mat: the skill pays nothing, and is not landed", hc.hands && !n.landed.count(name) && s.landed.count(name) &&
+            hands.parts.front().second < again.total - 8 * c.elements.back().difficulty);
+    }
     yes("an empty pass pays nothing", career::forPass(s, score::Card{}, 1).total == 0);
     yes("gold over silver, World over Club", career::forPlace(0, 1, true).total > career::forPlace(0, 2, true).total && career::forPlace(4, 1, true).total > career::forPlace(3, 1, true).total && career::forPlace(0, 7, false).total > 0);
     s.xp = 0;

@@ -174,6 +174,7 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
     }
     c.valid = std::min(done, o.skills);
     c.fell = o.crashed;
+    c.hands = o.hands && !o.crashed;
     const double xEnd = tl.s.empty() ? 0 : tl.s.back().com.x;
     c.onMat = xEnd > trackEnd;
 

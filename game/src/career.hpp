@@ -44,7 +44,7 @@ struct Gain {
     void add(const std::string& what, int xp);
 };
 // A pass in free training or a competition (level: 0 Easy, 1 Medium, 2 Hard).
-// Marks what he landed for the first time.
+// Marks what he landed for the first time. A last salto onto his hands pays nothing for its difficulty.
 Gain forPass(State& s, const score::Card& c, int level);
 // The end of a competition: his place in the last final he was in.
 Gain forPlace(int event, int place, bool medalFinal);

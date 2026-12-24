@@ -35,7 +35,8 @@ Esc in a pass = pause. F11 = full screen.
 
 **XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in free
 training or a competition earns XP: more for a higher score and harder skills, 30 %
-extra on Hard, half after a fall, and a bonus the first time you land a skill. A
+extra on Hard, half after a fall, and a bonus the first time you land a skill. A last salto that
+ends with the hands on the mat pays nothing for its difficulty: he has not landed it yet. A
 competition pays for your place at the end, a lesson the first time you do it. Under
 Upgrades (or U after a training pass) you spend it on five qualities, ten steps each:
 
