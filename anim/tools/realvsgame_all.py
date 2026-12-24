@@ -31,7 +31,8 @@ OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
             in the air shape it. Layout (nothing held), half, full and double twist (Shift held), back tuck,
             double back tuck and triple (Left held), back pike (Left+Down held), double layout (Up held), and
             by plans of two keys the straight full-full (Up and Shift together) and the Miller (Up and Shift,
-            then Up let go and Shift kept). For each the tool tries a list of hold times or plans, takes the
+            then Up let go and Shift kept); their keys go down 0.1 s before he lands, so that the twist starts on
+            the floor as filmed (engine e966f84 on). For each the tool tries a list of hold times or plans, takes the
             middle one of those the engine calls a clean kick-out (on an engine that does not say: of those the
             game lands as that skill), and prints it; it needs a game built with those controls. The whip (played
             by the game itself) and the 1 1/2 twist (held Shift twists in whole turns) are left out, and so is a
@@ -97,16 +98,22 @@ SKILLS = [
     dict(key='full_full', title='Full-full', seq='ffl', dir='ff', track='big_ff.json', worlds=('ff', 36), takeoff_t=0.155, land_t=1.165, half=90, mirror=True, src=WORLDS,
          note='The game is mirrored to travel the same way, which turns its twist the other way round.' + MIDPASS,
          # the twist model of 2026-12-23 (engine 08431f5): Up and Shift held together, about one twist a somersault,
-         # both let go about 0.82 s after the takeoff; before it (1adf989) Shift was let go at 0.55 to 0.60 s
-         fly=('plan', ('Full-full (straight)', 'Full-full'), ['up:0-0.78,shift:0-0.78', 'up:0-0.82,shift:0-0.82', 'up:0-0.86,shift:0-0.86',
-                                                              'up:0-0.80,shift:0-0.55', 'up:0-0.85,shift:0-0.55', 'up:0-0.90,shift:0-0.55', 'up:0-0.85,shift:0-0.60', 'up:0-0.90,shift:0-0.60'])),
+         # both let go about 0.82 s after the takeoff; before it (1adf989) Shift was let go at 0.55 to 0.60 s.
+         # Since engine e966f84 (2026-12-24) the twist starts on the floor when both keys are down as he lands, as in
+         # the film: the first list has them down 0.1 s before the touchdown (0.2 s before the takeoff). Pressed after
+         # the takeoff he starts the twist from rest (second list, also what older engines do).
+         fly=('plan', ('Full-full (straight)', 'Full-full'), [['up:-0.20-0.78,shift:-0.20-0.78', 'up:-0.20-0.82,shift:-0.20-0.82', 'up:-0.20-0.86,shift:-0.20-0.86'],
+                                                              ['up:0-0.78,shift:0-0.78', 'up:0-0.82,shift:0-0.82', 'up:0-0.86,shift:0-0.86',
+                                                               'up:0-0.80,shift:0-0.55', 'up:0-0.85,shift:0-0.55', 'up:0-0.90,shift:0-0.55', 'up:0-0.85,shift:0-0.60', 'up:0-0.90,shift:0-0.60']])),
     # A Miller: Up and Shift from the takeoff, then let go of Up and keep Shift. Since engine ac275ac (2026-12-24) the
     # twists that are left are then spread evenly over the rest of the flight, so Up let go early gives the filmed
     # Miller: two of the three twists in the first somersault, the third over the second (first list). Before it he
-    # only twisted fast once Up was let go, late (second list: used when no plan of the first is landed as a Miller).
+    # only twisted fast once Up was let go, late (last list: used when no plan of the others is landed as a Miller).
+    # Since engine e966f84 the keys go down 0.1 s before the touchdown, so that the twist starts on the floor (first list).
     dict(key='miller', title='Miller', seq='miller', dir='mi', track='big_mi.json', worlds=('mi', 38), takeoff_t=0.158, land_t=1.355, half=90, mirror=True, src=WORLDS,
          note='The game is mirrored to travel the same way, which turns its twist the other way round.',
-         fly=('plan', 'Miller', [['up:0-0.20,shift:0-0.90', 'up:0-0.25,shift:0-0.90', 'up:0-0.30,shift:0-0.90'],
+         fly=('plan', 'Miller', [['up:-0.20-0.20,shift:-0.20-0.90', 'up:-0.20-0.25,shift:-0.20-0.90', 'up:-0.20-0.30,shift:-0.20-0.90'],
+                                 ['up:0-0.20,shift:0-0.90', 'up:0-0.25,shift:0-0.90', 'up:0-0.30,shift:0-0.90'],
                                  ['up:0-0.50,shift:0-1.30', 'up:0-0.55,shift:0-1.30', 'up:0-0.60,shift:0-1.30', 'up:0-0.65,shift:0-1.30', 'up:0-0.70,shift:0-1.30']])),
 ]
 UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
@@ -214,10 +221,14 @@ def plan_script(plan, takeoff):
 
 
 def plan_words(plan):
-    """'Up held 0.45 s, Shift held 1.00 s'; a key that goes down later: 'Shift from 0.40 to 0.80 s'; one that is down
-    before the feet leave the floor: 'Up held from before the takeoff to 0.87 s after it'."""
-    return ', '.join('%s held %.2f s' % (KEYS[k], b) if abs(a) < 1e-9 else '%s held from before the takeoff to %.2f s after it' % (KEYS[k], b) if a < 0 else
-                     '%s from %.2f to %.2f s' % (KEYS[k], a, b) for k, a, b in plan)
+    """'Up held 0.45 s, Shift held 1.00 s'; a key that goes down later: 'Shift from 0.40 to 0.80 s'; keys that are
+    down before the feet leave the floor: 'Up down before he lands, let go 0.87 s after the takeoff', two of them
+    'Up and Shift down before he lands, let go 0.25 and 0.90 s after the takeoff'."""
+    early = [(k, b) for k, a, b in plan if a < 0]; words = []
+    if early:
+        times = ['%.2f' % b for _, b in early]
+        words.append('%s down before he lands, let go %s s after the takeoff' % (' and '.join(KEYS[k] for k, _ in early), times[0] if len(set(times)) == 1 else ' and '.join(times)))
+    return ', '.join(words + ['%s held %.2f s' % (KEYS[k], b) if abs(a) < 1e-9 else '%s from %.2f to %.2f s' % (KEYS[k], a, b) for k, a, b in plan if a >= 0])
 
 
 def find_hold(s, game_root, shots, num, seq, takeoff, at=6):
@@ -329,13 +340,36 @@ def make_sheet(job):
     return out
 
 
+def fitted(text, width, sizes):
+    """The largest of these letter sizes in which the text is no wider than width (the smallest one if none is)."""
+    d = ImageDraw.Draw(Image.new('RGB', (8, 8)))
+    return next((f for f in map(font, sizes) if d.textlength(text, font=f) <= width), font(sizes[-1]))
+
+
+def game_label(text, width):
+    """The label over the game's picture in the film, as rows of (y, text, font): one line, or, when a plan of two
+    keys is too long for the half picture, two lines broken after a comma, in the largest letters that fit."""
+    d = ImageDraw.Draw(Image.new('RGB', (8, 8))); f = font(20)
+    if d.textlength(text, font=f) <= width:
+        return [(20, text, f)]
+    for size in range(18, 12, -1):
+        f = font(size)
+        parts = [(text[:m.end()].rstrip(), text[m.end():]) for m in re.finditer(', ', text)]
+        parts = [(max(d.textlength(a, font=f), d.textlength(b, font=f)), a, b) for a, b in parts]
+        if parts and min(parts)[0] <= width:
+            _, a, b = min(parts)
+            return [(7, a, f), (11 + size, b, f)]
+    return [(22, text, fitted(text, width, range(18, 9, -1)))]
+
+
 def film_frames(job):
     """One skill's frames of the film: real video left, game right; at real speed, then four times slower."""
     s, cap, frames, folder, index = job
     s = as_flown(s, cap)
     real, zero, fl = real_frames(s); ns = [n for n, _ in real]; ts = np.array([t for _, t in real]); gt = game_time(cap['gmap'])
     cen = centres(json.load(open(os.path.join(paths.DATA, s['track']))), ns, steady=True); ng = game_count(cap['shots']); P = 632
-    f1, f2, f3, f4 = font(30, True), font(20), font(22, True), font(17); count = 0; last = (-1, None); glast = (-1, None)
+    f1, f2, f3 = font(30, True), font(20), font(22, True); count = 0; last = (-1, None); glast = (-1, None)
+    label_rows = game_label(s.get('game', 'the game'), 1280 - 652 - 10); f4 = fitted(s['note'], 1280 - 24, range(17, 11, -1))     # a long plan or note: smaller letters, nothing runs off the picture
 
     def save(F):
         nonlocal count
@@ -354,7 +388,8 @@ def film_frames(job):
             d.text((12, 12), s['title'], font=f1, fill=(255, 255, 255))
             # after the title, however long it is, and clear of the right picture's label, however long the source is
             d.text((max(36 + int(d.textlength(s['title'], font=f1)), min(330, 580 - int(d.textlength(s['src'], font=f2)))), 20), s['src'], font=f2, fill=(200, 200, 200))
-            d.text((652, 20), s.get('game', 'the game'), font=f2, fill=(200, 200, 200))
+            for y, line, f in label_rows:
+                d.text((652, y), line, font=f, fill=(200, 200, 200))
             d.text((1270 - int(d.textlength(label, font=f3)), 64), label, font=f3, fill=(255, 220, 0))     # in the picture's corner: a plan of two keys fills the header
             d.text((12, 66), '%+.2f s from %s' % (tau, zero), font=f2, fill=(255, 255, 0)); d.text((12, 696), s['note'], font=f4, fill=(200, 200, 200))
             d.text((652, 66), '%+.2f s' % (gt(tau) - gt(0.0)), font=f2, fill=(255, 255, 0))      # the game's own time: its flight can be longer or shorter

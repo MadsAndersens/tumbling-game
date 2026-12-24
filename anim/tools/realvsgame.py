@@ -81,10 +81,12 @@ def sheet(real, frames_dir, track, half, shots, gfrom, gmap, title, out, gfps=50
     nb = (len(real) + cols - 1) // cols; band = 34
     lines = note.split('\n') if note else []               # a note may have more than one line
     S = Image.new('RGB', (cols * cell, nb * (2 * cell + band) + (10 + 24 * len(lines) if lines else 0)), (18, 18, 22)); d = ImageDraw.Draw(S)
+    head = '%s: %s (top) and %s %s (bottom)' % (title, source, game, when)
+    fb = next((f for f in (font(z, True) for z in range(22, 12, -1)) if d.textlength(head, font=f) <= cols * cell - 16), font(12, True))     # a long list of keys: smaller letters, so that the line fits
     for i, (n, t) in enumerate(real):
         bx, by = (i % cols) * cell, (i // cols) * (2 * cell + band)
         if i % cols == 0:
-            d.text((8, by + 5), '%s: %s (top) and %s %s (bottom)' % (title, source, game, when), font=fb, fill=(255, 255, 255))
+            d.text((8, by + 5), head, font=fb, fill=(255, 255, 255))
         S.paste(real_crop(frames_dir, n, cen[i], half, cell), (bx, by + band)); d.text((bx + 5, by + band + 3), '%+.2f s' % t, font=fs, fill=(255, 255, 0))
         k = max(0, min(ng - 1, int(round((gmap(t) - gfrom) * gfps))))
         S.paste(game_crop(shots, k, gcrop, cell, mirror), (bx, by + band + cell))
