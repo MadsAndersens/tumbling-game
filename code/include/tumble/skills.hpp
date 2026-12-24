@@ -447,6 +447,7 @@ private:
         double at[kTries] = {}, lands[4][kTries] = {};   // how far round (somersaults) he comes down by himself, let go at these moments: out of a single (he kills the rotation), a double, a triple
         double late = 0;                 // how much too late he let go (s)
         double ahead = 0;                // how much further round than he should he comes down for that (rad)
+        double further = 0;              // ... and how much, or less, because the next element was picked too late to come down for it (rad)
         double from = 0;                 // over-rotated in the middle of a pass: how far into the handspring's contact (0 to 1) he is as he comes down
         int fall = 0;                    // it is too much to land: -1 he comes down short, +1 over-rotated
         bool falls = false;              // ... and flyShort_ is how much shorter than that fall begins
