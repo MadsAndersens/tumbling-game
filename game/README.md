@@ -170,7 +170,8 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
   feet in the bowl. Its edge is placed right behind the heel at the final
   takeoff contact. In free play it starts 24.5 m after the round-off's hands.
 * **Gymnast**: `gymnast.glb` (MakeHuman-based mesh, singlet, shorts, hair),
-  24 bones from `tumble_figure::skinMatrices`. glTF textures are used when
+  24 bones from `tumble_figure::skinMatrices`. In a pass his body is the engine's
+  `PassController::shown()`: feet pointed until the toes touch. glTF textures are used when
   present (baseColor sRGB, normal map +Y, ORM with R=AO G=roughness, alphaMode
   MASK for the hairline, doubleSided kit); missing textures fall back to the
   material factors. Skin has wrapped diffuse with a red subsurface tint whose

@@ -62,8 +62,9 @@ Sample Timeline::at(double t) const {
     return r;
 }
 
-Sample sampleFrom(const Simulator& sim, int skill) {
-    const Kinematics k = sim.kinematics();
+Sample sampleFrom(const Simulator& sim, int skill) { return sampleFrom(sim, skill, sim.kinematics()); }
+
+Sample sampleFrom(const Simulator& sim, int skill, const Kinematics& k) {
     Sample s;
     s.t = sim.time();
     s.R = k.R;
@@ -397,11 +398,11 @@ PassResult simulatePass(const std::vector<SkillId>& pass, bool adaptive, const s
     double next = 0;
     while (!pc.finished() && sim.time() < 12.0) {
         if (stop && *stop) return res;
-        if (sim.time() >= next) { tl.s.push_back(sampleFrom(sim, pc.currentSkill())); next = sim.time() + kRecordDt; }
+        if (sim.time() >= next) { tl.s.push_back(sampleFrom(sim, pc.currentSkill(), pc.shown())); next = sim.time() + kRecordDt; }
         pc.step(kDt);
         if (progress) *progress = sim.time();
     }
-    tl.s.push_back(sampleFrom(sim, pc.currentSkill()));
+    tl.s.push_back(sampleFrom(sim, pc.currentSkill(), pc.shown()));
     PassOutcome& o = res.outcome;
     o.finished = true; o.crashed = pc.crashed(); o.reason = pc.crashReason();
     for (const auto& r : pc.reports()) {
@@ -947,7 +948,7 @@ void LiveRun::releaseTwist() {
 }
 
 void LiveRun::record() {
-    tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill()));
+    tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill(), pc_.shown()));
     shiftSample(tl_.s.back(), 0, handX_);
     if (const auto av = air(); av.valid) { auto& b = tl_.s.back(); b.airSom = float(av.som); b.airToBest = float(av.out ? 9.0 : av.toBest); b.airLands = av.falls ? -2 : av.lands; b.airCame = av.came; b.airName = av.landsAs;
         if (flyTwist() && (av.twisting || av.twist > 0.05)) { b.twist = float(av.twist); b.twistHeld = av.twisting; b.twistTarget = float(av.twisting ? av.twistTo : 0.0); } }

@@ -62,6 +62,50 @@ static std::vector<El> pass(int whips, std::initializer_list<El> rest) {
     return p;
 }
 
+// His feet as they are drawn (PassController::shown()), looked at every 5 ms.
+struct Feet {
+    double point = -99;   // the least pointed they are in the air, from 0.05 s after the takeoff to 0.03 s before he is down (deg, toes up +)
+    double hang = -99;    // slope of the sole just before he comes down (deg, toes up +): the least steep one
+    double late = 0;      // how far they still are from where the simulator has them 0.07 s after that (deg)
+    double bent = -99;    // the furthest an ankle is bent (deg, toes up +) ...
+    double fast = 0;      // ... and the fastest it moves (deg/s)
+    int landings = 0;
+    bool same = true;     // everything else, and all of the round-off, is drawn where the simulator has it
+    double was[2] = {}, sole = 0, last = -1, down = 99;
+    std::vector<double> flight;   // the less pointed foot, look by look
+    bool air = false;
+    void look(const PassController& pc, const Simulator& sim) {
+        const auto k = pc.shown(), as = sim.kinematics();
+        const double t = sim.state().t;
+        const bool roundOff = pc.currentSkill() == 0, up = !pc.onFeet() && !roundOff;
+        if (air && !up) {
+            ++landings; hang = std::max(hang, sole); down = t;
+            for (size_t i = 10; i + 6 < flight.size(); ++i) point = std::max(point, flight[i]);
+        }
+        if (!air) flight.clear();
+        auto ankle = [](const Kinematics& q, int f) {
+            const Vec3 toes = q.R[f ? ShankR : ShankL].transpose() * q.R[f ? FootR : FootL].col(0);
+            return 57.2958 * std::atan2(toes.z, toes.x);
+        };
+        for (int f : {0, 1}) {
+            const double a = ankle(k, f), b = ankle(as, f);
+            bent = std::max(bent, a);
+            if (last >= 0) fast = std::max(fast, std::fabs(a - was[f]) / (t - last));
+            if (!up && t > down + 0.07 && b < 28) late = std::max(late, std::fabs(a - b));
+            was[f] = a;
+        }
+        if (up) flight.push_back(std::max(was[0], was[1]));
+        for (int i = 0; i < kNumSeg; ++i)
+            same &= norm(k.origin[i] - as.origin[i]) == 0 && (((i == FootL || i == FootR) && !roundOff) || norm(k.R[i].col(0) - as.R[i].col(0)) + norm(k.R[i].col(2) - as.R[i].col(2)) < 1e-12);
+        sole = 57.2958 * std::asin(std::clamp(k.R[FootL].col(0).z, -1.0, 1.0));
+        air = up; last = t;
+    }
+    void add(const Feet& f) {
+        point = std::max(point, f.point); hang = std::max(hang, f.hang); late = std::max(late, f.late); bent = std::max(bent, f.bent); fast = std::max(fast, f.fast);
+        landings += f.landings; same &= f.same;
+    }
+};
+
 struct Flown {
     std::vector<SkillReport> r;   // [0] is the round-off
     bool finished = false, crashed = false;
@@ -76,6 +120,7 @@ struct Flown {
     double knees = 9;     // the lowest his knees come above the mat in the last landing (m)
     std::vector<double> twist;   // how far he has twisted in the last salto, every 5 ms from its takeoff on (turns)
     PassController::Air said;   // what the screen could say just before the last key was let go
+    Feet feet;
 };
 
 // How fast the joints move: how far each limb has turned since the last call, seen
@@ -174,6 +219,7 @@ static Flown fly(const std::vector<El>& p) {
         if (const double step = turning.look(sim.xstate().q, air); step > f.jump) { f.jump = step; f.jumpAt = t - pc.reports()[cur].tTakeoff; }
         if (t - joints.t >= 0.005) {
             joints.look(sim);
+            f.feet.look(pc, sim);
             if (air) f.spin = std::max(f.spin, pc.air().spin);
             if (cur == (int)p.size() - 1 && air) f.twist.push_back(pc.twistAngle() / (2 * kPi));
             if (p.back().id == SkillId::Landing && cur == (int)p.size()) for (int s : {KneeL, KneeR}) f.knees = std::min(f.knees, sim.kinematics().origin[s].z);
@@ -367,6 +413,7 @@ struct Wild {
     std::string why, skills, where;
     double joint = 0, jump = 0, under = 0;
     int saltos = 0, whole = 0;   // ... and those that end on a half or whole twist
+    Feet feet;
 };
 static void play(Wild& w) {
     unsigned x = w.seed * 2654435761u + 12345u;
@@ -401,6 +448,7 @@ static void play(Wild& w) {
         if (sim.state().t - joints.t >= 0.005) {
             const auto k = sim.kinematics();
             joints.look(sim);
+            w.feet.look(pc, sim);
             if (air && joints.most > w.joint) { w.joint = joints.most; w.where = std::string(segName(joints.which)) + " in " + skillName(r.back().id) + ", " + std::to_string(sim.state().t - r.back().tTakeoff).substr(0, 5) + " s after the takeoff"; }
             if (!pc.crashed()) for (int s : {(int)Head, (int)HandL, (int)HandR, (int)KneeL, (int)KneeR, (int)HipL}) w.under = std::max(w.under, -k.origin[s].z);
         }
@@ -429,8 +477,10 @@ static void tell(const char* what, const Flown& f, int i) {
 
 int main() {
     double joint = 0, jump = 0, slowest = 0;
+    Feet feet;
     auto note = [&](const std::vector<Flown>& all) {
         for (const auto& f : all) {
+            feet.add(f.feet);
             joint = std::max(joint, f.joint); jump = std::max(jump, f.jump); slowest = std::max(slowest, f.slowest);
             if (f.joint > kJoint || f.jump > kJump) {
                 std::printf("     too fast:");
@@ -918,6 +968,7 @@ int main() {
             odd += strange;
             if (strange) std::printf("     seed %u: finished %d, %s, joint %.0f deg/s (%s), a jerk of %.3f deg, %.3f m under the floor: %s\n", w.seed, w.finished, w.why.c_str(), w.joint, w.where.c_str(), w.jump, w.under, w.skills.c_str());
             fast = std::max(fast, w.joint); step = std::max(step, w.jump);
+            feet.add(w.feet);
         }
         std::printf("     %zu passes with keys at random, %d saltos, %d falls; fastest joint %.0f deg/s, largest jerk %.3f deg\n", wild.size(), saltos, falls, fast, step);
         check(ended == (int)wild.size() && odd == 0, "keys pressed at random: every pass ends on the feet or in a fall that belongs to it");
@@ -926,6 +977,11 @@ int main() {
     std::printf("     fastest joint in the air %.0f deg/s, largest jerk of the body %.3f deg in 0.4 ms, slowest key %.1f ms\n", joint, jump, slowest);
     check(joint < kJoint && jump < kJump, "no joint jerks and the body never jumps");
     check(slowest < 60, "a key is worked out within a few pictures");
+    std::printf("     his feet as they are drawn, %d landings: ankles at %.0f deg or straighter in the air, the sole at %.0f deg or steeper as he comes down, ankles bent %.0f deg at most and no faster than %.0f deg/s\n", feet.landings, feet.point, feet.hang, feet.bent, feet.fast);
+    check(feet.point < -40, "his feet are pointed in the air, over the hands too");
+    check(feet.landings > 4000 && feet.hang < -15 && feet.late < 0.5, "his feet hang until the toes touch, and he is on the whole foot soon after");
+    check(feet.bent < 45 && feet.fast < kJoint, "... no ankle bends further than a person's, and none jerks");
+    check(feet.same, "... nothing else is drawn in another place than it is, and nothing at all in the round-off");
     std::printf("%d failures\n", fails);
     return fails ? 1 : 0;
 }

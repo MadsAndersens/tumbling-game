@@ -4488,6 +4488,7 @@ void PassController::reset(double approachSpeed) {
     finished_ = crashed_ = falling_ = fallOver_ = handsFirst_ = false;
     crashReason_.clear();
     exitIdx_ = asWhip_ = -1; exitKind_ = 0;
+    feet_ = {};
     for (int sh : {ShoulderL, ShoulderR}) sim_->setJointFree(sh, false);
     tNextBalance_ = tNextFlat_ = tNextSpot_ = 0;
     sim_->muscles().resetGains();
@@ -5699,7 +5700,80 @@ bool PassController::settling() const {
     return crashed_ && !falling_ && pd("fallTime", 1.5) > 0 && (tFall_ < 0 || sim_->state().t - tFall_ < pd("fallTime", 1.5));
 }
 
-void PassController::step(double dt) {
+// ---------------------------------------------------------------------------
+// The feet that are drawn.
+//
+// The clips take off and land with the sole flat on the floor. So he left the floor for a
+// tuck with flat feet, which pointed 0.07 s later, and on the way down he pulled his toes
+// up, 20 to 35 degrees up from a right angle at the ankle, while he was still in the air;
+// that is what one saw. In the film (25 pictures a second: the last whip, the double tuck
+// after it and its landing) he goes off over his toes and the feet are pointed a picture
+// later; they hang until the toes touch, with the sole 65 to 80 degrees to the floor, and
+// are flat a picture later. Gymnasts landing on mats do the same (Cardiff Met 2025,
+// PMC12660871: "plantarflexed initial contact"). To do it in the simulator would change
+// when he is down, and with it every flight and every moment to press a key: so only
+// shown() has it.
+
+// How steeply the sole may slope at most, s seconds from when a flat foot would touch (rad, toes up +).
+static double soleDown(double s) {
+    constexpr double kEarly = 0.014, kFlat = 0.040;   // the toes are down that much sooner, the heel that much later
+    const double u = std::max(0.0, (kFlat - s) / (kFlat + kEarly));
+    return -rad(70) * std::pow(u, 1.3);
+}
+
+void PassController::feetDown(double dt) {
+    const double t = sim_->state().t;
+    const bool mine = id() != SkillId::RoundOff;   // (what he does in the round-off is left as it is)
+    const bool air = mine && phase_ == Phase::Flight && kinAir_, leaves = air && !feet_.air;
+    if (leaves) feet_.off = t;
+    if (air) feet_.down = kinAirEnd_;
+    else if (feet_.air) feet_.down = std::min(feet_.down, t);   // (now and then he is down a little sooner than planned)
+    feet_.air = air;
+    const double s = t - feet_.down, w = partOf((s + 0.30) / 0.10) * partOf((t - feet_.off) / 0.05) * (1 - partOf((s - 0.035) / 0.03));
+    // Pointed from the takeoff to the landing, over the hands as well: "in all positions ...
+    // the feet and toes pointed" (FIG 2025-2028, 13.3; 0.1 off for it, 19.2.1.2). The clip of
+    // the handspring has them at a right angle there, as the club gymnast it was traced from.
+    const bool up = air || (mine && (phase_ == Phase::Flight1 || phase_ == Phase::HandContact));
+    feet_.point = up ? std::min(1.0, feet_.point + dt / 0.04) : 0.0;
+    const auto k = sim_->kinematics();
+    for (int f : {0, 1}) {
+        const Mat3& S = k.R[f ? ShankR : ShankL];
+        const Vec3 toes = S.transpose() * k.R[f ? FootR : FootL].col(0);
+        const double x = std::atan2(toes.z, toes.x);   // toes up +, 0 at a right angle to the shank
+        // As far as an ankle bends with his weight on it: 36.5 degrees, standard deviation 4.5
+        // (Howe and others, weight-bearing lunge test, insight.cumbria.ac.uk/5050).
+        const double kFree = rad(30), kMost = rad(45), kPointed = -rad(48);   // (pointed: as the clips of the saltos have them)
+        double y = x > kFree ? kMost - (kMost - kFree) * std::exp(-(x - kFree) / (kMost - kFree)) : x;
+        if (up) y += partOf(feet_.point) * (std::min(y, kPointed) - y);
+        if (air) feet_.hang[f] = leaves ? y : std::min(feet_.hang[f], y);
+        if (w > 0) {   // as they hung, until the floor turns them up
+            auto soft = [](double a, double b, double sign) { return 0.5 * (a + b + sign * std::sqrt((a - b) * (a - b) + rad(8) * rad(8))); };
+            const double level = std::atan2(-S.col(0).z, S.col(2).z);   // the ankle with the sole level
+            y += w * (soft(y, soft(level + soleDown(s), feet_.hang[f], 1), -1) - y);
+        }
+        // (no foot turns faster than this when he is suddenly down, or to come down, at another time)
+        if (mine && feet_.seen) y = std::clamp(y, feet_.ankle[f] - 36 * dt, feet_.ankle[f] + 36 * dt);
+        if (!mine) y = x;
+        feet_.ankle[f] = y; feet_.turn[f] = x - y;
+    }
+    feet_.seen = true;
+}
+
+Kinematics PassController::shown() const {
+    Kinematics k = sim_->kinematics();
+    const auto& cps = sim_->body().contacts();
+    for (int f : {0, 1}) {
+        const int foot = f ? FootR : FootL;
+        const Mat3 turn = Quat::fromAxisAngle(k.R[f ? ShankR : ShankL].col(1), feet_.turn[f]).toMat();
+        k.R[foot] = turn * k.R[foot];
+        k.segCom[foot] = k.origin[foot] + turn * (k.segCom[foot] - k.origin[foot]);
+        for (size_t j = 0; j < cps.size(); ++j)
+            if (cps[j].seg == foot) k.cp[j] = k.origin[foot] + turn * (k.cp[j] - k.origin[foot]);
+    }
+    return k;
+}
+
+void PassController::advance(double dt) {
     if (finished_) {
         // after a fall he goes limp for a while (Visual QA: a crash froze him
         // in place): the joints give way to a crumpled pose and the body
