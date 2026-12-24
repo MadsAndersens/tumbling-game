@@ -25,10 +25,12 @@ YK="--speed 4.46 --set 0.startVz=-0.67"
 ./build/twist_clips out/twisting_tuck.json tuck_sim tuckBase=1 startVz=-0.67 cutAfter=0.35 speed=4.431 contactTwist=34.4 \
   tWrap=0.137 wrapTime=0.207 hipFlex=1.425 kneeFlex=2.058 hipAbd=0.25 p.armLagTime=0.068 p.twistStart=0.146 p.unwrapLead=1.198
 CLIPS="reference_poses=out/reference_poses.json round_off=out/round_off.json back_handspring=out/back_handspring.json whip=out/whip.json back_tuck=out/back_tuck.json back_layout=out/back_layout.json full_twist=out/full_twist.json double_full=out/double_full.json double_back_tuck=out/double_back_tuck.json twisting_tuck=out/twisting_tuck.json"
-# make_figure.py writes the plain figure (offset-shell kit, no shoulder correction); tools/blender/build.sh
-# cuts the kit from the skin and fits the pose-driven shoulder correction (numpy, no Blender despite the
-# folder name), writing out/gymnast.glb and out/shoulder_correction.bin TOGETHER.
+# make_figure.py writes the plain figure (offset-shell kit, no shoulder correction); level_feet.py puts its
+# feet where the physics has them; tools/blender/build.sh cuts the kit from the skin and fits the pose-driven
+# shoulder correction (numpy, no Blender despite the folder name), writing out/gymnast.glb and
+# out/shoulder_correction.bin TOGETHER.
 python3 tools/make_figure.py out/skeleton.json out/gymnast_plain.glb $(for c in $CLIPS; do echo --anim $c; done) --report out/figure_report.json
+python3 tools/level_feet.py out/gymnast_plain.glb out/gymnast_plain.glb
 python3 tools/check_figure.py out/gymnast_plain.glb $CLIPS | tee out/checks.txt
 PYTHON=python3 bash tools/blender/build.sh out/gymnast_plain.glb out
 if command -v npm > /dev/null; then

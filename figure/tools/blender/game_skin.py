@@ -90,8 +90,8 @@ def clip_frames(name):
 HELPERS = [(S[a], S[b]) for a, b in (
     ('thorax', 'upperarm_l'), ('thorax', 'upperarm_r'), ('upperarm_l', 'forearm_l'), ('upperarm_r', 'forearm_r'),
     ('pelvis', 'thigh_l'), ('pelvis', 'thigh_r'), ('thigh_l', 'shank_l'), ('thigh_r', 'shank_r'))]   # bones 16-23
-TOES = [(S['foot_l'], np.array([.1377, .0139, -.0386]), np.array([.1892, .0257, -.0376])),
-        (S['foot_r'], np.array([.1377, -.0139, -.0386]), np.array([.1892, -.0257, -.0376]))]         # bones 24-25
+TOES = [(S['foot_l'], np.array([.1239, .0139, -.0655]), np.array([.1872, .0257, -.0675])),
+        (S['foot_r'], np.array([.1239, -.0139, -.0655]), np.array([.1872, -.0257, -.0675]))]         # bones 24-25
 CLAVICLES = [(S['upperarm_l'], 1, np.array([-.0246, .0379, .1641])),
              (S['upperarm_r'], -1, np.array([-.0246, -.0379, .1641]))]                                # bones 26-27
 BONE_PARENT = [-1, 0, 1, 2, 16, 18, 5, 17, 19, 8, 20, 22, 11, 21, 23, 14, 2, 2, 4, 7, 0, 0, 10, 13, 12, 15, 2, 2]

@@ -874,15 +874,7 @@ def add_toes(V, J, W, segs, share, mtp):
         print(f"toe_{sd}: MTP (foot frame) {np.round(TOES[-1]['jointPos'], 4).tolist()}, "
               f"tip {np.round(TOES[-1]['tipLocal'], 4).tolist()}, {int(sel.sum())} toe vertices", file=sys.stderr)
     W /= W.sum(1, keepdims=True)
-    # bone_pose.hpp keeps the same MTP/tip table for the floor rule: check it matches
-    import re
-    hp = open(os.path.join(os.path.dirname(__file__), "..", "include", "tumble_figure", "bone_pose.hpp")).read()
-    rows = re.findall(r"\{tumble::Foot([LR]), \{([^}]*)\}, \{([^}]*)\}\}", hp)
-    for (sd, mt, tp), t_ in zip(rows, TOES):
-        e = max(np.abs(np.array([float(x) for x in mt.split(",")]) - t_["jointPos"]).max(),
-                np.abs(np.array([float(x) for x in tp.split(",")]) - t_["tipLocal"]).max())
-        if e > 0.001: print(f"warning: bone_pose.hpp kToes {sd} is {e*1000:.1f} mm off; update it to the values above", file=sys.stderr)
-    return J, W.astype(np.float32)
+    return J, W.astype(np.float32)   # tools/level_feet.py puts the toe joints where bone_pose.hpp has them
 
 SEAT_HOLD = float(os.environ.get("FIG_SEAT_HOLD", 0.6))
 # Armpit hold (Rocketbox): skin under the singlet and its armhole edge keep only ARMPIT_HOLD of
