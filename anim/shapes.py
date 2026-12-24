@@ -8,7 +8,9 @@ the engine since 08431f5, found too deep by Mads on 2026-12-23, kept for compari
 Writes DIR/shapes.json (format tumble-shapes/1), DIR/shapes.txt (the 15 joints of each shape in degrees and
 radians, and as lines for the engine's code) and, with --sheet, DIR/shapes.jpg (each shape on the figure from six
 sides). DIR is anim/shapes/ unless given; --glb takes another figure than
-figure/out/gymnast.glb (the numbers in anim/shapes/ were made with the game branch's figure, named in shapes.json).
+figure/out/gymnast.glb (shapes.json names the figure its numbers were made with). The comparison row of the
+full-full wrap is read from the big-skill clip full_full_layout.json, which is not in the repository: it is left
+out unless TUMBLE_SHARED names a folder whose clips/ has it.
 
 What is from film and what is built is said per shape in SHAPES below and repeated in both files. The hands are put
 on the figure's own skin (surface.py: the skin of gymnast.glb per segment), and every shape is measured for parts

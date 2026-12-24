@@ -818,7 +818,7 @@
   ],
   "triple back tuck (clip at 0.60 s)": [
    3.452,
-   1.8179
+   2.2652
   ],
   "engine 9e8cbcf's hand-made pike": [
    3.675,
@@ -826,8 +826,8 @@
   ]
  },
  "figure": {
-  "glb": "gymnast_game.glb",
-  "bytes": 40777164,
-  "sha256": "e00b691a745fb10e"
+  "glb": "gymnast.glb",
+  "bytes": 40964036,
+  "sha256": "b87f570031cba21b"
  }
 }
