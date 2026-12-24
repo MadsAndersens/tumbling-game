@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdlib>
 #include "tumble/body.hpp"
 
@@ -18,10 +19,10 @@ const double kSign[kNumSeg][3] = {
     {1, -1, 1},    // thoracic
     {1, -1, 1},    // neck
     {-1, 1, 1},    // shoulder L
-    {-1, 0, 0},    // elbow L
+    {-1, 0, 1},    // elbow L: flexion, and rot = forearm turn (as the shoulder's rot: palm down is negative)
     {-1, 0, 0},    // wrist L
     {-1, -1, -1},  // shoulder R
-    {-1, 0, 0},    // elbow R
+    {-1, 0, -1},   // elbow R
     {-1, 0, 0},    // wrist R
     {-1, 1, 1},    // hip L
     {1, 0, 0},     // knee L
@@ -70,11 +71,23 @@ Mat3 Body::jointRotation(int j, const Vec3& a) {
     return rotY(s[0] * a.x) * rotX(s[1] * a.y) * rotZ(s[2] * a.z);
 }
 
+Vec3 Body::jointAngles(int j, const Mat3& R) {
+    const double* s = kSign[j];
+    return {s[0] * std::atan2(R(0, 2), R(2, 2)), s[1] * -std::asin(std::clamp(R(1, 2), -1.0, 1.0)), s[2] * std::atan2(R(1, 0), R(1, 1))};
+}
+
 Vec3 Body::jointAngVel(int j, const Vec3& a, const Vec3& ad) {
     const double* s = kSign[j];
     Mat3 Ry = rotY(s[0] * a.x);
     Mat3 RyRx = Ry * rotX(s[1] * a.y);
     return Vec3{0, s[0] * ad.x, 0} + Ry * Vec3{s[1] * ad.y, 0, 0} + RyRx * Vec3{0, 0, s[2] * ad.z};
+}
+
+void Body::jointTurn(int j, const Vec3& a, const Vec3& ad, Mat3& R, Vec3& w) {
+    const double* s = kSign[j];
+    const Mat3 Ry = rotY(s[0] * a.x), RyRx = Ry * rotX(s[1] * a.y);
+    R = RyRx * rotZ(s[2] * a.z);
+    w = Vec3{0, s[0] * ad.x, 0} + Ry * Vec3{s[1] * ad.y, 0, 0} + RyRx * Vec3{0, 0, s[2] * ad.z};
 }
 
 Body::Body(const BodyParams& p) : params_(p) {
@@ -199,12 +212,17 @@ Body::Aggregate Body::aggregate(const Frame& f) const {
     return a;
 }
 
-Pose standingPose() { return Pose{}; }
+Pose standingPose() {
+    Pose p;
+    p[ElbowL] = p[ElbowR] = {0, 0, kForearmNeutral};
+    return p;
+}
 
 Pose armsUpPose() {
     Pose p;
     p[ShoulderL] = {kPi, 0, 0};
     p[ShoulderR] = {kPi, 0, 0};
+    for (int e : {ElbowL, ElbowR}) p[e] = {0, 0, kForearmNeutral};
     return p;
 }
 
@@ -218,7 +236,7 @@ Pose tuckPose() {
     p[Thoracic] = {rad(25), 0, 0};
     p[Neck] = {rad(18), 0, 0};   // chin in (head motion, QA: stiff head)
     for (int s : {ShoulderL, ShoulderR}) p[s] = {rad(0), rad(0), 0};
-    for (int e : {ElbowL, ElbowR}) p[e] = {rad(116), 0, 0};
+    for (int e : {ElbowL, ElbowR}) p[e] = {rad(116), 0, kForearmNeutral};
     for (int h : {HipL, HipR}) p[h] = {rad(130), 0, 0};
     for (int k : {KneeL, KneeR}) p[k] = {rad(140), 0, 0};
     for (int a : {AnkleL, AnkleR}) p[a] = {rad(40), 0, 0};
@@ -230,6 +248,7 @@ Pose pikePose() {
     p[Lumbar] = {rad(15), 0, 0};
     p[Thoracic] = {rad(10), 0, 0};
     for (int s : {ShoulderL, ShoulderR}) p[s] = {rad(60), rad(5), 0};
+    for (int e : {ElbowL, ElbowR}) p[e] = {0, 0, kForearmNeutral};
     for (int h : {HipL, HipR}) p[h] = {rad(130), 0, 0};
     for (int a : {AnkleL, AnkleR}) p[a] = {rad(45), 0, 0};
     return p;

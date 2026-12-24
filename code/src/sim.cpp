@@ -72,8 +72,9 @@ void Simulator::setJointFree(int j, bool free) {
 }
 
 Pose Simulator::currentPose(const XState& x, Pose* rates, bool withPrescribedRates) const {
-    Pose p = motor_.pose(x.t);
-    if (rates) *rates = withPrescribedRates ? motor_.velocity(x.t) : Pose{};
+    Pose p;
+    if (rates && withPrescribedRates) motor_.both(x.t, p, *rates);
+    else { p = motor_.pose(x.t); if (rates) *rates = Pose{}; }
     for (size_t i = 0; i < free_.size(); ++i) {
         p[free_[i]].x = x.qf[i];
         if (rates) (*rates)[free_[i]].x = x.qfd[i];
@@ -90,7 +91,7 @@ double Simulator::jointRate(int j, int c) const {
     return motor_.dofRate(j, c, x_.t);
 }
 
-void Simulator::kinAt(const XState& x, bool withPrescribedRates, Kinematics& k) const {
+void Simulator::kinAt(const XState& x, bool withPrescribedRates, Kinematics& k, bool points) const {
     const auto& segs = body_.segments();
     Pose pd;
     const Pose p = currentPose(x, &pd, withPrescribedRates);
@@ -102,8 +103,10 @@ void Simulator::kinAt(const XState& x, bool withPrescribedRates, Kinematics& k) 
         const Vec3 arm = k.R[par] * segs[i].jointPos;
         k.origin[i] = k.origin[par] + arm;
         vo[i] = vo[par] + cross(k.segOmega[par], arm);
-        k.R[i] = k.R[par] * Body::jointRotation(i, p[i]);
-        k.segOmega[i] = k.segOmega[par] + k.R[par] * Body::jointAngVel(i, p[i], pd[i]);
+        Mat3 R; Vec3 w;
+        Body::jointTurn(i, p[i], pd[i], R, w);
+        k.R[i] = k.R[par] * R;
+        k.segOmega[i] = k.segOmega[par] + k.R[par] * w;
     }
     const double M = body_.totalMass();
     Vec3 com, vcom;
@@ -120,6 +123,7 @@ void Simulator::kinAt(const XState& x, bool withPrescribedRates, Kinematics& k) 
         I += k.R[i] * segs[i].inertia * k.R[i].transpose() + pointInertia(segs[i].mass, k.segCom[i] - k.com);
     k.inertia = I;
     k.omegaRoot = x.w0;
+    if (!points) return;
     const auto& cps = body_.contacts();
     k.cp.resize(cps.size());
     k.cpVel.resize(cps.size());
@@ -347,6 +351,94 @@ void Simulator::step(double dt) {
     }
     x_ = n;
     contactBookkeeping();
+}
+
+Vec3 Simulator::jointMomentum(const XState& x, Mat3& I) const {
+    XState y = x;
+    y.v0 = {}; y.w0 = {};
+    Kinematics k;
+    kinAt(y, true, k, false);
+    const auto& segs = body_.segments();
+    Vec3 v, L;
+    for (int i = 0; i < kNumSeg; ++i) v += k.segVel[i] * segs[i].mass;
+    v = v / body_.totalMass();
+    for (int i = 0; i < kNumSeg; ++i)
+        L += k.R[i] * (segs[i].inertia * (k.R[i].transpose() * k.segOmega[i])) + cross(k.segCom[i] - k.com, (k.segVel[i] - v) * segs[i].mass);
+    I = k.inertia;
+    return L;
+}
+
+Simulator::FlightShape Simulator::flightShape(double T, int n) const {
+    FlightShape s;
+    s.h = T / n;
+    XState y = x_;
+    y.q = {};
+    for (int i = 0; i <= 2 * n; ++i) {
+        y.t = x_.t + 0.5 * s.h * i;
+        Mat3 I;
+        s.L.push_back(jointMomentum(y, I));
+        s.I.push_back(I);
+    }
+    return s;
+}
+
+Vec3 Simulator::rootSpin(const XState& x, const Vec3& L) const {
+    // L = I w + L of the joint motion alone (root at rest)
+    Mat3 I;
+    const Vec3 r = L - jointMomentum(x, I);
+    // I is symmetric: solve by Cramer's rule
+    const Vec3 a = I.col(0), b = I.col(1), c = I.col(2);
+    const double d = dot(a, cross(b, c));
+    return {dot(r, cross(b, c)) / d, dot(a, cross(r, c)) / d, dot(a, cross(b, r)) / d};
+}
+
+static Vec3 turnBetween(const Quat& a, const Quat& b) {   // a -> b as a rotation vector (world, rad)
+    Quat d = b * Quat{a.w, -a.x, -a.y, -a.z};
+    if (d.w < 0) d = d * -1.0;
+    const Vec3 v{d.x, d.y, d.z};
+    const double sn = norm(v);
+    return sn < 1e-12 ? Vec3{} : v * (2 * std::atan2(sn, d.w) / sn);
+}
+
+void Simulator::stepFlight(double dt, bool contacts, const FlightPlan* plan) {
+    const Vec3 L = s_.L, com = s_.com, vcom = s_.vcom;
+    auto fall = [&] {   // the COM on its parabola, the root where that puts it
+        x_.p0 = {}; x_.v0 = {};
+        refresh();
+        x_.p0 = com + vcom * dt + gravity * (0.5 * dt * dt) - s_.com;
+        x_.v0 = vcom + gravity * dt - s_.vcom;
+        if (contacts) contactBookkeeping(); else refresh();
+    };
+    if (plan && plan->given && plan->q.size() > 2 && x_.t + dt >= plan->t0 && x_.t + dt <= plan->t0 + plan->h * (plan->q.size() - 1)) {
+        const double u = (x_.t + dt - plan->t0) / plan->h, last = double(plan->q.size() - 1);
+        auto at = [&](double v) {
+            v = std::clamp(v, 0.0, last);
+            const size_t k = std::min(plan->q.size() - 2, (size_t)v);
+            const Vec3 e = turnBetween(plan->q[k], plan->q[k + 1]);
+            const double an = norm(e) * (v - k);
+            return an > 1e-12 ? Quat::fromAxisAngle(e, an) * plan->q[k] : plan->q[k];
+        };
+        const double a = std::max(0.0, u - 0.5), b = std::min(last, u + 0.5);
+        x_.q = at(u).normalized();
+        x_.w0 = turnBetween(at(a), at(b)) / ((b - a) * plan->h);
+        x_.t += dt;
+        fall();
+        return;
+    }
+    XState x0 = x_;
+    if (plan && !plan->given && !plan->q.empty() && x_.t + dt >= plan->t0) {   // from the plan's last sample before the end of this step
+        const size_t k = std::min(plan->q.size() - 1, (size_t)((x_.t + dt - plan->t0) / plan->h));
+        x0.t = plan->t0 + k * plan->h;
+        x0.q = plan->q[k];
+    }
+    const double h = x_.t + dt - x0.t;
+    auto at = [&](const Quat& dq, double hh) { XState y = x0; y.t += hh; y.q = (x0.q + dq * hh).normalized(); return y; };
+    auto rate = [&](const XState& y) { return y.q.derivWorld(rootSpin(y, L)); };
+    const Quat k1 = rate(x0), k2 = rate(at(k1, h / 2)), k3 = rate(at(k2, h / 2)), k4 = rate(at(k3, h));
+    x_.q = (x0.q + (k1 + k2 * 2 + k3 * 2 + k4) * (h / 6)).normalized();
+    x_.t += dt;
+    x_.w0 = rootSpin(x_, L);
+    fall();
 }
 
 void Simulator::stepKinematic(double dt, const Vec3& p0, const Vec3& v0, const Quat& q, const Vec3& w0) {

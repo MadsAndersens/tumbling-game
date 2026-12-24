@@ -1,0 +1,164 @@
+#include "style.hpp"
+#include <algorithm>
+#include <cmath>
+
+using namespace tumble;
+
+namespace style {
+namespace {
+
+constexpr double kDeg = kPi / 180, kG = 9.81;
+
+double ramp(double a, double b, double x) {
+    const double t = std::clamp((x - a) / (b - a), 0.0, 1.0);
+    return t * t * (3 - 2 * t);
+}
+const Body& body() { static const Body b; return b; }
+
+Vec3 comOf(const std::array<Mat3, kNumSeg>& R, const std::array<Vec3, kNumSeg>& o) {
+    Vec3 c;
+    double m = 0;
+    for (int i = 0; i < kNumSeg; ++i) {
+        const Segment& g = body().segments()[size_t(i)];
+        c = c + (o[size_t(i)] + R[size_t(i)] * g.com) * g.mass;
+        m += g.mass;
+    }
+    return c * (1 / m);
+}
+Vec3 unit(const Vec3& v) { const double n = norm(v); return n > 1e-9 ? v * (1 / n) : Vec3{0, 0, 1}; }
+Mat3 about(const Vec3& axis, double a) {
+    const double c = std::cos(a), s = std::sin(a), k = 1 - c;
+    Mat3 r;
+    r(0, 0) = c + axis.x * axis.x * k;          r(0, 1) = axis.x * axis.y * k - axis.z * s; r(0, 2) = axis.x * axis.z * k + axis.y * s;
+    r(1, 0) = axis.y * axis.x * k + axis.z * s; r(1, 1) = c + axis.y * axis.y * k;          r(1, 2) = axis.y * axis.z * k - axis.x * s;
+    r(2, 0) = axis.z * axis.x * k - axis.y * s; r(2, 1) = axis.z * axis.y * k + axis.x * s; r(2, 2) = c + axis.z * axis.z * k;
+    return r;
+}
+// The smallest turn that brings direction a to b.
+Mat3 swing(const Vec3& a, const Vec3& b) {
+    const Vec3 u = unit(a), v = unit(b), x = cross(u, v);
+    const double s = norm(x), c = std::clamp(dot(u, v), -1.0, 1.0);
+    return s < 1e-9 ? Mat3::identity() : about(x * (1 / s), std::atan2(s, c));
+}
+
+// Turns the elbow and then the whole arm so that the hand joint is at `to` (or as near as it reaches).
+void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper, const Vec3& to) {
+    const size_t u = size_t(upper), f = u + 1, h = u + 2;
+    const Vec3 s = o[u];
+    const double a = norm(o[f] - s), b = norm(o[h] - o[f]);
+    const double want = std::clamp(norm(to - s), std::fabs(a - b) + 0.02, a + b - 0.002);
+    const Vec3 ue = o[f] - s, eh = o[h] - o[f];
+    const Vec3 axis = R[u].col(1) * -1.0;                            // the elbow is a hinge
+    const double now = std::acos(std::clamp(dot(unit(ue), unit(eh)), -1.0, 1.0));
+    const double then = std::acos(std::clamp((want * want - a * a - b * b) / (2 * a * b), -1.0, 1.0));
+    const Mat3 bend = about(axis, then - now);
+    R[f] = bend * R[f];
+    R[h] = bend * R[h];
+    o[h] = o[f] + bend * eh;
+    const Mat3 turn = swing(o[h] - s, to - s);
+    for (size_t i : {u, f, h}) R[i] = turn * R[i];
+    o[f] = s + turn * ue;
+    o[h] = o[f] + turn * (bend * eh);
+}
+
+}  // namespace
+
+double whipHeight(const Style& st) { return 1 + (st.whipHeight < 0 ? 0.15 : 0.20) * std::clamp(double(st.whipHeight), -1.0, 1.0); }
+
+Shape shapeOf(const Sample& s) {
+    Shape q;
+    // seconds since the feet left the floor and until they are down, from the flight of the centre of mass
+    const double z = s.com.z, vz = s.vcom.z;
+    auto root = [&](double from) { return std::sqrt(std::max(0.0, vz * vz + 2 * kG * (z - from))); };
+    const double since = z > 0.90 || vz < 0 ? (root(0.90) - vz) / kG : 0, left = (vz + root(0.80)) / kG;
+    q.air = z < 0.80 && vz <= 0 ? 0 : ramp(0.02, 0.17, since) * ramp(0.06, 0.18, left);
+    // and only well off the floor: ankles and hands
+    q.air *= ramp(0.17, 0.42, std::min(s.o[FootL].z, s.o[FootR].z)) * ramp(0.06, 0.26, std::min(s.o[HandL].z, s.o[HandR].z));
+    if (q.air <= 0) return q;
+    const Vec3 hl = Body::jointAngles(HipL, s.R[Pelvis].transpose() * s.R[ThighL]), hr = Body::jointAngles(HipR, s.R[Pelvis].transpose() * s.R[ThighR]);
+    const Vec3 kl = Body::jointAngles(KneeL, s.R[ThighL].transpose() * s.R[ShankL]), kr = Body::jointAngles(KneeR, s.R[ThighR].transpose() * s.R[ShankR]);
+    const double hip = 0.5 * (hl.x + hr.x) / kDeg, knee = 0.5 * (kl.x + kr.x) / kDeg;
+    q.open = 1 - ramp(15, 75, hip);
+    q.tuck = ramp(50, 105, hip) * ramp(40, 95, knee);
+    q.pike = ramp(45, 100, hip) * (1 - ramp(15, 55, knee));
+    q.whip = 1 - ramp(1.62, 1.85, z + vz * vz / (2 * kG));      // the top of this flight: whips stay low
+    return q;
+}
+
+Sample apply(const Sample& s, const Style& st) {
+    if (st.plain()) return s;
+    const Shape q = shapeOf(s);
+    if (q.air <= 0.001) return s;
+    std::array<Vec3, kNumSeg> a{};
+    const auto& seg = body().segments();
+    for (int i = 1; i < kNumSeg; ++i) a[size_t(i)] = Body::jointAngles(i, s.R[size_t(seg[size_t(i)].parent)].transpose() * s.R[size_t(i)]);
+
+    // back: positive = arched
+    const double arch = q.air * q.open * (q.whip * st.whipArch + (1 - q.whip) * st.layoutArch);
+    const double back = arch > 0 ? arch * 1.0 : arch * 0.75;
+    a[Lumbar].x -= back * 13 * kDeg;
+    a[Thoracic].x -= back * 11 * kDeg;
+    a[Neck].x -= back * 8 * kDeg;
+    // legs: the thighs go behind in an arch, a little in front when hollow
+    const double fold = q.air * (q.pike * st.pike * (st.pike > 0 ? 7 : 14) + q.tuck * st.tuck * (st.tuck > 0 ? 9 : 17));
+    const double round = q.air * (q.pike * st.pike * (st.pike > 0 ? 3 : 5) + q.tuck * st.tuck * (st.tuck > 0 ? 6 : 8));
+    a[Lumbar].x += round * kDeg;
+    a[Thoracic].x += 0.6 * round * kDeg;
+    for (int j : {int(HipL), int(HipR)}) {
+        a[size_t(j)].x += (fold - back * 11) * kDeg;
+        // knees apart or together
+        const double k = q.air * q.tuck * st.knees;
+        if (k < 0) a[size_t(j)].y += std::min(-k * 24, std::max(0.0, 34 - a[size_t(j)].y / kDeg)) * kDeg;   // (going for three they are 29 degrees out already)
+        else a[size_t(j)].y += k * 0.85 * (2 * kDeg - a[size_t(j)].y);
+    }
+    for (int j : {int(KneeL), int(KneeR)}) {
+        double& knee = a[size_t(j)].x;
+        knee = std::clamp(knee + (q.air * q.tuck * st.tuck * (st.tuck > 0 ? 12 : 18) + std::max(0.0, back) * 6) * kDeg, 0.0, std::max(knee, 148 * kDeg));
+    }
+
+    Sample r = s;
+    for (int i = 1; i < kNumSeg; ++i) {
+        const size_t n = size_t(i), p = size_t(seg[n].parent);
+        r.R[n] = r.R[p] * Body::jointRotation(i, a[n]);
+        r.o[n] = r.o[p] + r.R[p] * seg[n].jointPos;
+    }
+    // arms beside the body in a stretched salto: wider or closer. Not when they are up, in front, or wrapped for a twist
+    for (int side = 0; side < 2 && st.arms != 0; ++side) {
+        const size_t u = side ? size_t(UpperArmR) : size_t(UpperArmL);
+        const Vec3 d = r.R[Thorax].transpose() * (r.o[u + 2] - r.o[u]) * (1 / 0.52);
+        const double out = std::atan2(side ? -d.y : d.y, std::max(0.05, -d.z));
+        const double w = q.air * q.open * ramp(0.35, 0.85, -d.z) * (1 - ramp(0.35, 0.65, std::fabs(d.x))) * st.arms;
+        const double by = w < 0 ? -w * 20 * kDeg : -w * 0.9 * std::max(0.0, out - 7 * kDeg);
+        const Mat3 turn = about(r.R[Thorax].col(0), side ? -by : by);
+        const Vec3 at = r.o[u];
+        for (size_t i = u; i < u + 3; ++i) { r.R[i] = turn * r.R[i]; r.o[i] = at + turn * (r.o[i] - at); }
+    }
+    // hands that hold the legs go with them
+    for (int side = 0; side < 2; ++side) {
+        const int upper = side ? int(UpperArmR) : int(UpperArmL);
+        const size_t shank = side ? size_t(ShankR) : size_t(ShankL), hand = size_t(upper) + 2;
+        const Vec3 local = s.R[shank].transpose() * (s.o[hand] - s.o[shank]);
+        const double off = std::hypot(local.x, local.y);
+        const double hold = std::max(q.pike, q.tuck) * (1 - ramp(0.15, 0.45, off)) * (1 - ramp(0.02, 0.30, local.z)) * (1 - ramp(0.42, 0.65, -local.z));
+        if (hold <= 0.001) continue;
+        const Vec3 want = r.o[shank] + r.R[shank] * local;
+        reach(r.R, r.o, upper, r.o[hand] + (want - r.o[hand]) * hold);
+    }
+    // same flight, same way round: the line from ankles to shoulders keeps its direction, the centre of mass its place
+    auto line = [](const Sample& q_) { return (q_.o[UpperArmL] + q_.o[UpperArmR]) * 0.5 - (q_.o[FootL] + q_.o[FootR]) * 0.5; };
+    const Mat3 full = swing(line(r), line(s));
+    const double c = std::clamp((full(0, 0) + full(1, 1) + full(2, 2) - 1) / 2, -1.0, 1.0), ang = std::acos(c);
+    Mat3 turn = Mat3::identity();
+    if (ang > 1e-6 && ang < 3) {
+        const Vec3 ax = unit({full(2, 1) - full(1, 2), full(0, 2) - full(2, 0), full(1, 0) - full(0, 1)});
+        turn = about(ax, ang * q.open);
+    }
+    const Vec3 now = comOf(r.R, r.o), was = comOf(s.R, s.o);
+    for (size_t i = 0; i < size_t(kNumSeg); ++i) {
+        r.o[i] = was + turn * (r.o[i] - now);
+        r.R[i] = turn * r.R[i];
+    }
+    return r;
+}
+
+}  // namespace style

@@ -6,6 +6,9 @@
 // happens: the same technique executed at the wrong time gives a different
 // (possibly failed) result.
 #pragma once
+
+#define TUMBLE_TAKEOFF_BEAT 1   // a salto takes off as well as its press was timed (`beat`)
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -16,21 +19,56 @@
 
 namespace tumble {
 
-enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullTwist, DoubleFull, DoubleBackTuck, Landing };
+enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullTwist, DoubleFull, DoubleBackTuck, Landing,
+                     // big saltos played from clips; the engine runs them on
+                     // the double back's technique (baseSkill) with their own
+                     // clip, somersault count and twist
+                     DoubleLayout, FullFullLayout, FullFullTuck, TripleBackTuck, Miller,
+                     // half and 1 1/2 twists (single layouts on the full's technique):
+                     // they land facing forward, so they end the pass
+                     HalfTwist, OneHalfTwist,
+                     // tucked doubles with one full twist in the 1st / 2nd salto
+                     FullInTuck, FullOutTuck,
+                     // piked single salto (on the back tuck's technique)
+                     BackPike,
+                     // clip keys only: a big skill's missed exit (exit_short, exit_over)
+                     ExitShort, ExitOver,
+                     // straight doubles with one full twist in the 1st / 2nd salto
+                     FullInLayout, FullOutLayout,
+                     // a salto with nothing decided but the takeoff: what it
+                     // becomes is up to the shape held in the air (setElement
+                     // only; pass() and the reports have what it is by then)
+                     Salto };
+SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
+double skillSomersaults(SkillId id);  // 1, 2 or 3 (0 for links)
+double skillTwists(SkillId id);
+std::vector<SkillId> bigSkills();     // the clip-played big saltos
 const char* skillName(SkillId id);
 SkillId skillFromName(const std::string& n);
 std::vector<SkillId> allSkills();  // the 8 skills (not Landing)
+
+// The shape the player holds in a salto that is decided in the air. Open: he
+// lays out and kills the rotation (a single). Tucked, piked or tight (straight,
+// arms in, slightly arched) he turns faster for as long as it is held; letting
+// go is the kick-out: he opens and stays open until his feet come down, and how
+// far round he is by then depends on when he let go.
+enum class Shape { Open, Tuck, Pike, Tight };
 
 using Params = std::map<std::string, double>;
 Params defaultParams(SkillId id);
 
 // Player inputs that can be issued during a skill. The autopilot issues the
 // same inputs at good times; a human player issues them via the game front end.
-enum class Input { Tuck, Open, Twist, Push };
+// TwistHold: twist starts and the arms stay wrapped while held (Coach only
+// auto-unwraps when the landing is close). TwistRelease: Coach picks the
+// nearest half turn >= the twist done that can still be reached and unwraps
+// for it; Elite (twistSnap off) unwraps now. Unwrap: open the wrap now.
+enum class Input { Tuck, Open, Twist, Push, TwistHold, TwistRelease, Unwrap };
 
 struct SkillReport {
     SkillId id;
     double tStart = 0;           // touchdown that started the skill (feet, or lunge foot)
+    double xStart = 0;           // where the COM was then, along the track (m)
     double tTakeoff = 0;         // last foot/hand leaving the floor before final flight
     double contactTime = 0;      // final takeoff contact duration
     double preHandFlight = 0;    // handsprings: flight from feet takeoff to hand contact
@@ -44,6 +82,7 @@ struct SkillReport {
     double comHands = 0;         // handsprings: COM height at hand contact
     double peakGrf = 0;          // peak vertical ground reaction during takeoff contact (N)
     Vec3 vTakeoff;               // COM velocity at takeoff
+    double pace = 1;             // a whip: vTakeoff.x / pace is the speed that counts for the next skill (see speedCarried)
     Vec3 LTakeoff;               // angular momentum about COM at takeoff
     double comTakeoff = 0;       // COM height at takeoff
     double flightTime = 0;       // final flight duration
@@ -51,6 +90,7 @@ struct SkillReport {
     double somersault = 0;       // somersault rotation from takeoff to landing (rev)
     double twist = 0;            // twist rotation during flight (rev)
     double maxTilt = 0;          // max tilt of the trunk long axis away from the plane normal to L (deg)
+    double beat = 0;             // how far off the right moment he took off (s, - too early, + too late; see `beat` in PassController)
     double vLandVert = 0;        // vertical COM speed at landing
     double vLandHoriz = 0;       // horizontal COM speed at landing (+ = direction of travel)
     double leanLand = 0;         // pelvis lean at landing (rad, same convention as startLean)
@@ -68,9 +108,22 @@ struct SkillReport {
     // Landing (last element): balance at the end of the landing phase
     double comOverFeet = 0;      // horizontal COM offset from the middle of the feet along x (m)
     bool stuck = false;          // COM over the feet and almost stopped
+    double step = 0;             // ... or how far he had to step to save it (m, along the track and to the side)
+    bool hands = false;          // ... or that he went down onto his hands and got up again
     double standAt = -1;         // landing: time from touchdown to the start of the stand-up
+    // A salto decided in the air (SkillId::Salto; id is what it became)
+    bool free = false;
+    Shape shape = Shape::Open;   // the shape he let go of last (a piked double is a DoubleBackTuck by its id)
+    double held[4] = {};         // s in each shape (Open: without one, with Shift alone or nothing held)
+    double twistFirst = 0;       // the twists he had made after the first somersault
+    double kickOut = 0;          // s he let go too late (+) or too early (-)
+    int came = 0;                // how he came down: -1 short, 0 clean, +1 over-rotated
     std::array<double, kNumSeg> peakMoment{};
 };
+
+// What a tumbler calls a salto decided in the air, by its somersaults, twists and
+// shapes: "Quad full", "Double full-in", "Miller", "Killer", "Double back pike" ...
+std::string saltoName(const SkillReport& r);
 
 struct Frame {
     double t;
@@ -84,8 +137,11 @@ class PassController {
 public:
     PassController(Simulator& sim, std::vector<SkillId> pass, std::vector<Params> params = {});
 
-    // Initialize at the start of the round-off approach (hurdle flight) or, if the
-    // pass does not start with a round-off, standing on feet with an initial speed.
+    // Initialize at t = 0: the first hand touching in the round-off or, if the
+    // pass does not start with one, just above the floor with an initial speed.
+    // The round-off is played from its reference motion (motion.hpp) until the
+    // feet land, where the physics takes over; approachSpeed (m/s, the run)
+    // sets how fast it is played.
     void reset(double approachSpeed = 6.5);
 
     // Run until the pass ends (landed and settled, crashed, or tMax).
@@ -102,8 +158,72 @@ public:
     // last chosen one). The adaptive autopilot plans each contact for the
     // element after it, so with adaptive=true choose two ahead.
     bool setElement(int idx, SkillId next, const Params& overrides = {});
-    SkillId nextSkill() const { return cur_ + 1 < (int)pass_.size() ? pass_[cur_ + 1] : SkillId::Landing; }
-    const std::vector<SkillId>& pass() const { return pass_; }
+    // True while setElement(idx) is accepted. Element currentSkill() + 1 can be
+    // chosen until its touchdown: the rest of the flight is aimed at its first
+    // pose. For kLateChoice s after that touchdown it is currentSkill(), and can
+    // still be replaced: the contact goes on into the new element from the pose
+    // he is in. A landing gives him longer (kLateLanding): a pass that seemed to
+    // end there goes on.
+    bool canChoose(int idx) const;
+    // The shape held, for a salto that is decided in the air (SkillId::Salto).
+    // To be called whenever the keys held change, on the floor or in the air:
+    // he changes his shape as often as he is told to, up to 0.3 s before the
+    // landing. Shift goes to input(TwistHold / TwistRelease) just as directly.
+    // The last key let go is the kick-out.
+    void hold(Shape s);
+    // Where he is in such a salto, for the screen.
+    struct Air {
+        bool salto = false;        // he is in the air in one
+        Shape shape = Shape::Open; // the shape he is in (Open with Shift held: straight, the arms in)
+        bool out = false;          // he has kicked out: he stays open until he lands, unless a key goes down again ...
+        bool again = false;        // ... for which there is time left
+        bool twisting = false;     // the arms are in for a twist
+        double som = 0, twist = 0; // somersaults and twists so far
+        double twistTo = 0;        // twists he ends up with if Shift is let go now ...
+        double twistMost = 0;      // ... and if it is held on (or pressed now and held)
+        double spin = 0;           // somersaults a second
+        SkillId landsAs = SkillId::BackLayout;   // what he lands if he lets go now
+        double off = 0;            // ... and how far over (+) or short (-) of a clean landing he would come by himself (somersaults)
+        int came = 0;              // ... so he lands: 0 clean, -1 short (into a high whip), +1 over (into a handspring)
+        bool falls = false;        // ... or that is too much: he falls, short or over
+        double kickOut = 0;        // s to the best moment to let go of everything (negative: past it); 9: nothing to time
+        double left = 0;           // s until his feet are down
+        std::string name;          // what it is if he lets go now (saltoName)
+    };
+    Air air() const;
+    // Element idx is a back handspring he can't get out of: he came over-rotated
+    // out of the double before it (Mads: that forces one, and it costs speed).
+    // Nothing else is taken there but the landing on the mat; a pick is for the
+    // element after it. Known from the takeoff of the double.
+    bool forcedHandspring(int idx) const { return exitKind_ > 0 && idx == exitIdx_ + 1 && idx >= cur_; }
+    static constexpr double kLateChoice = 0.08, kLateLanding = 0.08;
+    // s after the touchdown until which the tight straight shape and the tuck still change the takeoff
+    static constexpr double kLateUp = 0.025, kLateTuck = 0.05;
+    // He stands on his feet (the contact of an element, or the landing).
+    bool onFeet() const { return phase_ == Phase::FeetContact; }
+    // Where the pass is to end: element n (counted from 0, the round-off) is to
+    // take off from between x0 and x1 (his centre of mass at the touchdown, m along
+    // the track; his feet come down 0.45 m further on). When the whips up to there
+    // would bring him short of that or past it, every one of them flies a little
+    // longer or shorter: as much as it takes, at most `most` metres each. Planned
+    // anew at every whip, so whatever he does on the way counts. n < 0: no aim.
+    void aimAt(int n, double x0, double x1, double most = 0.4) { aim_ = {n, x0, x1, most}; aimMiss_ = 0; }
+    // How far off that he will take off all the same (m, - short of x0, + past x1),
+    // as it looked at his last touchdown for a whip.
+    double aimMiss() const { return aimMiss_; }
+    // The speed along the track that counts for the next skill (m/s): what he has
+    // gathered over the whips. In a whip he goes along a little more slowly than that.
+    double speedCarried() const;
+    // How far a whip goes by itself, from its touchdown to the next one (m), leaving
+    // the floor at vx along the track and vz up; into a salto it comes down lower.
+    // (An override "reach" of a whip sets how far it is to go: at most 0.45 m off that.)
+    static double whipReach(double vx, double vz = 1.82, bool intoSalto = false);
+    // Seconds until his feet come down, where the next element starts: what a
+    // press is timed against. 0 on the feet; over the hands and down from them
+    // in a round-off or a back handspring.
+    double timeToLanding() const;
+    SkillId nextSkill() const { return cur_ + 1 < (int)variant_.size() ? variant_[cur_ + 1] : SkillId::Landing; }
+    const std::vector<SkillId>& pass() const { return variant_; }
     bool autopilot = true;          // issue inputs automatically
     // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
     // variations of the contact technique in short look-ahead simulations and
@@ -131,7 +251,13 @@ public:
     // Reference clip for a skill (nullptr clears): its joint-angle curves are
     // followed in every element of that skill (feet contact, air, hands, air),
     // contact in real time, air stretched to the predicted flight time.
+    // built-in clips (whip, double back, first whip after the round-off) are
+    // used where no clip was set; false = the fully simulated mode
+    static bool useDefaultClips;
     static void setClip(SkillId s, std::shared_ptr<Clip> c);
+    static void setClip(SkillId prev, SkillId s, std::shared_ptr<Clip> c);   // for this transition only
+    // any clip key: "skill", "prev__skill", "skill__to__next", "prev__skill__to__next"
+    static void setClip(const std::string& key, std::shared_ptr<Clip> clip);
     // Tuning: override tuned techniques ("<prev>__<skill>" -> keys) for
     // passes run on this thread; guide references are re-recorded with them.
     static void setTechniqueOverrides(const std::map<std::string, Params>& o);
@@ -140,6 +266,9 @@ public:
     const std::vector<SkillReport>& reports() const { return reports_; }
     const std::vector<Params>& params() const { return params_; }
     bool finished() const { return finished_; }
+    // after a fall: keep calling step() while this is true, he goes limp and
+    // falls (about 1.5 s); finished() is already true then
+    bool settling() const;
     bool crashed() const { return crashed_; }
     std::string crashReason() const { return crashReason_; }
     int currentSkill() const { return cur_; }
@@ -155,6 +284,7 @@ private:
     void onHandTouchdown();
     Vec3 steerTorque(const Kinematics& k, const std::vector<Vec3>& F, bool twisting, double contactTwist) const;
     void onHandTakeoff();
+    void onFlightLanded();
     void flightUpdate();
     void beginSkill(int idx);
     void closeSkillLoads();
@@ -162,6 +292,11 @@ private:
     void landingBalance();
     void footFlatten();
     void applyOpen(MotorProgram& m, double t, double arms = -1) const;
+    // round-off played from its reference motion (up to the feet landing)
+    bool playing_ = false;
+    double playRate_ = 1;
+    void playStart(double approachSpeed);
+    void playStep(double dt);
     struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0;  double yaw = 0, roll = 0; };
     enum class Until { Takeoff, NextTouchdown };
     Rollout rollout(const Params& trial, bool hands, Until until) const;
@@ -170,13 +305,35 @@ private:
     double predictLandingH(bool openNow, double arms = -1) const;
     double p(const char* key) const;
     double pd(const char* key, double def) const;   // optional param
+    double byLevel(const char* key, double hard, double medium, double easy) const;   // ... with a default for each level ("level" 2, 1, 0; 2 if the game says nothing)
     Params buildParams(int i, const Params& overrides) const;
     static double wristSupport();
     void applyPendingInputs();
     void unwrapArms(double t);
     void twistSnapUpdate();
+    void twistReach(double& reach, double& lead, double& done, double& tl) const;
     bool tooLateToChoose() const;
     double twistTarget_ = 0;
+    bool twistHeld_ = false, twistReleased_ = false, twistSettle_ = false;
+    void installTwistSettle();
+    // hold-to-twist (see holdTwist)
+    enum class Hold { None, On, Off };             // Shift not used in this salto, held, let go
+    enum class TwistBy { Clip, Start, Finish };    // he twists along with the clip, goes into the twist, lets it run out
+    Hold hold_ = Hold::None;
+    TwistBy twistBy_ = TwistBy::Clip;
+    double twistPicked_ = 0;                       // the twists decided in the air (0: as planned at the takeoff)
+    double holdLeast_ = 0, holdMost_ = 2;          // twists if it is let go at once, and if it is held to the end
+    double holdT0_ = 0, holdIn_ = 0;               // since when the arms go in for the twist, and how long that takes them
+    bool holdLate_ = false;                        // ... too late for a twist in the first of two somersaults
+    double facing0_ = 0;                           // how far he had turned already as he left the track (rad)
+    std::vector<std::pair<double, double>> armWay_;   // the arms go their own way through the clip: when the body is at .first they are at .second (empty: together)
+    double armBlend_ = 0.1;                        // time they take to get onto it (s)
+    double armAt(double s) const;
+    double twistNow() const;
+    double planSpin() const;
+    void flyAs(SkillId v);
+    void holdTwist(Input in);
+    void pickTwist(double n, TwistBy by, double armBlend);
     std::vector<Input> pendingInputs_;
     std::vector<Params> overrides_;   // caller's param overrides per element
     double approachSpeed_ = 5.0;
@@ -188,12 +345,132 @@ private:
     friend struct GuideBuilder;
     SkillId id() const;
     void updateAngles();
+    void updateTwist(double dt);
     Frame captureFrame() const;
 
     Simulator* sim_;
     JointLoadMonitor loads_;
     StrengthLimits strength_;
-    std::vector<SkillId> pass_;
+    std::vector<SkillId> pass_;      // technique of each element (baseSkill)
+    std::vector<SkillId> variant_;   // the element itself (clip, name, somersaults, twists)
+    int exitIdx_ = -1, exitKind_ = 0;   // element whose landing was a missed exit (-1 short, +1 over)
+    int asWhip_ = -1;                   // element that he goes into as out of a whip, whatever was before it (see setElement)
+    int clipPrev(int i) const {
+        if (i <= 0) return -1;
+        if (exitIdx_ == i - 1 && exitKind_ != 0) return (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver);
+        if (i == asWhip_) return (int)SkillId::Whip;
+        // (into a whip out of a salto decided in the air: as out of the double
+        // back, a little further round than square, whatever salto it became)
+        if (isFree(i - 1) && real(i) == SkillId::Whip && real(i - 1) != SkillId::DoubleLayout) return (int)SkillId::DoubleBackTuck;
+        return (int)real(i - 1);
+    }
+    SkillId real(int i) const { return i >= 0 && i < (int)variant_.size() ? variant_[i] : SkillId::Landing; }
+    std::vector<char> free_;             // elements that are decided in the air (SkillId::Salto)
+    bool isFree(int i) const { return i >= 0 && i < (int)free_.size() && free_[i]; }
+    Shape held_ = Shape::Open;           // the shape the player holds
+    struct LandTarget { Pose pose, rate; Quat q; double comZ = 0; };   // joints and their speed, direction of the pelvis, height of the COM
+    // The flight of such a salto from when a shape is held in it (nothing held:
+    // he flies as any layout does)
+    struct Fly {
+        bool on = false, out = false;    // a key was held in it; and he is (again) in no shape: open, or straight with the arms in while Shift is held
+        bool last = false;               // he left the floor as for the last one
+        Shape shape = Shape::Open;       // the shape he is in, or was in last
+        double t0 = 0, s0 = 0;           // since when it goes as planned here, and from where in the shape's clip
+        double opened = 0;               // since when he is out of the shape
+        bool waits = false;              // ... only until the twist is done, the key for one is still down (he can't twist in a pike)
+        double L0 = 0, L1 = 0, in = 0.25;   // his momentum about the cross axis then, what it goes to, and how long that takes (s)
+        double Lopen = 1e9;              // ... and what it goes to at most once he is open
+        double Lheld = 0;                // ... and what he had in the shape
+        double pitch = 0, pitch0 = 0;    // how far round he is, running on from the takeoff, and there (rad)
+        double best[4] = {};             // when to let go to land after 1, 2, 3 somersaults
+        static constexpr int kTries = 10;
+        double at[kTries] = {}, lands[4][kTries] = {};   // how far round (somersaults) he comes down by himself, let go at these moments: out of a single (he kills the rotation), a double, a triple
+        double late = 0;                 // how much too late he let go (s)
+        double ahead = 0;                // how much further round than he should he comes down for that (rad)
+        int fall = 0;                    // it is too much to land: -1 he comes down short, +1 over-rotated
+        bool falls = false;              // ... and flyShort_ is how much shorter than that fall begins
+        double extra = 0;                // the spin (rad/s) that is added to land as planned, after letting go
+        LandTarget goal;                 // where he comes down as long as nothing is decided, and when
+        double due = 0;
+    } fly_;
+    Fly lastShape_;                      // ... as it was in the shape he was in just before this one
+    // What letting go of a shape has changed in the pass, to take it back when he
+    // goes into a shape again.
+    struct Decided {
+        std::vector<SkillId> pass, variant;
+        std::vector<char> free;
+        std::vector<Params> params, overrides;
+        int exitIdx = -1, exitKind = 0;
+    };
+    bool decided_ = false;
+    Decided before_, after_;
+    Decided plans() const { return {pass_, variant_, free_, params_, overrides_, exitIdx_, exitKind_}; }
+    void takeBack();
+    // The takeoff of such a salto is as good as its timing. `beat` (an override of
+    // the element): when it was picked, s from the touchdown he takes off from,
+    // negative before it.
+    struct Takeoff {
+        double late = 0, early = 0;      // 0 to 1: so much flatter, or steeper, than he should he goes ...
+        double keep = 1;                 // ... with so much of his speed
+        double spin = 1;                 // and of his momentum about the cross axis
+        double over = 0;                 // how much further he is over his feet by then (m)
+    };
+    double beatOff(int n) const;         // off the right moment (s, - early, + late)
+    Takeoff takeoffAt(double off) const;
+    // The twist in such a salto. While Shift is down he twists as fast as the
+    // shape lets him, for as many whole turns as there is time for; let go, he
+    // finishes the turn he is in.
+    struct AirTwist {
+        bool on = false, held = false;   // he twists or has twisted; Shift is down
+        bool key = false;                // ... to be planned anew: Shift has gone down or been let go, or he has another shape
+        bool half = false;               // just tapped before the mat: a half twist will do
+        bool off = false;                // he has set it going on the floor (then from and r0 are set)
+        double t0 = 0, from = 0, r0 = 0; // since when it goes as planned here, from which angle (rad since the takeoff), how fast then
+        double in = 0.15, run = 0, out = 0.15, rate = 0, to = 0;   // speeds up to `rate`, keeps it, lets it run out at `to`
+        double since = 0, inBy = 0;      // when the arms started to come in for it, and how far in they were then (0 to 1)
+        double with = 0, last = -1;      // the turns (rad) he was going to do as long as Shift and a shape were held together, and when the first of the two was let go ...
+        bool even = false;               // Up let go first in a double straight: the turns he still does are spread over the time that is left
+        bool all = false;                // ... the other one just after it: that is one kick-out, he does them all
+        double ease = 0;                 // ... Shift let go: how much slower he twists for the rest of it (0 to 1), his arms open as far
+        double end() const { return t0 + in + run + out; }
+        bool ends(double t) const { return on && t > end() - out; }   // the last turn runs out
+    } twist_;
+    bool shift_ = false;                 // Shift is down, whatever element it is for
+    static double twistAt(const AirTwist& w, double t, double* rate = nullptr);
+    AirTwist planTwist(AirTwist w, double t, double T, double fast) const;
+    double twistFast(bool out) const;
+    void airTwist(bool down);
+    double wrapAt(const AirTwist& w, double t) const;   // how far the arms are in for the twist, 0 to 1
+    SkillId twisted(SkillId id, double first) const;
+    double offBy(int k, double t) const;
+    // What he gets for letting go at a moment: so many somersaults, let go so
+    // much too late (s), and he lands clean, short (-1) or over (+1), or falls
+    struct Outcome { int k = 1; double late = 0, off = 0; int came = 0; bool fall = false; };
+    Outcome outcome(double t, bool forced = false) const;
+    static Outcome landsAs(int all, double left, double spur, double brake, const std::function<double(int)>& off, const std::function<double(int)>& late, const std::function<bool(int)>& open);
+    bool highTime(double t) const;
+    Shape wanted() const;
+    void keysChanged();
+    void keysOnFloor(double until);
+    void goInto(Shape s);
+    void kickOut(bool forced = false);
+    void flyShape();
+    struct Law { double L1, in; };       // his momentum goes to L1 within `in` s
+    Outcome outcomeOpen(const AirTwist& w, double L, const Law& law) const;
+    Law evenLaw(const AirTwist& w, double L, const Law& other) const;
+    struct Lands { double by[3]; };      // how far round he comes down (rad) with each of three such
+    Lands comesRound(Simulator& s2, const LandTarget& goal, double t1, double T1, double pitch, double opened, const AirTwist& w, double L, const Law (&to)[3]) const;
+    void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
+    double momentumIn(Shape s) const;
+    double momentumAt(double since) const;
+    double momentumOut(double L, int k, double since) const;
+    double killTo(double L) const;
+    double tighter(double since) const, pulled(double since) const;
+    Pose heldPose(double since, double wrap) const;
+    Pose openPose(double since, double T, double wrap) const;
+    double fallTime(const LandTarget& goal, const Quat& q) const;
+    std::shared_ptr<Clip> clipOf(int i) const;   // the clip element i is played from (between its neighbours), if any
+    bool likeOutOfWhip(int idx, bool late) const;
     std::vector<Params> params_;
     std::vector<SkillReport> reports_;
     int cur_ = 0;
@@ -201,6 +478,7 @@ private:
     double tPhase_ = 0;          // time phase started
     double tLastContact_ = -1;
     double theta_ = 0, psi_ = 0;
+    double turn_ = 0; bool psiOk_ = false;     // the twist angle at the last step, and whether there was one
     double thetaTakeoff_ = 0, psiTakeoff_ = 0;
     Vec3 prevAxis_;
     bool tucked_ = false, opened_ = false, twisting_ = false, unwrapped_ = false;
@@ -208,6 +486,15 @@ private:
     std::string crashReason_;
     double peakGrf_ = 0;
     double tContactStart_ = 0;
+    double vxArrive_ = 0;            // speed down the track at the last touchdown of the feet
+    struct Aim { int n = -1; double x0 = 0, x1 = 0, most = 0.4; };
+    Aim aim_;                        // where the pass is to end (see aimAt)
+    double aimMiss_ = 0;
+    double whipUp(double vx, double vz);   // how fast a whip leaves the floor upwards to come down where it should ...
+    void whipStyle(double& vx, double& vz);   // ... and at the rhythm of the film, or in a personal style ("whipHeight")
+    double pace_ = 1;                      // how fast along he goes in it against the speed that counts
+    double whipQuick_ = 1;                 // ... and how much quicker than usual he turns over in it, when it is a short one
+    double handsKeep_ = 0;           // what he kept of it over the hands in the last back handspring (0: no clip)
     int clipPhase_ = -1;
     bool legsPrescribed_ = false;            // phase of the skill's clip being followed (-1: none)
     double tClipPhase_ = 0, clipDur_ = 1, tNextClip_ = 0;
@@ -216,24 +503,116 @@ private:
     // whole body through the feet contact; at its end the takeoff state is set
     // from the speed/timing rule and the somersault speed from flight rollouts.
     bool kin_ = false, kinAir_ = false, kinDry_ = false;
+    bool clipAirPlaying_ = false;   // the clip's air phase is on the motor: flight code leaves it alone
     bool guideEndOk_ = false;
     Vec3 guideEndV_, guideEndL_;   // takeoff state the guided contact aims at
-    double kinT0_ = 0, kinTc_ = 0;
+    double kinT0_ = 0, kinTc_ = 0;   // the clip's contact: its start and length
+    double kinTs_ = 0;               // since when he is on it (later than kinT0_ after a late choice)
+    double kinTr_ = 0;               // how long the body takes from there onto the clip's path
+    double kinTrZ_ = 1;              // ... and its height, when he lands to stand
+    double kinLate_ = 0;             // how long he stays on the floor from here, where that is not as long as in the clip (0: it is)
+    double kinLate0_ = 0;            // where in the clip he begins (picked just after the touchdown)
+    double offSpin_ = 0, offIn_ = 0; // twisting off the floor: how fast as the feet leave it (rad/s), and in what time he gets there (s)
+    void setOff();
+    double offTurn(double t) const;
+    bool downLate_ = false;          // the next element was picked too late to come down for it (setElement)
+    double kinSlow_ = 1;             // the clip's speed there against its own (back to 1 by the takeoff)
+    double kinFade_ = 0.06, kinFootFade_ = 0.04;   // how long the joints and the feet take onto the clip
+    double landStep_ = 0;            // landing on the mat: the step he takes to save it (m, + = backward along the track)
+    double landSave_ = 0;            // ... how badly it needs that (0 to 1)
+    double landWide_ = 0;            // ... how far it goes out to the side (m along y)
+    int landFoot_ = 0;               // ... and with which foot (0 left, 1 right)
+    bool landHands_ = false;         // ... so short that he goes down onto his hands and gets up from there
+    Vec3 landPalm_[2], landArm_[2][3];   // ... where he puts them, and his arms (shoulder, elbow, wrist) as they push off there
+    struct Saving {
+        double foot[2] = {0, 0};     // how much of the step each foot has made (0 to 1)
+        double body = 0;             // ... and he himself
+        double arms = 0;             // how far his arms are out to balance him (0 to 1)
+    };
+    Saving saving(double t) const;
+    void balance(double t, Pose& pose) const;
+    void onHands(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    void showLanding(double t, Pose& pose) const;
+    double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
+    double landSlow_ = 1;            // ... and how much longer he takes to stand up
+    Vec3 landFront_{-1, 0, 0};       // ... the way he faces
+    // Out of a whip or a handspring he doesn't stop dead on the mat: that
+    // landing's clip is a block, a straight jump and the landing of the jump.
+    // Times from the touchdown (s) and speeds as he leaves the floor.
+    struct Rebound {
+        bool on = false;
+        double off0 = 0, down0 = 0;  // off the floor and down on it again in the clip
+        double off = 0, down = 0;    // ... and here: he jumps as high and far as his speed takes him
+        Vec3 v0, v;
+        double far = 0;              // how much further than in the clip he flies (m)
+    } rebound_;
+    static Rebound reboundIn(const Body& body, const ClipPhase& ph);   // is there such a jump in it, and where
+    double landOff(const ClipPhase& first, double* over = nullptr) const;   // how far (rad) from that landing's first pose he comes down
+    Vec3 reboundWay(double t) const;   // where he is on it against the clip
+    double kinTau(double t) const;   // where in the contact's clip he is at time t (0 .. 1, beyond when it is over)
+    bool falling_ = false;           // he came down too far short to stand it: the fall on feet, hands and knees
+    bool fallOver_ = false;          // ... or turned too far: he sits down and rolls back
+    double fallLift_ = 1e9;          // ... with his feet off the floor since then (s after the touchdown)
+    bool handsFirst_ = false;        // (so far short that his hands touched down before the feet)
+    double tFall_ = -1;   // when the fall began (limp after a crash)
+    std::shared_ptr<Clip> kinClip_;  // the clip it plays
     Vec3 kinA_, kinB_, kinDp0_, kinF_, kinTm_, kinVt_;
-    Quat kinD_;
-    // foot IK in kinematic contact: loaded foot points stay where they were
-    // put down (x, y); legs solved for it each step
-    std::vector<Vec3> kinAnchor_;
-    std::vector<char> kinOn_;
+    Quat kinD_;                      // direction of the pelvis at the start, against the clip's
+    Vec3 kinDw_;                     // and its turning speed against the clip's
+    Vec3 kinEnd_;                    // what of it he still has at the takeoff (axis * angle)
+    bool kinEven_ = false;           // the COM's way over the feet: place and speed along the track at its start and end
+    double kinX0_ = 0, kinXv0_ = 0, kinX1_ = 0, kinXv1_ = 0;
+    // foot IK in kinematic contact: the ball of each foot stays where it was
+    // put down (x, y), its height and the foot's direction are the clip's;
+    // legs solved for it each step. In a handspring's hand contact the same
+    // goes for the palms and the arms.
+    struct KinFoot {
+        Vec3 ball;                 // ball of the foot (palm) at touchdown (world)
+        double dz = 0;             // its height there against the clip's
+        Vec3 turn;                 // the foot's (hand's) direction there against the clip's (axis * angle)
+        double corr[7] = {};       // last correction: hip (3), knee, ankle; shoulder (3), elbow, forearm, wrist (2)
+    };
+    bool kinHands_ = false;        // the kinematic contact is the hand contact of a handspring
+    double kinAirEnd_ = -1;        // when the scheduled air phase ends (s)
+    // the planned flight: since when, how long, from where in the clip's air phase
+    double flyT0_ = 0, flyT_ = 1, flyS0_ = 0;
+    double flyShort_ = 0;          // turn (rad) that a badly timed takeoff misses
+    double flySlow_ = 1;           // a handspring's flight: how much longer than the clip's
+    double flyMiss_ = 0;           // ... the part of it that goes by how hard the element is
+    bool flyToClip_ = false;       // it ends in the first pose of the next element's clip
+    bool flyTwist_ = false;        // the clip brings the twist with it (the autopilot starts none)
+    Simulator::FlightPlan flyPlan_;   // how he turns in it; empty once an input changes the flight
+    bool landTarget(LandTarget& g) const;
+    double landAhead_ = 0;         // how much further round than in the next element's clip he comes down (rad)
+    double aheadFor(int n, double v0) const;
+    double leaveSpeed(int n, double v0) const;
+    struct Reached { double ahead, far; };   // a try: landAhead_ and how much further round than that he came (rad)
+    void planFlight(bool takeoff, double lack = 0, int pass = 0, const Reached* last = nullptr);
+    void flyPoses(MotorProgram& m, double t, double T, int n, const std::function<Pose(double)>& at, const LandTarget* goal, bool takeoff) const;
+    std::shared_ptr<Clip> fallClip() const;
+    bool canFall() const;
+    void armsOffFloor(const Vec3& p0, const Quat& q, Pose& pose, double dt) const;
+    void startContact(double since);
+    bool flyingFree() const;       // in the air, every joint on the program, nothing pulling at him
+    std::array<KinFoot, 2> kinFoot_;
+    // where a leg hung from a pelvis at (p, R) puts its foot: ankle, foot rotation
+    void legFk(int side, const Vec3& p, const Mat3& R, const Pose& pose, Vec3& ankle, Mat3& foot) const;
+    Vec3 ballLocal(int side) const;
     Pose kinPrevPose_;
     bool kinPrevOk_ = false;
-    std::vector<Vec3> footPoints(const Vec3& p0, const Quat& q, const Pose& pose) const;
-    void kinFootIK(const Vec3& p0, const Quat& q, Pose& pose);
-    Pose kinPose0_;
-    void kinStart();
+    void kinFootIK(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    // where an arm of a body with the pelvis at (p, R) puts its hand: wrist, hand rotation
+    void armFk(int side, const Vec3& p, const Mat3& R, const Pose& pose, Vec3& wrist, Mat3& hand) const;
+    Vec3 palmLocal(int side) const;
+    void kinHandIK(double t, const Vec3& p0, const Quat& q, Pose& pose);
+    bool clipDrivesHands() const;   // the current element (a handspring) plays its hand contact from its clip
+    Pose kinPose0_, kinRate0_;   // joints at touchdown against the clip's start: angles and rates
+    void kinStart(double since = 0);
+    void kinEvenPath();
     void kinStep(double dt);
     void kinFinish();
     bool kinRoot(double t, Vec3& p, Quat& q, bool corr = true) const;
+    bool clipDrivesFeet(int idx) const;   // element idx plays its feet contact from a clip
     Vec3 kinClipCom(double tau, const Vec3& p, const Quat& q, Vec3* feet = nullptr) const;
     void clipFollow(double t);
     double tLanding_ = -1;

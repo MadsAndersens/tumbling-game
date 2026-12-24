@@ -27,6 +27,11 @@ public:
     // (no speed limit; overrides later transitions). setPose does all joints.
     void setLinear(int j, int c, double t, double q, double v);
     void setPose(const Pose& q, const Pose& v, double t);
+    // Cubic Hermite from the current state to target, arriving with rate
+    // targetRate (no speed limit; overrides later transitions). Chained, it
+    // gives a C1 path through samples, so the prescribed accelerations stay
+    // bounded (rest-to-rest steps between samples give momentum errors).
+    void moveThrough(const Pose& target, const Pose& targetRate, double t, double duration, const std::vector<int>* joints = nullptr);
     void moveDof(int joint, int comp, double target, double t, double duration);
     // Restart a DOF from a given angle and rate (used when a torque-driven
     // joint hands control back to the program), heading to its current goal.
@@ -35,6 +40,7 @@ public:
 
     Pose pose(double t) const;
     Pose velocity(double t) const;  // analytic joint rates
+    void both(double t, Pose& angles, Pose& rates) const;   // the two in one go
     double dof(int joint, int comp, double t) const;
     double dofRate(int joint, int comp, double t) const;
 
@@ -42,7 +48,7 @@ public:
     DofLimits limits;
 
 private:
-    struct Seg { double t0, T, q0, v0, q1; };
+    struct Seg { double t0, T, q0, v0, q1, v1 = 0; };   // v1: end rate (Hermite)
     // [joint][comp] -> list of transitions, sorted by t0
     std::vector<std::vector<Seg>> dofs_;
     const Seg* active(int idx, double t) const;
