@@ -119,6 +119,7 @@ struct Flown {
     double miss = 0;      // how far off the place he was to take off from he said he would be (m)
     double knees = 9;     // the lowest his knees come above the mat in the last landing (m)
     std::vector<double> twist;   // how far he has twisted in the last salto, every 5 ms from its takeoff on (turns)
+    std::vector<double> knee;    // ... and how far his left knee is bent there (deg)
     PassController::Air said;   // what the screen could say just before the last key was let go
     Feet feet;
 };
@@ -221,7 +222,11 @@ static Flown fly(const std::vector<El>& p) {
             joints.look(sim);
             f.feet.look(pc, sim);
             if (air) f.spin = std::max(f.spin, pc.air().spin);
-            if (cur == (int)p.size() - 1 && air) f.twist.push_back(pc.twistAngle() / (2 * kPi));
+            if (cur == (int)p.size() - 1 && air) {
+                f.twist.push_back(pc.twistAngle() / (2 * kPi));
+                const auto k = sim.kinematics();
+                f.knee.push_back(std::acos(std::clamp(dot(k.R[ThighL].col(2), k.R[ShankL].col(2)), -1.0, 1.0)) * 180 / kPi);
+            }
             if (p.back().id == SkillId::Landing && cur == (int)p.size()) for (int s : {KneeL, KneeR}) f.knees = std::min(f.knees, sim.kinematics().origin[s].z);
             if (air && joints.most > f.joint) { f.joint = joints.most; f.where = std::string(segName(joints.which)) + " " + std::to_string(t - pc.reports()[cur].tTakeoff).substr(0, 5) + " s after the takeoff"; }
         }
@@ -706,6 +711,23 @@ int main() {
         check(g[0].r[1].id == SkillId::DoubleLayout && g[0].r[1].came < 0, "a double straight without the speed for it: he tries and comes down short");
         check(round(g[1], 4, SkillId::BackLayout, 1), "a tap: he lays out");
         check(round(g[2], 4, SkillId::DoubleBackTuck, 2) && g[2].r[4].came == 0, "the key pressed only in the air: a double all the same");
+    }
+    // let go with hardly any time left, or never: out of the tuck his legs go
+    // straight to how he lands, not all the way out and bent again at the last moment
+    {
+        std::vector<std::vector<El>> jobs;
+        for (double at : {1.2, 1.25, 1.3, 9.0}) jobs.push_back(pass(6, {held(Shape::Tuck, at), END}));
+        for (double at : {0.95, 1.0, 9.0}) jobs.push_back(pass(3, {held(Shape::Tuck, at), W}));
+        const auto f = flyAll(jobs);
+        note(f);
+        double fast = 0, again = 0;
+        for (const auto& g : f)
+            for (size_t n = g.knee.size(), i = n > 60 ? n - 60 : 1; i < n; ++i) {   // (the last 0.3 s)
+                fast = std::max(fast, std::fabs(g.knee[i] - g.knee[i - 1]) / 0.0052);
+                again = std::max(again, g.knee[n - 1] - g.knee[i]);
+            }
+        std::printf("     let go less than 0.3 s before the landing, or never: his knees at most %.0f deg/s, and never more than %.1f deg straighter than he lands\n", fast, again);
+        check(fast < 1100 && again < 4, "let go very late: his legs go from the tuck straight to how he lands, as in the filmed triple");
     }
     // nothing corrects a kick-out that comes too early or too late
     {
