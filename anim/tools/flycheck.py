@@ -13,7 +13,8 @@ later, and reads the figure's joints from the game's own pose dump (TUMBLE_POSE_
                        salto is the last element, with fewer the game goes on with whips), the flight, the
                        somersaults at the landing; in brackets the engine's own word on the kick-out (how much too
                        late or too early he let go; clean, short, over or a fall), where it prints one
-  closes               when the knees (Left) or hips (Left+Down) bend past 90 degrees
+  closes               when the knees (Left) or hips (Left+Down) bend past 90 degrees (the knees as the mean of
+                       both legs, each measured on its own, so that knees held apart read the same)
   opens                when they come back under 90 degrees, and how many somersaults he has done by then
   open                 when they are under 30 degrees (hips: 40), and the somersaults by then
   spin                 somersaults a second from 0.35 s to the opening
@@ -91,11 +92,19 @@ def angle(u, v):
     return np.degrees(np.arccos(np.clip(np.sum(u * v, -1) / (np.linalg.norm(u, axis=-1) * np.linalg.norm(v, axis=-1) + 1e-12), -1, 1)))
 
 
+def knee_bend(o):
+    """How far the knees are bent (deg, 0 = straight): each leg measured on its own, then the mean of the two. The
+    line through the middle of both knees would read a tuck with the knees apart as 5 to 9 degrees less bent than
+    it is, and the triple back tuck is published with the knees apart."""
+    one = lambda x: angle(o[:, S['shank_' + x]] - o[:, S['thigh_' + x]], o[:, S['foot_' + x]] - o[:, S['shank_' + x]])
+    return 0.5 * (one('l') + one('r'))
+
+
 def shape(t, o, flight, joint):
     """t from the takeoff, o (N, 16, 3) segment origins. Returns the measures as a dict (times in s, NaN = never)."""
     hip = 0.5 * (o[:, S['thigh_l']] + o[:, S['thigh_r']]); knee = 0.5 * (o[:, S['shank_l']] + o[:, S['shank_r']])
-    ankle = 0.5 * (o[:, S['foot_l']] + o[:, S['foot_r']]); neck = o[:, S['head']]
-    bend = angle(knee - hip, ankle - knee) if joint == 'knee' else angle(neck - hip, hip - knee)
+    neck = o[:, S['head']]
+    bend = knee_bend(o) if joint == 'knee' else angle(neck - hip, hip - knee)
     a = np.unwrap(np.arctan2((neck - hip)[:, 0], (neck - hip)[:, 2])); i0 = int(np.argmin(abs(t)))
     som = (a - a[i0]) / (2 * np.pi); som = som * (np.sign(som[int(np.argmin(abs(t - min(0.5, flight))))]) or 1)
     air = (t >= 0) & (t <= flight); tt, b, s = t[air], bend[air], som[air]; low = 30 if joint == 'knee' else 40
@@ -120,14 +129,14 @@ def lean(t, o, flight):
 def body(t, o, flight):
     """Knees, hips, arms, elbows (deg) and spin (somersaults a second) at each twentieth of the flight."""
     side = lambda a, b: 0.5 * (o[:, S[a]] + o[:, S[b]])
-    hip, knee, ankle, neck = side('thigh_l', 'thigh_r'), side('shank_l', 'shank_r'), side('foot_l', 'foot_r'), o[:, S['head']]
+    hip, knee, neck = side('thigh_l', 'thigh_r'), side('shank_l', 'shank_r'), o[:, S['head']]
     arm = lambda x: (angle(o[:, S['forearm_' + x]] - o[:, S['upperarm_' + x]], hip - neck), angle(o[:, S['forearm_' + x]] - o[:, S['upperarm_' + x]], o[:, S['hand_' + x]] - o[:, S['forearm_' + x]]))
     (al, el), (ar, er) = arm('l'), arm('r')
     a = np.unwrap(np.arctan2((neck - hip)[:, 0], (neck - hip)[:, 2])) / (2 * np.pi)
     a = a * (np.sign(a[int(np.argmin(abs(t - 0.5 * flight)))] - a[int(np.argmin(abs(t)))]) or 1)
     at = TWENTIETHS * flight; spin = (np.interp(at + 0.03, t, a) - np.interp(at - 0.03, t, a)) / 0.06
     f = lambda v: np.interp(at, t, v)
-    return dict(knees=f(angle(knee - hip, ankle - knee)), hips=f(angle(neck - hip, hip - knee)), arms=f(0.5 * (al + ar)), elbows=f(0.5 * (el + er)), spin=spin)
+    return dict(knees=f(knee_bend(o)), hips=f(angle(neck - hip, hip - knee)), arms=f(0.5 * (al + ar)), elbows=f(0.5 * (el + er)), spin=spin)
 
 
 def twist(t, o, flight):
