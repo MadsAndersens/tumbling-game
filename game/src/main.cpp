@@ -274,6 +274,7 @@ struct App {
     void startLive(bool up, bool down, bool left, bool shift, int saltos) {
         keysOfPass.clear();
         front.passStarts();
+        if (front.inContest()) timeScale = 1.0;   // slow motion may still be on from the training
         if (freePlayAvailable()) {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
@@ -449,6 +450,7 @@ struct App {
             case GLFW_KEY_C: cam.next(); say(std::string("Camera: ") + cam.name()); front.keepCamera(cam.mode, cam.zoom); break;
             case GLFW_KEY_Z: cam.nextZoom(); say(std::string("Zoom: ") + cam.zoomName()); front.keepCamera(cam.mode, cam.zoom); break;
             case GLFW_KEY_T:
+                if (front.inContest()) { say("No slow motion in a competition"); break; }
                 timeScale = timeScale < 1.0 ? 1.0 : 0.4;
                 say(timeScale < 1.0 ? "Slow motion 0.4x" : "Real time");
                 break;

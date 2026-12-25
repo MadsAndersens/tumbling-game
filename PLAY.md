@@ -126,7 +126,7 @@ between two counts is it a fall. The counter top right shows the somersaults
 so far and what he lands if you let go now (short / over, red "fall"). The pass ends on the landing mat, on a half twist or
 a fall.
 
-In a competition pass R, P and the demo keys do nothing: the pass counts as it is. If you change the
+In a competition pass R, P and the demo keys do nothing: the pass counts as it is. There is no slow motion (T) either. If you change the
 difficulty during a pass, it counts as the easiest one it had.
 
 F12 saves a picture in the folder with your progress.

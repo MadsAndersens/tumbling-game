@@ -79,7 +79,7 @@ come down; Easy and Medium are wider (`LiveRun::tuning`). The kick-out windows a
 |---|---|
 | A | difficulty: **Easy** / **Medium** (default) / **Hard** (tight timing, no KICK OUT bar outside the lessons, twists not rounded); `--level 0-2` or `TUMBLE_LEVEL` for one run |
 | F1-F5 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full} |
-| T | slow motion 0.4x for live play |
+| T | slow motion 0.4x for live play (not in a competition) |
 | C | camera: side, follow from behind (angled), follow straight behind, follow from ahead (angled), low, judges (end-on from behind the landing mat) |
 | Z, mouse wheel | zoom: Z steps normal, wide, close |
 | R | back to the start (not in a competition pass), H help, F12 picture into the progress folder, Esc pause |
