@@ -119,7 +119,7 @@ down instead of jumping.
 
 `frontend.*` holds every screen outside the pass and is told by `main.cpp` when
 a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
-`compete.*` the opponents, `replay.*` the cuts and cameras, `save.*` the files.
+`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files.
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:
@@ -170,7 +170,8 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
   feet in the bowl. Its edge is placed right behind the heel at the final
   takeoff contact. In free play it starts 24.5 m after the round-off's hands.
 * **Gymnast**: `gymnast.glb` (MakeHuman-based mesh, singlet, shorts, hair),
-  24 bones from `tumble_figure::skinMatrices`. glTF textures are used when
+  24 bones from `tumble_figure::skinMatrices`. In a pass his body is the engine's
+  `PassController::shown()`: feet pointed until the toes touch. glTF textures are used when
   present (baseColor sRGB, normal map +Y, ORM with R=AO G=roughness, alphaMode
   MASK for the hairline, doubleSided kit); missing textures fall back to the
   material factors. Skin has wrapped diffuse with a red subsurface tint whose
@@ -251,6 +252,26 @@ join them: step lengths and rhythm follow end-on footage of World Championships
 run-ups, and the leg and arm movement follows the traced steps. The older run
 built from the CMU motion capture database is gone.
 
+## XP and upgrades
+
+`career.*` has the rules without any drawing: prices, what a pass, a place and a
+lesson pay, and the five qualities. Their steps (0 to 10) become a
+`tumble::Athlete` (0 to 1 each), which `LiveRun::freePlay` hands to the engine when the pass
+starts; the engine decides what it does to the pass. 1 everywhere is the tumbler as
+he is without a career, and lessons, demos, scripts and the title pass use that. Only `style`
+never reaches the physics: `score.cpp` takes it off the execution, and `style.cpp` draws looser feet, knees and arms (`Sample::form`). The numbers are our
+own choices, not measurements. Kept in `progress.txt` with the rest.
+
+The air track is a surface of the engine's (`LiveRun::freePlay(..., airTrack)`), five
+skills in `LiveRun::skills()` and for the judges (`PassOutcome::skills`), and `Layout::air` for the
+picture. The limits for the grade of a press on Space are half as wide again there, like the engine's
+own (`chooseNext`). `career::missing` says what the eight-skill track still takes (`kTrackNeeds` and a medal), `career::lockedBecause` which competition is open; the
+lessons marked `air` in `lessons.cpp` are on it. To look at both without the menus:
+
+```bash
+build/tumbling_game --live --free --air --athlete 0,0,0,0,0 --venue 0 --seq "whip,whip,whip,db" --fps 5 --shots out/
+```
+
 ## Files
 
 ```
@@ -275,11 +296,17 @@ src/gfx.*            math and GL helpers
   standing body in `wardrobe_shaders.inc`, painted once into textures when the look changes; skin well under
   cloth is not drawn. The shoulder correction moves them with the skin.
 - **Heads** (`figure/out/looks`, made by `figure/tools/make_looks.sh`) are put on along a sloping cut at the
-  neck; `make_heads.py` (CUT) and `Wardrobe::putHead` must have the same numbers. A mask tells hair from skin.
+  neck; `make_heads.py` (CUT) and `Wardrobe::putHead` must have the same numbers. On the neck the head also takes the body's
+  relief, shading and thinness, or a jagged line shows where it ends. A mask tells hair from skin.
 - **The man in his team kit** is `gymnast.glb` as it is, drawn exactly as before.
 - **Style** is worked out from each moment of the pass and changes only what is drawn: hands and feet on the
   floor stay where the physics has them, the centre of mass too. Only the height of the whips goes into the
   engine (`LiveRun::whipHeight`).
+- **Tucks** are drawn with the knees a little apart in every style (about 38 cm; Mads finds the cowboy the most
+  real), the cowboy widest at 58 cm. Going for a triple the engine opens them itself; the two don't add up.
+- **How far it goes** in the career is `career::within`: the choice is saved in full, and his own tumbler wears it
+  as far as his levels reach (`Frontend::dress`, before every pass). The table is `career::reaches`. Low whips are
+  no way round the upgrades: at 0.85 to 1.2 the speed that counts, the height of the last salto and the marks are the same, only the pass is shorter or longer.
 - `TUMBLE_TUMBLER="body 1,top 2,layout_arch 0.5"` sets a tumbler for a test run (names as in tumbler.txt).
 - After a change of the engine run `cmake --build build --target style_test && build/style_test`: joint speeds,
   feet, hands and centre of mass over whole passes in the extreme styles.
@@ -290,8 +317,8 @@ src/gfx.*            math and GL helpers
 
 | | Venue | Used for |
 |---|---|---|
-| 0 | Local gym | free training, lessons |
-| 1 | Town sports hall | Club cup |
+| 0 | Local gym | free training, lessons, Gym open |
+| 1 | Town sports hall | Regional air track cup, Club cup |
 | 2 | National arena | National championship |
 | 3 | World championships | World final, title screen, replays from before there were venues |
 

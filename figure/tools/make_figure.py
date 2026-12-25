@@ -296,7 +296,7 @@ RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "n
       "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
 FEMALE = "_female_" in RB["model"]
 if FEMALE:   # a gymnast's shoulders and legs on a slim source woman
-    RB["girth"] = {"upperarm": 1.10, "forearm": 1.05, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
+    RB["girth"] = {"upperarm": 1.12, "forearm": 1.12, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
 # toe joints and collarbones of the drawn bones: bone_pose.hpp has one table (kToes, kClavs), measured on
 # Sports_Male_01; any other body takes them from there instead of from its own mesh
 OWN_TABLES = RB["model"].startswith("sports_male_01")
@@ -343,7 +343,9 @@ LOOK = {"cavity": float(os.environ.get("FIG_CAVITY", 0.5)), "bulge": float(os.en
         "seam_level": os.environ.get("FIG_SEAM_LEVEL", "1") == "1",
         # the arm skin photo is darker and redder than the face and chest (in game the arms read ~25% darker
         # than the cheeks under the 2026-12-23 lighting): lift and desaturate it a little
-        "arm_lift": float(os.environ.get("FIG_ARM_LIFT", 1.3)), "arm_sat": float(os.environ.get("FIG_ARM_SAT", 0.88))}
+        "arm_lift": float(os.environ.get("FIG_ARM_LIFT", 1.3)), "arm_sat": float(os.environ.get("FIG_ARM_SAT", 0.88)),
+        # the woman's legs are a darker, more orange photo than her arms: share of the difference taken out
+        "leg_match": float(os.environ.get("FIG_LEG_MATCH", 0.8 if FEMALE else 0.0))}
 
 CURV_REF = float(os.environ.get("FIG_CURV_REF", 40.0))   # 1/m: curvature counted as a full groove/belly
 
@@ -363,7 +365,7 @@ def mean_curvature(V, F, smooth=3):
         k = 0.5 * k + 0.5 * (A @ k) / deg
     return k
 
-def rocketbox_maps(bk, ao, thick, size, curv=None, arm=None, z=None, seams=None):
+def rocketbox_maps(bk, ao, thick, size, curv=None, arm=None, z=None, seams=None, leg=None, hand=None):
     """Body+head atlas (4096 x 2048, body left, head right) from the avatar's own photo
     textures; AO and the subsurface/thinness mask are baked here (square bake, resized)."""
     from PIL import Image
@@ -413,6 +415,7 @@ def rocketbox_maps(bk, ao, thick, size, curv=None, arm=None, z=None, seams=None)
     if curv is not None and (LOOK["cavity"] or LOOK["bulge"]):
         # muscle definition: darken the grooves between muscles, lift the bellies a touch (body only)
         k = bk.interp(curv)[:, 0]
+        if hand is not None: k = k * (1 - 0.8 * np.clip(bk.interp(hand)[:, 0], 0, 1))   # the folds between the fingers read as dirt
         m = 1 - LOOK["cavity"] * np.clip(-k / CURV_REF, 0, 1) + LOOK["bulge"] * np.clip(k / CURV_REF, 0, 1)
         mi = np.asarray(Image.fromarray((np.clip(bk.image(m)[..., 0], 0, 2) * 127.5).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(float) / 127.5
         mi = mi + (1 - mi) * nw
@@ -438,6 +441,14 @@ def rocketbox_maps(bk, ao, thick, size, curv=None, arm=None, z=None, seams=None)
         c *= gain[..., None]
         col = np.clip(c, 0, 255).astype(np.uint8)
         print(f"arm tone: torso median {Lt:.0f}, arm gain p50 {np.median(gain[ai[..., 0] > .5]):.2f}", file=sys.stderr)
+    if arm is not None and leg is not None and LOOK["leg_match"]:
+        weight = lambda a: np.asarray(Image.fromarray((np.clip(bk.image(np.clip(bk.interp(a)[:, 0], 0, 1))[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(float) / 255
+        aw, lw = weight(arm), weight(leg)
+        c = col.astype(float); lit = c.mean(2) > 60
+        gain = np.median(c[(aw > .9) & lit], 0) / np.median(c[(lw > .9) & lit], 0)
+        c *= 1 + (LOOK["leg_match"] * (gain - 1)) * lw[..., None]
+        col = np.clip(c, 0, 255).astype(np.uint8)
+        print(f"leg tone: full match would be x{np.round(gain, 2)}", file=sys.stderr)
     if LOOK["tan"]:
         c = col.astype(float); c *= 1 - LOOK["tan"] * np.array([0.04, 0.10, 0.18]); col = np.clip(c, 0, 255).astype(np.uint8)
     rough = np.clip(rough * LOOK["rough"], 0.3, 1.0)
@@ -874,15 +885,7 @@ def add_toes(V, J, W, segs, share, mtp):
         print(f"toe_{sd}: MTP (foot frame) {np.round(TOES[-1]['jointPos'], 4).tolist()}, "
               f"tip {np.round(TOES[-1]['tipLocal'], 4).tolist()}, {int(sel.sum())} toe vertices", file=sys.stderr)
     W /= W.sum(1, keepdims=True)
-    # bone_pose.hpp keeps the same MTP/tip table for the floor rule: check it matches
-    import re
-    hp = open(os.path.join(os.path.dirname(__file__), "..", "include", "tumble_figure", "bone_pose.hpp")).read()
-    rows = re.findall(r"\{tumble::Foot([LR]), \{([^}]*)\}, \{([^}]*)\}\}", hp)
-    for (sd, mt, tp), t_ in zip(rows, TOES):
-        e = max(np.abs(np.array([float(x) for x in mt.split(",")]) - t_["jointPos"]).max(),
-                np.abs(np.array([float(x) for x in tp.split(",")]) - t_["tipLocal"]).max())
-        if e > 0.001: print(f"warning: bone_pose.hpp kToes {sd} is {e*1000:.1f} mm off; update it to the values above", file=sys.stderr)
-    return J, W.astype(np.float32)
+    return J, W.astype(np.float32)   # tools/level_feet.py puts the toe joints where bone_pose.hpp has them
 
 SEAT_HOLD = float(os.environ.get("FIG_SEAT_HOLD", 0.6))
 # Armpit hold (Rocketbox): skin under the singlet and its armhole edge keep only ARMPIT_HOLD of
@@ -1309,7 +1312,10 @@ def main():
         if a.body == "rocketbox":
             names_ = [s_["name"] for s_ in segs]
             arm_w = W16[:, [names_.index(f"{p_}_{sd}") for p_ in ("upperarm", "forearm", "hand") for sd in "lr"]].sum(1)
-            base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex, mean_curvature(V, Fc)[vid], arm_w[vid], V[vid][:, 2], (vid, Fs, UV))
+            leg_w = W16[:, [names_.index(f"{p_}_{sd}") for p_ in ("thigh", "shank", "foot") for sd in "lr"]].sum(1)
+            hand_w = W16[:, [names_.index("hand_l"), names_.index("hand_r")]].sum(1)
+            ao = ao + (np.percentile(ao, 95) - ao) * (0.7 * hand_w).reshape((-1,) + (1,) * (ao.ndim - 1))
+            base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex, mean_curvature(V, Fc)[vid], arm_w[vid], V[vid][:, 2], (vid, Fs, UV), leg_w[vid], hand_w[vid])
         else:
             base_rgba, nrm, orm = skin.body_maps(bk, V[vid], Ns, W16[vid], segs, eyes_w, hp_s[vid], ao[vid], thick[vid], a.tex)
         print(f"body textures: {a.tex}^2, {len(bk.tri)} texels covered", file=sys.stderr)

@@ -21,6 +21,7 @@ struct EnvPiece {
     float emissive = 0.f;       // MatTex: how much of the texture glows (screens, lit print)
     bool twoSided = true;
     bool castShadow = true;     // drawn into the hall's shadow map
+    bool gives = false;         // sides of the air track: they go down with its top, by uv.y
 };
 
 // Everything a separate drawer (the crowd) needs for one frame.

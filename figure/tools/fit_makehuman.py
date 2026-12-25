@@ -40,10 +40,11 @@ def mh_bones(J, Vtop_z):
         B[f"hand_{s}"] = (W, ah, thumb, np.linalg.norm(T - W) * 1.08)   # finger-3-4 is the last joint, not the tip
         Hp, K, A, Toe = J[f"{s}-upper-leg"], J[f"{s}-knee"], J[f"{s}-ankle"], J[f"{s}-foot-2"]
         at, ak = unit(K - Hp), unit(A - K)
-        foot = unit(Toe - A)
+        reach = (Toe - A) * [1, 1, 0]                 # level along the sole: the physics foot's axis is level, the line ankle -> toe tip slopes
+        foot = unit(reach)
         B[f"thigh_{s}"] = (Hp, at, perp(foot, at), np.linalg.norm(K - Hp))
         B[f"shank_{s}"] = (K, ak, perp(foot, ak), np.linalg.norm(A - K))
-        B[f"foot_{s}"] = (A, foot, perp(up, foot), np.linalg.norm(Toe - A))
+        B[f"foot_{s}"] = (A, foot, perp(up, foot), np.linalg.norm(reach))
     return B
 
 def phys_bones(segs):

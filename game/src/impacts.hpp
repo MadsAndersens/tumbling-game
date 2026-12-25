@@ -8,7 +8,7 @@ class ImpactDetector {
 public:
     // s: the next sample shown; trackEnd: x where the landing mat starts.
     // A jump in time (new pass, replay) starts over without a sound.
-    std::vector<audio::Hit> step(const Sample& s, double trackEnd);
+    std::vector<audio::Hit> step(const Sample& s, double trackEnd, bool airTrack = false);
 
 private:
     enum Limb { FootLeft, FootRight, HandLeft, HandRight, Trunk, kLimbs };

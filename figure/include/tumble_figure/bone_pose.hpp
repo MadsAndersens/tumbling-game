@@ -74,13 +74,14 @@ constexpr int kNumBones = tumble::kNumSeg + kNumHelpers + kNumToes + kNumClavs; 
 
 // ---- toe bones (visual only) ---------------------------------------------
 // Each toe bone hangs off its foot at the ball of the foot (MTP joint) and starts
-// with the foot's orientation. Positions in the foot segment's frame, metres; they
-// come from the avatar's own toe bone and toe-tip vertex (tools/make_figure.py prints
-// them, and checks they match this table, when it writes the glb).
+// with the foot's orientation. Positions in the foot segment's frame, metres, the same
+// for every figure: over the ball and the toe point the physics foot stands on
+// (code/src/body.cpp). tools/level_feet.py gives each figure these joints and checks
+// that they match this table.
 struct Toe { int foot; double mtp[3]; double tip[3]; };
 constexpr Toe kToes[kNumToes] = {
-    {tumble::FootL, {0.1377, 0.0139, -0.0386}, {0.1892, 0.0257, -0.0376}},
-    {tumble::FootR, {0.1377, -0.0139, -0.0386}, {0.1892, -0.0257, -0.0376}}};
+    {tumble::FootL, {0.1239, 0.0139, -0.0655}, {0.1872, 0.0257, -0.0675}},
+    {tumble::FootR, {0.1239, -0.0139, -0.0655}, {0.1872, -0.0257, -0.0675}}};
 constexpr double kToeMaxBend = 1.0472;   // 60 deg of dorsiflexion at most
 
 // ---- collarbones (visual only) --------------------------------------------

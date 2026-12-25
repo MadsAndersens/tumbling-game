@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "career.hpp"
 #include "game.hpp"
 #include "venue.hpp"
 
@@ -14,13 +15,13 @@ struct Recording {
     PassOutcome out;
     double trackEnd = 0, extraRun = 0;
     uint32_t seed = 1;               // the judges' rounding (score::judge)
+    bool airTrack = false;
     int venue = kWorlds;             // where it was done; replays from before there were venues are from the big arena
 };
 
 namespace save {
 
 constexpr int kBest = 8;             // passes kept in the list, each with its replay
-constexpr int kEvents = 3;
 
 struct Best {
     double total = 0, D = 0, E = 0;
@@ -39,8 +40,9 @@ struct Data {
     uint32_t lessonsDone = 0;        // a bit per lesson (Lesson::bit)
     int passes = 0, stuck = 0;
     Record highest, hardest, fastest;   // m, difficulty of one skill, m/s
-    int place[kEvents] = {0, 0, 0};     // best place in each competition (0 = not finished yet)
+    career::Places place{};             // best place in each competition (0 = not finished yet)
     std::vector<Best> best;          // best first
+    career::State career;
 };
 
 std::string directory();

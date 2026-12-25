@@ -51,7 +51,8 @@ public:
     // Kinematic step of dt that takes the simulator to time t of the pass,
     // which is time t * rate of the motion (rate 1 = as traced). Both count
     // from the same event, t = 0.
-    void drive(Simulator& sim, double t, double dt, double rate = 1.0) const;
+    // (`up`, at the speed `upRate`: as much higher than recorded, where the floor gives under his hands)
+    void drive(Simulator& sim, double t, double dt, double rate = 1.0, double up = 0.0, double upRate = 0.0) const;
 
 private:
     std::string name_;

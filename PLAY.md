@@ -22,15 +22,60 @@ complains after a pull, delete `build/` and run the three lines again.
 
 The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
 
+- **Upgrades**: spend the XP you earn on your tumbler (see below).
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Free training**: tumble as you like in your local gym, every pass gets a score.
-- **Competition**: Club cup, National championship or World final. Each has its own hall: the town sports hall, the national arena and the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+- **Competition**: five of them, and a medal in one opens the next. The Gym open and the Regional air track cup are on the air track with five skills; the Club cup, the National championship and the World final are on the eight-skill track. Each is in its own hall, from your gym to the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
-- **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly).
+- **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly). How far each style slider goes for your own tumbler depends on his upgrades, see below.
 
 After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
 Esc in a pass = pause. F11 = full screen.
+
+**XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in free
+training or a competition earns XP: more for a higher score and harder skills, 30 %
+extra on Hard, half after a fall, and a bonus the first time you land a skill. A last salto that
+ends with the hands on the mat pays nothing for its difficulty: he has not landed it yet. A
+competition pays for your place at the end, a lesson the first time you do it. Under
+Upgrades (or U after a training pass) you spend it on five qualities, ten steps each:
+
+| Quality | What it does |
+|---|---|
+| Run-up speed | faster into the round-off and through the whips |
+| Strength | more height from the same speed |
+| Rotation | turns and twists faster |
+| Technique | timing forgives more, and he keeps more speed out of skills and whips |
+| Style | cleaner lines: the judges take less off |
+
+**Upgrades open the style, too.** Under Your tumbler, Style, the thick part of each line is
+what he can do now; select a line to see which upgrade opens the next bit. Every two
+levels open a quarter of the way, and from 8 on all of it is open. You may choose a ready-made style that
+is beyond him: he does as much of it as he can, and more with each upgrade.
+
+| Style | Opened by |
+|---|---|
+| Low, fast whips | Run-up speed and Technique |
+| High whips | Strength |
+| Arched whips | Technique |
+| Hollow layouts | Strength |
+| Arched layouts, knees together in the tuck | Style |
+| Tight pikes and tucks, arms close in layouts | Rotation |
+
+Flat whips, open pikes and tucks, wide arms and knees apart are open from the start, and so
+are all looks. The lessons and the world-class tumbler fly the whole style.
+
+**The air track and the eight-skill track.** A career begins on the air track. It
+sends him higher and slower than the real track, so there is more time for every key,
+and a pass is five skills. You open the eight-skill track with a medal in the
+Regional air track cup and enough upgrades: Run-up speed 3, Strength 3, Technique 3
+and Rotation 2. The Upgrades screen shows what is missing. After that you choose the
+track for free training there.
+
+With all steps he is the world-class tumbler. No skill is locked: a beginner may
+try a Miller, and comes up short. For free play outside the career, switch free
+training to the world-class tumbler under Upgrades: both tracks are open to him, and
+he earns no XP. The lessons always use him; the first five are on the air track.
 
 How a pass is scored (FIG Code of Points 2025-2028): difficulty adds up what he
 lands, with +1 for each skill worth 4.4 or more after the first. Execution starts from

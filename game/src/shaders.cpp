@@ -173,7 +173,8 @@ layout(location = 2) in vec3 aCol;
 layout(location = 5) in vec2 aUV;
 uniform mat4 uVP;
 uniform vec3 uHallOff;
-uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam)
+uniform int uAir;           // the track is an air track: gives over a wider patch
+uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam), 3 sides of the air track
 uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
 uniform int uNumPress;
 uniform vec4 uDish;         // landing mat: foam dish under the feet: centre x, y, depth (engine sMat), feet half-spread
@@ -181,14 +182,17 @@ out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec2 vUV;
 out float vDent; out vec2 vDentC;
 
 float depthAt(vec2 p) {
-    float core = uDeform == 1 ? 0.10 : 0.07;     // flat under the sole/hand
-    float rad  = uDeform == 1 ? 0.65 : 0.38;     // rods spread the load; foam dishes locally
+    float core = uDeform != 2 ? 0.10 : 0.07;     // flat under the sole/hand
+    float rad  = uDeform != 2 ? (uAir == 1 ? 1.0 : 0.65) : 0.38;     // rods spread the load; foam dishes locally
     float d = 0.0;
     for (int i = 0; i < uNumPress; ++i) {
-        float r = length(p - uPress[i].xy);
+        vec2 q = p - uPress[i].xy;
+        if (uDeform != 2 && uAir == 1) q.y *= 0.5;   // (it gives across most of its width)
+        float r = length(q);
         float f = 1.0 - smoothstep(core, rad, r);
         d = max(d, uPress[i].z * f);
     }
+    if (uDeform != 2 && uAir == 1) d *= 1.0 - 0.25 * smoothstep(0.6, 1.0, abs(p.y));   // the sides hold the edge up a little
     if (uDeform == 2 && uDish.z > 0.0) {
         // The foam is a single depressed surface (engine state sMat) dished
         // around the feet; the vinyl cover spreads it ~0.5 m beyond them.
@@ -203,7 +207,7 @@ float depthAt(vec2 p) {
 void main() {
     vec3 p = aPos;
     vec3 n = aNrm;
-    if (uDeform > 0 && aNrm.z > 0.5 && abs(aPos.z) < 1e-3) {
+    if (uDeform < 3 && uDeform > 0 && aNrm.z > 0.5 && abs(aPos.z) < 1e-3) {
         float e = 0.02;
         float d0 = depthAt(p.xy);
         float dx = depthAt(p.xy + vec2(e, 0)) - depthAt(p.xy - vec2(e, 0));
@@ -211,6 +215,7 @@ void main() {
         p.z -= d0;
         n = normalize(vec3(dx / (2.0 * e), dy / (2.0 * e), 1.0));
     }
+    if (uDeform == 3) p.z -= aUV.y * depthAt(vec2(p.x, clamp(p.y, -1.0, 1.0)));
     p += uHallOff;
     vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
     vDent = (uDeform == 2) ? p.z - aPos.z : 0.0;
@@ -227,6 +232,7 @@ uniform float uRough;
 uniform sampler2D uTex;
 uniform float uEmissive;
 uniform float uTrackLen;
+uniform int uAir;
 uniform int uProbe;          // taking the picture of the hall for its own light: no shadows, no mirror
 out vec4 fragColor;
 // line of half-width w at distance d, antialiased at any size
@@ -244,7 +250,28 @@ void main() {
     float rough = uRough, f0 = 0.04, sheen = 0.0;
     vec3 emit = vec3(0.0);
     vec2 p = vPos.xy;
-    if (uMaterial == 1 && N.z > 0.5) {            // rod floor track, as at the 2025 Worlds
+    if (uMaterial == 1 && N.z > 0.5 && uAir == 1) {   // air track: smooth vinyl, tight as a drum
+        float u = vUV.x, y = p.y;
+        vec4 wide = texture(uNoise, p * vec2(0.11, 0.31)), fine = texture(uNoise, p * 2.3);
+        if (u < 0.0) {                            // carpet runner in front of it
+            albedo = vec3(0.10, 0.11, 0.14) * (0.72 + 0.56 * fine.r) * (0.82 + 0.36 * wide.g);
+            rough = 0.9; sheen = 0.12;
+        } else {
+            albedo = vec3(0.050, 0.33, 0.62) * (0.95 + 0.08 * wide.g);
+            vec3 white = vec3(0.80, 0.82, 0.84);
+            float edge = smoothstep(-0.004, 0.004, abs(y) - 0.86);
+            albedo = mix(albedo, white, edge);
+            float marks = max(line(y, 0.025), line(fract(u) - 0.5, 0.018) * step(abs(y), 0.12));   // middle line, a tick every metre
+            marks = max(marks, line(u - 0.06, 0.06) * step(abs(y), 0.86));                         // start line
+            albedo = mix(albedo, white, marks);
+            // thousands of threads hold top and bottom together: a fine quilting
+            vec2 q = fract(p * 12.0) - 0.5;
+            float far = clamp(1.0 - 14.0 * fwidth(p.x), 0.0, 1.0);
+            N = normalize(N + vec3(q * 0.05 * far, 0.0));
+            N = bump(N, p * vec2(0.23, 0.35), 5.0);
+            rough = 0.38; f0 = 0.04;
+        }
+    } else if (uMaterial == 1 && N.z > 0.5) {     // rod floor track, as at the 2025 Worlds
         float u = vUV.x, y = p.y;                 // u: metres from the start of the track
         vec4 fine = texture(uNoise, p * vec2(2.3, 2.3)), wide = texture(uNoise, p * vec2(0.11, 0.31));
         float felt = 0.72 + 0.56 * fine.r, wear = 0.82 + 0.36 * wide.g;

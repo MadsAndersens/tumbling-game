@@ -118,12 +118,35 @@ struct SkillReport {
     double twistFirst = 0;       // the twists he had made after the first somersault
     double kickOut = 0;          // s he let go too late (+) or too early (-)
     int came = 0;                // how he came down: -1 short, 0 clean, +1 over-rotated
+    double style = 1;            // how clean his lines were, 0 to 1: Athlete::style, a little more or less from skill to skill (for judges and pictures: it changes nothing else)
     std::array<double, kNumSeg> peakMoment{};
 };
 
 // What a tumbler calls a salto decided in the air, by its somersaults, twists and
 // shapes: "Quad full", "Double full-in", "Miller", "Killer", "Double back pike" ...
 std::string saltoName(const SkillReport& r);
+
+// What a tumbler can do, each from 0 (one from a club who has just begun with this) to 1
+// (world class: the one everything in here is tuned for). The difficulty (`level`) comes on
+// top. No skill is ever refused: with less he tries, and comes up short. [GUESS: how much
+// each one takes away at 0]
+#define TUMBLE_HAS_ATHLETE 1
+struct Athlete {
+    double speed = 1;       // how fast he comes in, and how fast his whips get
+    double strength = 1;    // how high he gets with the speed he has
+    double rotation = 1;    // how fast he turns in a shape, and twists
+    double technique = 1;   // how exactly Space and the kick-out have to be timed, and the speed he keeps in whips and out of saltos
+    double style = 1;       // how clean his lines are
+};
+
+// What he tumbles on. The competition track gives 15 cm under him for a tenth of a second.
+// An air track is softer and slower: he sinks in deeper, stays on it half as long again and
+// gets more out of it. So he goes along more slowly and higher, turns slower, and has more
+// time for every key. [GUESS: by how much. Measured on an air floor, thinner than an air
+// track: 0.157 s on it instead of 0.138 in the takeoff for a back salto, at the same force;
+// Sands and others 2013]
+#define TUMBLE_HAS_AIR_TRACK 1
+enum class Surface { Track, AirTrack };
 
 struct Frame {
     double t;
@@ -147,7 +170,7 @@ public:
     // Run until the pass ends (landed and settled, crashed, or tMax).
     void run(double tMax = 12.0, double dt = 4e-4, std::vector<Frame>* frames = nullptr, double frameDt = 1.0 / 120);
     // Advance by one step (for interactive use).
-    void step(double dt);
+    void step(double dt) { advance(dt); if (!inRollout_) feetDown(dt); }
     void input(Input in);           // player input (Tuck/Twist before takeoff are held until the flight starts)
     // Free play: replace the element that starts at the next touchdown (any
     // skill or SkillId::Landing to end the pass); the pass is cut after it.
@@ -224,6 +247,18 @@ public:
     double timeToLanding() const;
     SkillId nextSkill() const { return cur_ + 1 < (int)variant_.size() ? variant_[cur_ + 1] : SkillId::Landing; }
     const std::vector<SkillId>& pass() const { return variant_; }
+    // Who is tumbling: set it before reset(), for the whole pass. runPace() is how fast he
+    // runs in next to the best (1): the run-up is to be shown that much slower. reset() takes
+    // the speed of the best, as ever.
+    Athlete athlete;
+    double runPace() const { return runPace(athlete); }
+    static double runPace(const Athlete& a) { return able(a.speed, 0.86); }
+    // How far from the hands of his round-off he comes down for element n when there is nothing
+    // but whips before it (m, his centre of mass): where the mat has to be. It plays the pass
+    // to find out (0.1 s) and keeps nothing: any thread may ask for any tumbler.
+    static double wayTo(int n, const Athlete& a, double level, Surface on = Surface::Track);
+    // What the track is made of, up to the mat at its end: set it before reset(), too.
+    Surface surface = Surface::Track;
     bool autopilot = true;          // issue inputs automatically
     // Adaptive technique: at each touchdown (feet or hands) the autopilot tries
     // variations of the contact technique in short look-ahead simulations and
@@ -273,11 +308,19 @@ public:
     std::string crashReason() const { return crashReason_; }
     int currentSkill() const { return cur_; }
 
+    // His body as it is to be drawn: kinematics() of the simulator with the feet as a
+    // tumbler puts them down. They hang until the toes touch and roll down onto the
+    // heels, and in a deep squat the heels come up: an ankle bends only so far. Nothing
+    // but the feet is turned, about the ankles, and only here: heights, times and when
+    // he is down go by the flat feet of kinematics(), as ever.
+    Kinematics shown() const;
+
     // Somersault angle (rad, unwrapped, + = rotation in the direction of travel)
     double somersaultAngle() const { return theta_; }
     double twistAngle() const { return psi_; }
 
 private:
+    void advance(double dt);
     enum class Phase { PreContact, FeetContact, Flight1, HandContact, Flight, Done };
     void onFeetTouchdown();
     void onTakeoff();
@@ -291,6 +334,15 @@ private:
     void setupLanding();
     void landingBalance();
     void footFlatten();
+    // The feet of shown(), left and right (see feetDown)
+    struct Feet {
+        bool seen = false, air = false;   // there is something in here; he flies to his feet
+        double off = 0, down = -1e9; // since when, and when they come down; or did, the last time
+        double point = 0;            // how far he has come to pointing them after a takeoff (0 to 1)
+        double hang[2] = {0, 0};     // the furthest his toes have pointed down in that flight (rad, toes up +)
+        double ankle[2] = {0, 0}, turn[2] = {0, 0};   // the ankles in shown(); how much further down the toes point there than in the simulator
+    } feet_;
+    void feetDown(double dt);
     void applyOpen(MotorProgram& m, double t, double arms = -1) const;
     // round-off played from its reference motion (up to the feet landing)
     bool playing_ = false;
@@ -305,6 +357,14 @@ private:
     double predictLandingH(bool openNow, double arms = -1) const;
     double p(const char* key) const;
     double pd(const char* key, double def) const;   // optional param
+    static double able(double v, double least) { return least + (1 - least) * (v < 0 ? 0 : v > 1 ? 1 : v); }   // (`least` for a beginner)
+    double on(const char* key, double track, double airTrack) const { return pd(key, surface == Surface::AirTrack ? airTrack : track); }
+    int thisTime() const { return cur_ + 64 * (int)pd("pass", 0); }   // which flight it is: this element, of this pass
+    double whipTop() const;
+    double whipLoss(bool outOfSalto) const;
+    double styleNow() const;
+    double handsGive(double u) const;
+    double window(const char* key, double hard, double medium, double easy) const { return byLevel(key, hard, medium, easy) * able(athlete.technique, pd("abTime", 0.75)) * on("airTime", 1.0, 1.5); }
     double byLevel(const char* key, double hard, double medium, double easy) const;   // ... with a default for each level ("level" 2, 1, 0; 2 if the game says nothing)
     Params buildParams(int i, const Params& overrides) const;
     static double wristSupport();
@@ -387,9 +447,17 @@ private:
         double at[kTries] = {}, lands[4][kTries] = {};   // how far round (somersaults) he comes down by himself, let go at these moments: out of a single (he kills the rotation), a double, a triple
         double late = 0;                 // how much too late he let go (s)
         double ahead = 0;                // how much further round than he should he comes down for that (rad)
+        double further = 0;              // ... and how much, or less, because the next element was picked too late to come down for it (rad)
+        double from = 0;                 // over-rotated in the middle of a pass: how far into the handspring's contact (0 to 1) he is as he comes down
         int fall = 0;                    // it is too much to land: -1 he comes down short, +1 over-rotated
         bool falls = false;              // ... and flyShort_ is how much shorter than that fall begins
         double extra = 0;                // the spin (rad/s) that is added to land as planned, after letting go
+        double helped = 0;               // the share of the momentum he had in the shape that was help (helpAt): it is not his own when he goes into one again
+        int goes = 0;                    // how often he has gone into one
+        double folded = 0, before = 0;   // when he first went into a tuck or a pike; and how much of the time he has been in one counts for what he needs now
+        double makesUp = 0;              // the momentum he has got on top for what he has lost in between
+        double blend = 0;                // ... and what is missing to the momentum he had just before he went into it (it fades in 0.1 s)
+        double straight = 9;             // Up held from the floor on and let go with Shift still down: how much further round (rad) than to land a double straight would have come at best (short of it: negative)
         LandTarget goal;                 // where he comes down as long as nothing is decided, and when
         double due = 0;
     } fly_;
@@ -449,20 +517,22 @@ private:
     Outcome outcome(double t, bool forced = false) const;
     static Outcome landsAs(int all, double left, double spur, double brake, const std::function<double(int)>& off, const std::function<double(int)>& late, const std::function<bool(int)>& open);
     bool highTime(double t) const;
+    int mostRounds(double over) const;
     Shape wanted() const;
     void keysChanged();
     void keysOnFloor(double until);
     void goInto(Shape s);
     void kickOut(bool forced = false);
     void flyShape();
-    struct Law { double L1, in; };       // his momentum goes to L1 within `in` s
+    struct Law { double L1, in, lacks = 0; };   // his momentum goes to L1 within `in` s. (lacks: how far he is short of twice round all the same, rad)
     Outcome outcomeOpen(const AirTwist& w, double L, const Law& law) const;
     Law evenLaw(const AirTwist& w, double L, const Law& other) const;
     struct Lands { double by[3]; };      // how far round he comes down (rad) with each of three such
     Lands comesRound(Simulator& s2, const LandTarget& goal, double t1, double T1, double pitch, double opened, const AirTwist& w, double L, const Law (&to)[3]) const;
     void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
-    double momentumIn(Shape s) const;
+    double momentumIn(Shape s, double before = 0) const;
     double momentumAt(double since) const;
+    double helpAt(double since) const;
     double momentumOut(double L, int k, double since) const;
     double killTo(double L) const;
     double tighter(double since) const, pulled(double since) const;
@@ -585,6 +655,7 @@ private:
     bool landTarget(LandTarget& g) const;
     double landAhead_ = 0;         // how much further round than in the next element's clip he comes down (rad)
     double aheadFor(int n, double v0) const;
+    double beginsAt(int n) const;
     double leaveSpeed(int n, double v0) const;
     struct Reached { double ahead, far; };   // a try: landAhead_ and how much further round than that he came (rad)
     void planFlight(bool takeoff, double lack = 0, int pass = 0, const Reached* last = nullptr);

@@ -7,9 +7,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 src="$1"; tmp="${2:-$(mktemp -d)}"; py="${PYTHON:-python3}"; out=../out/looks
 mkdir -p "$out" "$tmp/woman" "$tmp/avatars"
-export FIG_RB_MODEL=sports_female_01 MUSCLE_SCULPT=0.7
+export FIG_RB_MODEL=sports_female_01 MUSCLE_SCULPT=2.4
 if [ ! -f "$tmp/woman/gymnast.glb" ]; then
   "$py" make_figure.py ../out/skeleton.json "$tmp/plain.glb"
+  "$py" level_feet.py "$tmp/plain.glb" "$tmp/plain.glb"
   PYTHON="$py" bash blender/build.sh "$tmp/plain.glb" "$tmp/woman"
 fi
 "$py" strip_kit.py "$tmp/woman" "$out" woman
