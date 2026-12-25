@@ -416,11 +416,9 @@ def own_mask(body, name, outdir, sheet=False):
     print(name, 'eyes', eye.round(3).tolist())
     own = small[bk.iy, bk.ix]
     hair, inner = hair_mask(bk.P, own, bk.interp(UV), eye[:, 2].mean(), eye[:, 0].mean(), {**HAIR['default'], **HAIR.get(name, {})})
-    keep = np.min([np.linalg.norm(bk.P - e, axis=1) for e in eye], 0) < .0145
-    keep |= inner
-    hair[keep] = 0
+    hair[np.min([np.linalg.norm(bk.P - e, axis=1) for e in eye], 0) < .0145] = 0                 # lids and lashes
     mean = np.median(to_linear(own[hair > .8]), 0)
-    m = np.dstack([ndimage.gaussian_filter(bk.image(hair)[..., 0], 1.2), bk.image(keep.astype(float))[..., 0], np.zeros((1024, 1024))])
+    m = np.dstack([ndimage.gaussian_filter(bk.image(hair)[..., 0], 1.2), bk.image(inner.astype(float))[..., 0], np.zeros((1024, 1024))])
     Image.fromarray(np.uint8(np.clip(m, 0, 1) * 255)).save(os.path.join(outdir, name + '_mask.png'))
     print('  hair', to_srgb(mean).round(3), 'linear', mean.round(5).tolist())
     if sheet:
