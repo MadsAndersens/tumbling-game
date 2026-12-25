@@ -7,7 +7,21 @@ real tumbling, and speed, height and timing decide what he can do.
 
 ![A back layout in the World final hall](docs/screenshot.jpg)
 
-## Play
+## Download
+
+The finished game is on the [releases page](https://github.com/MadsAndersens/tumbling-game/releases/latest),
+under **Assets**. Nothing else has to be installed.
+
+| System | File |
+|---|---|
+| Windows 10 (1903) or newer, 64-bit | `power-tumbling-<version>-windows.zip` |
+| macOS 11 or newer, Apple and Intel | `power-tumbling-<version>-macos.zip` |
+| Linux, 64-bit x86, glibc 2.35 or newer | `power-tumbling-<version>-linux.tar.gz` |
+
+Unpack it and start Power Tumbling in the folder. The programs are not signed, so Windows and
+macOS warn at the first start; the read-me file in the download says what to do.
+
+## Build it yourself
 
 You need CMake 3.16 or newer, a C++17 compiler and OpenGL 3.3.
 
