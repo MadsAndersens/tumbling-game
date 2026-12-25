@@ -118,7 +118,7 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | | C | camera: side, follow from behind, straight behind, from ahead, low, judges |
 | | Z or mouse wheel | zoom in and out |
 | | T / G / M / R / H / Esc | slow motion / graphics quality (low, medium, high; starts on medium) / sound off and on / back to ready / help / pause |
-| | F1-F8 | demo passes |
+| | F1-F5 | demo passes |
 
 Kick-out: on the beat = clean (best speed after). Too early = short: a high,
 wobbly whip and less speed. Too late = over: a forced back handspring. Only right

@@ -66,12 +66,11 @@ struct Options {
     bool plan = true;                  // capture --live: use the planned technique (--no-plan: as before planning finishes)
 };
 
-// 1-5: the live passes (planned in the background, so instant once planned).
-// The engine's standalone full twist / double full don't land (its own CLI
-// agrees), so single saltos are only the two that do.
+// F1-F5: the live passes (planned in the background, so instant once planned).
+// Without the run nothing lands: a handspring or a salto alone is no demo.
 const char* kDemoKeys[] = {"round_off back_handspring back_layout", "round_off back_handspring back_tuck",
                            "round_off back_handspring full_twist", "round_off back_handspring double_back_tuck",
-                           "round_off back_handspring double_full", "back_handspring back_layout", "back_tuck", "double_back_tuck"};
+                           "round_off back_handspring double_full"};
 
 std::string pretty(SkillId id) { return displayName(id); }
 
@@ -418,7 +417,7 @@ struct App {
         }
         if (!down) return;
         // a competition pass counts as it is: no leaving it for another try
-        if (state == State::Live && front.inContest() && (key == GLFW_KEY_R || key == GLFW_KEY_P || (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8))) {
+        if (state == State::Live && front.inContest() && (key == GLFW_KEY_R || key == GLFW_KEY_P || (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F5))) {
             say("Not during a competition pass");
             return;
         }
@@ -466,8 +465,8 @@ struct App {
                 say(saveShot(save::directory() + "/screenshot_" + std::to_string((long long)std::time(nullptr)) + ".png") ? "Picture saved in the folder with your progress" : "The picture could not be saved");
                 break;
             default:
-                // F1-F8: demos (the number keys choose doubles and triples)
-                if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8) startDemo(key - GLFW_KEY_F1);
+                // F1-F5: demos (the number keys choose doubles and triples)
+                if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F5) startDemo(key - GLFW_KEY_F1);
         }
     }
 
@@ -566,7 +565,7 @@ struct App {
                                 : "Space starts the pass: run-up, round-off, back handspring, salto.",
             saltoHelp().c_str(),
             "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  A: Easy, Medium or Hard",
-            "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   K: show keys   H: hide help   F12: screenshot"};
+            "F1-F5: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   K: show keys   H: hide help   F12: screenshot"};
         std::vector<std::string> lines;
         for (const char* h : help)
             for (auto& l : hud.wrap(h, hud.width() - 24.f, 9 * s, Hud::Face::Body)) lines.push_back(std::move(l));   // 9: text() at a scale of 0.9
