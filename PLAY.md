@@ -118,7 +118,7 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | | C | camera: side, follow from behind, straight behind, from ahead, low, judges |
 | | Z or mouse wheel | zoom in and out |
 | | T / G / M / R / H / Esc | slow motion / graphics quality (low, medium, high; starts on medium) / sound off and on / back to ready / help / pause |
-| | F1-F8 | demo passes |
+| | F1-F5 | demo passes |
 
 Kick-out: on the beat = clean (best speed after). Too early = short: a high,
 wobbly whip and less speed. Too late = over: a forced back handspring. Only right
@@ -126,7 +126,7 @@ between two counts is it a fall. The counter top right shows the somersaults
 so far and what he lands if you let go now (short / over, red "fall"). The pass ends on the landing mat, on a half twist or
 a fall.
 
-In a competition pass R, P and the demo keys do nothing: the pass counts as it is. If you change the
+In a competition pass R, P and the demo keys do nothing: the pass counts as it is. There is no slow motion (T) either. If you change the
 difficulty during a pass, it counts as the easiest one it had.
 
 F12 saves a picture in the folder with your progress.

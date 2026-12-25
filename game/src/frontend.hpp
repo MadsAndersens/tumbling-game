@@ -37,6 +37,7 @@ public:
     // Each frame, in this order.
     void update(double dt, const LiveRun* live);
     bool showing() const { return show_.running() || previewing(); }     // the picture is a replay: use step() and camera()
+    bool showsFall() const { return show_.fell(); }                       // ... of a fall
     Sample step(double dt) { return previewing() ? stepTumbler(dt) : show_.step(dt); }
     Camera camera(const Sample& s, double dt) { return previewing() ? cameraTumbler(s) : show_.camera(s, dt); }
     int venue() const;                                   // where he is now (venue.hpp)

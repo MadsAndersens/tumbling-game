@@ -9,6 +9,7 @@
 #include <GLFW/glfw3.h>
 #include <stb_image_write.h>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -65,12 +66,11 @@ struct Options {
     bool plan = true;                  // capture --live: use the planned technique (--no-plan: as before planning finishes)
 };
 
-// 1-5: the live passes (planned in the background, so instant once planned).
-// The engine's standalone full twist / double full don't land (its own CLI
-// agrees), so single saltos are only the two that do.
+// F1-F5: the live passes (planned in the background, so instant once planned).
+// Without the run nothing lands: a handspring or a salto alone is no demo.
 const char* kDemoKeys[] = {"round_off back_handspring back_layout", "round_off back_handspring back_tuck",
                            "round_off back_handspring full_twist", "round_off back_handspring double_back_tuck",
-                           "round_off back_handspring double_full", "back_handspring back_layout", "back_tuck", "double_back_tuck"};
+                           "round_off back_handspring double_full"};
 
 std::string pretty(SkillId id) { return displayName(id); }
 
@@ -124,10 +124,10 @@ struct CameraRig {
         for (const auto& o : s.o) top = std::max(top, float(o.z));
         const float over = std::max(0.f, top - 2.5f);
         const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f) + 0.7f * over};
-        // A new pass starts a whole track away from where the last one ended:
-        // cut to him. (Gliding back, the view from straight behind went through
-        // his body.)
-        if (!init || std::fabs(target.x - focus.x) > 8.f) { focus = target; matEndSeen = matEnd; init = true; }
+        // He only moves forward in a pass. When he is further back all at once,
+        // a new one has begun: cut to him. (Gliding back, the view from straight
+        // behind went through his body.)
+        if (!init || target.x < focus.x - 2.f) { focus = target; matEndSeen = matEnd; init = true; }
         // horizontal follow is quick; vertical is slow so the camera doesn't
         // nod down at every landing (QA v4 #9), quicker when far off
         const float a = 1.f - std::exp(-float(dt) * 4.0f);
@@ -274,6 +274,7 @@ struct App {
     void startLive(bool up, bool down, bool left, bool shift, int saltos) {
         keysOfPass.clear();
         front.passStarts();
+        if (front.inContest()) timeScale = 1.0;   // slow motion may still be on from the training
         if (freePlayAvailable()) {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
@@ -417,7 +418,7 @@ struct App {
         }
         if (!down) return;
         // a competition pass counts as it is: no leaving it for another try
-        if (state == State::Live && front.inContest() && (key == GLFW_KEY_R || key == GLFW_KEY_P || (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8))) {
+        if (state == State::Live && front.inContest() && (key == GLFW_KEY_R || key == GLFW_KEY_P || (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F5))) {
             say("Not during a competition pass");
             return;
         }
@@ -449,6 +450,7 @@ struct App {
             case GLFW_KEY_C: cam.next(); say(std::string("Camera: ") + cam.name()); front.keepCamera(cam.mode, cam.zoom); break;
             case GLFW_KEY_Z: cam.nextZoom(); say(std::string("Zoom: ") + cam.zoomName()); front.keepCamera(cam.mode, cam.zoom); break;
             case GLFW_KEY_T:
+                if (front.inContest()) { say("No slow motion in a competition"); break; }
                 timeScale = timeScale < 1.0 ? 1.0 : 0.4;
                 say(timeScale < 1.0 ? "Slow motion 0.4x" : "Real time");
                 break;
@@ -465,8 +467,8 @@ struct App {
                 say(saveShot(save::directory() + "/screenshot_" + std::to_string((long long)std::time(nullptr)) + ".png") ? "Picture saved in the folder with your progress" : "The picture could not be saved");
                 break;
             default:
-                // F1-F8: demos (the number keys choose doubles and triples)
-                if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8) startDemo(key - GLFW_KEY_F1);
+                // F1-F5: demos (the number keys choose doubles and triples)
+                if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F5) startDemo(key - GLFW_KEY_F1);
         }
     }
 
@@ -565,7 +567,7 @@ struct App {
                                 : "Space starts the pass: run-up, round-off, back handspring, salto.",
             saltoHelp().c_str(),
             "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  A: Easy, Medium or Hard",
-            "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   K: show keys   H: hide help   F12: screenshot"};
+            "F1-F5: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   K: show keys   H: hide help   F12: screenshot"};
         std::vector<std::string> lines;
         for (const char* h : help)
             for (auto& l : hud.wrap(h, hud.width() - 24.f, 9 * s, Hud::Face::Body)) lines.push_back(std::move(l));   // 9: text() at a scale of 0.9
@@ -935,7 +937,13 @@ struct App {
 };
 
 App* gApp = nullptr;
-void keyCb(GLFWwindow*, int key, int, int action, int mods) { if (gApp) gApp->onKey(key, action, mods); }
+// A letter is the key it is printed on (on a German keyboard Y and Z have changed places), any other key goes by its place.
+int printedKey(int key, int scancode) {
+    const char* n = glfwGetKeyName(key, scancode);
+    const int c = n && n[0] && !n[1] ? std::toupper((unsigned char)n[0]) : 0;
+    return c >= 'A' && c <= 'Z' ? GLFW_KEY_A + (c - 'A') : key;
+}
+void keyCb(GLFWwindow*, int key, int scancode, int action, int mods) { if (gApp) gApp->onKey(printedKey(key, scancode), action, mods); }
 void mouseCb(GLFWwindow* w, double x, double y) {
     if (!gApp) return;
     int ww, wh, fw, fh;
@@ -1426,7 +1434,7 @@ int main(int argc, char** argv) {
         const Sample& s = app.shown;
         for (auto q : app.twistCues(s)) if (!app.front.quiet()) audio::play(q);
         for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd, app.renderer.layout.air)) if (!app.front.quiet()) audio::play(h);
-        app.feelHall(s, dt, app.live && app.live->outcome().crashed);
+        app.feelHall(s, dt, app.front.showing() ? app.front.showsFall() : app.live && app.live->fell());
         app.renderer.draw(s, c);
         app.drawOverlay();
         glfwSwapBuffers(app.win);
