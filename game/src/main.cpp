@@ -923,9 +923,9 @@ struct App {
             for (const auto& h : help) { hud.text((W - wmax) / 2, y, h, s * 0.9f, 0.85f, 0.88f, 0.92f); y += 11 * s; }
         }
         if (!toast.empty() && glfwGetTime() < toastUntil) {
-            const float tw = hud.textWidth(toast, s * 1.2f);
-            hud.panel((W - tw) / 2 - 10, 20, tw + 20, 20 * s, 0, 0, 0, 0.5f);
-            hud.text((W - tw) / 2, 26, toast, s * 1.2f, 1, 1, 1);
+            const float tw = hud.textWidth(toast, s * 1.2f), ty = front.inLesson() ? H * 0.14f : 20;   // below the cue of a lesson
+            hud.panel((W - tw) / 2 - 10, ty, tw + 20, 20 * s, 0, 0, 0, 0.5f);
+            hud.text((W - tw) / 2, ty + 6, toast, s * 1.2f, 1, 1, 1);
         }
         hud.end();
     }
