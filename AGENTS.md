@@ -25,7 +25,7 @@ debug builds are far too slow.
 ```bash
 cmake -S code -B build-code -DCMAKE_BUILD_TYPE=Release
 cmake --build build-code -j
-ctest --test-dir build-code --output-on-failure          # physics, freeplay, play, fly
+ctest --test-dir build-code --output-on-failure          # physics, freeplay, play, fly, athlete, airtrack
 
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j --target tumbling_game score_test style_test

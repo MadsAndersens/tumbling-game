@@ -92,6 +92,23 @@ void setEnv(const char* name, const char* value) {
 #endif
 }
 
+void shiftShortcuts(bool on) {
+#ifdef _WIN32
+    // (as in Microsoft's "Disabling Shortcut Keys in Games"; the change ends with the Windows session at the latest)
+    static const STICKYKEYS sticky = [] { STICKYKEYS k{sizeof(STICKYKEYS), 0}; SystemParametersInfoW(SPI_GETSTICKYKEYS, sizeof k, &k, 0); return k; }();
+    static const FILTERKEYS filter = [] { FILTERKEYS k{}; k.cbSize = sizeof k; SystemParametersInfoW(SPI_GETFILTERKEYS, sizeof k, &k, 0); return k; }();
+    STICKYKEYS s = sticky;
+    FILTERKEYS f = filter;
+    // whoever uses these aids keeps them as they are
+    if (!on && !(s.dwFlags & SKF_STICKYKEYSON)) s.dwFlags &= ~DWORD(SKF_HOTKEYACTIVE | SKF_CONFIRMHOTKEY);
+    if (!on && !(f.dwFlags & FKF_FILTERKEYSON)) f.dwFlags &= ~DWORD(FKF_HOTKEYACTIVE | FKF_CONFIRMHOTKEY);
+    SystemParametersInfoW(SPI_SETSTICKYKEYS, sizeof s, &s, 0);
+    SystemParametersInfoW(SPI_SETFILTERKEYS, sizeof f, &f, 0);
+#else
+    (void)on;
+#endif
+}
+
 void logTo(const std::string& dir) {
     std::error_code ec;
     fs::create_directories(fs::u8path(dir), ec);

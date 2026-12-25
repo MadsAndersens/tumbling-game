@@ -66,6 +66,7 @@ void Wardrobe::forget() {
     built_ = false;
     bodyBase_ = 0;
     headFile_.clear();
+    bare_.clear();     // the faces under another head were the other body's
 }
 
 // The second skin: the body's surface moved out, and drawn tight over hollows

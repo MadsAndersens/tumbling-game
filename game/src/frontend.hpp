@@ -3,6 +3,7 @@
 // itself (LiveRun, its keys and its screen) belongs to main.cpp and game.*;
 // this class starts it through Host and is told when it is over.
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <future>
 #include <string>
@@ -57,8 +58,10 @@ public:
     Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_, 0.21 * pace(&live)); }   // 0.21 s = a normal reaction
     // Lessons explain the kick-out by its bar, so they show it on Hard too (not in the last one: no help there).
     bool showsBar() const { return inLesson() && !lessons()[lesson_].whole; }
-    void keepLevel(int l) { data_.level = l; data_.elite = l == 2; keep(); }
+    void passStarts() { easiest_ = LiveRun::level(); }
+    void keepLevel(int l) { data_.level = l; data_.elite = l == 2; easiest_ = std::min(easiest_, l); keep(); }
     bool inLesson() const { return mode_ == Mode::Lesson; }
+    bool inContest() const { return mode_ == Mode::Contest && contest_.active(); }
     // Not in the lessons where Shift is let go by the twists, not by the bar.
     bool kickOutBar() const { return !inLesson() || lessons()[lesson_].twists == 0 || (*lessons()[lesson_].hold && !lessons()[lesson_].letGoEarly); }
     bool lessonOk(std::string& why) const { why = lessonWhy_; return lessonOk_; }
@@ -95,6 +98,7 @@ private:
     void shade(Hud& h) const;                            // darkens the hall behind a menu
     void list(Hud& h, float x, float y, float size, float gap, float width);
     void hints(Hud& h, const std::vector<std::pair<std::string, std::string>>& keys) const;
+    void note(Hud& h, float x, float y) const;
     void drawTitle(Hud& h);
     void drawMenu(Hud& h, const std::string& title);
     void drawLessons(Hud& h);
@@ -147,6 +151,7 @@ private:
     bool counts_ = true, tableNext_ = false;
     std::vector<std::string> news_;                      // records of this pass
     career::Gain gain_;                                  // XP of this pass, on the table of this place
+    int easiest_ = 2;                                    // difficulty the pass counts as: the easiest it had on the way
     bool opened_ = false;                                // the eight-skill track has just been opened
     double bought_ = -9;                                 // clock_ of the last upgrade
     Recording stored_;

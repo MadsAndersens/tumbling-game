@@ -627,6 +627,7 @@ PassController::Air PassController::air() const {
     if (off.held ? !off.ends(t) : !open && off.on && together) {   // (with everything else that is held)
         off.all = !open || together;
         if (!open && off.held) off.with = off.to;
+        if (off.held) off.half = tapped(t);
         off.held = false; off.key = true;
         off = planTwist(off, t, left, twistFast(true));
     }
@@ -953,13 +954,6 @@ void PassController::clipFollow(double t) {
 // ---- Kinematic contact from a clip -------------------------------------
 namespace {
 Quat qconj(const Quat& q) { return {q.w, -q.x, -q.y, -q.z}; }
-Quat qslerpId(const Quat& e, double u) {   // identity -> e
-    Quat a = e; if (a.w < 0) a = a * -1.0;
-    const double ang = 2 * std::acos(std::clamp(a.w, -1.0, 1.0));
-    const double sn = std::sqrt(std::max(0.0, 1 - a.w * a.w));
-    if (sn < 1e-9) return {};
-    return Quat::fromAxisAngle({a.x / sn, a.y / sn, a.z / sn}, ang * u);
-}
 Vec3 qAngVel(const Quat& q0, const Quat& q1, double dt) {   // world angular velocity q0 -> q1
     Quat d = q1 * qconj(q0); if (d.w < 0) d = d * -1.0;
     const double sn = std::sqrt(std::max(0.0, 1 - d.w * d.w));
@@ -3962,6 +3956,11 @@ double PassController::wrapAt(const AirTwist& w, double t) const {
     return (w.inBy + (1 - w.inBy) * smooth01((t - w.since) / pd("wrapIn", 0.18))) * (1 - w.ease * smooth01((t - w.t0) / std::max(0.12, w.in))) * (1 - smooth01((t - (w.end() - w.out - 0.02)) / pd("wrapOut", 0.2)));
 }
 
+// Shift let go now was only a tap, before the mat and in a single: a half twist, facing forward.
+bool PassController::tapped(double t) const {
+    return twist_.from == 0 && t - twist_.since < pd("holdTap", 0.13) && pass_[cur_ + 1] == SkillId::Landing && held_ == Shape::Open && (!fly_.on || (fly_.out && skillSomersaults(real(cur_)) == 1));
+}
+
 // Shift goes down or is let go.
 void PassController::airTwist(bool down) {
     AirTwist& w = twist_;
@@ -3979,8 +3978,7 @@ void PassController::airTwist(bool down) {
         const bool shape = fly_.on && !fly_.out;
         if (shape) { w.with = w.to; w.last = t; }
         else { w.all = t - w.last < pd("outTogether", 0.08); w.even &= !w.all; }   // (whichever finger was first)
-        // (tapped before the mat, in a single: a half twist, facing forward)
-        w.half = w.from == 0 && t - w.since < pd("holdTap", 0.13) && pass_[cur_ + 1] == SkillId::Landing && held_ == Shape::Open && (!fly_.on || (fly_.out && skillSomersaults(real(cur_)) == 1));
+        w.half = tapped(t);
         w.held = false;
         if (w.ends(t)) {   // (it runs out already; but with a fall ahead the last key let go with the others is all one kick-out)
             if (decided_ && fly_.fall && t - fly_.opened < pd("outTogether", 0.08)) kickOut();

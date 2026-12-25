@@ -11,6 +11,11 @@ namespace platform {
 std::string gameFile(const std::string& name);
 std::string figureFile(const std::string& name);
 
+// Windows asks about Sticky Keys after five taps of Shift, and about Filter Keys
+// when it is held for long: both are twists here. false: not while the game has
+// the keyboard; true: as the player had it. Elsewhere it does nothing.
+void shiftShortcuts(bool on);
+
 void setEnv(const char* name, const char* value);
 
 // A packaged game has no terminal: send messages to log.txt in this folder.
