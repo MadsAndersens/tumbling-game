@@ -9,6 +9,7 @@
 #include <GLFW/glfw3.h>
 #include <stb_image_write.h>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -935,7 +936,13 @@ struct App {
 };
 
 App* gApp = nullptr;
-void keyCb(GLFWwindow*, int key, int, int action, int mods) { if (gApp) gApp->onKey(key, action, mods); }
+// A letter is the key it is printed on (on a German keyboard Y and Z have changed places), any other key goes by its place.
+int printedKey(int key, int scancode) {
+    const char* n = glfwGetKeyName(key, scancode);
+    const int c = n && n[0] && !n[1] ? std::toupper((unsigned char)n[0]) : 0;
+    return c >= 'A' && c <= 'Z' ? GLFW_KEY_A + (c - 'A') : key;
+}
+void keyCb(GLFWwindow*, int key, int scancode, int action, int mods) { if (gApp) gApp->onKey(printedKey(key, scancode), action, mods); }
 void mouseCb(GLFWwindow* w, double x, double y) {
     if (!gApp) return;
     int ww, wh, fw, fh;
