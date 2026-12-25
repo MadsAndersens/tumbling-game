@@ -124,10 +124,10 @@ struct CameraRig {
         for (const auto& o : s.o) top = std::max(top, float(o.z));
         const float over = std::max(0.f, top - 2.5f);
         const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f) + 0.7f * over};
-        // A new pass starts a whole track away from where the last one ended:
-        // cut to him. (Gliding back, the view from straight behind went through
-        // his body.)
-        if (!init || std::fabs(target.x - focus.x) > 8.f) { focus = target; matEndSeen = matEnd; init = true; }
+        // He only moves forward in a pass. When he is further back all at once,
+        // a new one has begun: cut to him. (Gliding back, the view from straight
+        // behind went through his body.)
+        if (!init || target.x < focus.x - 2.f) { focus = target; matEndSeen = matEnd; init = true; }
         // horizontal follow is quick; vertical is slow so the camera doesn't
         // nod down at every landing (QA v4 #9), quicker when far off
         const float a = 1.f - std::exp(-float(dt) * 4.0f);
