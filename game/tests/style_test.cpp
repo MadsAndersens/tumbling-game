@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include "runup.hpp"
 #include "style.hpp"
 
 using namespace tumble;
@@ -28,6 +29,20 @@ double fold(const Sample& s) {   // degrees at the hips between the lines to sho
     const Vec3 h = (s.o[ThighL] + s.o[ThighR]) * 0.5, a = (s.o[UpperArmL] + s.o[UpperArmR]) * 0.5 - h, b = (s.o[ShankL] + s.o[ShankR]) * 0.5 - h;
     return std::acos(std::clamp(dot(a, b) / (norm(a) * norm(b)), -1.0, 1.0)) * 180 / kPi;
 }
+double inShin(const Sample& s) {   // how deep a hand is inside its shin (m, below 0 = outside)
+    static const Body body;
+    double deep = -9;
+    for (int side = 0; side < 2; ++side) {
+        const size_t hand = side ? HandR : HandL, shank = side ? ShankR : ShankL;
+        const Vec3 knee = s.o[shank], down = s.o[shank + 1] - knee;
+        for (double u : {0.0, 0.5, 1.0}) {
+            const Vec3 p = s.o[hand] + s.R[hand] * body.segments()[hand].distal * u;
+            const double x = std::clamp(dot(p - knee, down) / dot(down, down), 0.0, 1.0);
+            deep = std::max(deep, 0.05 - 0.02 * x - norm(p - (knee + down * x)));
+        }
+    }
+    return deep;
+}
 Timeline fly(std::vector<SkillId> seq, double height, bool air = false) {
     LiveRun::whipHeight() = height;
     auto run = LiveRun::freePlay(seq.front(), true, Athlete{}, air);
@@ -39,6 +54,28 @@ Timeline fly(std::vector<SkillId> seq, double height, bool air = false) {
     LiveRun::whipHeight() = 1;
     return run->timeline();
 }
+// Three whips, then Space 0.03 s before the feet and a salto by these keys (s after its takeoff).
+Timeline byKeys(const std::vector<KeyEvent>& keys) {
+    auto run = LiveRun::freePlay(SkillId::Whip, true, Athlete{});
+    run->goAtOnce();
+    bool pressed = false, off = false;
+    std::vector<KeyEvent> now;
+    while (!run->done() && run->time() < 15) {
+        const double t = run->time();
+        if (!pressed && run->currentElement() == 3 && !run->inContactNow() && run->timeToTouchdown() < 0.03) { now.push_back({Key::Space, true, t, int(chooseFly(false, false, false, false, 1))}); pressed = true; }
+        if (pressed && !off && run->currentElement() == 4 && !run->inContactNow()) { off = true; for (KeyEvent k : keys) { k.t += t; now.push_back(k); } }
+        run->advance(t + 1 / 120.0, now, 1e9);
+    }
+    return run->timeline();
+}
+double arched(const Sample& s) {   // how far his back is arched, from the hips to the chest (deg, below 0 = rounded forward)
+    const Vec3 up = s.R[Pelvis].transpose() * s.R[Thorax].col(2);
+    return -std::atan2(up.x, up.z) * 180 / kPi;
+}
+double chin(const Sample& s) {   // how far his head is bent forward (deg, below 0 = back)
+    const Vec3 up = s.R[Thorax].transpose() * s.R[Head].col(2);
+    return std::atan2(up.x, up.z) * 180 / kPi;
+}
 }  // namespace
 
 int main() {
@@ -49,6 +86,11 @@ int main() {
         {"handspring, full, triple tuck", {S::Whip, S::BackHandspring, S::FullTwist, S::Whip, S::Whip, S::Whip, S::TripleBackTuck}}};
     std::vector<Timeline> tls;
     for (const auto& p : passes) tls.push_back(fly(p.second, 1));
+    // saltos by keys: a double full, a full-full straight, a full-out straight, and one without a twist
+    const std::vector<Timeline> twists = {byKeys({{Key::Shift, true, 0.05}, {Key::Shift, false, 0.45}}), byKeys({{Key::Up, true, 0}, {Key::Shift, true, 0}, {Key::Shift, false, 0.8}, {Key::Up, false, 0.8}}),
+                                          byKeys({{Key::Up, true, 0}, {Key::Shift, true, 0.5}, {Key::Shift, false, 0.6}, {Key::Up, false, 0.8}})};
+    const Timeline layout = byKeys({});
+    tls.insert(tls.end(), twists.begin(), twists.end());
     std::vector<std::pair<std::string, Style>> styles;
     for (const auto& p : tumbler::presets()) styles.emplace_back(p.name, p.style);
     for (int k = 0; k < 6; ++k)
@@ -76,7 +118,8 @@ int main() {
                 for (int i = 0; i < kNumSeg; ++i) move = std::max(move, norm(q.o[size_t(i)] - p.o[size_t(i)]));
                 for (float c : p.cpForce) f += c;
                 if (f > 100) floor = std::max(floor, move);
-                const auto& seg = Body().segments();
+                static const Body body;
+                const auto& seg = body.segments();
                 Vec3 c;
                 double m = 0;
                 for (int i = 0; i < kNumSeg; ++i) { c = c + (q.o[size_t(i)] + q.R[size_t(i)] * seg[size_t(i)].com) * seg[size_t(i)].mass; m += seg[size_t(i)].mass; }
@@ -112,6 +155,33 @@ int main() {
         check(extra < 7, "a joint faster than without (m/s)", extra, 7);
         std::printf("       pass %d, t %.3f, %s: air %.2f open %.2f pike %.2f tuck %.2f whip %.2f\n", worstP + 1, worstT, segName(worstI), shape_.air, shape_.open, shape_.pike, shape_.tuck, shape_.whip);
         if (head < 9) check(head > 0.38, "head to knees in the pike (m)", head, 0.38), std::printf("       fold %.1f deg\n", tight);
+        // straight he twists without an arch, the shoulders rounded forward and the chin down, whatever his style
+        double arch = -99, down = 99, apart = 0;
+        for (const Timeline& tl : twists) {
+            double round = -99;
+            for (double t = 0; t <= tl.t1(); t += 1 / 120.0) {
+                const Sample p = tl.at(t);
+                if (p.twist < 0.4 || !p.twistHeld) continue;
+                const Sample q = style::apply(p, st.second);
+                arch = std::max(arch, arched(q)); round = std::max(round, -arched(q)); down = std::min(down, chin(q));
+                apart = std::max(apart, norm(q.o[FootL] - q.o[FootR]));
+            }
+            check(round > 12, "most rounded forward in a twist (deg)", round, 12);
+        }
+        check(arch < 3, "arched while he twists (deg)", arch, 3);
+        check(down > 0, "chin down while he twists (deg)", down, 0);
+        check(apart < 0.11, "between the ankles while he twists (m)", apart, 0.11);   // (0.10 in a layout)
+    }
+    // ... and without a twist he keeps the arch of his style
+    {
+        double most[2] = {-99, -99};
+        for (int k : {0, 1}) {
+            Style s;
+            s.layoutArch = float(k);
+            for (double t = 0; t <= layout.t1(); t += 1 / 120.0) if (const Sample p = layout.at(t); p.airSom > 0.2f && p.airSom < 0.8f) most[k] = std::max(most[k], arched(style::apply(p, s)));
+        }
+        check(most[0] > 10, "a layout is arched (deg)", most[0], 10);
+        check(most[1] > most[0] + 15, "... and more so in an arched style (deg)", most[1], most[0] + 15);
     }
     // the tuck: knees a little apart in every style and never wider than the cowboy, hands still on the shins
     auto gap = [](const Sample& s, int l, int r) { return norm(s.o[size_t(l)] - s.o[size_t(r)]); };
@@ -144,7 +214,49 @@ int main() {
                 if (hands > 0.02) { ++bad; std::printf("FAIL hands off the shins\n"); }
             }
             if (!(knees[0] > 0.24 && knees[0] <= knees[1] && knees[1] <= knees[2])) { ++bad; std::printf("FAIL knees in the tuck\n"); }
+            // on their way to the shins and off them again the hands don't go through the legs
+            for (const auto& p : tumbler::presets()) {
+                double deep = 0;
+                for (double x = 0; x < last; x += 1 / 120.0) deep = std::max(deep, inShin(style::apply(tl.at(x), p.style)));
+                check(deep < 0.01, (std::string("hand inside a shin (m), ") + p.name).c_str(), deep, 0.01);   // (Cowboy 0.016 to 0.019 when the hands followed late)
+            }
         }
+    // the feet: stretched further the cleaner his form, and never pulled up
+    {
+        double was = 0;
+        for (const float form : {0.f, 0.5f, 1.f}) {
+            double least = 999;
+            for (double x = 0; x < tls[0].t1(); x += 1 / 120.0) {
+                Sample p = tls[0].at(x);
+                if (style::shapeOf(p).air < 1 || std::min(p.o[FootL].z, p.o[FootR].z) < 0.95) continue;
+                p.form = form;
+                const Sample q = style::apply(p, Style{});
+                for (int j : {int(FootL), int(FootR)}) least = std::min(least, Body::jointAngles(j, q.R[size_t(j) - 1].transpose() * q.R[size_t(j)]).x * 180 / kPi);
+            }
+            std::printf("form %.1f: feet pointed at least %.0f deg\n", form, least);
+            check(least > std::max(25.0, was + 5), "feet more pointed with better form (deg)", least, std::max(25.0, was + 5));
+            was = least;
+        }
+    }
+    // the run-up: a foot on the floor stays where it is, and does not turn
+    for (bool extra : {false, true}) {
+        double slid = 0, turned = 0;
+        for (int foot : {int(FootL), int(FootR)}) {
+            const Vec3 ball{0.1239, foot == FootL ? 0.0139 : -0.0139, -0.0655};
+            Vec3 at0, across0;
+            bool down = false;
+            for (const Sample& s : makeRunUp(Body(), extra).samples) {
+                if (s.t > -0.68) break;
+                const Vec3 at = s.o[size_t(foot)] + s.R[size_t(foot)] * ball, across = s.R[size_t(foot)].col(1);
+                if (at.z > 0.006) { down = false; continue; }
+                if (!down) { at0 = at; across0 = across; down = true; }
+                slid = std::max(slid, std::hypot(at.x - at0.x, at.y - at0.y));
+                turned = std::max(turned, std::acos(std::clamp(dot(across, across0), -1.0, 1.0)) * 180 / kPi);
+            }
+        }
+        check(slid < 0.02, "run-up: a planted foot slides (m)", slid, 0.02);
+        check(turned < 5, "run-up: a planted foot turns (deg)", turned, 5);
+    }
     std::printf("fastest joint without a style %.1f m/s\n", usual);
     // the engine does the height
     double top[3];

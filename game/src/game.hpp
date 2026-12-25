@@ -189,7 +189,7 @@ public:
     static bool flyTwist();   // engine 08431f5: Shift raw, names and twists from the engine    // engine has Salto/hold (and not switched off)
     struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1, came = 0; bool falls = false, out = false, twisting = false; double twist = 0, twistTo = 0, twistMost = 0; };
     AirView air() const;
-    bool passOver() const { return pc_.finished(); }   // landed or fell (a fall may still be playing out)
+    bool passOver() const { return pc_.finished() || pc_.falling(); }   // landed or fell (a fall may still be playing out)
     bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first
     PassOutcome outcome() const;
     std::string phaseLabel() const;

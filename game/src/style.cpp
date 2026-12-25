@@ -56,7 +56,7 @@ void reach(std::array<Mat3, kNumSeg>& R, std::array<Vec3, kNumSeg>& o, int upper
     const double now = std::acos(std::clamp(dot(unit(ue), unit(eh)), -1.0, 1.0));
     double then = std::acos(std::clamp((want * want - a * a - b * b) / (2 * a * b), -1.0, 1.0));
     // out of a straight arm the bend starts gently too (the hand comes to its place as the arm folds)
-    const double ease = 8 * kDeg * (1 - ramp(20 * kDeg, 50 * kDeg, now));
+    const double ease = 24 * kDeg * (1 - ramp(20 * kDeg, 60 * kDeg, now));
     if (then > now && ease > 1e-6) then -= ease * (1 - std::exp(-(then - now) / ease));
     const Mat3 bend = about(axis, then - now);
     R[f] = bend * R[f];
@@ -83,8 +83,9 @@ Shape shapeOf(const Sample& s) {
     // seconds since the feet left the floor and until they are down, from the flight of the centre of mass
     const double z = s.com.z, vz = s.vcom.z;
     auto root = [&](double from) { return std::sqrt(std::max(0.0, vz * vz + 2 * kG * (z - from))); };
-    const double since = z > 0.90 || vz < 0 ? (root(0.90) - vz) / kG : 0, left = (vz + root(0.80)) / kG;
-    q.air = z < 0.80 && vz <= 0 ? 0 : ramp(0.02, 0.17, since) * ramp(0.06, 0.18, left);
+    const double since = z > 0.90 || vz < 0 ? (root(0.90) - vz) / kG : 0;
+    q.left = (vz + root(0.80)) / kG;
+    q.air = z < 0.80 && vz <= 0 ? 0 : ramp(0.02, 0.17, since) * ramp(0.06, 0.18, q.left);
     // and only well off the floor: ankles and hands
     q.air *= ramp(0.17, 0.42, std::min(s.o[FootL].z, s.o[FootR].z)) * ramp(0.06, 0.26, std::min(s.o[HandL].z, s.o[HandR].z));
     if (q.air <= 0) return q;
@@ -98,20 +99,35 @@ Shape shapeOf(const Sample& s) {
     return q;
 }
 
-Sample apply(const Sample& s, const Style& st) {
+namespace {
+Sample shape(const Sample& s, const Style& st) {
     const double loose = 1 - std::clamp(double(s.form), 0.0, 1.0);
     const Shape q = shapeOf(s);
-    if (q.air <= 0.001 || (st.plain() && loose < 0.005 && q.tuck <= 0.001)) return s;
+    const double turned = ramp(0, 0.4, s.twist);
+    if (q.air <= 0.001 || (st.plain() && loose < 0.005 && q.tuck <= 0.001 && turned <= 0)) return s;
     std::array<Vec3, kNumSeg> a{};
     const auto& seg = body().segments();
     for (int i = 1; i < kNumSeg; ++i) a[size_t(i)] = Body::jointAngles(i, s.R[size_t(seg[size_t(i)].parent)].transpose() * s.R[size_t(i)]);
 
-    // back: positive = arched
-    const double arch = q.air * q.open * (q.whip * st.whipArch + (1 - q.whip) * st.layoutArch);
+    // back: positive = arched. Not in a salto with a twist: that goes as he begins to turn
+    const double arch = q.air * q.open * (1 - turned) * (q.whip * st.whipArch + (1 - q.whip) * st.layoutArch);
     const double back = arch > 0 ? arch * 1.0 : arch * 0.75;
     a[Lumbar].x -= back * 13 * kDeg;
     a[Thoracic].x -= back * 11 * kDeg;
     a[Neck].x -= back * 8 * kDeg;
+    // straight he twists without an arch, whatever the style: first the back goes flat, until just before he lands,
+    // then with the arms in the shoulders come forward and the chin goes down [Mads, 2026-12-25; how far: GUESS]
+    if (const double flat = q.air * q.open * turned * ramp(0.06, 0.35, q.left); flat > 0) {
+        const double in = ramp(0.1, 0.7, s.twist) * ramp(40 * kDeg, 110 * kDeg, 0.5 * (a[ElbowL].x + a[ElbowR].x));
+        const std::pair<int, double> forward[] = {{Lumbar, 4.5}, {Thoracic, 13}, {Neck, 11}};
+        for (const auto& [j, most] : forward) {
+            const double more = in * most * kDeg - a[size_t(j)].x;
+            a[size_t(j)].x += flat * 0.5 * (more + std::sqrt(more * more + 0.0025));   // (bent forward further already he stays)
+        }
+    }
+    // ... and his legs stay closed as in a layout: with his arms in the engine holds them as far apart as his hips
+    const double shut = q.air * q.open * ramp(0, 0.1, s.twist) * ramp(0.06, 0.35, q.left);
+    for (int j : {int(HipL), int(HipR)}) a[size_t(j)].y -= shut * std::max(0.0, a[size_t(j)].y + 2.3 * kDeg);
     // legs: the thighs go behind in an arch, a little in front when hollow
     const double fold = q.air * (q.pike * st.pike * (st.pike > 0 ? 7 : 14) + q.tuck * st.tuck * (st.tuck > 0 ? 9 : 17));
     const double round = q.air * (q.pike * st.pike * (st.pike > 0 ? 3 : 5) + q.tuck * st.tuck * (st.tuck > 0 ? 6 : 8));
@@ -132,11 +148,9 @@ Sample apply(const Sample& s, const Style& st) {
         knee = std::clamp(knee + (q.air * q.tuck * st.tuck * (st.tuck > 0 ? 12 : 18) + std::max(0.0, back) * 6) * kDeg, 0.0, std::max(knee, 148 * kDeg));
     }
 
-    // a beginner's form: knees soft, legs a little apart, toes not quite pointed [GUESS]
-    // (the feet only a little: at half of it they read as feet bent up towards the shins)
+    // a beginner's form: knees soft, legs a little apart [GUESS]
     if (loose > 0) {
         const double k = q.air * loose, line = k * std::max(q.open, q.pike);
-        for (int j : {int(FootL), int(FootR)}) a[size_t(j)].x *= 1 - 0.15 * k;
         for (int j : {int(HipL), int(HipR)}) a[size_t(j)].y += line * 4.5 * kDeg;
         a[KneeL].x += line * 17 * kDeg;
         a[KneeR].x += line * 12 * kDeg;
@@ -162,13 +176,13 @@ Sample apply(const Sample& s, const Style& st) {
         const Vec3 at = r.o[u];
         for (size_t i = u; i < u + 3; ++i) { r.R[i] = turn * r.R[i]; r.o[i] = at + turn * (r.o[i] - at); }
     }
-    // hands that hold the legs go with them
+    // hands that hold the legs go with them, from the first moment of the fold on (later they would be inside the shins on their way)
     for (int side = 0; side < 2; ++side) {
         const int upper = side ? int(UpperArmR) : int(UpperArmL);
         const size_t shank = side ? size_t(ShankR) : size_t(ShankL), hand = size_t(upper) + 2;
         const Vec3 local = s.R[shank].transpose() * (s.o[hand] - s.o[shank]);
         const double off = std::hypot(local.x, local.y);
-        const double hold = std::max(q.pike, q.tuck) * (1 - ramp(0.15, 0.45, off)) * (1 - ramp(0.02, 0.30, local.z)) * (1 - ramp(0.42, 0.65, -local.z));
+        const double hold = ramp(0, 0.4, std::max(q.pike, q.tuck)) * (1 - ramp(0.15, 0.45, off)) * (1 - ramp(0.02, 0.30, local.z)) * (1 - ramp(0.42, 0.65, -local.z));
         if (hold <= 0.001) continue;
         const Vec3 want = r.o[shank] + r.R[shank] * local;
         reach(r.R, r.o, upper, r.o[hand] + (want - r.o[hand]) * hold);
@@ -189,5 +203,32 @@ Sample apply(const Sample& s, const Style& st) {
     }
     return r;
 }
+
+// Pointed feet: how far this foot is clear of the floor, 0..1. High enough that a runner's heels stay out of it.
+double clear(const Sample& s, int foot) { return ramp(0.55, 0.95, s.o[size_t(foot)].z); }
+}  // namespace
+
+// The cleaner his form, the longer the line of the foot: the engine points it 48 degrees past a right angle in a
+// salto; that becomes 33 for a beginner and 58 for a world-class tumbler, whose toes curl along too [GUESS].
+// Lower than that a beginner's feet read as bent up towards the shins.
+Sample apply(const Sample& s, const Style& st) {
+    Sample r = shape(s, st);
+    const double form = std::clamp(double(s.form), 0.0, 1.0);
+    for (int j : {int(FootL), int(FootR)}) {
+        const size_t f = size_t(j);
+        const double w = clear(r, j);
+        if (w <= 0) continue;
+        Vec3 a = Body::jointAngles(j, r.R[f - 1].transpose() * r.R[f]);
+        if (a.x <= 0) continue;
+        double to = a.x * (0.68 + 0.57 * form);
+        const double most = 54 * kDeg, give = 9 * kDeg;             // no ankle goes further than about 63 [GUESS]
+        if (to > most) to = std::max(a.x * 0.68, most + give * (1 - std::exp(-(to - most) / give)));
+        a.x += (to - a.x) * w;
+        r.R[f] = r.R[f - 1] * Body::jointRotation(j, a);
+    }
+    return r;
+}
+
+double toeCurl(const Sample& s, int foot) { return clear(s, foot) * std::clamp(double(s.form), 0.0, 1.0) * 25 * kDeg; }
 
 }  // namespace style

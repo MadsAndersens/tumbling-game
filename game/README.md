@@ -40,39 +40,25 @@ Install `libglfw3-dev`: CMake then uses the system GLFW. Without it CMake
 builds GLFW from source (X11 only), which needs the X11 headers:
 `sudo apt install libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev`.
 
-The figure mesh path is baked in at configure time (`../figure/out/gymnast.glb`).
+In a build from source the paths of the game's files are baked in at configure time; a download finds them next to
+its program (`platform.*`).
 Override the engine/figure locations with `-DTUMBLE_CODE_DIR=... -DTUMBLE_FIGURE_DIR=...`.
 Always build Release: the physics is ~10x slower in Debug.
 
-## Controls (Mads chose "shape at Space" 2026-12-20)
+## Controls
 
-Space starts the run-up. **Space again during the run asks for the
-round-off**, which comes at the next left step that leads into it; without a
-second Space the athlete takes two more steps and then does it anyway. From the
-round-off's landing on everything is simulated live. Keys held with a Space
-pick the salto:
+The player's keys are in [PLAY.md](../PLAY.md). How they reach the engine:
 
-| Held with Space | Salto |
-|---|---|
-| nothing | back layout |
-| Left | back tuck |
-| Shift | full twist |
-| Ctrl + Left | double back tuck |
-| Ctrl + Shift | double full |
-
-In the salto's flight: hold Left = tuck (release opens), Left+Down within
-60 ms = pike, hold Shift = twist (release unwraps), Down = open (in a layout:
-hand the spotting and landing to the autopilot from that moment).
-
-Twisting (hold to twist): Shift down starts the twist (also when pressed
-before takeoff) and the arms stay wrapped while it is held; letting go opens
-the arms and he finishes the turn he is in. A counter at the top right shows
-the half turns (yellow while held, then the amount he will land), with a tick
-sound at each half turn and a lower click on release. Coach rounds towards
-whole turns: a half comes only from a clearly early release. A 1/2 or 1 1/2
-lands facing forward, so the pass ends there. Captures write the ticks to
-audio.wav next to the frames (TUMBLE_NO_AUDIO turns live sound off; sound is
-miniaudio, public domain / MIT-0, in third_party/).
+- Space in the run-up asks for the round-off, which comes at the next left step that leads into it; without it
+  he takes two more steps and goes. From the round-off's landing on everything is simulated live.
+- Whips fill in by themselves. Space takes off into a salto (`SkillId::Salto`) from the coming landing, with Down a
+  handspring (`chooseFly`).
+- In the salto Left, Up and Left + Down are shapes (`PassController::hold`, sent on every change) and Shift is the
+  twist (`Input::TwistHold`, `TwistRelease`). The engine decides what it becomes and names it (`air()`).
+- Key presses are applied at their exact time inside the 0.4 ms physics step, not at the next frame. After a pause
+  the pass is told which keys are down by then (`keysAfterPause`). If the physics can't keep up, time slows down
+  instead of jumping.
+- A pass is eight skills, five on the air track (`LiveRun::skills`). It ends there, on the mat, on a half twist or a fall.
 
 **Impact sounds**: every foot, hand or body touchdown plays a recorded hit
 (`src/impacts.*` decides which and how loud, from the contact forces and the
@@ -81,26 +67,13 @@ speed he comes down with). Kinds: step (run-up, louder with speed), hand
 track after a big salto), mat. The WAV files in `sounds/` are cut from the 2025
 World Championships men's team final by `tools/cut_hits.py`, which lists the
 video time of each hit; the hall noise and voices are filtered out. They come
-from someone else's recording: fine for private use, replace them before the
-game is published. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
+from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md)); the downloads
+leave them out, and `thud` in `audio.cpp` then makes the sounds. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
 are picked up by themselves. M turns the sound off and on. Captures print each
 hit with its time and write it to audio.wav.
 
-**Free play** (8 elements, Space in each element picks the next; Up =
-handspring, Down = whip, no Space = land) is built and switches on by itself
-when the engine gets `PassController::chooseNext` (CMake checks for it,
-`TUMBLE_HAS_CHOOSE_NEXT`). Until then the pass is the fixed round-off,
-handspring, salto above.
-
-**Timing (free play).** Space for the next element is graded against the
-touchdown it is pressed for: **Perfect** from about 0.08 s before to 0.07 s
-after the feet land (press as the feet come down), **Good** 0.10-0.45 s
-before, **Early** earlier than that. The grade is sent to the engine as the
-punch (1 / 0.6 / 0.2): a good contact turns speed into height. A press that
-comes too late for that contact, or no press at all, gets a weak whip
-("Missed") so the pass carries on; it only stops at the end mat, after a half
-twist or on a fall. The grade shows in the element strip and the result
-("Timing N / M", 2 per Perfect, 1 per Good).
+**Timing.** Space is graded against the touchdown it is pressed for. On Hard it is Perfect from 0.10 s before the feet
+come down; Easy and Medium are wider (`LiveRun::tuning`). The kick-out windows are the engine's (`Params` "level").
 
 | Key | |
 |---|---|
@@ -109,11 +82,7 @@ twist or on a fall. The grade shows in the element strip and the result
 | T | slow motion 0.4x for live play |
 | C | camera: side, follow from behind (angled), follow straight behind, follow from ahead (angled), low, judges (end-on from behind the landing mat) |
 | Z, mouse wheel | zoom: Z steps normal, wide, close |
-| R | reset, H help, F12 screenshot, Esc pause |
-
-Key presses are applied at their exact time inside the 0.4 ms physics step,
-not at the next frame. If the physics can't keep up (slow CPU), time slows
-down instead of jumping.
+| R | back to the start (not in a competition pass), H help, F12 picture into the progress folder, Esc pause |
 
 ## Menus, lessons, scoring, replays
 
@@ -143,8 +112,8 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 # scripted live pass: salto keys held at Space + "time:key:down" events in sim
 # seconds (0 = round-off hand contact; the salto leaves the floor at ~1.25 s)
 ./build/tumbling_game --live --elite --takeoff left --script "1.26:left:1,1.55:left:0" --shots out/
-# free play (once the engine has chooseNext): "t:space+left:1" = Space with Left held
-./build/tumbling_game --live --free --takeoff up --script "0.6:space+left:1" --shots out/
+# free play as it is played: Space for the round-off, Space for a salto, Left held = a tuck
+./build/tumbling_game --live --free --script "-1.5:space:1,1.40:space:1,1.45:left:1,2.08:left:0" --shots out/
 # a Space before 0 asks for the round-off ("-1.5:space:1"); at -0.86 or later it
 # comes after two extra steps. Without one the script gets the shortest run.
 # options: --cam 0-5 (0 side, 1 follow from ahead, 2 low, 3 follow straight behind, 4 judges end-on, 5 follow from behind), --venue 0-3 (see Venues), --zoom 0.75-1.6, --slow 0.35, --from/--to t, --no-hud, --elite,
@@ -186,6 +155,8 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
   `run_stride_motion.inc` is the pair of steps added when the round-off is
   asked for late (0.48 s and 3.05 m more). The start stays in place; the hands,
   the pass and the mat move along the track.
+  `plantFeet` then sets the feet: one on the floor keeps its place and direction (the film is too coarse to
+  show how a foot is turned), and every step lands under him. Only the legs change.
 * **Standing**: before and after a pass the athlete breathes (deeper after
   the pass), the head drifts, and after the salute the arms come down to the
   sides. Upper body only; feet stay put. `TUMBLE_NO_LIFE=1` turns it off.
@@ -212,36 +183,11 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 * **Landing verdict**: besides the engine's crash checks, the game calls it a
   fall when the pass ends with the hips below 0.45 m or the trunk more than
   55 deg from vertical (the engine can report a landing that later tips over).
-* **HUD**: pass, phase, held shape, assist level and the element strip
+* **HUD**: pass, phase, difficulty and the element strip
   (done white, current yellow, chosen next cyan); after landing each element
   is named from the measured somersault and twist (e.g. 0.97 som, 0.00 twist,
   tucked = "Back tuck"). Free play adds "Short pass: N of 8 elements" and
   "landed on the track, not the mat".
-
-## Interim limits (engine work in progress, see the physics thread)
-
-* **Fixed 3-element pass** until the engine's runtime `chooseNext()` lands;
-  the free-play layer is ready for it (see Controls).
-* **Planned technique**: the double back and double full only land with the
-  engine's adaptive look-ahead at the round-off and handspring contacts,
-  which costs ~10-15 s of CPU per pass. `PassPlanner` runs it for the five
-  live passes in a background thread at startup (Idle shows "planning
-  passes n/5"); a live pass then replays the adapted technique (`params()`)
-  with adaptive off, which is deterministic and real time. Before a pass is
-  planned, layout, tuck and full twist still land; the doubles may not.
-  Drop this when the engine's non-adaptive transitions land.
-* **The run-up is one speed**: it always arrives at 6.5 m/s
-  (`kRoundOffRunSpeed`), and at most one extra pair of steps fits the track.
-* **Elite** works on the passes with tight timing windows, e.g. tuck from
-  takeoff (~1.25 s) to ~1.55 s, layout Down at 1.5-1.7 s, full twist release
-  Shift by ~1.35 s; later openings sit down or bounce.
-* Unwrap and pike drive the motor program directly from the game, because the
-  engine has no `Input::Unwrap`/`Input::Pike` yet.
-* Status (engine 383f6ad, 2026-12-22): all five round-off passes stand up in
-  demo and in live Coach play (planned). In the round-off pass the engine's
-  "double full" only twists ~1.03 times. Standalone full twist and double
-  full fail in the engine's own CLI too, so the demos are passes now.
-  Handspring/whip links (BHS-BHS, whip) crash; physics is retuning them.
 
 ## Where the run-up comes from
 
@@ -302,8 +248,16 @@ src/gfx.*            math and GL helpers
 - **Style** is worked out from each moment of the pass and changes only what is drawn: hands and feet on the
   floor stay where the physics has them, the centre of mass too. Only the height of the whips goes into the
   engine (`LiveRun::whipHeight`).
+- **Feet** point further the higher the upgrade Style (`Sample::form`): 33 degrees past a right angle for a beginner,
+  58 for the world-class tumbler, whose toes curl along (`toeCurl`). The numbers are our own. Only while the foot is
+  well off the floor, in handsprings and the round-off too.
 - **Tucks** are drawn with the knees a little apart in every style (about 38 cm; Mads finds the cowboy the most
   real), the cowboy widest at 58 cm. Going for a triple the engine opens them itself; the two don't add up.
+- **Straight with a twist** he is drawn without an arch in every style: the back flat from the first half turn
+  until just before he lands, and while his arms are in the shoulders rounded forward by about 18 degrees and the
+  chin down by 11 (Mads; how far is a guess). The legs stay closed as in a layout; the engine holds them hip-wide
+  while the arms are in for a single. Only drawn: in the engine a rounder body turns faster, which moved the moment
+  to let go of a full-full by 0.07 s.
 - **How far it goes** in the career is `career::within`: the choice is saved in full, and his own tumbler wears it
   as far as his levels reach (`Frontend::dress`, before every pass). The table is `career::reaches`. Low whips are
   no way round the upgrades: at 0.85 to 1.2 the speed that counts, the height of the last salto and the marks are the same, only the pass is shorter or longer.
