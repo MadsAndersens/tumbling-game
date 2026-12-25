@@ -190,6 +190,7 @@ public:
     struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1, came = 0; bool falls = false, out = false, twisting = false; double twist = 0, twistTo = 0, twistMost = 0; };
     AirView air() const;
     bool passOver() const { return pc_.finished() || pc_.falling(); }   // landed or fell (a fall may still be playing out)
+    bool fell() const { return pc_.crashed() || pc_.falling(); }      // ... and it was a fall
     bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first
     PassOutcome outcome() const;
     std::string phaseLabel() const;

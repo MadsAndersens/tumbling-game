@@ -1426,7 +1426,7 @@ int main(int argc, char** argv) {
         const Sample& s = app.shown;
         for (auto q : app.twistCues(s)) if (!app.front.quiet()) audio::play(q);
         for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd, app.renderer.layout.air)) if (!app.front.quiet()) audio::play(h);
-        app.feelHall(s, dt, app.live && app.live->outcome().crashed);
+        app.feelHall(s, dt, app.front.showing() ? app.front.showsFall() : app.live && app.live->fell());
         app.renderer.draw(s, c);
         app.drawOverlay();
         glfwSwapBuffers(app.win);

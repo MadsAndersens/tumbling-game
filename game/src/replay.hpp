@@ -16,6 +16,7 @@ public:
     void stop() { rec_ = nullptr; }
     bool running() const { return rec_ != nullptr; }
     bool over() const { return over_; }
+    bool fell() const { return rec_ && rec_->out.crashed; }
 
     Sample step(double dt);          // moves on by dt wall seconds
     Camera camera(const Sample& s, double dt);
