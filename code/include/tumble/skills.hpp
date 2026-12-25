@@ -305,6 +305,7 @@ public:
     // falls (about 1.5 s); finished() is already true then
     bool settling() const;
     bool crashed() const { return crashed_; }
+    bool falling() const { return falling_; }   // from the touch on in a fall that plays its clip; crashed() comes at the end of it
     std::string crashReason() const { return crashReason_; }
     int currentSkill() const { return cur_; }
 
