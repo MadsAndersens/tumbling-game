@@ -118,7 +118,8 @@ int main() {
                 for (int i = 0; i < kNumSeg; ++i) move = std::max(move, norm(q.o[size_t(i)] - p.o[size_t(i)]));
                 for (float c : p.cpForce) f += c;
                 if (f > 100) floor = std::max(floor, move);
-                const auto& seg = Body().segments();
+                static const Body body;
+                const auto& seg = body.segments();
                 Vec3 c;
                 double m = 0;
                 for (int i = 0; i < kNumSeg; ++i) { c = c + (q.o[size_t(i)] + q.R[size_t(i)] * seg[size_t(i)].com) * seg[size_t(i)].mass; m += seg[size_t(i)].mass; }
