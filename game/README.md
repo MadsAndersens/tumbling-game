@@ -155,6 +155,8 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
   `run_stride_motion.inc` is the pair of steps added when the round-off is
   asked for late (0.48 s and 3.05 m more). The start stays in place; the hands,
   the pass and the mat move along the track.
+  `plantFeet` then sets the feet: one on the floor keeps its place and direction (the film is too coarse to
+  show how a foot is turned), and every step lands under him. Only the legs change.
 * **Standing**: before and after a pass the athlete breathes (deeper after
   the pass), the head drifts, and after the salute the arms come down to the
   sides. Upper body only; feet stay put. `TUMBLE_NO_LIFE=1` turns it off.
@@ -246,6 +248,9 @@ src/gfx.*            math and GL helpers
 - **Style** is worked out from each moment of the pass and changes only what is drawn: hands and feet on the
   floor stay where the physics has them, the centre of mass too. Only the height of the whips goes into the
   engine (`LiveRun::whipHeight`).
+- **Feet** point further the higher the upgrade Style (`Sample::form`): 33 degrees past a right angle for a beginner,
+  58 for the world-class tumbler, whose toes curl along (`toeCurl`). The numbers are our own. Only while the foot is
+  well off the floor, in handsprings and the round-off too.
 - **Tucks** are drawn with the knees a little apart in every style (about 38 cm; Mads finds the cowboy the most
   real), the cowboy widest at 58 cm. Going for a triple the engine opens them itself; the two don't add up.
 - **How far it goes** in the career is `career::within`: the choice is saved in full, and his own tumbler wears it

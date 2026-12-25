@@ -553,7 +553,9 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     }
     // A part of the upper arm's turn is given back the same way, from the shoulder to the elbow.
     tumble_figure::ArmTurn armTurn;
-    const auto sk = tumble_figure::skinMatrices(k, bind_, 0.0, nullptr, &armTurn);
+    double toes[2] = {style::toeCurl(s, tumble::FootL), style::toeCurl(s, tumble::FootR)};
+    for (double& t : toes) if (t <= 0) t = NAN;   // near the floor the toes follow it
+    const auto sk = tumble_figure::skinMatrices(k, bind_, 0.0, toes, &armTurn);
     turn[2] = float(armTurn.l);
     turn[3] = float(armTurn.r);
     // Skin matrices are rigid (rotation + translation): convert each to a unit

@@ -98,7 +98,8 @@ Shape shapeOf(const Sample& s) {
     return q;
 }
 
-Sample apply(const Sample& s, const Style& st) {
+namespace {
+Sample shape(const Sample& s, const Style& st) {
     const double loose = 1 - std::clamp(double(s.form), 0.0, 1.0);
     const Shape q = shapeOf(s);
     if (q.air <= 0.001 || (st.plain() && loose < 0.005 && q.tuck <= 0.001)) return s;
@@ -132,11 +133,9 @@ Sample apply(const Sample& s, const Style& st) {
         knee = std::clamp(knee + (q.air * q.tuck * st.tuck * (st.tuck > 0 ? 12 : 18) + std::max(0.0, back) * 6) * kDeg, 0.0, std::max(knee, 148 * kDeg));
     }
 
-    // a beginner's form: knees soft, legs a little apart, toes not quite pointed [GUESS]
-    // (the feet only a little: at half of it they read as feet bent up towards the shins)
+    // a beginner's form: knees soft, legs a little apart [GUESS]
     if (loose > 0) {
         const double k = q.air * loose, line = k * std::max(q.open, q.pike);
-        for (int j : {int(FootL), int(FootR)}) a[size_t(j)].x *= 1 - 0.15 * k;
         for (int j : {int(HipL), int(HipR)}) a[size_t(j)].y += line * 4.5 * kDeg;
         a[KneeL].x += line * 17 * kDeg;
         a[KneeR].x += line * 12 * kDeg;
@@ -189,5 +188,32 @@ Sample apply(const Sample& s, const Style& st) {
     }
     return r;
 }
+
+// Pointed feet: how far this foot is clear of the floor, 0..1. High enough that a runner's heels stay out of it.
+double clear(const Sample& s, int foot) { return ramp(0.55, 0.95, s.o[size_t(foot)].z); }
+}  // namespace
+
+// The cleaner his form, the longer the line of the foot: the engine points it 48 degrees past a right angle in a
+// salto; that becomes 33 for a beginner and 58 for a world-class tumbler, whose toes curl along too [GUESS].
+// Lower than that a beginner's feet read as bent up towards the shins.
+Sample apply(const Sample& s, const Style& st) {
+    Sample r = shape(s, st);
+    const double form = std::clamp(double(s.form), 0.0, 1.0);
+    for (int j : {int(FootL), int(FootR)}) {
+        const size_t f = size_t(j);
+        const double w = clear(r, j);
+        if (w <= 0) continue;
+        Vec3 a = Body::jointAngles(j, r.R[f - 1].transpose() * r.R[f]);
+        if (a.x <= 0) continue;
+        double to = a.x * (0.68 + 0.57 * form);
+        const double most = 54 * kDeg, give = 9 * kDeg;             // no ankle goes further than about 63 [GUESS]
+        if (to > most) to = std::max(a.x * 0.68, most + give * (1 - std::exp(-(to - most) / give)));
+        a.x += (to - a.x) * w;
+        r.R[f] = r.R[f - 1] * Body::jointRotation(j, a);
+    }
+    return r;
+}
+
+double toeCurl(const Sample& s, int foot) { return clear(s, foot) * std::clamp(double(s.form), 0.0, 1.0) * 25 * kDeg; }
 
 }  // namespace style
