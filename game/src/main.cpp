@@ -555,6 +555,20 @@ struct App {
         return h;
     }
 
+    // the keys of a pass, in as many lines as the width of the window needs
+    std::vector<std::string> keyList(float s) const {
+        const char* help[] = {
+            freePlayAvailable() ? (LiveRun::flyControls() ? (std::getenv("TUMBLE_HANDSPRING_UP") ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Up = handspring" : "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Down = handspring") : "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land")
+                                : "Space starts the pass: run-up, round-off, back handspring, salto.",
+            saltoHelp().c_str(),
+            "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  A: Easy, Medium or Hard",
+            "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   K: show keys   H: hide help   F12: screenshot"};
+        std::vector<std::string> lines;
+        for (const char* h : help)
+            for (auto& l : hud.wrap(h, hud.width() - 24.f, 9 * s, Hud::Face::Body)) lines.push_back(std::move(l));   // 9: text() at a scale of 0.9
+        return lines;
+    }
+
     // speed meter (bottom left): horizontal speed now, the gain or loss at
     // the last takeoff, and the distance left to the landing mat
     void drawSpeed(int W, float s, float low, double vNow, double dv, bool over = false) {
@@ -642,7 +656,8 @@ struct App {
                 y += 10 * s;
             }
         }
-        const float low = showHelp ? H - 4 * 11 * s - 18 : float(H);   // the play cues stay above the help text
+        const std::vector<std::string> help = showHelp ? keyList(s) : std::vector<std::string>{};
+        const float low = showHelp ? H - help.size() * 11 * s - 18 : float(H);   // the play cues stay above the help text
         if (state == State::Live && live && live->isFreePlay() && t < 0) {
             // run-up: Space asks for the round-off
             const bool asked = live->roundOffAsked();
@@ -886,7 +901,7 @@ struct App {
         // hand: Shift and Space; right hand: the arrows). Shows what the
         // keyboard actually reports, so a combination it drops shows at once.
         if (showKeys) {
-            const float ks = 1.3f * s, kh = 22 * s, gap = 6 * s, y0 = (showHelp ? H - 4 * 11 * s - 18 : float(H)) - 2 * kh - 3 * gap;
+            const float ks = 1.3f * s, kh = 22 * s, gap = 6 * s, y0 = low - 2 * kh - 3 * gap;
             auto cap = [&](float x, float y, float w, const char* label, bool on) {
                 hud.panel(x, y, w, kh, on ? 0.95f : 0.08f, on ? 0.8f : 0.09f, on ? 0.25f : 0.11f, on ? 0.95f : 0.6f);
                 hud.text(x + (w - hud.textWidth(label, ks)) / 2, y + 4 * s, label, ks, on ? 0.05f : 0.8f, on ? 0.05f : 0.85f, on ? 0.05f : 0.9f);
@@ -901,17 +916,11 @@ struct App {
             cap(ax + 2 * (u + gap), y0 + kh + gap, u, "Right", held(GLFW_KEY_RIGHT));
         }
         if (showHelp) {
-            const char* help[] = {
-                freePlayAvailable() ? (LiveRun::flyControls() ? (std::getenv("TUMBLE_HANDSPRING_UP") ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Up = handspring" : "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Down = handspring") : "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land")
-                                    : "Space starts the pass: run-up, round-off, back handspring, salto.",
-                saltoHelp().c_str(),
-                "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  A: assist Coach/Elite",
-                "F1-F8: watch demo   P: replay slow   T: slow motion   C: camera   R: reset   K: show keys   H: hide help   F12: screenshot"};
-            float y = H - 4 * 11 * s - 12;
+            float y = low + 6;
             float wmax = 0;
-            for (auto* h : help) wmax = std::max(wmax, hud.textWidth(h, s * 0.9f));
+            for (const auto& h : help) wmax = std::max(wmax, hud.textWidth(h, s * 0.9f));
             hud.panel(0, y - 6, float(W), float(H) - y + 6, 0.f, 0.f, 0.f, 0.45f);
-            for (auto* h : help) { hud.text((W - wmax) / 2, y, h, s * 0.9f, 0.85f, 0.88f, 0.92f); y += 11 * s; }
+            for (const auto& h : help) { hud.text((W - wmax) / 2, y, h, s * 0.9f, 0.85f, 0.88f, 0.92f); y += 11 * s; }
         }
         if (!toast.empty() && glfwGetTime() < toastUntil) {
             const float tw = hud.textWidth(toast, s * 1.2f);
