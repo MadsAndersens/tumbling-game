@@ -380,7 +380,6 @@ void Renderer::buildEnvironment() {
     const VenueLook& look = venueLook(venue_);
     const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
     const float floorZ = -L.platform;
-    const float hallX0 = x0 - 12, hallX1 = xm + 16, hallY = 22, hallH = 14;
 
     // Track + run-up top surface: fine grid so it can dip under the feet. The
     // run-up strip is narrower than the track (it is only run on) and has its

@@ -953,13 +953,6 @@ void PassController::clipFollow(double t) {
 // ---- Kinematic contact from a clip -------------------------------------
 namespace {
 Quat qconj(const Quat& q) { return {q.w, -q.x, -q.y, -q.z}; }
-Quat qslerpId(const Quat& e, double u) {   // identity -> e
-    Quat a = e; if (a.w < 0) a = a * -1.0;
-    const double ang = 2 * std::acos(std::clamp(a.w, -1.0, 1.0));
-    const double sn = std::sqrt(std::max(0.0, 1 - a.w * a.w));
-    if (sn < 1e-9) return {};
-    return Quat::fromAxisAngle({a.x / sn, a.y / sn, a.z / sn}, ang * u);
-}
 Vec3 qAngVel(const Quat& q0, const Quat& q1, double dt) {   // world angular velocity q0 -> q1
     Quat d = q1 * qconj(q0); if (d.w < 0) d = d * -1.0;
     const double sn = std::sqrt(std::max(0.0, 1 - d.w * d.w));

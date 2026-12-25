@@ -318,12 +318,12 @@ void Frontend::passOver(Recording r, bool counts) {
             b.total = card_.total; b.D = card_.D; b.E = card_.E;
             b.when = (long long)std::time(nullptr);
             b.skills = skillList(last_.out);
-            b.level = LiveRun::level();
+            b.level = easiest_;
             rank_ = save::addBest(data_, b, last_);
         }
         if (contest) contest_.finishPass(card_);
         if (mode_ != Mode::Lesson && ownTumbler()) {
-            gain_ = career::forPass(data_.career, card_, LiveRun::level());
+            gain_ = career::forPass(data_.career, card_, easiest_);
         }
         career::earn(data_.career, gain_);
         keep();
@@ -472,13 +472,22 @@ void Frontend::hints(Hud& h, const std::vector<std::pair<std::string, std::strin
     }
 }
 
+// What the chosen item does; on a narrow window in several lines, the last one at y.
+void Frontend::note(Hud& h, float x, float y) const {
+    if (sel_ >= int(items_.size())) return;
+    const float u = h.height() / 1080.f;
+    const auto lines = h.wrap(items_[sel_].note, h.width() - 2 * x, 28 * u, Face::Body);
+    y -= 36 * u * float(std::max<size_t>(lines.size(), 1) - 1);
+    for (const auto& l : lines) { h.type(x, y, l, 28 * u, Face::Body, kDusk); y += 36 * u; }
+}
+
 void Frontend::drawTitle(Hud& h) {
     const float u = h.height() / 1080.f, x = 90 * u;
     shade(h);
     h.type(x, 214 * u, "Power", 190 * u, Face::Display, kChalk);
     h.type(x, 368 * u, "Tumbling", 190 * u, Face::Display, kChalk);
     list(h, x, 440 * u, 51 * u, 8 * u, 620 * u);
-    if (sel_ < int(items_.size())) h.type(x, h.height() - 80 * u, items_[sel_].note, 28 * u, Face::Body, kDusk);
+    note(h, x, h.height() - 80 * u);
 }
 
 void Frontend::drawMenu(Hud& h, const std::string& title) {
@@ -486,7 +495,7 @@ void Frontend::drawMenu(Hud& h, const std::string& title) {
     shade(h);
     h.type(x, 190 * u, title, 120 * u, Face::Display, kChalk);
     list(h, x, 270 * u, 58 * u, 12 * u, 900 * u);
-    if (sel_ < int(items_.size())) h.type(x, h.height() - 110 * u, items_[sel_].note, 28 * u, Face::Body, kDusk);
+    note(h, x, h.height() - 110 * u);
     hints(h, {{"Enter", "Choose"}, {"Esc", "Back"}});
 }
 

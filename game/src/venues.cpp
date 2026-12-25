@@ -424,7 +424,7 @@ void town(Room& p) {
         auto box = [&](float x0, float y0, float x1, float y1, float w, V3 c, float dz) {
             g.flat(x0, y0, x1, y0 + w, z + dz, c); g.flat(x0, y1 - w, x1, y1, z + dz, c); g.flat(x0, y0, x0 + w, y1, z + dz, c); g.flat(x1 - w, y0, x1, y1, z + dz, c);
         };
-        const V3 ink = srgb(.12f, .14f, .20f), red = srgb(.74f, .14f, .13f), blue = srgb(.12f, .32f, .66f), yel = srgb(.90f, .74f, .20f), wh = srgb(.93f, .93f, .92f);
+        const V3 ink = srgb(.12f, .14f, .20f), blue = srgb(.12f, .32f, .66f), yel = srgb(.90f, .74f, .20f), wh = srgb(.93f, .93f, .92f);
         const float cx = -14.2f, L = 20.f, B = 8.3f;                // handball: 40 m long
         box(cx - L, -B, cx + L, B, .05f, blue, 0); g.flat(cx - .025f, -B, cx + .025f, B, z, blue);
         for (float s : {-1.f, 1.f}) {

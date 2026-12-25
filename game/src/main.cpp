@@ -14,6 +14,7 @@
 #include <thread>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -233,6 +234,8 @@ struct App {
     bool showHelp = true;
     bool showKeys = std::getenv("TUMBLE_SHOW_KEYS") != nullptr;   // K: the keys held, lit (learning, and to check that the keyboard sends every combination)
     std::vector<KeyEvent> pending;   // live key events, in sim time
+    std::set<Key> keysOfPass;        // flight keys the pass has been told are down
+    bool wasFrozen = false;
     double frameWall = 0;            // wall time at the start of the current frame
     Sample idle = standingSample(0);
     bool idleTrackSet = false;
@@ -247,6 +250,18 @@ struct App {
 
     bool held(int key) const { return scripted.count(key) || (win && glfwGetKey(win, key) == GLFW_PRESS); }
 
+    // The menus take the keys during a pause: afterwards the pass learns which
+    // are down by then, or a shape let go in between would stay held.
+    void keysAfterPause() {
+        const std::pair<Key, bool> now[] = {{Key::Left, held(GLFW_KEY_LEFT)}, {Key::Down, held(GLFW_KEY_DOWN)}, {Key::Up, held(GLFW_KEY_UP)},
+                                            {Key::Shift, held(GLFW_KEY_LEFT_SHIFT) || held(GLFW_KEY_RIGHT_SHIFT)}};
+        for (const auto& k : now) if (k.second != (keysOfPass.count(k.first) > 0)) tellPass(k.first, k.second, t);
+    }
+    void tellPass(Key k, bool down, double at) {
+        if (down) keysOfPass.insert(k); else keysOfPass.erase(k);
+        pending.push_back({k, down, at});
+    }
+
     // somersaults chosen by the keys held: 3, 2 (or Ctrl), otherwise 1
     int saltosHeld() const {
         if (held(GLFW_KEY_3) || held(GLFW_KEY_KP_3)) return 3;
@@ -254,6 +269,8 @@ struct App {
         return 1;
     }
     void startLive(bool up, bool down, bool left, bool shift, int saltos) {
+        keysOfPass.clear();
+        front.passStarts();
         if (freePlayAvailable()) {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
@@ -354,6 +371,8 @@ struct App {
         front.update(dt, live.get());
         if (opt.venue < 0) renderer.setVenue(front.venue());
         if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt), shown); }
+        if (wasFrozen && !front.frozen() && state == State::Live) keysAfterPause();
+        wasFrozen = front.frozen();
         if (!front.frozen()) shown = update(dt * front.pace(live.get()));
         return front.framed(cam.update(shown, front.frozen() ? 0.0 : dt), shown);
     }
@@ -387,13 +406,18 @@ struct App {
         if (state == State::Live && live) {
             const double now = glfwGetTime();
             const double tEv = t + (now - frameWall) * timeScale * front.pace(live.get());
-            auto push = [&](Key k) { pending.push_back({k, down, tEv}); };
+            auto push = [&](Key k) { tellPass(k, down, tEv); };
             if (key == GLFW_KEY_LEFT) push(Key::Left);
             else if (key == GLFW_KEY_DOWN) push(Key::Down);
             else if (key == GLFW_KEY_LEFT_SHIFT || key == GLFW_KEY_RIGHT_SHIFT) push(Key::Shift);
             else if (key == GLFW_KEY_UP) push(Key::Up);
         }
         if (!down) return;
+        // a competition pass counts as it is: no leaving it for another try
+        if (state == State::Live && front.inContest() && (key == GLFW_KEY_R || key == GLFW_KEY_P || (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8))) {
+            say("Not during a competition pass");
+            return;
+        }
         switch (key) {
             case GLFW_KEY_ESCAPE: glfwSetWindowShouldClose(win, 1); break;
             case GLFW_KEY_SPACE:
@@ -434,17 +458,19 @@ struct App {
                 front.keepLevel(LiveRun::level());
                 say(LiveRun::level() == 0 ? "Difficulty: Easy (wide timing, kick-out cue, twists rounded)" : LiveRun::level() == 1 ? "Difficulty: Medium (kick-out cue, twists rounded)" : "Difficulty: Hard (tight timing, no kick-out cue, twists not rounded)");
                 break;
-            case GLFW_KEY_F12: saveShot("screenshot.png"); say("Saved screenshot.png"); break;
+            case GLFW_KEY_F12:   // (a program started from its icon may not write where it runs)
+                say(saveShot(save::directory() + "/screenshot_" + std::to_string((long long)std::time(nullptr)) + ".png") ? "Picture saved in the folder with your progress" : "The picture could not be saved");
+                break;
             default:
                 // F1-F8: demos (the number keys choose doubles and triples)
                 if (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F8) startDemo(key - GLFW_KEY_F1);
         }
     }
 
-    void saveShot(const std::string& path) {
+    bool saveShot(const std::string& path) {
         auto px = renderer.readPixels();
         stbi_flip_vertically_on_write(1);
-        stbi_write_png(path.c_str(), renderer.width(), renderer.height(), 3, px.data(), renderer.width() * 3);
+        return stbi_write_png(path.c_str(), renderer.width(), renderer.height(), 3, px.data(), renderer.width() * 3) != 0;
     }
 
     // Advance the game by dt wall seconds; returns the sample to draw.
@@ -659,9 +685,10 @@ struct App {
             const int cur = live->currentElement();
             const bool snap = cur >= 1 && cur < int(el.size()) && (el[cur] == tumble::SkillId::Whip || el[cur] == tumble::SkillId::BackHandspring);
             const std::string cue = snap ? "SNAP" : "PUNCH";
-            if (!ending) hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
+            const bool graded = !live->lastGrade().empty() && live->time() - live->lastGradeAt() < 0.6;   // (its text stands in the same place)
+            if (!ending && !graded) hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
             // instant grade of the last press
-            if (!live->lastGrade().empty() && live->time() - live->lastGradeAt() < 0.6) {
+            if (graded) {
                 const std::string& g = live->lastGrade();
                 const float gr = g == "Perfect" ? 0.4f : g == "Good" ? 1.0f : 1.0f, gg = g == "Perfect" ? 1.0f : g == "Good" ? 1.0f : 0.5f, gb = g == "Perfect" ? 0.5f : g == "Good" ? 1.0f : 0.4f;
                 const float gw = hud.textWidth(g, s * 1.6f);
@@ -910,6 +937,7 @@ void scrollCb(GLFWwindow*, double, double dy) {
     gApp->cam.zoomBy(-float(dy));
     gApp->front.keepCamera(gApp->cam.mode, gApp->cam.zoom, false);
 }
+void focusCb(GLFWwindow*, int focused) { platform::shiftShortcuts(!focused); }
 void sizeCb(GLFWwindow*, int w, int h) { if (gApp && w > 0 && h > 0) gApp->renderer.resize(w, h); }
 
 std::vector<KeyEvent> parseScript(const std::string& s) {
@@ -1174,7 +1202,7 @@ int capture(App& app) {
 int runUi(App& app) {
     static const std::map<std::string, int> names = {
         {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
-        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"u", GLFW_KEY_U}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"backspace", GLFW_KEY_BACKSPACE}};
+        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"a", GLFW_KEY_A}, {"f1", GLFW_KEY_F1}, {"f12", GLFW_KEY_F12}, {"u", GLFW_KEY_U}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"backspace", GLFW_KEY_BACKSPACE}};
     struct Ev { double t; bool pass; int key, act; bool done = false; };
     std::vector<Ev> ev;
     std::istringstream is(app.opt.ui);
@@ -1372,6 +1400,8 @@ int main(int argc, char** argv) {
     glfwSetCursorPosCallback(app.win, mouseCb);
     glfwSetMouseButtonCallback(app.win, clickCb);
     glfwSetFramebufferSizeCallback(app.win, sizeCb);
+    glfwSetWindowFocusCallback(app.win, focusCb);
+    if (glfwGetWindowAttrib(app.win, GLFW_FOCUSED)) focusCb(app.win, 1);
     double prev = glfwGetTime();
     app.frameWall = prev;
     while (!glfwWindowShouldClose(app.win)) {
@@ -1389,6 +1419,7 @@ int main(int argc, char** argv) {
         app.drawOverlay();
         glfwSwapBuffers(app.win);
     }
+    platform::shiftShortcuts(true);
     audio::shutdown();
     glfwTerminate();
 #ifdef TUMBLE_HAS_CHOOSE_NEXT

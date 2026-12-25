@@ -103,7 +103,7 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | Run-up | Space | round-off at the next step that fits (no press: two more steps, then he goes anyway) |
 | Whips | nothing | whips run by themselves and build speed |
 | Before a landing | Space | take off into a salto from that landing |
-| | Space + Down | back handspring instead (hands down to the track; `TUMBLE_HANDSPRING_UP=1` = the old Space + Up) |
+| | Space + Down | back handspring instead (hands down to the track) |
 | In the salto | nothing | layout: he opens and kills the rotation (a single) |
 | | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
 | | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips) |
@@ -124,33 +124,18 @@ Kick-out: on the beat = clean (best speed after). Too early = short: a high,
 wobbly whip and less speed. Too late = over: a forced back handspring. Only right
 between two counts is it a fall. The counter top right shows the somersaults
 so far and what he lands if you let go now (short / over, red "fall"). The pass ends on the landing mat, on a half twist or
-a fall. (The old pick-at-Space keys with 2/3: TUMBLE_PICK_AT_SPACE=1.)
+a fall.
 
-## What works (checked headless on Linux, built on macOS in CI)
+In a competition pass R, P and the demo keys do nothing: the pass counts as it is. If you change the
+difficulty during a pass, it counts as the easiest one it had.
 
-- Run-up, round-off, whips and handsprings from the video clips.
-- Decide at each landing: Space in the air picks the skill that takes off
-  from the coming landing (press as the feet come down).
-- Any skill after any skill: all 272 pairs of the 17 elements (each into
-  each, then a whip and a layout) stick in a scripted Perfect run. Out of the
-  round-off a triple, Miller or straight full-full only sticks when well
-  timed; otherwise he comes up short (too little speed, as in real life).
-- Big skills mid-pass and at the end: double layout, triple back, full-full
-  (straight and tuck), Miller, double back, also straight out of the round-off.
-- A fall plays out (hands, then he sits down) before the result shows.
-- Speed builds with good whips and drops after big skills; an early miss in a
-  double layout comes down short into a higher whip, a late one over-rotates
-  into a handspring.
-- Hold-to-twist on straight saltos (half, full, double full), with the counter
-  and a tick per half turn; doubles and the Miller take their twist from Space.
-- On screen: element strip, speed with the gain or loss per takeoff, distance
-  to the landing mat, result panel; also in replays and videos.
+F12 saves a picture in the folder with your progress.
 
-## Known not working yet
+## Known limits
 
-- A final salto after 5 whips lands on the track about 2 m before the mat
-  (the pass ends there, stuck); 6 whips reach the mat.
-- A badly timed last takeoff at high speed can bounce on the mat.
-- Not tested on a real graphics card or with live keyboard play by a person
-  yet (all checks are scripted and rendered headless); the new figure, the
-  lighting change and the sound have only run on the build machine.
+- With two or more handsprings in a pass, or a badly timed double in the middle, the pass can end up to
+  about 1.5 m before the landing mat. That costs a little in the marks.
+- The last salto stays in the air a little longer than in real life (about 1.5 s; filmed ones 0.8 to 1.3 s).
+- On Easy and Medium a last salto let go much too late slows down in the air and still lands.
+- The downloads make their own impact sounds; the recorded ones are only in the source folder.
+- The Windows and Linux downloads are tested by scripts, not yet widely by players.
