@@ -155,7 +155,7 @@ int main() {
         std::printf("       pass %d, t %.3f, %s: air %.2f open %.2f pike %.2f tuck %.2f whip %.2f\n", worstP + 1, worstT, segName(worstI), shape_.air, shape_.open, shape_.pike, shape_.tuck, shape_.whip);
         if (head < 9) check(head > 0.38, "head to knees in the pike (m)", head, 0.38), std::printf("       fold %.1f deg\n", tight);
         // straight he twists without an arch, the shoulders rounded forward and the chin down, whatever his style
-        double arch = -99, down = 99;
+        double arch = -99, down = 99, apart = 0;
         for (const Timeline& tl : twists) {
             double round = -99;
             for (double t = 0; t <= tl.t1(); t += 1 / 120.0) {
@@ -163,11 +163,13 @@ int main() {
                 if (p.twist < 0.4 || !p.twistHeld) continue;
                 const Sample q = style::apply(p, st.second);
                 arch = std::max(arch, arched(q)); round = std::max(round, -arched(q)); down = std::min(down, chin(q));
+                apart = std::max(apart, norm(q.o[FootL] - q.o[FootR]));
             }
             check(round > 12, "most rounded forward in a twist (deg)", round, 12);
         }
         check(arch < 3, "arched while he twists (deg)", arch, 3);
         check(down > 0, "chin down while he twists (deg)", down, 0);
+        check(apart < 0.11, "between the ankles while he twists (m)", apart, 0.11);   // (0.10 in a layout)
     }
     // ... and without a twist he keeps the arch of his style
     {

@@ -125,6 +125,9 @@ Sample shape(const Sample& s, const Style& st) {
             a[size_t(j)].x += flat * 0.5 * (more + std::sqrt(more * more + 0.0025));   // (bent forward further already he stays)
         }
     }
+    // ... and his legs stay closed as in a layout: with his arms in the engine holds them as far apart as his hips
+    const double shut = q.air * q.open * ramp(0, 0.1, s.twist) * ramp(0.06, 0.35, q.left);
+    for (int j : {int(HipL), int(HipR)}) a[size_t(j)].y -= shut * std::max(0.0, a[size_t(j)].y + 2.3 * kDeg);
     // legs: the thighs go behind in an arch, a little in front when hollow
     const double fold = q.air * (q.pike * st.pike * (st.pike > 0 ? 7 : 14) + q.tuck * st.tuck * (st.tuck > 0 ? 9 : 17));
     const double round = q.air * (q.pike * st.pike * (st.pike > 0 ? 3 : 5) + q.tuck * st.tuck * (st.tuck > 0 ? 6 : 8));
