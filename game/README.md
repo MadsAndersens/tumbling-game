@@ -183,6 +183,11 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 * **Landing verdict**: besides the engine's crash checks, the game calls it a
   fall when the pass ends with the hips below 0.45 m or the trunk more than
   55 deg from vertical (the engine can report a landing that later tips over).
+* **Crashes**: from the touchdown of a fall on, the drawn body is a ragdoll
+  (`LiveRun::crash`, `Ragdoll` in `../code`), in replays too. The engine's own
+  fall runs on unseen for the report and the score. `TUMBLE_NO_RAGDOLL=1`
+  shows that one instead. `build/crash_test` flies 60 passes and checks the
+  falls among them; with any argument it prints each one and its keys for `--script`.
 * **HUD**: pass, phase, difficulty and the element strip
   (done white, current yellow, chosen next cyan); after landing each element
   is named from the measured somersault and twist (e.g. 0.97 som, 0.00 twist,
