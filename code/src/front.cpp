@@ -78,21 +78,24 @@ At placed(const Body& b, const Pose& p, double pitch) {
 }
 constexpr double kPitch0 = -13 * kDeg;
 
-// How fast he turns in a shape at his best (rad/s). Film: two and three somersaults, see front.hpp.
+// How fast he turns in a shape at his best (rad/s). [GUESS: on film 2.1 to 2.5 a second
+// tucked for a triple; the maintainer wants more, enough for four off a mini-tramp]
 double shapeSpin(Shape s, double since) {
     switch (s) {
-        case Shape::Tuck: return 2 * kPi * (2.1 + 0.4 * smooth((since - 0.45) / 0.3));
-        case Shape::Pike: return 2 * kPi * 1.85;
+        case Shape::Tuck: return 2 * kPi * (2.3 + 0.7 * smooth((since - 0.4) / 0.4));
+        case Shape::Pike: return 2 * kPi * 2.1;
         case Shape::Tight: return 2 * kPi * 1.62;
         default: return 0;
     }
 }
 double pace(Shape s) { return s == Shape::Open ? 15 : s == Shape::Tight ? 14 : 17; }   // how quick he gets into it (1/s) [GUESS]
 constexpr double kTwistFast = 20;      // rad/s with Shift held, laid out [GUESS: about as fast as our saltos backwards] ...
-constexpr double kTwistTight = 9;      // ... straight and tight, one twist a somersault in a double ...
-constexpr double kTwistTuck = 7;       // ... and tucked
+constexpr double kTwistTight = 12.2;   // ... straight and tight, as backwards (skills.cpp: twistTight) ...
+constexpr double kTwistTuck = 14.5;    // ... and tucked, as backwards (skills.cpp: twistTuck)
+constexpr double kTuckSpin = 1.75;     // somersaults a second meanwhile, a good deal more open than in a ball [GUESS]
 constexpr double kTwistMost = 26;      // the fastest he gets to finish one in time
-constexpr double kTap = 0.2;           // s: Shift let go sooner is a tap
+constexpr double kThreeFrom = 0.65, kThreeSpin = 2.4;   // s he holds a tight straight before he goes for a third, and how fast (1/s) [GUESS]
+constexpr double kTap = 0.15;          // s: Shift let go sooner is a tap
 
 Pose wrappedIn(Pose p, double w) {     // the arms across the chest for a twist
     for (int side = 0; side < 2; ++side) {
@@ -100,6 +103,19 @@ Pose wrappedIn(Pose p, double w) {     // the arms across the chest for a twist
         p[sh] = p[sh] * (1 - w) + Vec3{0.45, 0.10, -0.55} * w;
         p[sh + 1] = p[sh + 1] * (1 - w) + Vec3{1.9, 0, kForearmNeutral} * w;
     }
+    return p;
+}
+
+// Twisting in the tuck he is only half as tucked: the hips more open and the arms in on his
+// chest, as backwards (the filmed full-full: clips/full_full_tuck.clip, 0.45 into its flight).
+Pose tuckedTwist() {
+    Pose p;
+    p[Lumbar] = {12.8 * kDeg, 0, 0}; p[Thoracic] = {15.4 * kDeg, 0, 0}; p[Neck] = {-1.1 * kDeg, 0, 0};
+    both(p, ShoulderL, {18.3 * kDeg, 29.2 * kDeg, -46.3 * kDeg});
+    both(p, ElbowL, {133 * kDeg, 0, -80 * kDeg});
+    both(p, HipL, {39.7 * kDeg, -2.9 * kDeg, 0});
+    both(p, KneeL, {84.8 * kDeg, 0, 0});
+    both(p, AnkleL, {48 * kDeg, 0, 0});
     return p;
 }
 
@@ -150,8 +166,8 @@ void FrontSalto::begin(const Body& body, const Setting& s, const Goals& goals) {
     v0_ = {s_.vx, 0, -1.55};
     thd0_ = 2.2;
     // how much he turns by letting go of each shape
-    for (int k = 0; k < 4; ++k) {
-        Pose a = shapePose(Shape(k), 1), ad;
+    for (int k = 0; k < 5; ++k) {
+        Pose a = k < 4 ? shapePose(Shape(k), 1) : tuckedTwist(), ad;
         const Pose to = shapePose(Shape::Open, 1);
         const double h = 1.0 / 240, w = pace(Shape::Open);
         double sum = 0;
@@ -292,28 +308,54 @@ Pose FrontSalto::shapePose(Shape s, double since) const {
 double FrontSalto::twistPace() const { return held_ == Shape::Open ? kTwistFast : held_ == Shape::Tuck ? kTwistTuck : kTwistTight; }
 // (a pike can't twist: Shift snaps him straight, as backwards)
 Shape FrontSalto::now() const { return held_ == Shape::Pike && holdTwist_ ? Shape::Tight : held_; }
-// (Straight he turns as fast as two somersaults take in the time he has, if he can: held all the way it is a double.)
+// Straight he turns as fast as two somersaults take in the time he has. High enough he pulls in
+// tighter the longer he holds it, and goes for three (as backwards: PassController::highUp).
 double FrontSalto::shapeRate(Shape s, double since) const {
     const double most = shapeSpin(s, since) * s_.spin;
-    return s == Shape::Tight && !onBed() && left() > kLock ? std::clamp(1.05 * (landing(2) - th_) / left(), 0.75 * most, most) : most;
+    if (s != Shape::Tight || onBed() || left() <= kLock) return most;
+    const double two = std::clamp(1.05 * (landing(2) - th_) / left(), 0.75 * most, most);
+    const double more = smooth((T_ - 1.48) / 0.08) * smooth((since - kThreeFrom) / 0.4);
+    return two + (2 * kPi * kThreeSpin * s_.spin - two) * more;
 }
 
 double FrontSalto::turned() const { return (th_ - th1_) / (2 * kPi); }
 
-double FrontSalto::fromHere() const {
-    const auto& g = open_[int(held_)];
-    return th_ + L_ * g[std::min(g.size() - 1, size_t(std::max(0.0, left()) * 240))];
+// How far his arms are in for the twist (0 to 1).
+double FrontSalto::wrap() const { return smooth(std::fabs(twd_) / 9); }
+
+// Turns he makes (rad per unit of momentum) in the last `l` seconds, opening out of the shape he is in.
+double FrontSalto::opening(double l, double wrap) const {
+    const size_t i = std::min(open_[0].size() - 1, size_t(std::max(0.0, l) * 240));
+    const double g = open_[int(held_)][i];
+    // (out of the twist he throws the arms wide and slows down more than by the shape alone, as backwards)
+    return held_ == Shape::Tuck ? g + (0.8 * open_[4][i] - g) * wrap : g;
 }
+
+// The body he goes for in the shape he holds, and the momentum he has in it.
+Pose FrontSalto::aimed(double since, double wrap, double* L) const {
+    const Shape s = now();
+    Pose p = shapePose(s, since);
+    if (L) *L = shapeRate(s, since) * inertia(p);
+    if (s == Shape::Pike || wrap <= 0) return p;
+    if (s != Shape::Tuck) return wrappedIn(p, wrap);
+    const Pose w = tuckedTwist();
+    if (L) *L += (2 * kPi * kTuckSpin * s_.spin * inertia(w) - *L) * wrap;
+    for (int j = 1; j < kNumSeg; ++j) p[j] = p[j] * (1 - wrap) + w[j] * wrap;
+    return p;
+}
+
+double FrontSalto::fromHere() const { return th_ + L_ * opening(left(), wrap()); }
 
 // Coming down so far round by himself (rad): how many somersaults that is, and how good.
 // For a single he can kill much of the rotation.
 void FrontSalto::judge(double at, int& n, int& came, bool& fall) const {
     double least = 1e9;
     n = 1; came = 0; fall = false;
+    const double clean = s_.clean * (held_ == Shape::Tuck ? 1 + 0.4 * wrap() : 1);   // (half open he gains less by holding on, and has as long for it this way)
     for (int k = 1; k <= 4; ++k) {
         double off = at - landing(k);
         if (k == 1) off = off < 0 ? 0 : std::max(0.0, off - 0.7);
-        const double a = std::fabs(off) / s_.clean;
+        const double a = std::fabs(off) / clean;
         if (a >= least) continue;
         least = a;
         n = k; came = a <= 1 ? 0 : off < 0 ? -1 : 1; fall = a > 2.4;
@@ -339,19 +381,20 @@ void FrontSalto::lookAhead() {
     const double h = 1.0 / 120;
     Pose a = a_, ad = ad_;
     double th = th_, L = L_, s = since_, l = left();
-    const auto& g = open_[int(held_)];
+    const double in = holdTwist_ ? 1 : wrap();
     double was = fromHere(), at = was;
     best_ = 9;
     double past = -9;
     for (int k = 1; k <= 4; ++k) if (k > 1 && was - landing(k) > 0 && was - landing(k) < s_.clean * 1.2) past = -(was - landing(k)) / 9;
     for (; l > kLock; l -= h, s += h) {
-        const Pose to = shapePose(now(), s);
+        double go;
+        const Pose to = aimed(s, in, &go);
         const double w = pace(now());
         for (int j = 1; j < kNumSeg; ++j) { ad[j] += ((to[j] - a[j]) * (w * w) - ad[j] * (2 * w)) * h; a[j] += ad[j] * h; }
         const double I = inertia(a);
-        L += (shapeRate(now(), s) * inertia(to) - L) * std::min(1.0, h / 0.07);
+        L += (go - L) * std::min(1.0, h / 0.07);
         th += L / I * h;
-        at = th + L * g[std::min(g.size() - 1, size_t(l * 240))];
+        at = th + L * opening(l, in);
         if (best_ > 8)
             for (int k = 2; k <= 4; ++k) if (was < landing(k) && at >= landing(k)) best_ = s - since_;
         was = at;
@@ -498,17 +541,17 @@ void FrontSalto::step(double dt) {
         return;
     }
     // the joints go to the shape, as fast as he gets into it
-    const double wrap = smooth(std::fabs(twd_) / 9);
-    const Pose to = wrappedIn(shapePose(now(), since_), now() == Shape::Tuck || now() == Shape::Pike ? 0 : wrap);
+    double go;
+    const Pose to = aimed(since_, wrap(), &go);
     const double w = pace(now());
     for (int j = 1; j < kNumSeg; ++j) { ad_[j] += ((to[j] - a_[j]) * (w * w) - ad_[j] * (2 * w)) * dt; a_[j] += ad_[j] * dt; }
     const double I = inertia(a_);
-    const double want = held_ == Shape::Open ? (landing(n_) + 0.2 * came_ - th_) / std::max(0.1, left()) * I : shapeRate(now(), since_) * inertia(shapePose(now(), since_));
+    const double want = held_ == Shape::Open ? (landing(n_) + 0.2 * came_ - th_) / std::max(0.1, left()) * I : go;
     L_ += (want - L_) * std::min(1.0, dt / 0.07);
     thd_ = L_ / I;
     th_ += thd_ * dt;
-    // twisting tips the long axis a little to the side
-    const double leanTo = 0.012 * twd_;
+    // twisting tips the long axis to the side: part of the momentum is along it then
+    const double leanTo = -(now() == Shape::Tuck ? 0.02 : 0.012) * twd_;
     leand_ += ((leanTo - lean_) * 400 - leand_ * 40) * dt;
     lean_ += leand_ * dt;
 }

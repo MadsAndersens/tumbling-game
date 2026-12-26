@@ -41,7 +41,7 @@ FrontSalto::Setting PassController::frontSetting(const Setup& s, double x0, int 
     else { f.x0 = next + 0.9; f.x1 = next + std::min(3.4, 0.40 * len); }
     const double by = level < 0.5 ? 0 : level < 1.5 ? 1 : 2;
     // (on film 5.9 up onto a plateau and 6.9 at a triple down onto the mat; the maintainer wants him higher than that)
-    f.vz = 6.0 + 0.7 * able(a.strength, 0.2) - 0.1 * by;
+    f.vz = 6.5 + 0.7 * able(a.strength, 0.2) - 0.1 * by;
     f.press = 1.2;
     f.spin = able(a.rotation, 0.86);
     f.clean = (by == 0 ? 1.2 : by == 1 ? 0.9 : 0.6) * able(a.technique, 0.75);
@@ -281,7 +281,7 @@ void PassController::bedGives(Params& q) const {
 // middle of the next piece. How well he hits it (`o`) counts as in any takeoff.
 void PassController::offTrampoline(const Takeoff& o, double& vx, double& vz) const {
     const double in = std::clamp((vxArrive_ - 3.6) / 2.4, 0.0, 1.0);   // (a faster pass gives more)
-    vz = (7.1 + 0.55 * able(athlete.strength, 0.2) + 0.45 * in) * o.keep * (1 - 0.08 * o.late - 0.06 * o.early);
+    vz = (7.6 + 0.55 * able(athlete.strength, 0.2) + 0.45 * in) * o.keep * (1 - 0.08 * o.late - 0.06 * o.early);
     const double from = reports_.back().xStart + 0.35, T = 2 * vz / 9.81;
     double to = from + 3.3;
     if (bed_ + 1 < int(course_.pieces.size())) {
