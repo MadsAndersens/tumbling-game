@@ -114,6 +114,18 @@ If something does not fit, the builder says what. Setups are kept with your prog
 the world-class tumbler does the pass, in your looks; it gets marks and a replay, but no XP and no place among
 your best passes, because everything is higher off a trampoline.
 
+If a trampoline comes right after the run-up (or after at most 8 m of track) he jumps off it into a front salto:
+
+| When | Keys | What happens |
+|---|---|---|
+| Feet on the bed | Space | takeoff: the better the timing, the higher (a bar at the bottom fills up) |
+| In the front salto | Left, Left + Down, Up, or nothing | tuck, pike, tight straight, layout; let go = he opens, as on the track |
+| | tap Shift | a half twist: he lands backwards and goes on into whips |
+| | no half twist | he lands forwards and goes into a round-off by himself |
+
+Every other setup begins with a round-off, with Space in the run-up as always. After that the keys are
+those of any pass.
+
 Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 `~/.local/share/power-tumbling`).
 
