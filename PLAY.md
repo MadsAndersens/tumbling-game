@@ -25,6 +25,7 @@ The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goe
 - **Upgrades**: spend the XP you earn on your tumbler (see below).
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Free training**: tumble as you like in your local gym, every pass gets a score.
+- **Freestyle**: tumble over a setup of air tracks, mini-tramps, a double mini and mats. Pick a ready-made one, build your own or let the game surprise you (see below).
 - **Competition**: five of them, and a medal in one opens the next. The Gym open and the Regional air track cup are on the air track with five skills; the Club cup, the National championship and the World final are on the eight-skill track. Each is in its own hall, from your gym to the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 - **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly). How far each style slider goes for your own tumbler depends on his upgrades, see below.
@@ -91,6 +92,27 @@ before the mat. A double mid-track let go cleanly keeps its speed and fits; a
 short or late one may not, and then the pass ends where it really ends.
 Takeoff timing decides the height of a salto: Space just as his feet come
 down is Perfect; early = high, short and slow to turn; late = long and low.
+
+**Freestyle: your own setup.** The list shows each setup in the hall as you go through it.
+Enter = tumble on it, E = change it (a ready-made one is copied first), Backspace twice = throw
+one of your own away. You can keep eight. "Surprise me" puts one together by chance: Enter =
+another one, T = tumble on it, E = keep it and change it.
+
+In the builder Up / Down choose a line, Left / Right change it, Tab goes to the next piece and
+Space tumbles. A setup starts with a run-up and ends with a landing mat, at most 54 m in all.
+In between goes what you like:
+
+| Piece | Length | Height |
+|---|---|---|
+| Track (sprung) or air track | 4 to 26 m | 0.3 m on the floor, piled up to 0.6, 0.9 or 1.2 m |
+| Mini-tramp | 1.25 m | up to 0.75 m at the far edge |
+| Double mini | 3.5 m | up to 0.7 m, flat from there |
+| Landing mat | 6 to 10 m | 0.3 or 0.6 m |
+
+He needs a trampoline to get up onto something higher.
+If something does not fit, the builder says what. Setups are kept with your progress. In freestyle
+the world-class tumbler does the pass, in your looks; it gets marks and a replay, but no XP and no place among
+your best passes, because everything is higher off a trampoline.
 
 Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 `~/.local/share/power-tumbling`).

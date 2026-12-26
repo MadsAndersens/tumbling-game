@@ -93,6 +93,7 @@ void Frontend::open(Screen s) {
         const auto& cr = data_.career;
         int cheapest = 0;
         for (int v : cr.steps) if (const int p = career::price(v); p && (!cheapest || p < cheapest)) cheapest = p;
+        add("Freestyle", "Mini-tramps, plateaus and a double mini: pick a setup or build your own.", [this] { setupCam_ = false; open(Screen::Setups); });
         add("Competition", "Two finals against seven others.", [this] { open(Screen::Events); });
         add("Upgrades", std::string(career::rank(cr)) + ". " + (cheapest && cr.xp >= cheapest ? std::to_string(cr.xp) + " XP to spend." : cheapest ? std::to_string(cr.xp) + " XP, the next upgrade costs " + std::to_string(cheapest) + "." : "Every quality is at its best."),
             [this] { open(Screen::Upgrades); });
@@ -174,6 +175,9 @@ void Frontend::open(Screen s) {
     } else if (s == Screen::Tumbler) {
         show_.stop();
         openTumbler();
+    } else if (s == Screen::Setups) {
+        show_.stop();
+        openSetups();
     } else if (s == Screen::Pause) {
         add("Go on", "", [this] { screen_ = Screen::None; });
         if (mode_ != Mode::Contest) add("Start over", "", [this] { startAgain(); });
@@ -204,13 +208,15 @@ double Frontend::pace(const LiveRun* live) const {
 
 // Slides the camera sideways and down without turning it: he moves to the
 // right and up in the picture.
-Camera Frontend::framed(Camera c, const Sample& shown) const {
+Camera Frontend::framed(Camera c, const Sample& shown) {
     float right = 0, up = 0;   // of the height of the picture
     if (screen_ == Screen::Tumbler) c = cameraTumbler(shown);
+    if (screen_ == Screen::Setups || screen_ == Screen::Builder) c = cameraSetup();
     switch (screen_) {
         case Screen::Title: case Screen::Upgrades: case Screen::Events: case Screen::Settings: case Screen::Best: right = 0.36f; break;
         case Screen::Lessons: right = 0.02f; break;
         case Screen::Tumbler: right = 0.40f; break;
+        case Screen::Setups: case Screen::Builder: right = 0.32f; up = 0.16f; break;
         case Screen::Result: right = 0.10f; up = 0.20f; break;
         case Screen::Table: right = 0.55f; break;
         case Screen::Replay: up = 0.05f; break;
@@ -220,7 +226,7 @@ Camera Frontend::framed(Camera c, const Sample& shown) const {
             break;
         default: break;
     }
-    if (screen_ != Screen::None && screen_ != Screen::Replay) c.dof = screen_ == Screen::Tumbler ? 1.4f : 2.f;   // the picture behind a menu
+    if (screen_ != Screen::None && screen_ != Screen::Replay && screen_ != Screen::Setups && screen_ != Screen::Builder) c.dof = screen_ == Screen::Tumbler ? 1.4f : 2.f;   // the picture behind a menu
     if (right == 0 && up == 0) return c;
     const gfx::V3 to = c.at - c.eye;
     const float tall = 2 * gfx::length(to) * std::tan(c.fovy / 2);
@@ -238,13 +244,13 @@ void Frontend::back() {
             host_.stand();
             host_.speed(1.0);
             contest_.stop();
-            open(m == Mode::Lesson ? Screen::Lessons : Screen::Title);
+            open(m == Mode::Lesson ? Screen::Lessons : m == Mode::Freestyle ? Screen::Setups : Screen::Title);
             break;
         }
         case Screen::Replay: {
             const Screen to = replayFrom_;
             show_.stop();
-            if (to == Screen::Result) { host_.track(last_.trackEnd, last_.extraRun, last_.airTrack); screen_ = to; since_ = 99; }   // no second reveal
+            if (to == Screen::Result) { lay(last_); screen_ = to; since_ = 99; }   // no second reveal
             else open(to);
             break;
         }
@@ -260,15 +266,21 @@ int Frontend::venue() const {
         case Screen::Replay: return watched_;
         case Screen::Events: return ev[std::clamp(sel_, 0, int(ev.size()) - 1)].venue;
         case Screen::Lessons: case Screen::Tumbler: return kGym;
-        case Screen::Title: case Screen::Upgrades: case Screen::Best: case Screen::Settings: return kWorlds;
+        case Screen::Title: case Screen::Upgrades: case Screen::Best: case Screen::Settings: case Screen::Setups: case Screen::Builder: return kWorlds;
         default: return home();
     }
+}
+
+// The equipment a pass was done on, back in the hall.
+void Frontend::lay(const Recording& r) {
+    if (r.setup) host_.lay(*r.setup, r.setupX);
+    else host_.track(r.trackEnd, r.extraRun, r.airTrack);
 }
 
 void Frontend::watch(const Recording* r, Screen from) {
     watched_ = r->venue;
     replayFrom_ = from;
-    host_.track(r->trackEnd, r->extraRun, r->airTrack);
+    lay(*r);
     show_.start(r, false);
     screen_ = Screen::Replay;
     since_ = 0;
@@ -307,7 +319,7 @@ void Frontend::passOver(Recording r, bool counts) {
     rank_ = -1;
     looked_ = -1;
     tableNext_ = contest;
-    if (counts) {
+    if (counts && mode_ != Mode::Freestyle) {   // (off trampolines everything is higher: no records, no list, no XP)
         takeRecords(last_);
         if (mode_ == Mode::Lesson) {
             lessonOk_ = lessonPassed(lessons()[lesson_], last_.out, card_.onMat, lessonWhy_);
@@ -412,6 +424,8 @@ bool Frontend::key(int k, bool down) {
         return true;
     }
     if (screen_ == Screen::Tumbler) return keyTumbler(k);
+    if (screen_ == Screen::Setups) return keySetups(k);
+    if (screen_ == Screen::Builder) return keyBuilder(k);
     const int n = int(items_.size());
     if (k == GLFW_KEY_ESCAPE) {
         if (screen_ == Screen::Pause) screen_ = Screen::None;
@@ -430,12 +444,13 @@ void Frontend::mouseMove(float x, float y) {
     if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
     for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
         const Rect& r = rects_[i];
-        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) sel_ = int(i);
+        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h && sel_ != int(i)) { sel_ = int(i); if (screen_ == Screen::Setups) lookAtSetup(); }
     }
 }
 
 void Frontend::mouseClick() {
     if (screen_ == Screen::Tumbler) { clickTumbler(); return; }
+    if (screen_ == Screen::Builder) { clickBuilder(); return; }
     if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
     for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
         const Rect& r = rects_[i];
@@ -486,7 +501,7 @@ void Frontend::drawTitle(Hud& h) {
     shade(h);
     h.type(x, 214 * u, "Power", 190 * u, Face::Display, kChalk);
     h.type(x, 368 * u, "Tumbling", 190 * u, Face::Display, kChalk);
-    list(h, x, 440 * u, 51 * u, 8 * u, 620 * u);
+    list(h, x, 436 * u, 46 * u, 7 * u, 620 * u);
     note(h, x, h.height() - 80 * u);
 }
 
@@ -625,8 +640,13 @@ void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double gr
     auto X = [&](double v) { return x + float(v - xa) * m; };
     auto Y = [&](double z) { return ground - float(std::max(0.0, z)) * m * 0.92f; };
     // track and mat
-    h.line(X(xa), ground + 3 * u, X(last_.trackEnd), ground + 3 * u, 6 * u, Ink{0.96f, 0.52f, 0.20f, 1});
-    h.box(X(last_.trackEnd), ground - 3 * u, X(xb) - X(last_.trackEnd), 14 * u, 2 * u, kChalk.alpha(0.9f));
+    if (last_.setup) for (size_t i = 0; i < last_.setup->pieces.size(); ++i) {   // what he went over, each piece at its height
+        const double a = std::max(xa, last_.setupX + last_.setup->start(int(i))), b = last_.setupX + last_.setup->start(int(i)) + last_.setup->pieces[i].length;
+        const bool mat = last_.setup->pieces[i].kind == tumble::PieceKind::Mat;
+        if (b > a) h.line(X(a), Y(last_.setup->zAt(a - last_.setupX + 1e-6)) + 3 * u, X(b), Y(last_.setup->zAt(b - last_.setupX - 1e-6)) + 3 * u, 6 * u, mat ? kChalk.alpha(0.9f) : Ink{0.96f, 0.52f, 0.20f, 1});
+    }
+    else h.line(X(xa), ground + 3 * u, X(last_.trackEnd), ground + 3 * u, 6 * u, Ink{0.96f, 0.52f, 0.20f, 1});
+    if (!last_.setup) h.box(X(last_.trackEnd), ground - 3 * u, X(xb) - X(last_.trackEnd), 14 * u, 2 * u, kChalk.alpha(0.9f));
     const double upTo = card_.elements.front().takeoff + (tl.t1() - card_.elements.front().takeoff) * grown;
     const int n = int(card_.elements.size());
     auto tone = [&](int i) {
@@ -811,7 +831,7 @@ void Frontend::drawReady(Hud& h) {
     h.shade(W * 0.30f, 0, W * 0.34f, float(h.height()), kNight.alpha(0.84f), kNight.alpha(0.0f));
     float y = 190 * u;
     auto lines = [&](const std::string& s, Ink c) { for (const auto& l : h.wrap(s, 720 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, c); y += 44 * u; } };
-    h.type(x, 70 * u, mode_ == Mode::Contest && contest_.active() ? std::string(Competition::events()[contest_.event()].name) + ", " + venueLook(home()).name : venueLook(home()).name, 34 * u, Face::Body, kDusk);
+    h.type(x, 70 * u, mode_ == Mode::Contest && contest_.active() ? std::string(Competition::events()[contest_.event()].name) + ", " + venueLook(home()).name : mode_ == Mode::Freestyle ? "Freestyle" : venueLook(home()).name, 34 * u, Face::Body, kDusk);
     if (mode_ == Mode::Lesson) {
         const Lesson& l = lessons()[lesson_];
         h.type(x, y, l.name, 104 * u, Face::Display, kChalk);
@@ -824,6 +844,21 @@ void Frontend::drawReady(Hud& h) {
         h.type(x, y + 118 * u, fixed(contest_.target(), 1), 130 * u, Face::Display, kSun);
         y += 164 * u;
         lines(contest_.round() == 0 ? "is the score to reach" : "leads", kDusk);
+    } else if (mode_ == Mode::Freestyle) {
+        h.type(x, y, setup_.name, 120 * u, Face::Display, kChalk);
+        y += 66 * u;
+        lines("He runs by himself. What you hold in the air decides what the salto becomes, as on the track.", kChalk);
+        y += 26 * u;
+        const std::pair<std::vector<const char*>, const char*> keys[] = {
+            {{"Space"}, "Off the bed, or into a salto"}, {{"Left"}, "Tuck"}, {{"Left", "Down"}, "Pike"}, {{"Up"}, "Straight and tight"}, {{"Shift"}, "A tap: half twist out"}};
+        for (const auto& k : keys) {
+            float kx = x;
+            for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, c, false) + 10 * u;
+            h.type(x + 175 * u, y + 34 * u, k.second, 30 * u, Face::Body, kChalk);
+            y += 68 * u;
+        }
+        y += 34 * u;
+        lines("Out of a front salto with a half he lands backwards and goes on into whips. Without it he goes into a round-off.", kDusk);
     } else {
         h.type(x, y, "Free training", 120 * u, Face::Display, kChalk);
         y += 66 * u;
@@ -876,6 +911,8 @@ void Frontend::draw(Hud& h, const LiveRun* live, const Sample& shown) {
         case Screen::Best: drawBest(h); break;
         case Screen::Settings: drawMenu(h, "Settings"); break;
         case Screen::Tumbler: drawTumbler(h); break;
+        case Screen::Setups: drawSetups(h); break;
+        case Screen::Builder: drawBuilder(h); break;
         case Screen::Pause:
             h.shade(0, 0, W, H, kNight.alpha(0.85f), kNight.alpha(0.35f));
             h.type(90 * u, 190 * u, "Paused", 120 * u, Face::Display, kChalk);
