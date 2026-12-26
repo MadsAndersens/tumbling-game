@@ -242,7 +242,8 @@ private:
     double addRunSteps();        // two more steps before the round-off; returns the time they take
     void record();
     double now() const { return crash_ ? crashAt_ + crash_->time() : sim_.time(); }
-    void crash(const tumble::Kinematics& before);   // from here on the ragdoll has his body
+    void crash(const tumble::Kinematics& before, double rising);   // from here on the ragdoll has his body
+    int pressed(Sample& s) const;
     bool chooseNext(tumble::SkillId next);   // free play; false if not accepted
     double predictedLead() const;            // seconds until his feet come down (1 while he is on them)
     bool playerElement(int i) const;         // flight keys act on element i

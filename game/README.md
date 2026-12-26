@@ -186,8 +186,8 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 * **Crashes**: from the touchdown of a fall on, the drawn body is a ragdoll
   (`LiveRun::crash`, `Ragdoll` in `../code`), in replays too. The engine's own
   fall runs on unseen for the report and the score. `TUMBLE_NO_RAGDOLL=1`
-  shows that one instead. `build/crash_test` flies 60 passes and checks the
-  falls among them; with any argument it prints each one and its keys for `--script`.
+  shows that one instead. `build/crash_test` flies 60 passes and 160
+  over freestyle setups, and checks the falls among them; with any argument it prints each one and its keys for `--script`.
 * **HUD**: pass, phase, difficulty and the element strip
   (done white, current yellow, chosen next cyan); after landing each element
   is named from the measured somersault and twist (e.g. 0.97 som, 0.00 twist,

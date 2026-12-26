@@ -11,21 +11,28 @@
 #include <array>
 #include <vector>
 #include "tumble/body.hpp"
+#include "tumble/setup.hpp"
 #include "tumble/sim.hpp"
 
 namespace tumble {
 
 class Ragdoll {
 public:
-    // A block he can fall on: its top at z, sides straight down.
+    // A block he can fall on: its top at z, sides straight down. A sloping one is at z at x0
+    // and `rise` higher at x1.
     struct Block {
         double x0, x1, y0, y1, z;
         double k = 9000;        // N/m at each point that touches [GUESS]
+        bool gives = false;     // its top is drawn pressed in where he lies
+        double rise = 0;
+        double top(double x) const { return z + rise * (x - x0) / (x1 - x0); }
     };
     struct Floor { std::vector<Block> blocks; double ground = -0.3; };   // ground: the hall floor beside them
     // The track, the run-up in front of it, the landing mat and the mats beside them, as they
     // are drawn (game/src/scene.hpp, Layout). trackEnd: x where the track meets the mat.
     static Floor hall(double trackEnd, bool airTrack);
+    // The pieces of a freestyle setup, its front edge at x0.
+    static Floor course(const Setup& s, double x0);
 
     // from: his body now, with the speed of every segment (Simulator::kinematics()).
     Ragdoll(const Body& body, const Kinematics& from, Floor floor);
@@ -35,8 +42,8 @@ public:
     bool done() const { return done_; }       // he lies still
 
     // Segment frames, centre of mass and contact points (of Body::contacts(), then of the
-    // trunk, head, arms and legs), as for a simulated body. A contact point is at z < 0
-    // only as far as it presses the track or the landing mat in.
+    // trunk, head, arms and legs), as for a simulated body. A contact point is lower
+    // than the track (or the piece of the setup) at its x only as far as it presses that in.
     struct View {
         std::array<Mat3, kNumSeg> R;
         std::array<Vec3, kNumSeg> origin;
@@ -59,12 +66,13 @@ private:
         double slack;                   // how far outside he was when it began: let in bit by bit
         double k, most;                 // muscles: N m/rad, N m
     };
-    struct Ball { int seg; Vec3 at; double r; Vec3 anchor; bool on = false; double f = 0, deep = 0; bool top = false; };
+    struct Ball { int seg; Vec3 at; double r; Vec3 anchor; bool on = false; double f = 0, deep = 0; bool top = false; double z = 0; };
     struct Limb { int seg; Vec3 a, b; double r; };
     struct Pair { int a, b; double slack; };
 
     void substep(double h);
     void floorForces();
+    double topAt(double x, double y) const;   // of the highest block there
     void bodyForces();
     void muscles();
     void solveJoint(Joint& j, double h);

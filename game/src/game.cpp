@@ -1038,16 +1038,31 @@ void LiveRun::releaseTwist() {
     releaseTarget_ = pc_.twistTarget();
 }
 
-void LiveRun::crash(const Kinematics& before) {
+void LiveRun::crash(const Kinematics& before, double rising) {
     static const bool off = std::getenv("TUMBLE_NO_RAGDOLL") != nullptr;
     if (off || crash_ || !(pc_.falling() || pc_.crashed())) return;
     // His pose as it is drawn now, moving as he did just before he touched down.
     Kinematics k = pc_.shown();
     k.segVel = before.segVel;
     k.segOmega = before.segOmega;
+    for (auto& o : k.origin) o.z += pc_.lift();   // (on a setup: where he is in the hall)
+    for (auto& v : k.segVel) v.z += rising;
     crashAt_ = sim_.time();
     crashX_ = sim_.state().com.x;
-    crash_ = std::make_unique<Ragdoll>(body_, k, Ragdoll::hall(trackEnd_, air5_));
+    crash_ = std::make_unique<Ragdoll>(body_, k, setup_ ? Ragdoll::course(*setup_, setupX0_) : Ragdoll::hall(trackEnd_, air5_));
+}
+
+// On a setup: which piece he presses, how far and where. How many points touch it.
+int LiveRun::pressed(Sample& s) const {
+    if (!setup_) return 0;
+    double deepest = 1e-4;
+    int n = 0;
+    for (const Vec3& c : s.cp) {
+        const double in = setup_->zAt(c.x - setupX0_) - c.z;
+        n += in > 0;
+        if (in > deepest) { deepest = in; s.press = float(in); s.pressX = float(c.x); s.piece = setup_->at(c.x - setupX0_); }
+    }
+    return n;
 }
 
 void LiveRun::record() {
@@ -1060,6 +1075,7 @@ void LiveRun::record() {
         s.skill = pc_.currentSkill();
         s.form = float(pc_.reports().empty() ? pc_.athlete.style : pc_.reports().back().style);
         shiftSample(s, 0, handX_);
+        pressed(s);
         tl_.s.push_back(std::move(s));
         nextRecord_ = now() + kRecordDt;
         return;
@@ -1071,14 +1087,8 @@ void LiveRun::record() {
         const double up = pc_.lift();
         b.com.z += up;
         for (auto& o : b.o) o.z += up;
-        double deepest = 1e-4;
-        int n = 0;
-        for (size_t j = 0; j < b.cp.size(); ++j) {
-            b.cp[j].z += up;
-            const double in = setup_->zAt(b.cp[j].x - setupX0_) - b.cp[j].z;
-            n += in > 0;
-            if (in > deepest) { deepest = in; b.press = float(in); b.pressX = float(b.cp[j].x); b.piece = setup_->at(b.cp[j].x - setupX0_); }
-        }
+        for (auto& c : b.cp) c.z += up;
+        const int n = pressed(b);
         // (on a trampoline and down from it he is played: what his weight comes to on the bed)
         if (pc_.fronting()) for (size_t j = 0; j < b.cp.size(); ++j)
             b.cpForce[j] = tookOff() || setup_->zAt(b.cp[j].x - setupX0_) < b.cp[j].z ? 0.f : float(5.5 * 9.81 * body_.totalMass() / n);
@@ -1154,8 +1164,10 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         }
         const bool wasFlight = inFlight();
         const Kinematics before = sim_.kinematics();
+        const double lift = pc_.lift();
+        const bool front = pc_.fronting();
         pc_.step(kDt);
-        crash(before);
+        crash(before, front ? 0 : (pc_.lift() - lift) / kDt);
         const int cur = pc_.currentSkill();
         if (cur != curSeen_) {
             // New element (touchdown): its contact runs on the autopilot, and
