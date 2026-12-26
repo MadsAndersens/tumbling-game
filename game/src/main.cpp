@@ -33,6 +33,7 @@
 #include "scene.hpp"
 #include "style.hpp"
 #include "score.hpp"
+#include "update.hpp"
 
 using namespace tumble;
 
@@ -1324,7 +1325,8 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
-        if (a == "--shots") o.shotsDir = next();
+        if (a == "--version") { std::printf("%s\n", update::ownVersion().c_str()); return 0; }   // (also how an update is tried before it replaces the old one)
+        else if (a == "--shots") o.shotsDir = next();
         else if (a == "--fps") o.fps = std::stod(next());
         else if (a == "--from") o.from = std::stod(next());
         else if (a == "--to") o.to = std::stod(next());
@@ -1394,6 +1396,7 @@ int main(int argc, char** argv) {
         if (!o.ui.empty() || o.bot >= 0) {
             app.idle = passStartSample(livePasses().front());
             app.startFront();
+            if (std::getenv("TUMBLE_UPDATE_URL")) app.front.lookForUpdates();   // tests, never the real page
             askedCamera();
             rc = o.bot >= 0 ? runBot(app) : runUi(app);
         } else rc = capture(app);
@@ -1414,6 +1417,7 @@ int main(int argc, char** argv) {
     app.renderer.autoScale = true;
     audio::init();
     app.startFront();
+    app.front.lookForUpdates();
     askedCamera();
     glfwSetKeyCallback(app.win, keyCb);
     glfwSetScrollCallback(app.win, scrollCb);

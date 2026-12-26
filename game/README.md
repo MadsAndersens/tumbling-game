@@ -8,7 +8,7 @@ clips). Nothing in `code/` or `figure/` is modified: the game links them.
 ## Build and run
 
 Needs CMake 3.16+, a C++17 compiler and OpenGL 3.3. GLFW is used from the
-system if found, otherwise fetched from GitHub. GLAD, cgltf and stb are
+system if found, otherwise fetched from GitHub. GLAD, cgltf, stb, miniaudio and Monocypher are
 vendored in `third_party/`.
 
 ```bash
@@ -88,7 +88,8 @@ come down; Easy and Medium are wider (`LiveRun::tuning`). The kick-out windows a
 
 `frontend.*` holds every screen outside the pass and is told by `main.cpp` when
 a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
-`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files.
+`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files,
+`update.*` new versions (how: "Updates" in [packaging/README.md](../packaging/README.md)).
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:

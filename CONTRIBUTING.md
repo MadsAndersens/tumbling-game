@@ -35,7 +35,7 @@ ctest --test-dir build-code --output-on-failure
 
 # Game and its tests
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j --target tumbling_game score_test style_test
+cmake --build build -j --target tumbling_game score_test style_test update_test
 ctest --test-dir build --output-on-failure
 ```
 
