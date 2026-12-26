@@ -177,11 +177,27 @@ uniform int uAir;           // the track is an air track: gives over a wider pat
 uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam), 3 sides of the air track
 uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
 uniform int uNumPress;
+uniform vec4 uGive;         // equipment (uDeform 4, 5 = foam): gives from x to x, +- y, over this distance round him
+uniform float uRim;         // ... and is held at its edge: gives fully only this far in
 uniform vec4 uDish;         // landing mat: foam dish under the feet: centre x, y, depth (engine sMat), feet half-spread
 out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec2 vUV;
 out float vDent; out vec2 vDentC;
 
 float depthAt(vec2 p) {
+    if (uDeform > 3) {
+        float d = 0.0;
+        for (int i = 0; i < uNumPress; ++i) {
+            if (uPress[i].x < uGive.x - 0.05 || uPress[i].x > uGive.y + 0.05) continue;
+            d = max(d, uPress[i].z * (1.0 - smoothstep(0.08, uGive.w, length(p - uPress[i].xy))));
+        }
+        if (uDeform == 5 && uDish.z > 0.0 && uDish.x > uGive.x) {
+            vec2 q = p - uDish.xy;
+            float u = clamp(length(vec2(q.x, max(abs(q.y) - uDish.w, 0.0))) / 0.55, 0.0, 1.0);
+            d = max(d, uDish.z * (1.0 - u * u) * (1.0 - u * u));
+        }
+        float in_ = min(min(p.x - uGive.x, uGive.y - p.x), uGive.z - abs(p.y));
+        return uRim > 0.0 ? d * smoothstep(0.0, uRim, in_) : d;
+    }
     float core = uDeform != 2 ? 0.10 : 0.07;     // flat under the sole/hand
     float rad  = uDeform != 2 ? (uAir == 1 ? 1.0 : 0.65) : 0.38;     // rods spread the load; foam dishes locally
     float d = 0.0;
@@ -215,10 +231,15 @@ void main() {
         p.z -= d0;
         n = normalize(vec3(dx / (2.0 * e), dy / (2.0 * e), 1.0));
     }
+    if (uDeform > 3) {
+        float e = 0.02;
+        p.z -= depthAt(p.xy);
+        n = normalize(n + n.z * vec3((depthAt(aPos.xy + vec2(e, 0)) - depthAt(aPos.xy - vec2(e, 0))) / (2.0 * e), (depthAt(aPos.xy + vec2(0, e)) - depthAt(aPos.xy - vec2(0, e))) / (2.0 * e), 0.0));
+    }
     if (uDeform == 3) p.z -= aUV.y * depthAt(vec2(p.x, clamp(p.y, -1.0, 1.0)));
     p += uHallOff;
     vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
-    vDent = (uDeform == 2) ? p.z - aPos.z : 0.0;
+    vDent = (uDeform == 2 || uDeform == 5) ? p.z - aPos.z : 0.0;
     vDentC = uDish.xy;
     gl_Position = uVP * vec4(p, 1.0);
 }
@@ -233,6 +254,7 @@ uniform sampler2D uTex;
 uniform float uEmissive;
 uniform float uTrackLen;
 uniform int uAir;
+uniform float uGlow;         // the piece the player is changing
 uniform int uProbe;          // taking the picture of the hall for its own light: no shadows, no mirror
 out vec4 fragColor;
 // line of half-width w at distance d, antialiased at any size
@@ -335,6 +357,37 @@ void main() {
         vec4 t = texture(uTex, vUV);
         albedo = t.rgb * vCol * (1.0 - uEmissive);
         emit = t.rgb * vCol * uEmissive;
+    } else if (uMaterial == 12) {                 // freestyle: grey vinyl track with a white middle line
+        vec4 wide = texture(uNoise, p * vec2(0.11, 0.31)), fine = texture(uNoise, p * 2.3);
+        albedo *= (0.88 + 0.24 * wide.g) * (0.92 + 0.16 * fine.r);
+        albedo *= 1.0 + 0.25 * exp(-vUV.y * vUV.y * 5.0) * wide.a;       // chalk and feet down the middle
+        albedo = mix(albedo, vec3(0.72, 0.72, 0.74) * (0.86 + 0.2 * fine.r), line(vUV.y, 0.05));
+        albedo *= 1.0 - 0.35 * line(vUV.x - 0.06, 0.008);
+        N = bump(N, p * vec2(0.23, 0.35), 6.0);
+        rough = 0.45;
+    } else if (uMaterial == 13) {                 // freestyle: red mat, chalk-white strokes towards its corners
+        vec4 wide = texture(uNoise, p * 0.17);
+        albedo *= 0.90 + 0.16 * wide.g;
+        vec2 q = vec2(vUV.x / max(uTrackLen, 1.0) * 2.0 - 1.0, vUV.y / 1.5);
+        float corner = smoothstep(1.15, 1.75, abs(q.x) + abs(q.y));
+        vec2 along = vec2(p.x * 0.8 + p.y * 0.6, p.y * 0.8 - p.x * 0.6);
+        float strokes = texture(uNoise, along * vec2(0.09, 1.1)).g * 0.6 + texture(uNoise, along.yx * vec2(1.3, 0.12)).g * 0.4;
+        float w = fwidth(strokes) + 0.02;
+        albedo = mix(albedo, vec3(0.78, 0.75, 0.72), corner * smoothstep(0.54 - w, 0.54 + w, strokes));
+        float box = max(line(abs(q.x) - 0.55, 0.008) * step(abs(q.y), 0.63), line(abs(q.y) - 0.62, 0.012) * step(abs(q.x), 0.555));
+        albedo = mix(albedo, vec3(0.05, 0.05, 0.055), box * 0.8);        // the zone to land in
+        float dent = clamp(-vDent / 0.04, 0.0, 1.0);
+        albedo *= 1.0 - 0.12 * dent;
+        N = bump(N, p * vec2(0.29, 0.21), 16.0);
+        rough = 0.42;
+    } else if (uMaterial == 14) {                 // woven bed: strings, a frame of marks and a cross in the middle
+        vec2 q = abs(vUV);
+        float net = clamp(1.0 - 9.0 * fwidth(p.x), 0.0, 1.0);
+        vec2 weave = abs(fract(p * 60.0) - 0.5);
+        albedo *= 1.0 - 0.45 * net * smoothstep(0.30, 0.45, max(weave.x, weave.y));
+        float marks = max(line(max(q.x, q.y) - 0.62, 0.025), max(line(q.x, 0.03) * step(q.y, 0.16), line(q.y, 0.03) * step(q.x, 0.16)));
+        albedo = mix(albedo, vec3(0.55, 0.05, 0.04), marks);
+        rough = 0.6;
     } else if (uMaterial == 7) {                  // track side skirt (fabric)
         albedo *= 0.8 + 0.3 * texture(uNoise, vec2(vUV.x * 0.9, vUV.y * 0.3)).g;
         rough = 0.8; sheen = 0.2;
@@ -350,6 +403,7 @@ void main() {
         ao *= mix(0.55, 1.0, dot(b, vec3(0.4, 0.3, 0.3)));     // he also hides part of the hall
     }
     vec3 col = shade(vPos, N, albedo, rough, f0, 0.0, vec3(0.0), sh, ao * (0.35 + 0.65 * dim), sheen) + emit;
+    col += uGlow * (0.10 + 0.5 * albedo) * vec3(0.9, 0.62, 0.16);
     fragColor = vec4(uProbe == 0 ? haze(col, vPos) : col, 1.0);
 }
 )GLSL";

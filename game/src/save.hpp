@@ -8,6 +8,7 @@
 #include "career.hpp"
 #include "game.hpp"
 #include "venue.hpp"
+#include "tumble/setup.hpp"
 
 // A finished pass with everything needed to show and judge it again.
 struct Recording {
@@ -48,6 +49,9 @@ struct Data {
 std::string directory();
 Data load();
 bool store(const Data& d);
+// His own freestyle setups: setups.txt, a line each (tumble::setupText).
+std::vector<tumble::Setup> loadSetups(size_t most);
+bool storeSetups(const std::vector<tumble::Setup>& s);
 bool writeReplay(uint32_t id, const Recording& r);
 bool readReplay(uint32_t id, Recording& r);
 // Puts a pass into the list if it is good enough (and its replay on disk).

@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "equipment.hpp"
 #include "hall.hpp"
 #include "platform.hpp"
 #include "shaders.hpp"
@@ -261,6 +262,7 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
     for (const auto* list : {&track, &hall}) for (const auto& p : *list) {
         if (depthOnly && !p.castShadow) continue;
         setV3(prog, "uHallOff", list == &hall ? hallOff : V3{});
+        if (!depthOnly && list == &hall) setF(prog, "uGlow", 0.f);
         if (!depthOnly) {
             glActiveTexture(GL_TEXTURE0 + kTexUnit);
             glBindTexture(GL_TEXTURE_2D, p.tex ? p.tex : white_);
@@ -269,7 +271,15 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
             setI(prog, "uMaterial", p.material);
             setF(prog, "uRough", p.roughness);
         }
-        setI(prog, "uDeform", depthOnly ? 0 : p.gives ? 3 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
+        if (!depthOnly && list == &track) {
+            setF(prog, "uTrackLen", p.length > 0 ? p.length : layout.trackLen);
+            setF(prog, "uGlow", p.piece >= 0 && p.piece == marked ? 1.f : 0.f);
+        }
+        if (p.bends && !depthOnly) {
+            glUniform4f(glGetUniformLocation(prog, "uGive"), p.x0, p.x1, p.half, p.spread);
+            setF(prog, "uRim", p.rim);
+        }
+        setI(prog, "uDeform", depthOnly ? 0 : p.bends ? (p.foam ? 5 : 4) : p.gives ? 3 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
         if (p.twoSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
         p.mesh.draw();
     }
@@ -380,6 +390,7 @@ void Renderer::buildEnvironment() {
     const VenueLook& look = venueLook(venue_);
     const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
     const float floorZ = -L.platform;
+    if (L.setup) { buildEquipment(*L.setup, L.setupX, env_); return; }
 
     // Track + run-up top surface: fine grid so it can dip under the feet. The
     // run-up strip is narrower than the track (it is only run on) and has its
@@ -530,8 +541,35 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setI(p, "uNumOcc", 16);
 }
 
+namespace {
+Sample lifted(Sample s, double by) {
+    if (by == 0) return s;
+    for (auto& o : s.o) o.z += by;
+    for (auto& c : s.cp) c.z += by;
+    s.com.z += by;
+    return s;
+}
+}  // namespace
+
+// Height of what is under him. Eased along the track, so that nothing drawn jumps as he
+// flies over the edge of a plateau.
+double Renderer::floorUnder(const Sample& s) const {
+    if (!layout.setup) return 0;
+    double lowest = 1e9, at = s.com.x;   // on the floor: exactly the height of the foot or hand that is on it
+    for (const auto& c : s.cp) if (c.z < lowest) { lowest = c.z; at = c.x; }
+    const double here = layout.ground(at);
+    double sum = 0;
+    constexpr int n = 8;
+    for (int k = 0; k <= n; ++k) sum += layout.ground(s.com.x + 0.6 * (2.0 * k / n - 1));
+    const double off = std::clamp((lowest - here - 0.05) / 0.30, 0.0, 1.0);
+    return here + (sum / (n + 1) - here) * off * off * (3 - 2 * off);
+}
+
 void Renderer::draw(const Sample& shown, const Camera& c) {
-    const Sample s = style::apply(shown, tumblerStyle);
+    // (style.cpp goes by the height above what is under him: 0 there)
+    const double under = floorUnder(shown);
+    Sample s = style::apply(lifted(shown, -under), tumblerStyle);
+    if (under != 0) s = lifted(s, under);
     // ---- bones from the physics frames
     tumble::Kinematics k;
     k.R = s.R;
@@ -553,9 +591,9 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     }
     // A part of the upper arm's turn is given back the same way, from the shoulder to the elbow.
     tumble_figure::ArmTurn armTurn;
-    double toes[2] = {style::toeCurl(s, tumble::FootL), style::toeCurl(s, tumble::FootR)};
+    double toes[2] = {style::toeCurl(lifted(s, -under), tumble::FootL), style::toeCurl(lifted(s, -under), tumble::FootR)};
     for (double& t : toes) if (t <= 0) t = NAN;   // near the floor the toes follow it
-    const auto sk = tumble_figure::skinMatrices(k, bind_, 0.0, toes, &armTurn);
+    const auto sk = tumble_figure::skinMatrices(k, bind_, under, toes, &armTurn);
     turn[2] = float(armTurn.l);
     turn[3] = float(armTurn.r);
     // Skin matrices are rigid (rotation + translation): convert each to a unit
@@ -631,7 +669,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     float hand[4] = {0, 0, 0, 0};
     {
         auto sm = [](double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return float(t * t * (3 - 2 * t)); };
-        const float fl = 1 - sm(0.12, 0.40, s.o[tumble::HandL].z), fr = 1 - sm(0.12, 0.40, s.o[tumble::HandR].z);
+        const float fl = 1 - sm(0.12, 0.40, s.o[tumble::HandL].z - under), fr = 1 - sm(0.12, 0.40, s.o[tumble::HandR].z - under);
         // (and they close round the shin he holds on to in a tuck or a pike)
         auto grip = [&](int h, int knee, int ankle) {
             const tumble::Vec3 palm = s.o[h] + s.R[h] * tumble::Vec3{0, 0, -0.07} - s.o[knee], shin = s.o[ankle] - s.o[knee];
@@ -648,7 +686,8 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     shoulderFix_.apply(s.R[tumble::Thorax], s.R[tumble::UpperArmL], s.R[tumble::UpperArmR]);
 
     // the hall stands still relative to the start of the run-up
-    const V3 hallOff{layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
+    // (a setup is shorter: it ends where the hall has its mat)
+    const V3 hallOff{layout.setup ? layout.setupX + float(layout.setup->length()) - kHallMatEnd : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
     if (hallDirty_) {
         drawHallShadow(hallOff);
         if (!envTex_) drawProbe(hallOff, s);
@@ -759,7 +798,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
             // (on his toes the figure's toes bend and stay level with the ball of the foot, toeBend(),
             // the engine's stiff foot goes in with its tip: the floor gives as deep as the foot that is seen)
             const bool toe = j > 0 && j % 4 == 3;   // palm, heel, ball, toe of each side
-            const float depth = float(-(toe ? std::max(s.cp[j].z, s.cp[j - 1].z) : s.cp[j].z));
+            const float depth = layout.ground(s.cp[j].x) - float(toe ? std::max(s.cp[j].z, s.cp[j - 1].z) : s.cp[j].z);
             if (depth <= 0.f) continue;
             press[n * 4 + 0] = float(s.cp[j].x); press[n * 4 + 1] = float(s.cp[j].y); press[n * 4 + 2] = depth;
             ++n;
@@ -771,7 +810,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         if (s.sMat > 1e-4f) {
             double sx = 0, sy = 0, ymin = 1e9, ymax = -1e9; int m = 0;
             for (size_t j = 0; j < s.cp.size(); ++j)
-                if (s.cp[j].z < 0.02) { sx += s.cp[j].x; sy += s.cp[j].y; ymin = std::min(ymin, s.cp[j].y); ymax = std::max(ymax, s.cp[j].y); ++m; }
+                if (s.cp[j].z < layout.ground(s.cp[j].x) + 0.02) { sx += s.cp[j].x; sy += s.cp[j].y; ymin = std::min(ymin, s.cp[j].y); ymax = std::max(ymax, s.cp[j].y); ++m; }
             if (m) { dish[0] = float(sx / m); dish[1] = float(sy / m); dish[2] = s.sMat; dish[3] = float(0.5 * (ymax - ymin)); }
         }
         glUniform4fv(glGetUniformLocation(litProg_, "uDish"), 1, dish);

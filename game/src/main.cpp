@@ -309,8 +309,9 @@ struct App {
     // extraRun: track added in front of the mat without moving the start (extra running steps)
     void setTrackEnd(double x, double extraRun = 0, bool air = false) {
         Layout l = renderer.layout;
-        cam.matEnd = float(x) + l.matLen;
-        if (std::fabs(l.trackEnd - x) < 1e-3 && l.air == air) return;
+        cam.matEnd = float(x) + Layout{}.matLen;
+        if (std::fabs(l.trackEnd - x) < 1e-3 && l.air == air && !l.setup) return;
+        if (l.setup) l = Layout{};
         l.air = air;
         l.trackEnd = float(x);
         l.trackLen = air ? float(x) + 2.f : Layout{}.trackLen + float(extraRun);   // (an air track is only as long as his pass)
@@ -324,11 +325,34 @@ struct App {
         if (std::getenv("TUMBLE_LAYOUT_LOG")) std::fprintf(stderr, "layout mat %.2f track from %.2f strip from %.2f hands %.2f\n", l.trackEnd, l.trackEnd - l.trackLen, l.trackEnd - l.trackLen - l.runUp, hands);
         renderer.setLayout(l);
     }
+    // Freestyle: this equipment instead of track and mat. start: x of its front edge.
+    void showSetup(const tumble::Setup& s, double start) {
+        Layout l;
+        const int mat = s.next(tumble::PieceKind::Mat);
+        l.setupX = float(start);
+        l.trackEnd = float(start + s.start(mat < 0 ? int(s.pieces.size()) : mat));
+        const Layout& now = renderer.layout;
+        if (now.setup && now.setupX == l.setupX && tumble::setupText(*now.setup) == tumble::setupText(s)) return;
+        l.setup = std::make_shared<tumble::Setup>(s);
+        l.trackLen = l.trackEnd - l.setupX;
+        l.runUp = 0;
+        l.matLen = mat < 0 ? 0.f : float(s.pieces[size_t(mat)].length);
+        cam.matEnd = l.trackEnd + l.matLen;
+        renderer.setLayout(l);
+    }
+    // Where he stands before he runs.
+    void showStart() {
+        if (const tumble::Setup* s = front.setup()) showSetup(*s, setupStart());
+        else setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack());
+        idleTrackSet = true;
+    }
+    double setupStart() const { return idle.com.x - 1.0; }   // he stands a metre in
     void stand() { state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; }
     // What the menus may do with the game (see frontend.hpp)
     void startFront() {
         Frontend::Host h;
-        h.stand = [this] { stand(); if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack()); idleTrackSet = true; } };
+        h.stand = [this] { stand(); if (freePlayAvailable()) showStart(); };
+        h.setupStart = [this] { return double(renderer.layout.setup ? renderer.layout.setupX : setupStart()); };
         h.run = [this] { startLive(false, false, false, false, 1); };
         h.quit = [this] { glfwSetWindowShouldClose(win, 1); };
         h.fullscreen = [this] { fullscreen(); };
@@ -374,6 +398,7 @@ struct App {
     Camera frame(double dt) {
         front.update(dt, live.get());
         if (opt.venue < 0) renderer.setVenue(front.venue());
+        renderer.marked = front.markedPiece();
         if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt), shown); }
         if (wasFrozen && !front.frozen() && state == State::Live) keysAfterPause();
         wasFrozen = front.frozen();
@@ -501,7 +526,7 @@ struct App {
                 // the mat where the most common pass needs it, once planned
                 if (idleTrackLevel != LiveRun::level()) { idleTrackSet = false; idleTrackLevel = LiveRun::level(); }
                 if (!idleTrackSet && planner) {
-                    if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack()); idleTrackSet = true; }
+                    if (freePlayAvailable()) showStart();
                     else if (auto p = planner->get(livePasses().front())) { setTrackEnd(p->trackEnd); idleTrackSet = true; }
                 }
                 return idle;
@@ -1222,7 +1247,7 @@ int capture(App& app) {
 int runUi(App& app) {
     static const std::map<std::string, int> names = {
         {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
-        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"a", GLFW_KEY_A}, {"f1", GLFW_KEY_F1}, {"f12", GLFW_KEY_F12}, {"u", GLFW_KEY_U}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"backspace", GLFW_KEY_BACKSPACE}};
+        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"a", GLFW_KEY_A}, {"f1", GLFW_KEY_F1}, {"f12", GLFW_KEY_F12}, {"u", GLFW_KEY_U}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"e", GLFW_KEY_E}, {"backspace", GLFW_KEY_BACKSPACE}};
     struct Ev { double t; bool pass; int key, act; bool done = false; };
     std::vector<Ev> ev;
     std::istringstream is(app.opt.ui);
