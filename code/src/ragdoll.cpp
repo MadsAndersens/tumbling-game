@@ -55,25 +55,23 @@ constexpr Range kRange[] = {
 bool hinge(double side) { return side < 0.1; }
 double outside(const Vec3& s, double sx, double sy) { return hinge(sx) ? std::max(std::fabs(s.x) / sx, std::fabs(s.y) / sy) : std::hypot(s.x / sx, s.y / sy); }
 
-unsigned mix(unsigned x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x ^ (x >> 16); }
-double part(unsigned seed, unsigned n) { return mix(seed * 2654435761u + n * 40503u + 17u) / 4294967296.0; }
 }  // namespace
 
 Ragdoll::Floor Ragdoll::hall(double e, bool air) {
     Floor f;
     const double b = air ? -2.0 : e - 26;                               // where the track begins
     f.blocks = {
-        {b, e, -1, 1, 0, air ? 8000.0 : 11000.0, air ? 4.5 : 4.0},   // the track
-        {b - 14, b, -0.75, 0.75, 0, 14000, 1.2},                    // the run-up
-        {e, e + 6, -1.5, 1.5, 0, 9000, 2.0},                             // the landing mat
-        {e - 36, e, 1, 3, -0.25, 14000, 0.6}, {e - 36, e, -3, -1, -0.25, 14000, 0.6},
-        {e - 2, e + 7.2, 1.5, 2.5, -0.09, 12000, 0.8}, {e - 2, e + 7.2, -2.5, -1.5, -0.09, 12000, 0.8},
-        {e + 6, e + 7.2, -1.5, 1.5, -0.09, 12000, 0.8},
+        {b, e, -1, 1, 0, air ? 8000.0 : 11000.0},                       // the track
+        {b - 14, b, -0.75, 0.75, 0, 14000},                             // the run-up
+        {e, e + 6, -1.5, 1.5, 0, 9000},                                  // the landing mat
+        {e - 36, e, 1, 3, -0.25, 14000}, {e - 36, e, -3, -1, -0.25, 14000},
+        {e - 2, e + 7.2, 1.5, 2.5, -0.09, 12000}, {e - 2, e + 7.2, -2.5, -1.5, -0.09, 12000},
+        {e + 6, e + 7.2, -1.5, 1.5, -0.09, 12000},
     };
     return f;
 }
 
-Ragdoll::Ragdoll(const Body& body, const Kinematics& from, Floor floor, unsigned seed) : body_(body), floor_(std::move(floor)), seed_(seed) {
+Ragdoll::Ragdoll(const Body& body, const Kinematics& from, Floor floor) : body_(body), floor_(std::move(floor)) {
     const auto& seg = body_.segments();
     for (int i = 0; i < kNumSeg; ++i) {
         Part& p = p_[i];
@@ -172,12 +170,11 @@ void Ragdoll::bodyForces() {
 
 void Ragdoll::floorForces() {
     bool down = false;
-    double spring = 0;
     for (Ball& b : balls_) {
         Part& p = p_[b.seg];
         const Vec3 at = p.x + turn(p.q, b.at);
         // the block he is deepest in, the way out of it
-        double deep = at.z - b.r < floor_.ground ? floor_.ground - (at.z - b.r) : 0, k = 80000, bounce = 0;
+        double deep = at.z - b.r < floor_.ground ? floor_.ground - (at.z - b.r) : 0, k = 80000;
         Vec3 n{0, 0, 1};
         bool top = false, gives = false;
         for (const Block& B : floor_.blocks) {
@@ -192,7 +189,7 @@ void Ragdoll::floorForces() {
                 const double side = std::min(at.y - B.y0, B.y1 - at.y);
                 if (B.z - at.z > 0.14 && side < 0.1) { d = side + b.r; way = {0, at.y - B.y0 < B.y1 - at.y ? -1.0 : 1.0, 0}; }
             }
-            if (d > deep) { deep = d; n = way; k = B.k; bounce = B.bounce; top = way.z > 0.7 && B.z == 0; gives = B.z == 0; }
+            if (d > deep) { deep = d; n = way; k = B.k; top = way.z > 0.7 && B.z == 0; gives = B.z == 0; }
         }
         b.f = 0; b.top = top; b.deep = deep;
         if (deep <= 0) { b.on = false; continue; }
@@ -202,8 +199,7 @@ void Ragdoll::floorForces() {
         if (!b.on) { b.on = true; b.anchor = foot; }
         // light parts on softer springs: a hand is not thrown about like the trunk
         const double stiff = k * std::min(1.0, 0.12 + p.m / 6);
-        const double gain = vn > 0 ? (bounces_ < 2 ? 0.5 : 0.12) : 1;   // (coming up again it pushes less: he is not a ball)
-        if (top && bounce > spring) spring = bounce;
+        const double gain = vn > 0 ? 0.12 : 1;   // (coming up again it pushes less: he is not a ball)
         double F = stiff * deep * (1 + deep / (gives ? 0.08 : 0.03)) * gain + (vn < 0 ? -vn * stiff * 0.004 : 0);
         F = std::min(F, 9000.0);
         b.f = F * n.z;
@@ -218,21 +214,11 @@ void Ragdoll::floorForces() {
         if (size > most) { T *= most / size; b.anchor = foot + T * (1 / kt); }
         push(p, foot, n * F + T);
     }
-    // Pressed in as far as he goes, it throws him up again, all of him at once: the first time
-    // with the block's full speed, then with less and less.
-    if (vcom_.z < -0.8) loaded_ = true;
-    if (loaded_ && spring > 0 && vcom_.z > -0.4 && t_ > 0.08) {
-        const double goal = bounces_ > 2 || t_ > 2 ? 0 : launch_ * spring * (bounces_ == 0 ? 1 : bounces_ == 1 ? 0.6 : 0.35);
-        if (vcom_.z >= 0.95 * goal) { loaded_ = false; ++bounces_; }
-        else for (Part& p : p_) p.F += Vec3{0, 0, p.m * (kG + std::min(75.0, 60 * (goal - vcom_.z)))};
-    }
     wasDown_ = down;
-    air_ = down ? 0 : air_ + kStep;
 }
 
-// What he does with himself. For a moment he still holds the shape he came down in. On the
-// floor he is limp, only his chin stays in. Thrown up again he windmills with his arms and
-// kicks. And when he lies still: a wave, or his head comes up and drops again.
+// What he does with himself: for a moment he still holds the shape he came down in, then he
+// goes limp. Only his chin stays in a little.
 void Ragdoll::muscles() {
     const double w0 = 1 - soft((t_ - 0.03) / 0.14);
     Pose q;
@@ -242,43 +228,7 @@ void Ragdoll::muscles() {
     for (int h : {HipL, HipR}) q[h] = {0.5, 0.25, 0};
     for (int k : {KneeL, KneeR}) q[k] = {0.7, 0, 0};
     for (int a : {AnkleL, AnkleR}) q[a] = {0.4, 0, 0};
-    double tone = 0.10;
-    const double up = rest_ < 0 ? soft((air_ - 0.04) / 0.10) * soft((com_.z - 0.45) / 0.2) : 0;
-    if (up > 0) {
-        const double speed = 13 + 5 * part(seed_, 1), ph = 2 * kPi * part(seed_, 2), odd = 2.2 + 1.6 * part(seed_, 3);
-        for (int s : {0, 1}) {
-            const double a = speed * t_ + ph + s * odd;
-            q[s ? ShoulderR : ShoulderL] = {1.5 + 1.25 * std::sin(a), 0.75 + 0.55 * std::cos(a), -0.5};
-            q[s ? ElbowR : ElbowL] = {0.45 + 0.35 * std::sin(a + 1), 0, kForearmNeutral};
-            const double l = 0.75 * speed * t_ + ph + s * kPi;
-            q[s ? HipR : HipL] = {0.65 + 0.75 * std::sin(l), 0.35, 0};
-            q[s ? KneeR : KneeL] = {0.9 + 0.65 * std::sin(l - 1.2), 0, 0};
-        }
-        q[Neck] = {-0.15, 0, 0};
-        tone += up * 0.75;
-    }
-    if (rest_ >= 0) {
-        // (limp but for what he shows; each part comes on and goes again)
-        const double s = t_ - rest_, how = part(seed_, 5);
-        const int arm = part(seed_, 6) < 0.5 ? 0 : 1;
-        const double on = soft((s - 0.15) / 0.35) * (1 - soft((s - 1.3) / 0.2));
-        tone = 0.06;
-        if (onBack_) {
-            // an arm straight up in the air, waving: he is all right
-            q[arm ? ShoulderR : ShoulderL] = {1.45, 0.25 + 0.3 * std::sin(11 * s), -0.6};
-            q[arm ? ElbowR : ElbowL] = {0.15, 0, kForearmNeutral};
-            show_ = {{arm ? ShoulderR : ShoulderL, on}, {arm ? ElbowR : ElbowL, on}, {Neck, 0.7 * on}};
-            q[Neck] = {0.6, 0, 0};
-            if (how < 0.35) { const int leg = arm ? KneeL : KneeR, hip = arm ? HipL : HipR; q[hip] = {1.1, 0.1, 0}; q[leg] = {0.25, 0, 0}; show_.push_back({hip, 0.8 * on}); show_.push_back({leg, 0.8 * on}); }
-        } else {
-            // on his front: the head comes up, looks about, and drops; a foot goes up behind him
-            q[Neck] = {-0.75, 0, 0.5 * std::sin(5 * s)};
-            q[Thoracic] = {-0.15, 0, 0};
-            const int knee = arm ? KneeR : KneeL;
-            q[knee] = {1.7 + 0.25 * std::sin(9 * s), 0, 0};
-            show_ = {{Neck, on}, {Thoracic, 0.6 * on}, {knee, 0.7 * on}};
-        }
-    }
+    const double tone = 0.06;
     want_ = Pose::lerp(q, first_, w0);
     tone_ = tone + (0.55 - tone) * w0;
 }
@@ -298,11 +248,9 @@ void Ragdoll::turnPair(Part& a, Part& b, const Vec3& r, double h, double complia
 void Ragdoll::solveJoint(Joint& j, double h) {
     Part &a = p_[j.a], &b = p_[j.b];
     // muscles
-    double tone = tone_;
-    for (const auto& s : show_) if (s.first == j.b) tone = std::max(tone, s.second);
-    if (tone > 0) {
+    if (tone_ > 0) {
         const Quat to = a.q * goal_[j.b];
-        turnPair(a, b, vecOf(to * conj(b.q)), h, 1 / (j.k * tone), j.most * tone);
+        turnPair(a, b, vecOf(to * conj(b.q)), h, 1 / (j.k * tone_), j.most * tone_);
     }
     // how far it goes: the limb is swung back square to its length, and turned back about the line
     // half way between it and the middle of its range (any other way round would add speed)
@@ -360,7 +308,7 @@ void Ragdoll::substep(double h) {
         p.w = vecOf(p.q * conj(q0[i])) / h;
     }
     // the joints rub, more so when he is to lie still
-    const double calm = rest_ < 0 ? (wasDown_ ? 9 + 5 * std::max(std::min(bounces_, 3), t_ > 1.5 ? 3 : 0) : 3) : t_ - rest_ < 1.45 ? 20 : 60;
+    const double calm = rest_ >= 0 ? 60 : wasDown_ ? (t_ > 1.5 ? 16 : 8) : 3;
     const auto& seg = body_.segments();
     for (Joint& j : j_) {
         Part &a = p_[j.a], &b = p_[j.b];
@@ -375,10 +323,10 @@ void Ragdoll::substep(double h) {
         j.slack *= 1 - 7 * h;
     }
     for (Pair& c : pairs_) c.slack *= 1 - 5 * h;
-    if (wasDown_ && (bounces_ > 1 || t_ > 1.5))   // (what is left of the turning rubs off on the floor)
+    if (wasDown_ && t_ > 0.8)   // (what is left of the turning rubs off on the floor)
         for (Part& p : p_) p.w *= 1 - 3 * h;
-    if (rest_ >= 0) {   // (and the show over, he comes to lie quite still)
-        const double keep = 1 - 25 * h * soft((t_ - rest_ - 1.45) / 0.3);
+    if (rest_ >= 0) {   // (he comes to lie quite still)
+        const double keep = 1 - 25 * h * soft((t_ - rest_ - 0.2) / 0.8);
         for (Part& p : p_) { p.v *= keep; p.w *= keep; }
     }
     Vec3 c, v; double m = 0;
@@ -390,18 +338,13 @@ void Ragdoll::substep(double h) {
 void Ragdoll::step(double dt) {
     if (done_) return;
     const int n = std::max(1, (int)std::lround(dt / kStep));
-    launch_ = 0.8 + 0.4 * part(seed_, 4);
-    show_.clear();
     muscles();
     for (int j = 1; j < kNumSeg; ++j) goal_[j] = quatOf(Body::jointRotation(j, want_[j]));
     for (int i = 0; i < n; ++i) substep(dt / n);
     const double fast = fastest();
-    still_ = wasDown_ && norm(vcom_) < 0.35 && fast < 1.6 ? still_ + dt : 0;
-    if (rest_ < 0 && (still_ > 0.12 || t_ > 2.9)) {
-        rest_ = t_;
-        onBack_ = p_[Thorax].q.toMat()(2, 0) > -0.1;
-    }
-    if (rest_ >= 0 && t_ - rest_ > 1.8 && (fast < 0.12 || t_ - rest_ > 2.5)) done_ = true;
+    still_ = wasDown_ && norm(vcom_) < 0.35 && fast < 0.6 ? still_ + dt : 0;
+    if (rest_ < 0 && (still_ > 0.12 || t_ > 2.5)) rest_ = t_;
+    if (rest_ >= 0 && t_ - rest_ > 1.4) done_ = true;
 }
 
 double Ragdoll::fastest() const {

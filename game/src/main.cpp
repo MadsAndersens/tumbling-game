@@ -123,9 +123,9 @@ struct CameraRig {
         float top = com.z;
         for (const auto& o : s.o) top = std::max(top, float(o.z));
         const float over = std::max(0.f, top - 2.5f);
-        // Only after a fall he lies on the floor, or off the track: look down there.
-        const float lies = std::clamp((0.5f - com.z) / 0.3f, 0.f, 2.f), aside = std::copysign(std::max(0.f, std::fabs(com.y) - 0.5f), com.y);
-        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), aside, 0.75f - 0.45f * lies + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f) + 0.7f * over};
+        // Only after a fall he lies on the floor: look down there.
+        const float lies = std::clamp((0.5f - com.z) / 0.3f, 0.f, 1.f);
+        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f - 0.45f * lies + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f) + 0.7f * over};
         // He only moves forward in a pass. When he is further back all at once,
         // a new one has begun: cut to him. (Gliding back, the view from straight
         // behind went through his body.)
@@ -158,7 +158,7 @@ struct CameraRig {
             const float side = std::min(d * std::sin(a), 7.4f);         // the stands begin behind that
             const float up = (lowUp + (highUp - lowUp) * back) * (0.4f + 0.6f * zoom);
             c.eye = {focus.x - d * std::cos(a), side, up + 0.4f * (focus.z - 1.1f)};
-            c.at = {focus.x, focus.y, focus.z - 0.15f};
+            c.at = {focus.x, 0.f, focus.z - 0.15f};
             c.fovy = 0.60f + 0.5f * wide;
             c.znear = 0.5f * d;                                         // the people behind the start don't stand in the way
         };
@@ -169,7 +169,7 @@ struct CameraRig {
                 // high saltos: keep the track (where he lands) and his highest
                 // point both in the picture, tilting and widening as needed
                 const float dist = 6.2f, half = dist * std::tan(c.fovy / 2.f);
-                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - 4.1f) - 0.7f * std::max(0.f, focus.y);   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top (focus.y: he rolled off the track towards the camera)
+                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - 4.1f);   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
                 if (c.at.z - half > lo || c.at.z + half < hi) {
                     const float need = std::max(half, 0.5f * (hi - lo));
                     c.at.z = std::clamp(c.at.z, hi - need, std::max(hi - need, lo + need));   // (the picture is at least as tall as lo .. hi)
@@ -178,7 +178,7 @@ struct CameraRig {
                 break;
             }
             case 1: follow(138.f, 5.8f, 6.6f, 2.3f, 2.7f); break;
-            case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, focus.y, focus.z + 0.35f}; c.fovy = lens(0.75f); break;
+            case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = lens(0.75f); break;
             case 3: follow(0.f, 5.4f, 6.8f, 2.0f, 2.6f); break;
             case 5: follow(38.f, 5.6f, 6.6f, 2.2f, 2.7f); break;
             default: {  // end-on judging view from behind the landing mat: a fixed

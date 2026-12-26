@@ -991,9 +991,7 @@ void LiveRun::crash(const Kinematics& before) {
     k.segOmega = before.segOmega;
     crashAt_ = sim_.time();
     crashX_ = sim_.state().com.x;
-    // (no two falls end alike, but the same fall always does)
-    const auto seed = unsigned(std::lround(std::fabs(crashX_) * 1e4) + std::lround(std::fabs(sim_.state().vcom.x) * 1e6));
-    crash_ = std::make_unique<Ragdoll>(body_, k, Ragdoll::hall(trackEnd_, air5_), seed);
+    crash_ = std::make_unique<Ragdoll>(body_, k, Ragdoll::hall(trackEnd_, air5_));
 }
 
 void LiveRun::record() {
