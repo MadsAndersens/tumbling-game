@@ -9,17 +9,42 @@ real tumbling, and speed, height and timing decide what he can do.
 
 ## Download
 
-The finished game is on the [releases page](https://github.com/MadsAndersens/tumbling-game/releases/latest),
-under **Assets**. Nothing else has to be installed.
+One file, installed like any other program. You need no account and no other software.
 
-| System | File |
-|---|---|
-| Windows 10 (1903) or newer, 64-bit | `power-tumbling-<version>-windows.zip` |
-| macOS 11 or newer, Apple and Intel | `power-tumbling-<version>-macos.zip` |
-| Linux, 64-bit x86, glibc 2.35 or newer | `power-tumbling-<version>-linux.tar.gz` |
+### [Windows: download the setup](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling-Setup.exe)
 
-Unpack it and start Power Tumbling in the folder. The programs are not signed, so Windows and
-macOS warn at the first start; the read-me file in the download says what to do.
+For Windows 10 (version 1903) or newer, 64-bit.
+
+1. Open `Power-Tumbling-Setup.exe` from your downloads.
+2. Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**.
+3. Click **Install**. The game is then in the Start menu and on the desktop.
+
+To remove it: Settings > Apps > Installed apps > Power Tumbling > Uninstall.
+
+### [Mac: download the disk image](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling.dmg)
+
+For macOS 11 or newer, on Apple and Intel Macs.
+
+1. Open `Power-Tumbling.dmg` and drag **Power Tumbling** onto **Applications**.
+2. Open the game from Applications. The Mac stops it the first time: click **Done**, not Move to Trash.
+3. Open System Settings > **Privacy & Security**, scroll down to Power Tumbling, click **Open Anyway** and
+   enter your password. From then on it opens normally.
+
+To remove it, move it from Applications to the Trash.
+
+### [Linux: download the package](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling.deb)
+
+For 64-bit Ubuntu 22.04, Debian 12, Linux Mint 21 or newer. Open the file and click **Install**, or run
+`sudo apt install ./Power-Tumbling.deb`. The game is then among your apps.
+Another Linux? Unpack [Power-Tumbling-linux.tar.gz](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling-linux.tar.gz)
+and start `power-tumbling` in the folder (glibc 2.35 or newer).
+
+### Why the warning?
+
+Windows and macOS warn about every program whose maker has not paid for a certificate. This game is
+free and has none. Download it only from this page. All of its source code is here to read.
+
+Installing a newer version replaces the old one. Your progress is kept, also when you remove the game.
 
 ## Build it yourself
 
