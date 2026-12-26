@@ -250,7 +250,7 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 * A bed or an inflated track sinks in by how deep his contact points are below `ground(x)` (`EnvPiece::bends`,
   `uDeform` 4 and 5 in `shaders.cpp`).
 * Own setups are in `setups.txt` in the progress folder, one line each (`setupText`). A line that does not
-  read or breaks a rule is left out.
+  read is left out; one that breaks a rule is listed, and can only be changed.
 * A freestyle pass has its setup in its `Recording`, so the replay shows it. It is not written to a file:
   freestyle has no best list, no records and no XP.
 
