@@ -14,7 +14,9 @@
 #include <string>
 #include <vector>
 #include "tumble/clip.hpp"
+#include "tumble/front.hpp"
 #include "tumble/loads.hpp"
+#include "tumble/setup.hpp"
 #include "tumble/sim.hpp"
 
 namespace tumble {
@@ -38,7 +40,10 @@ enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullT
                      // a salto with nothing decided but the takeoff: what it
                      // becomes is up to the shape held in the air (setElement
                      // only; pass() and the reports have what it is by then)
-                     Salto };
+                     Salto,
+                     // off a mini-tramp, forwards; what it becomes is decided in the
+                     // air too (front.hpp). The first element of a pass over a setup
+                     FrontSalto };
 SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
 double skillSomersaults(SkillId id);  // 1, 2 or 3 (0 for links)
 double skillTwists(SkillId id);
@@ -46,13 +51,6 @@ std::vector<SkillId> bigSkills();     // the clip-played big saltos
 const char* skillName(SkillId id);
 SkillId skillFromName(const std::string& n);
 std::vector<SkillId> allSkills();  // the 8 skills (not Landing)
-
-// The shape the player holds in a salto that is decided in the air. Open: he
-// lays out and kills the rotation (a single). Tucked, piked or tight (straight,
-// arms in, slightly arched) he turns faster for as long as it is held; letting
-// go is the kick-out: he opens and stays open until his feet come down, and how
-// far round he is by then depends on when he let go.
-enum class Shape { Open, Tuck, Pike, Tight };
 
 using Params = std::map<std::string, double>;
 Params defaultParams(SkillId id);
@@ -125,6 +123,10 @@ struct SkillReport {
 // What a tumbler calls a salto decided in the air, by its somersaults, twists and
 // shapes: "Quad full", "Double full-in", "Miller", "Killer", "Double back pike" ...
 std::string saltoName(const SkillReport& r);
+std::string frontName(int somersaults, int halves, Shape s);   // ... and one forwards
+
+// Where he jumps off a trampoline of a setup, forwards (x from the setup's front edge, height in the engine's frame).
+Bed bedOf(const Setup& s, int piece);
 
 // What a tumbler can do, each from 0 (one from a club who has just begun with this) to 1
 // (world class: the one everything in here is tuned for). The difficulty (`level`) comes on
@@ -170,7 +172,7 @@ public:
     // Run until the pass ends (landed and settled, crashed, or tMax).
     void run(double tMax = 12.0, double dt = 4e-4, std::vector<Frame>* frames = nullptr, double frameDt = 1.0 / 120);
     // Advance by one step (for interactive use).
-    void step(double dt) { advance(dt); if (!inRollout_) feetDown(dt); }
+    void step(double dt) { advance(dt); if (!inRollout_) { liftStep(); feetDown(dt); } }
     void input(Input in);           // player input (Tuck/Twist before takeoff are held until the flight starts)
     // Free play: replace the element that starts at the next touchdown (any
     // skill or SkillId::Landing to end the pass); the pass is cut after it.
@@ -214,6 +216,21 @@ public:
         std::string name;          // what it is if he lets go now (saltoName)
     };
     Air air() const;
+    // A freestyle setup: the pieces he goes over, its front edge at x0. Set it before reset().
+    // A pass that begins with SkillId::FrontSalto starts as his feet touch the bed of its first
+    // trampoline (at t = 0), with FrontSalto::touchdown(frontSetting()). In the air hold() and
+    // input(TwistHold / TwistRelease) as in any salto; a tap on Shift is a half twist.
+    // Down facing backward the next element goes on from it, as from a double back. Facing
+    // forward on a track he goes straight into a round-off: that becomes the next element,
+    // in front of what was picked.
+#define TUMBLE_HAS_COURSE 1
+    void setCourse(const Setup& s, double x0);
+    static FrontSalto::Setting frontSetting(const Setup& s, double x0, int piece, const Athlete& a, double level);
+    bool punch(double quality);      // Space for that takeoff, 0 to 1; false: his feet are not on the bed any more, or it is no such one
+    double toBed() const;            // s until they touch it (negative: since)
+    bool fronting() const { return fronting_; }
+    // How high (m) the ground is that z = 0 stands for now: to be added to all heights that are drawn.
+    double lift() const { return lift_; }
     // Element idx is a back handspring he can't get out of: he came over-rotated
     // out of the double before it (Mads: that forces one, and it costs speed).
     // Nothing else is taken there but the landing on the mat; a pick is for the
@@ -350,6 +367,26 @@ private:
     double playRate_ = 1;
     void playStart(double approachSpeed);
     void playStep(double dt);
+    double playT0_ = 0, playX_ = 0;       // when its hands go down, and where (later in a pass: out of a front salto)
+    double playIn_ = 0, playFall_ = 0, playSide_ = 0, roRate_ = 1;
+    void playInStep(double dt);
+    Vec3 sampleOf(double t) const;
+    // a freestyle setup (course.cpp)
+    Setup course_;
+    double courseX_ = 0;
+    bool onCourse_ = false, fronting_ = false, frontBack_ = false, frontMat_ = false;
+    double landZ_ = 0;
+    FrontSalto front_;
+    double groundAt(double x) const;
+    int pieceAt(double x) const;
+    void frontStart();
+    void frontStep(double dt);
+    FrontSalto::Goals frontGoals();
+    Air frontAir() const;
+    void drive(const MotionState& m, double t, double dt);
+    double lift_ = 0, liftFrom_ = 0, liftTo_ = 0, liftT0_ = 0, liftT_ = 1, liftDown_ = -1, liftV_ = 0, liftOff_ = 0;
+    bool liftAir_ = false;
+    void liftStep();
     struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0;  double yaw = 0, roll = 0; };
     enum class Until { Takeoff, NextTouchdown };
     Rollout rollout(const Params& trial, bool hands, Until until) const;
@@ -420,6 +457,7 @@ private:
         if (i <= 0) return -1;
         if (exitIdx_ == i - 1 && exitKind_ != 0) return (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver);
         if (i == asWhip_) return (int)SkillId::Whip;
+        if (i == 1 && frontBack_) return (int)SkillId::DoubleBackTuck;   // (out of a front salto with a half he comes down as out of a double back)
         // (into a whip out of a salto decided in the air: as out of the double
         // back, a little further round than square, whatever salto it became)
         if (isFree(i - 1) && real(i) == SkillId::Whip && real(i - 1) != SkillId::DoubleLayout) return (int)SkillId::DoubleBackTuck;

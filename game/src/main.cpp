@@ -55,6 +55,7 @@ struct Options {
     bool elite = false;
     bool air = false;                  // --air: on the air track
     tumble::Athlete athlete;           // --athlete "speed,strength,rotation,technique,style", each 0 to 1
+    std::string setup;                 // capture --live --free --setup "NAME" (a ready one) or its line of text: a pass over a freestyle setup
     bool free = false;                 // capture --live --free: free play (engine chooseNext)
     int venue = -1;                    // --venue N (venue.hpp): shows this one whatever the menus say; captures: the big arena
     std::string clip;                  // capture --clip FILE: show a reference clip (tumble-clip/1 JSON), no simulation
@@ -1049,7 +1050,8 @@ Camera cameraAt(const std::vector<CameraKey>& v, double t) {
 
 // Headless capture: simulate (demo or scripted live run), then render frames.
 int capture(App& app) {
-    double fixedTrackEnd = -1e9, extraRun = 0;
+    double fixedTrackEnd = -1e9, extraRun = 0, setupX0 = 0;
+    tumble::Setup setup;
     Timeline tl;
     PassOutcome out;
     std::string label;
@@ -1095,6 +1097,13 @@ int capture(App& app) {
                 run = LiveRun::freePlay(seq.front(), !app.opt.elite, app.opt.athlete, app.opt.air);
                 seq.erase(seq.begin());
                 run->setAutoSequence(seq);
+            }
+            if (!app.opt.setup.empty()) {
+                if (!tumble::setupFromText(app.opt.setup, setup))
+                    for (const auto& r : tumble::readySetups()) if (r.name == app.opt.setup) setup = r;
+                if (const auto why = tumble::setupProblem(setup); !why.empty()) { std::fprintf(stderr, "--setup: %s\n", why.c_str()); return 1; }
+                run = LiveRun::freestyle(setup, !app.opt.elite, app.opt.athlete);
+                setupX0 = run->setupX0();
             }
             auto ev = parseScript(app.opt.script);
             std::sort(ev.begin(), ev.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
@@ -1153,6 +1162,7 @@ int capture(App& app) {
     app.state = State::DemoPlay;
     app.showHelp = false;
     app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl), extraRun, app.opt.air);
+    if (!setup.pieces.empty()) app.showSetup(setup, setupX0);
     const double t0 = std::max(tl.t0(), app.opt.from);
     const double t1 = app.opt.to < 1e8 ? app.opt.to : tl.t1() + (app.opt.clip.empty() ? 0.8 : 0.0);
     int n = 0;
@@ -1369,6 +1379,7 @@ int main(int argc, char** argv) {
         else if (a == "--live") o.live = true;
         else if (a == "--takeoff") o.takeoff = next();
         else if (a == "--seq") o.seq = next();
+        else if (a == "--setup") o.setup = next();
         else if (a == "--script") o.script = next();
         else if (a == "--cam") o.cam = std::clamp(std::stoi(next()), 0, CameraRig::kModes - 1);
         else if (a == "--venue") o.venue = std::clamp(std::stoi(next()), 0, int(kVenues) - 1);

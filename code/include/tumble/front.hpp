@@ -7,12 +7,17 @@
 // How it goes follows film (24 pictures a second) of trampet passes: 0.14 to 0.19 s on the
 // bed, two somersaults in 1.05 to 1.2 s up onto a plateau, three in 1.4 s down onto a mat.
 #pragma once
-#include <functional>
 #include "tumble/body.hpp"
 #include "tumble/motion.hpp"
-#include "tumble/skills.hpp"
 
 namespace tumble {
+
+// The shape the player holds in a salto that is decided in the air. Open: he
+// lays out and kills the rotation (a single). Tucked, piked or tight (straight,
+// arms in, slightly arched) he turns faster for as long as it is held; letting
+// go is the kick-out: he opens and stays open until his feet come down, and how
+// far round he is by then depends on when he let go.
+enum class Shape { Open, Tuck, Pike, Tight };
 
 // The bed he jumps off: where the balls of his feet go, how high it is there and how steep.
 struct Bed {
@@ -33,7 +38,7 @@ public:
         Quat q;
         double comZ = 0.9;       // height of his centre of mass
     };
-    using Goals = std::function<Goal(bool backward)>;
+    struct Goals { Goal ahead, back; };
     struct Setting {
         Bed bed;
         double vx = 5.8;         // speed along the pass as his feet touch the bed (m/s)
@@ -45,7 +50,7 @@ public:
         bool saves = true;       // he opens by himself when it is high time
     };
     // As the feet touch the bed, at t = 0.
-    void begin(const Body& body, const Setting& s, Goals goals);
+    void begin(const Body& body, const Setting& s, const Goals& goals);
     // The pose and speed he touches the bed with (what the hurdle leads into).
     static MotionState touchdown(const Body& body, const Setting& s);
 
@@ -53,13 +58,19 @@ public:
     void hold(Shape s);                  // the shape held, from any moment on
     void twist(bool down);               // Shift: a tap is one half twist, held he twists on
     void step(double dt);
+    // What he comes down for has changed (another element was picked): until settled().
+    void aim(const Goals& goals) { if (!locked_) { goals_ = goals; setGoal(); } }
+    // The last moment to change anything has come: he opens and ends his twist now, and
+    // halves(), came() and falls() are final. True once; the next step goes to the landing.
+    bool settles(double dt);
+    void lead(const Goals& goals) { goals_ = goals; }    // ... and, right then, where that takes him
     MotionState state() const;
 
     double t() const { return t_; }
     bool onBed() const { return t_ < kOnBed; }
     double lands() const { return kOnBed + T_; }                 // when he is down (s from the touchdown on the bed)
     double left() const { return lands() - t_; }
-    bool settled() const { return !onBed() && locked_; }         // how he comes down can't change any more
+    bool settled() const { return !onBed() && (locked_ || decided_); }         // how he comes down can't change any more
     bool done() const { return !onBed() && left() <= 1e-9; }
     int halves() const { return halves_; }                       // half twists he comes down with
     bool backward() const { return halves_ % 2 != 0; }
@@ -78,6 +89,7 @@ public:
     void letGo(int& n, int& came, bool& fall) const;
     Vec3 com() const { return c_; }
     Vec3 vcom() const { return v_; }
+    double speed() const { return onBed() ? v1_.x : v_.x; }      // along the pass, as he leaves the bed
 
 private:
     struct Joints { Pose a, ad; };
@@ -121,7 +133,7 @@ private:
     bool shift_ = false;
     double shiftAt_ = 0;
     int halves_ = 0, waiting_ = 0;       // ... and taps that wait until he opens
-    bool holdTwist_ = false;
+    bool holdTwist_ = false, decided_ = false;
     double tw0_ = 0, twC_[6] = {}, twStart_ = 0, twEnd_ = -1;
     // the last moments before he is down
     Goal goal_;

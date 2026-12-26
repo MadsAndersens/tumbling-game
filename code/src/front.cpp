@@ -1,6 +1,7 @@
 #include "tumble/front.hpp"
 #include <algorithm>
 #include <cmath>
+#include "tumble/skills.hpp"
 
 namespace tumble {
 namespace {
@@ -128,9 +129,9 @@ Pose footStays(const Body& body, const Pose& a, const Quat& q, const Vec3& by, i
 
 // ---------------------------------------------------------------- on the bed
 
-void FrontSalto::begin(const Body& body, const Setting& s, Goals goals) {
+void FrontSalto::begin(const Body& body, const Setting& s, const Goals& goals) {
     *this = {};
-    body_ = &body; s_ = s; goals_ = std::move(goals);
+    body_ = &body; s_ = s; goals_ = goals;
     double foot;
     a0_ = keyed(0, foot);
     th0_ = kPitch0;
@@ -161,12 +162,12 @@ void FrontSalto::begin(const Body& body, const Setting& s, Goals goals) {
 
 MotionState FrontSalto::touchdown(const Body& body, const Setting& s) {
     FrontSalto f;
-    f.begin(body, s, [](bool) { return Goal{}; });
+    f.begin(body, s, Goals{});
     return f.state();
 }
 
 void FrontSalto::setGoal() {
-    goal_ = goals_(backward());
+    goal_ = backward() ? goals_.back : goals_.ahead;
     const Turned g = split(goal_.q);
     goalSom_ = g.som; goalLean_ = g.lean;
     goalTwist_ = wrapPi(g.twist - (backward() ? kPi : 0));
@@ -299,7 +300,7 @@ void FrontSalto::judge(double at, int& n, int& came, bool& fall) const {
         const double a = std::fabs(off) / s_.clean;
         if (a >= least) continue;
         least = a;
-        n = k; came = a <= 1 ? 0 : off < 0 ? -1 : 1; fall = a > 2.3;
+        n = k; came = a <= 1 ? 0 : off < 0 ? -1 : 1; fall = a > 2.4;
     }
 }
 void FrontSalto::letGo(int& n, int& came, bool& fall) const {
@@ -309,7 +310,7 @@ void FrontSalto::letGo(int& n, int& came, bool& fall) const {
 }
 
 void FrontSalto::hold(Shape s) {
-    if (s == held_ || locked_) return;
+    if (s == held_ || locked_ || decided_) return;
     if (!onBed() && s == Shape::Open) judge(fromHere(), n_, came_, fall_);
     held_ = s;
     since_ = 0; nextLook_ = 0; best_ = 9;
@@ -352,12 +353,12 @@ void FrontSalto::twist(bool down) {
     shift_ = down;
     if (down) {
         shiftAt_ = t_;
-        if (onBed() || held_ == Shape::Tuck || held_ == Shape::Pike || locked_) return;
+        if (onBed() || held_ == Shape::Tuck || held_ == Shape::Pike || locked_ || decided_) return;
         if (left() > kLock + 0.12) holdTwist_ = true;
         return;
     }
     const bool tap = t_ - shiftAt_ < 0.2;
-    if (locked_) return;
+    if (locked_ || decided_) return;
     if (onBed() || held_ == Shape::Tuck || held_ == Shape::Pike) { if (tap) ++waiting_; return; }   // (as he opens)
     if (!holdTwist_) return;
     holdTwist_ = false;
@@ -381,18 +382,25 @@ void FrontSalto::planTwist(double to, double D) {
     twStart_ = t_; twEnd_ = t_ + D;
 }
 
-void FrontSalto::lock(double dt) {
+bool FrontSalto::settles(double dt) {
+    if (onBed() || t_ - dt < kOnBed || decided_ || locked_ || left() - dt > kLock) return false;
     if (held_ != Shape::Open) hold(Shape::Open);
     if (holdTwist_) {   // held to the end: the half turn he can still finish
         holdTwist_ = false;
         halves_ = std::max(halves_, int(std::lround((tw_ + twd_ * 0.5 * left()) / kPi)));
-        setGoal();
-        planTwist(halves_ * kPi + goalTwist_, left() - 0.03);
-    } else if (twEnd_ < t_) planTwist(halves_ * kPi + goalTwist_, left() - 1e-3);
+        twEnd_ = -1;
+    }
+    return decided_ = true;
+}
+
+void FrontSalto::lock(double dt) {
+    settles(dt);
+    setGoal();
+    if (twEnd_ < t_) planTwist(halves_ * kPi + goalTwist_, left() - 1e-3);
     locked_ = true;
     tl_ = t_ - dt;
     lth_ = th_; lthd_ = thd_; llean_ = lean_; lleand_ = leand_; la_ = a_; lad_ = ad_;
-    lthTo_ = landing(n_) + (fall_ ? 0.9 * came_ : 0.2 * came_);
+    lthTo_ = landing(n_) + (fall_ && backward() ? 0.0 : 0.2 * came_);
     lthdTo_ = std::clamp(1.5 * (lthTo_ - lth_) / left() - 0.5 * lthd_, 0.0, 9.0);
 }
 

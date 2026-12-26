@@ -84,6 +84,7 @@ const char* skillName(SkillId id) {
         case SkillId::FullInLayout: return "full_in_layout";
         case SkillId::FullOutLayout: return "full_out_layout";
         case SkillId::Salto: return "salto";
+        case SkillId::FrontSalto: return "front_salto";
     }
     return "?";
 }
@@ -95,6 +96,7 @@ SkillId skillFromName(const std::string& n) {
     if (n == "exit_over") return SkillId::ExitOver;
     if (n == "landing") return SkillId::Landing;
     if (n == "salto") return SkillId::Salto;
+    if (n == "front_salto") return SkillId::FrontSalto;
     throw std::runtime_error("unknown skill: " + n);
 }
 
@@ -108,7 +110,7 @@ SkillId baseSkill(SkillId id) {
         case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck:
         case SkillId::TripleBackTuck: case SkillId::Miller:
         case SkillId::FullInTuck: case SkillId::FullOutTuck:
-        case SkillId::FullInLayout: case SkillId::FullOutLayout: return SkillId::DoubleBackTuck;
+        case SkillId::FullInLayout: case SkillId::FullOutLayout: case SkillId::FrontSalto: return SkillId::DoubleBackTuck;
         case SkillId::HalfTwist: case SkillId::OneHalfTwist: return SkillId::FullTwist;
         case SkillId::BackPike: return SkillId::BackTuck;
         case SkillId::Salto: return SkillId::BackLayout;
@@ -118,7 +120,7 @@ SkillId baseSkill(SkillId id) {
 double skillSomersaults(SkillId id) {
     switch (id) {
         case SkillId::BackTuck: case SkillId::BackLayout: case SkillId::FullTwist: case SkillId::DoubleFull:
-        case SkillId::HalfTwist: case SkillId::OneHalfTwist: case SkillId::BackPike: case SkillId::Salto: return 1;
+        case SkillId::HalfTwist: case SkillId::OneHalfTwist: case SkillId::BackPike: case SkillId::Salto: case SkillId::FrontSalto: return 1;
         case SkillId::DoubleBackTuck: case SkillId::DoubleLayout: case SkillId::FullFullLayout: case SkillId::FullFullTuck: case SkillId::Miller:
         case SkillId::FullInTuck: case SkillId::FullOutTuck:
         case SkillId::FullInLayout: case SkillId::FullOutLayout: return 2;
@@ -407,7 +409,8 @@ bool PassController::canChoose(int idx) const {
 double PassController::timeToLanding() const {
     const double t = sim_->state().t;
     if (finished_ || onFeet()) return 0;
-    if (playing_) return std::max(0.0, roundOffMotion().t1() / playRate_ - t);
+    if (fronting_) return std::max(0.0, front_.left());
+    if (playing_) return std::max(0.0, playT0_ + roundOffMotion().t1() / playRate_ - t);
     if (clipPhase_ >= 0 && (kin_ || (kinAir_ && clipAirPlaying_))) {
         double left = std::max(0.0, (kin_ ? kinT0_ + kinTc_ : kinAirEnd_) - t);
         const auto c = clipOf(cur_);
@@ -426,7 +429,8 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
     // after it, so with adaptive=true choose two ahead (idx = current + 2)
     // where possible; choosing later still works but the current contact was
     // not planned for it.
-    if (finished_ || next == SkillId::RoundOff) return false;
+    if (finished_ || next == SkillId::RoundOff || next == SkillId::FrontSalto) return false;
+    if (real(idx) == SkillId::RoundOff) return false;   // (the one he goes into out of a front salto)
     const bool free = next == SkillId::Salto;   // (decided in the air)
     if (free) next = idx == cur_ ? takeoffSkill(held_, shift_, sim_->state().t - tContactStart_) : shapeSkill(held_);
     if (idx < cur_ || idx > (int)pass_.size() || idx < 1 || pass_[idx - 1] == SkillId::Landing) return false;
@@ -484,6 +488,11 @@ bool PassController::setElement(int idx, SkillId next, const Params& overrides) 
         if (it)
             for (auto& kv : (*it))
                 if (kv.first.rfind("prev.", 0) == 0) params_[cur_][kv.first.substr(5)] = fresh.at(kv.first.substr(5));
+    }
+    if (fronting_ && idx == 1) {
+        downLate_ = front_.settled();   // (he comes down as he was going to, and goes on from there)
+        front_.aim(frontGoals());
+        return true;
     }
     // already in the last flight of the current element: mat or track below,
     // and the rest of the flight goes to the new element's first pose
@@ -585,6 +594,7 @@ bool PassController::highTime(double t) const {
 
 void PassController::hold(Shape s) {
     if (s == held_) return;
+    if (fronting_) { front_.hold(held_ = s); return; }
     auto either = [&](Shape a) { return s == a || held_ == a; };
     const double until = either(Shape::Tight) ? kLateUp : either(Shape::Tuck) ? kLateTuck : 0.0;
     held_ = s;
@@ -608,6 +618,7 @@ void PassController::keysOnFloor(double until) {
 }
 
 PassController::Air PassController::air() const {
+    if (fronting_) return frontAir();
     Air a;
     if (!isFree(cur_) || phase_ != Phase::Flight || finished_) return a;
     const double t = sim_->state().t, turn = 2 * kPi, left = std::max(0.02, (decided_ && fly_.due > 0 ? fly_.due : kinAirEnd_) - t);
@@ -4001,6 +4012,7 @@ SkillId PassController::twisted(SkillId id, double first) const {
 }
 
 std::string saltoName(const SkillReport& r) {
+    if (r.id == SkillId::FrontSalto) return frontName(std::max(1, (int)std::lround(r.somersault)), (int)std::lround(2 * r.twist), r.shape);
     const int som = std::max(1, (int)std::lround(skillSomersaults(r.id)));
     const double half = std::round(std::fabs(r.twist) * 2) / 2, first = std::round(r.twistFirst);
     const int n = (int)std::lround(half);
@@ -4624,7 +4636,10 @@ void PassController::reset(double approachSpeed) {
     sim_->setTime(0);
     sim_->extTorque = nullptr;
     sim_->extForce = nullptr;
-    playing_ = false;
+    playing_ = fronting_ = frontBack_ = liftAir_ = false;
+    playT0_ = playX_ = playIn_ = 0;
+    lift_ = 0; liftDown_ = -1;
+    if (real(0) == SkillId::FrontSalto) { frontStart(); if (fronting_) return; }
     if (pass_[0] == SkillId::RoundOff && (recordIdx_ >= 0 ? tlRefRoMotion : pd("roMotion", 1.0)) > 0) {
         playStart(approachSpeed);
         return;
@@ -5304,6 +5319,7 @@ void PassController::input(Input in) {
     auto& m = sim_->motor();
     const double t = sim_->state().t;
     if (in == Input::TwistHold || in == Input::TwistRelease) shift_ = in == Input::TwistHold;
+    if (fronting_) { if (in == Input::TwistHold || in == Input::TwistRelease) front_.twist(shift_); return; }
     if (isFree(cur_)) {   // (decided in the air, see hold(); what is held as he takes off counts from then on)
         if (in != Input::TwistHold && in != Input::TwistRelease) return;
         if (phase_ == Phase::Flight && kinAir_ && clipAirPlaying_ && flyToClip_) airTwist(shift_);
@@ -5481,7 +5497,7 @@ bool PassController::tooLateToChoose() const {
     // there the choice stays open until the feet are down.
     // An element played from its clip can take any end: its flight is aimed at
     // whatever comes next, until the touchdown.
-    if (playing_ || kin_ || (kinAir_ && clipAirPlaying_)) return false;
+    if (playing_ || fronting_ || kin_ || (kinAir_ && clipAirPlaying_)) return false;
     return phase_ == Phase::Flight1 || phase_ == Phase::HandContact || phase_ == Phase::Flight;
 }
 
@@ -5739,25 +5755,34 @@ void PassController::playStart(double approachSpeed) {
 void PassController::playStep(double dt) {
     const RefMotion& m = roundOffMotion();
     const double t = sim_->state().t + dt;
-    const double T = m.event("handsOff") / playRate_;
-    m.drive(*sim_, t, dt, playRate_, -handsGive(t / T), -(handsGive(t / T + 1e-4) - handsGive(t / T)) / (1e-4 * T));
+    const double T = m.event("handsOff") / playRate_, on = t - playT0_;   // (on: since the hands went down)
+    const double give = -handsGive(on / T), gives = -(handsGive(on / T + 1e-4) - handsGive(on / T)) / (1e-4 * T);
+    if (cur_ == 0) m.drive(*sim_, t, dt, playRate_, give, gives);
+    else {   // (out of a front salto: later and further down the pass)
+        MotionState s = m.at(on * playRate_);
+        for (int j = 1; j < kNumSeg; ++j) s.ad[j] = s.ad[j] * playRate_;
+        s.p += Vec3{playX_, 0, give};
+        s.v = s.v * playRate_ + Vec3{0, 0, gives};
+        s.w = s.w * playRate_;
+        drive(s, t, dt);
+    }
     updateAngles();
     const auto k = sim_->kinematics();
     psi_ += dot(k.omegaRoot, normalized(k.origin[Head] - k.origin[Pelvis])) * dt;
     auto& r = reports_.back();
-    if (phase_ == Phase::HandContact && t * playRate_ >= m.event("handsOff")) {
+    if (phase_ == Phase::HandContact && on * playRate_ >= m.event("handsOff")) {
         r.tTakeoff = t;
         r.vTakeoff = sim_->state().vcom;
         r.LTakeoff = sim_->state().L;
         r.comTakeoff = sim_->state().com.z;
-        r.contactTime = t;
+        r.contactTime = on;
         thetaTakeoff_ = theta_;
         psiTakeoff_ = psi_;
         phase_ = Phase::Flight;
         tPhase_ = t;
     }
     if (phase_ == Phase::Flight) r.peakCom = std::max(r.peakCom, sim_->state().com.z);
-    if (t * playRate_ < m.t1() - 1e-9) return;   // its last frame: the next element's clip starts in it
+    if (on * playRate_ < m.t1() - 1e-9) return;   // its last frame: the next element's clip starts in it
     // Feet down: physics from here. A contact played from a clip starts from the
     // body as it is. A simulated one needs the lowest point just into the floor
     // so the contact holds (the toes are 2-3 cm into the track by now).
@@ -5812,6 +5837,7 @@ void PassController::onFlightLanded() {
         const double frac = sg * rest >= 0 ? sg * rest : sg * (rest + (rest < 0 ? 1.0 : -1.0)) ;
         r.twist = sg * (std::floor(std::fabs(tw) - std::fabs(frac) + 0.5) + std::fabs(frac));
     }
+    if (r.id == SkillId::FrontSalto) r.twist = 0.5 * front_.halves();   // (he took off facing forward)
     r.landedOnFeet = true;
     sim_->extTorque = nullptr;
     beginSkill(cur_ + 1);
@@ -5965,6 +5991,8 @@ void PassController::advance(double dt) {
         }
         return;
     }
+    if (fronting_) { frontStep(dt); return; }
+    if (playing_ && sim_->state().t + dt < playT0_ - 1e-9) { playInStep(dt); return; }
     if (playing_) { playStep(dt); return; }
     if (kin_) kinStep(dt);
     else if (flyingFree()) sim_->stepFlight(dt, true, &flyPlan_);
