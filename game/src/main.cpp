@@ -188,7 +188,7 @@ struct CameraRig {
                 c.eye = {matEndSeen + 6.0f, 0.0f, 2.9f};    // ~3 m up, like the Worlds end-on shot; room below for long finals
                 c.at = {matEndSeen - 11.0f, 0, 0.6f};
                 c.fovy = lens(0.46f);
-                if (onSetup) { c.at.z = 2.1f; c.fovy = lens(0.63f); }   // off a trampoline he goes up to 5.5 m
+                if (onSetup) { c.at.z = 2.35f; c.fovy = lens(0.70f); }   // off a trampoline he goes up to 6.3 m
                 break;
             }
         }
