@@ -7,7 +7,8 @@
 namespace tumble {
 namespace {
 constexpr double kFaster = 0.5;        // the part of the way from there to the hands in which he comes up to speed [GUESS]
-constexpr double kFootDown = -0.744;   // roundOffMotion(): the right foot comes down after the last running step
+constexpr double kHurdleFoot = -0.744, kLungeFoot = -0.345;   // roundOffMotion(): the right foot comes down before the hurdle, and after it
+constexpr double kHurdleWay = 6.1;     // m from there to his second hand, with the hurdle (from the same motion)
 const char* kSaltos[] = {"", "Front", "Double front", "Triple front", "Quad front"};
 }
 
@@ -64,13 +65,19 @@ FrontSalto::Goals PassController::frontGoals() {
         variant_[0] = SkillId::HalfTwist;   // (as that one lands: facing along the pass)
         if (landTarget(l)) g.ahead = from(l);
     } else {
-        const MotionState m = roundOffMotion().at(kFootDown);
-        const double v = (sampleOf(kFootDown + 1e-3) - sampleOf(kFootDown - 1e-3)).x / 2e-3;
+        // (with a step and a hurdle if there is room for his hands before the edge, or else at once)
+        const double x = front_.com().x + front_.vcom().x * front_.left();
+        const int on = pieceAt(x);
+        double end = on < 0 ? 1e9 : courseX_ + course_.start(on);
+        for (int i = std::max(0, on); i < int(course_.pieces.size()) && on >= 0 && std::fabs(course_.pieces[i].height - course_.pieces[on].height) < 0.05; ++i) end += course_.pieces[i].length;
+        footDown_ = x + 0.25 + kHurdleWay + 0.2 < end ? kHurdleFoot : kLungeFoot;
+        const MotionState m = roundOffMotion().at(footDown_);
+        const double v = (sampleOf(footDown_ + 1e-3) - sampleOf(footDown_ - 1e-3)).x / 2e-3;
         roRate_ = std::clamp(front_.speed() / v, 0.3, 1.0);
         g.ahead.pose = m.a;
         for (int j = 1; j < kNumSeg; ++j) g.ahead.rate[j] = m.ad[j] * roRate_;
         g.ahead.q = m.q;
-        g.ahead.comZ = sampleOf(kFootDown).z;
+        g.ahead.comZ = sampleOf(footDown_).z;
     }
     variant_[0] = was;
     frontBack_ = false;
@@ -154,7 +161,12 @@ void PassController::frontStep(double dt) {
                 sim_->setOnLandingMat(true);
             }
         }
-        front_.lead(frontGoals());
+        // (on the mat he comes down leaning and has to step for it; a fall, a whip and the
+        // round-off begin as they always do. Facing forward there is no fall to play: a big
+        // step, or on into the round-off all the same.)
+        const double off = !frontMat_ || fly_.fall ? 0 : r.came * (front_.falls() ? 0.33 : 0.20);
+        flyShort_ = -off;
+        front_.lead(frontGoals(), off);
     }
     const bool bed = front_.onBed();
     front_.step(dt);
@@ -181,8 +193,6 @@ void PassController::frontStep(double dt) {
     tLastContact_ = t;
     sim_->shift({0, 0, -landZ_});
     lift_ = landZ_;
-    // (facing forward there is no fall to play: he saves it with a big step, or goes on into the round-off all the same)
-    if (frontMat_ && !fly_.fall) flyShort_ = -r.came * (front_.falls() ? 0.33 : 0.20);
     if (pass_[1] != SkillId::RoundOff) {
         variant_[0] = frontBack_ ? SkillId::DoubleBackTuck : SkillId::HalfTwist;   // (that is what the next one's clip goes by; the report has what it was)
         onFlightLanded();
@@ -202,11 +212,11 @@ void PassController::frontStep(double dt) {
     reports_.push_back(n);
     playing_ = true;
     playRate_ = 0.85;
-    playIn_ = -kFootDown / (0.5 * kFaster * roRate_ + (1 - 0.5 * kFaster) * playRate_);   // s until the hands are down
+    playIn_ = -footDown_ / (0.5 * kFaster * roRate_ + (1 - 0.5 * kFaster) * playRate_);   // s until the hands are down
     playT0_ = t + playIn_;
-    playX_ = front_.com().x - sampleOf(kFootDown).x;
-    playFall_ = front_.vcom().z - roRate_ * (sampleOf(kFootDown + 1e-3) - sampleOf(kFootDown - 1e-3)).z / 2e-3;
-    playSide_ = front_.com().y - sampleOf(kFootDown).y;
+    playX_ = front_.com().x - sampleOf(footDown_).x;
+    playFall_ = front_.vcom().z - roRate_ * (sampleOf(footDown_ + 1e-3) - sampleOf(footDown_ - 1e-3)).z / 2e-3;
+    playSide_ = front_.com().y - sampleOf(footDown_).y;
     phase_ = Phase::HandContact;
     tPhase_ = tContactStart_ = t;
     hold_ = Hold::None; armWay_.clear(); clipPhase_ = -1; kin_ = false;
@@ -217,7 +227,7 @@ void PassController::playInStep(double dt) {
     const double t = sim_->state().t + dt, since = t - (playT0_ - playIn_);
     const auto at = [&](double s) {
         const double Tf = kFaster * playIn_, u = std::clamp(s / Tf, 0.0, 1.0), up = playRate_ - roRate_;
-        const double mt = kFootDown + roRate_ * std::min(s, Tf) + Tf * up * (u * u * u - 0.5 * u * u * u * u) + playRate_ * std::max(0.0, s - Tf), rate = roRate_ + up * u * u * (3 - 2 * u);
+        const double mt = footDown_ + roRate_ * std::min(s, Tf) + Tf * up * (u * u * u - 0.5 * u * u * u * u) + playRate_ * std::max(0.0, s - Tf), rate = roRate_ + up * u * u * (3 - 2 * u);
         MotionState m = roundOffMotion().at(mt);
         m.v = m.v * rate; m.w = m.w * rate;
         for (int j = 1; j < kNumSeg; ++j) m.ad[j] = m.ad[j] * rate;
@@ -247,20 +257,19 @@ int PassController::trampolineAt(double x) const {
     return k == PieceKind::MiniTramp || (k == PieceKind::DoubleMini && x - courseX_ > course_.start(i) + kDoubleSlope * course_.pieces[i].length - 0.1) ? i : -1;
 }
 
-constexpr double kFeetAhead = 0.45;   // m, his feet in front of his centre of mass as he comes down from a whip
-
 void PassController::onTrampoline() {
     bed_ = onCourse_ && cur_ > 0 && !inRollout_ && id() != SkillId::Landing ? trampolineAt(reports_.back().xStart + kFeetAhead) : -1;
     if (bed_ >= 0) bedGives(params_[cur_]);
 }
 
 // What a trampoline does that a track does not, as parameters of the element that takes off from it.
-void PassController::bedGives(Params& q) {
+void PassController::bedGives(Params& q) const {
     q["feetMost"] = 0.21;      // s
     q["airStay"] = 1.9;
     q["overStay"] = 0.17;
-    q["sinkSome"] = 0.30;      // m the bed gives [GUESS: a trampoline gives more than the air track]
-    q["sinkMost"] = 0.38;
+    const bool mini = course_.pieces[bed_].kind == PieceKind::MiniTramp;
+    q["sinkSome"] = mini ? 0.20 : 0.30;   // m the bed gives [GUESS: a trampoline gives more than the air track; the small one stands low]
+    q["sinkMost"] = mini ? 0.24 : 0.38;
     q["airTurn"] = 1.0;        // (film: triples with one and two twists off it: he turns as from the track)
     q["tuckPullT"] = 1.2;
     q["shapeT"] = 1.25;
@@ -302,16 +311,28 @@ void PassController::aimOnCourse() {
     }
 }
 
+// How much further on (m, or less far: negative) his feet have to come down than at x, not to
+// be on the edge between two pieces of different heights.
+double PassController::offEdge(double x) const {
+    if (!onCourse_ || inRollout_) return 0;
+    for (int i = 1; i < int(course_.pieces.size()); ++i) {
+        const double at = courseX_ + course_.start(i), before = at - 0.30, behind = at + 0.45;
+        if (x <= before || x >= behind || std::fabs(course_.zAt(at - courseX_ - 0.01) - course_.zAt(at - courseX_ + 0.01)) < 0.05) continue;
+        return x - before < 0.4 * (behind - x) ? before - x : behind - x;
+    }
+    return 0;
+}
+
 // How high he stands: the pieces he goes over are not all as high as the track. The engine
 // tumbles on level ground at z = 0; lift() is how high that is now. A drop is spread over the
 // flight so that he falls further with a little more weight, and lands harder for it; up to a
 // higher piece he leaves the floor faster. [Our own way of doing it: the clips stay as they are.]
-void PassController::liftStep() {
+void PassController::liftStep(double dt) {
     if (!onCourse_ || fronting_) return;
     const double t = sim_->state().t;
     const bool air = !finished_ && (phase_ == Phase::Flight || phase_ == Phase::Flight1);
     if (air && !liftAir_) {
-        const double T = std::max(0.1, timeToLanding());
+        const double T = std::max(0.1, timeToLanding() - (playing_ ? 0.05 : 0.0));   // (the round-off ends a little after his feet are down)
         liftFrom_ = lift_; liftT0_ = t; liftT_ = T;
         liftTo_ = groundAt(sim_->state().com.x + sim_->state().vcom.x * T + 0.4);
     }
@@ -322,6 +343,23 @@ void PassController::liftStep() {
         liftOff_ = lift_ - liftTo_;
     }
     liftAir_ = air;
+    // His feet would come down on the edge between two pieces: he goes a little less far, or further.
+    if (air && phase_ == Phase::Flight) {
+        const double left = std::max(0.08, liftT0_ + liftT_ - t);
+        LandTarget l;
+        double ahead = kFeetAhead;
+        if (landTarget(l)) {
+            const auto f = sim_->body().fk(l.pose);
+            const Quat q = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * l.q;
+            ahead = (q.toMat() * (0.5 * (f.o[FootL] + f.o[FootR]) - sim_->body().aggregate(f).com)).x + 0.05;
+        }
+        const double feet = sim_->state().com.x + sim_->state().vcom.x * left + ahead, by = offEdge(feet);
+        if (by != 0 && edgeAt_ == 0) edgeAt_ = feet + by;
+        if (edgeAt_ != 0 && t < liftT0_ + liftT_) {
+            driftV_ += dt * (6 * std::clamp(edgeAt_ - feet, -0.6, 0.6) / (left * left) - 4 * driftV_ / left);
+            sim_->shift({driftV_ * dt, 0, 0});
+        }
+    } else edgeAt_ = driftV_ = 0;
     if (air) {
         const double u = std::clamp((t - liftT0_) / liftT_, 0.0, 1.0), d = liftTo_ - liftFrom_;
         lift_ = liftFrom_ + d * (d < 0 ? u * u : 1 - (1 - u) * (1 - u));

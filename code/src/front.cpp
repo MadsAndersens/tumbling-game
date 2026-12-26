@@ -118,10 +118,14 @@ Pose footStays(const Body& body, const Pose& a, const Quat& q, const Vec3& by, i
         Pose h = p, k = p;
         h[hip].x += 1e-5; k[hip + 1].x += 1e-5;
         const Vec3 at = ankleAt(body, p, side), dh = (ankleAt(body, h, side) - at) / 1e-5, dk = (ankleAt(body, k, side) - at) / 1e-5;
-        const double det = dh.x * dk.z - dh.z * dk.x;
-        if (std::fabs(det) < 1e-4) break;
-        p[hip].x += std::clamp((e.x * dk.z - e.z * dk.x) / det, -0.3, 0.3);
-        p[hip + 1].x = std::max(0.0, p[hip + 1].x + std::clamp((dh.x * e.z - dh.z * e.x) / det, -0.3, 0.3));
+        // (damped: with the leg nearly straight, or the floor out of its reach, he stays near it and calm)
+        constexpr double kDamp = 2e-4;   // m^2
+        const double xx = dh.x * dh.x + dk.x * dk.x + kDamp, zz = dh.z * dh.z + dk.z * dk.z + kDamp, xz = dh.x * dh.z + dk.x * dk.z, det = xx * zz - xz * xz;
+        const double u = (e.x * zz - e.z * xz) / det, w = (e.z * xx - e.x * xz) / det;
+        const double knee = p[hip + 1].x + std::clamp(dk.x * u + dk.z * w, -0.3, 0.3), least = std::min(0.05, a[hip + 1].x);
+        // (straight it does not go further: then only from the hip)
+        p[hip].x += std::clamp(knee > least ? dh.x * u + dh.z * w : (dh.x * e.x + dh.z * e.z) / (dh.x * dh.x + dh.z * dh.z), -0.3, 0.3);
+        p[hip + 1].x = std::max(least, knee);
     }
     p[hip + 2].x += (p[hip].x - a[hip].x) - (p[hip + 1].x - a[hip + 1].x);   // the sole keeps its direction
     return p;
@@ -400,7 +404,7 @@ void FrontSalto::lock(double dt) {
     locked_ = true;
     tl_ = t_ - dt;
     lth_ = th_; lthd_ = thd_; llean_ = lean_; lleand_ = leand_; la_ = a_; lad_ = ad_;
-    lthTo_ = landing(n_) + (fall_ && backward() ? 0.0 : 0.2 * came_);
+    lthTo_ = landing(n_) + off_;
     lthdTo_ = std::clamp(1.5 * (lthTo_ - lth_) / left() - 0.5 * lthd_, 0.0, 9.0);
 }
 
@@ -496,11 +500,26 @@ RefMotion runOntoBed(const Body& body, const RefMotion& run, double leave, const
     MotionState off = run.at(leave);
     for (int j = 1; j < kNumSeg; ++j) off.ad[j] = off.ad[j] * pace;
     off.w = off.w * pace;
-    const Vec3 c1 = comOf(body, end), c0 = comOf(body, off) + Vec3{0, 0, floor};
-    const double T = FrontSalto::kHurdle, vz1 = -1.55, vz0 = vz1 + kG * T;
+    const Vec3 c1 = comOf(body, end);
+    Vec3 c0 = comOf(body, off) + Vec3{0, 0, floor};
+    // (onto the higher bed of a double mini he jumps longer, so that the push stays the same)
+    constexpr double vz1 = -1.55, kLift = 0.10;
+    const double T = std::clamp((-vz1 + std::sqrt(vz1 * vz1 + 2 * kG * std::max(0.0, c1.z - c0.z - kLift))) / kG, FrontSalto::kHurdle, 0.46), vz0 = vz1 + kG * T;
     // (his height at the push and the time in the air have to fit; what is left is made up in the push)
-    const double lift = c1.z - 0.5 * (vz0 + vz1) * T - c0.z;
+    double lift = c1.z - 0.5 * (vz0 + vz1) * T - c0.z;
     const double had = (comOf(body, run.at(leave)) - comOf(body, run.at(leave - 2e-3))).z / 2e-3 * pace;
+    const auto pushed = [&](double u) {   // the pose `u` seconds into the push: the leg he pushes with stretches as he rises
+        const MotionState m = run.at(leave + (u - kPush) * pace);
+        return footStays(body, m.a, m.q, {0, 0, way(0.0, 0.0, lift, vz0 - had, kPush, u)}, 0);
+    };
+    for (int i = 0; i < 6; ++i) {   // (stretched, his centre of mass is a little lower in him)
+        MotionState m = off;
+        m.a = pushed(kPush);
+        c0.z = comOf(body, m).z + floor;
+        lift = c1.z - 0.5 * (vz0 + vz1) * T - c0.z;
+    }
+    off.a = pushed(kPush);
+    { const Pose b = pushed(kPush - 1e-3); for (int j = 1; j < kNumSeg; ++j) off.ad[j] = (off.a[j] - b[j]) / 1e-3; }
     const double vx = hurdleSpeed(body, run, leave, pace);
     const double x = c1.x - 0.5 * (vx + s.vx) * T - c0.x;   // how far the run moves along the hall
     std::vector<MotionFrame> f;
@@ -536,7 +555,7 @@ RefMotion runOntoBed(const Body& body, const RefMotion& run, double leave, const
             if (u > 0) {
                 const Vec3 by{0, 0, way(0.0, 0.0, lift, vz0 - had, kPush, u)};
                 k.p += by;
-                k.a = footStays(body, m.a, m.q, by, 0);
+                k.a = pushed(u);
             }
         } else {
             const double u = t - tLeave;

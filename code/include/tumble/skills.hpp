@@ -172,7 +172,7 @@ public:
     // Run until the pass ends (landed and settled, crashed, or tMax).
     void run(double tMax = 12.0, double dt = 4e-4, std::vector<Frame>* frames = nullptr, double frameDt = 1.0 / 120);
     // Advance by one step (for interactive use).
-    void step(double dt) { advance(dt); if (!inRollout_) { liftStep(); feetDown(dt); } }
+    void step(double dt) { advance(dt); if (!inRollout_) { liftStep(dt); feetDown(dt); } }
     void input(Input in);           // player input (Tuck/Twist before takeoff are held until the flight starts)
     // Free play: replace the element that starts at the next touchdown (any
     // skill or SkillId::Landing to end the pass); the pass is cut after it.
@@ -387,10 +387,14 @@ private:
     Air frontAir() const;
     void drive(const MotionState& m, double t, double dt);
     double lift_ = 0, liftFrom_ = 0, liftTo_ = 0, liftT0_ = 0, liftT_ = 1, liftDown_ = -1, liftV_ = 0, liftOff_ = 0;
+    double footDown_ = -0.744;                       // where in the round-off's motion he comes in
+    double edgeAt_ = 0, driftV_ = 0;                 // where his feet are to come down beside an edge, and how fast he goes there
     bool liftAir_ = false;
-    void liftStep();
+    void liftStep(double dt);
     void onTrampoline();                            // this contact: which bed is under his feet, and how it gives
-    static void bedGives(Params& q);
+    void bedGives(Params& q) const;
+    double offEdge(double x) const;
+    static constexpr double kFeetAhead = 0.45;       // m, his feet in front of his centre of mass as he comes down from a whip
     void aimOnCourse();
     struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0;  double yaw = 0, roll = 0; };
     enum class Until { Takeoff, NextTouchdown };

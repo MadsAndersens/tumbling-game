@@ -4275,7 +4275,8 @@ double PassController::whipUp(double vx, double vz) {
     const double mine = reach(cur_, vx, vz);
     double want = pd("reach", 0.0);
     if (want <= 0) {
-        if (cur_ >= aim_.n) return vz;
+        const double x0 = reports_.back().xStart + kFeetAhead;
+        if (cur_ >= aim_.n && offEdge(x0 + mine) == 0) return vz;
         // where he would come down for that element if nothing was changed: whip
         // after whip a little faster, up to the top speed
         double x = reports_.back().xStart + mine, v = vx;
@@ -4284,11 +4285,13 @@ double PassController::whipUp(double vx, double vz) {
             x += salto(k) ? 4.0 : reach(k, v, 1.82);
         }
         // (never more than an eighth of his way: a slow whip is a short one already)
-        const double off = x < aim_.x0 ? aim_.x0 - x : x > aim_.x1 ? aim_.x1 - x : 0.0, most = std::min(aim_.most, mine / 8);
+        const double off = cur_ >= aim_.n ? 0.0 : x < aim_.x0 ? aim_.x0 - x : x > aim_.x1 ? aim_.x1 - x : 0.0, most = std::min(aim_.most, mine / 8);
         const double all = most * (aim_.n - cur_);
         aimMiss_ = off > all ? all - off : off < -all ? -all - off : 0.0;
-        if (off == 0) return vz;
-        want = mine + std::clamp(off / (aim_.n - cur_), -most, most);
+        want = off == 0 ? mine : mine + std::clamp(off / (aim_.n - cur_), -most, most);
+        const double edge = cur_ + 1 == aim_.n ? 0.0 : offEdge(x0 + want);
+        if (off == 0 && edge == 0) return vz;
+        want += edge;
     }
     want = std::clamp(want, mine - 0.45, mine + 0.45);
     const double T = std::max(0.25, (want - floor(cur_)) / vx);
