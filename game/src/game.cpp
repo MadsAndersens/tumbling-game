@@ -1038,7 +1038,32 @@ void LiveRun::releaseTwist() {
     releaseTarget_ = pc_.twistTarget();
 }
 
+void LiveRun::crash(const Kinematics& before) {
+    static const bool off = std::getenv("TUMBLE_NO_RAGDOLL") != nullptr;
+    if (off || crash_ || !(pc_.falling() || pc_.crashed())) return;
+    // His pose as it is drawn now, moving as he did just before he touched down.
+    Kinematics k = pc_.shown();
+    k.segVel = before.segVel;
+    k.segOmega = before.segOmega;
+    crashAt_ = sim_.time();
+    crashX_ = sim_.state().com.x;
+    crash_ = std::make_unique<Ragdoll>(body_, k, Ragdoll::hall(trackEnd_, air5_));
+}
+
 void LiveRun::record() {
+    if (crash_) {
+        const auto v = crash_->view();
+        Sample s;
+        s.t = now();
+        s.R = v.R; s.o = v.origin; s.com = v.com; s.vcom = v.vcom; s.cp = v.cp;
+        s.cpForce.assign(v.force.begin(), v.force.end());
+        s.skill = pc_.currentSkill();
+        s.form = float(pc_.reports().empty() ? pc_.athlete.style : pc_.reports().back().style);
+        shiftSample(s, 0, handX_);
+        tl_.s.push_back(std::move(s));
+        nextRecord_ = now() + kRecordDt;
+        return;
+    }
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill(), pc_.shown()));
     shiftSample(tl_.s.back(), 0, handX_);
     if (setup_) {   // the pieces are not all as high as the track
@@ -1118,10 +1143,19 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         }
         play(std::min(tEnd, 0.0));
     }
-    while (clock_ >= 0 && sim_.time() < tEnd && (!pc_.finished() || pc_.settling())) {
-        while (ei < events.size() && events[ei].t <= sim_.time()) apply(events[ei++]);
+    while (clock_ >= 0 && now() < tEnd && (crash_ ? !done() : !pc_.finished() || pc_.settling())) {
+        while (ei < events.size() && events[ei].t <= now()) apply(events[ei++]);
+        if (crash_) {
+            crash_->step(kDt);
+            if (!pc_.finished()) pc_.step(kDt);
+            if (now() >= nextRecord_) record();
+            if (std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count() > maxCpu) break;
+            continue;
+        }
         const bool wasFlight = inFlight();
+        const Kinematics before = sim_.kinematics();
         pc_.step(kDt);
+        crash(before);
         const int cur = pc_.currentSkill();
         if (cur != curSeen_) {
             // New element (touchdown): its contact runs on the autopilot, and
@@ -1233,10 +1267,10 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         if (sim_.time() >= nextRecord_) record();
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count() > maxCpu) break;
     }
-    if (clock_ >= 0) clock_ = sim_.time();
+    if (clock_ >= 0) clock_ = now();
     // Events not yet reached stay queued.
     events.erase(events.begin(), events.begin() + ei);
-    if (pc_.finished() && (tl_.s.empty() || tl_.s.back().t < sim_.time())) record();
+    if (pc_.finished() && (tl_.s.empty() || tl_.s.back().t < now())) record();
 }
 
 std::string LiveRun::phaseLabel() const {
@@ -1333,7 +1367,7 @@ PassOutcome LiveRun::outcome() const {
         else if (salto && o.reason == "came down short" && e.name.find("short") == std::string::npos) e.name += " - short";
     }
     if (free_ && o.finished) {
-        if (!tl_.s.empty() && tl_.s.back().com.x < trackEnd()) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
+        if (!tl_.s.empty() && (crash_ ? crashX_ + handX_ : tl_.s.back().com.x) < trackEnd()) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
     }
     return o;
 }

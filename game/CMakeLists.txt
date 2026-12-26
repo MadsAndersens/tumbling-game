@@ -107,3 +107,10 @@ target_include_directories(style_test PRIVATE third_party/glad/include src ${TUM
 target_link_libraries(style_test PRIVATE tumble_engine Threads::Threads)
 target_compile_definitions(style_test PRIVATE ${TUMBLE_GAME_DEFS})
 add_test(NAME style COMMAND style_test)
+
+# Falls: ctest, or run build/crash_test (any argument: every fall on a line)
+add_executable(crash_test EXCLUDE_FROM_ALL tests/crash_test.cpp src/game.cpp src/runup.cpp)
+target_include_directories(crash_test PRIVATE third_party/glad/include src ${TUMBLE_FIGURE_DIR}/include)
+target_link_libraries(crash_test PRIVATE tumble_engine Threads::Threads)
+target_compile_definitions(crash_test PRIVATE ${TUMBLE_GAME_DEFS})
+add_test(NAME crash COMMAND crash_test)
