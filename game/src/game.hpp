@@ -177,6 +177,7 @@ public:
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
     static bool flyControls();
+    static bool handspringOnUp();   // Up alone = back handspring (TUMBLE_NO_UP_HANDSPRING=1 off)
     // Difficulty (controls thread, Mads 2026-12-23): 0 Easy, 1 Medium, 2 Hard.
     // Hard = the timing as it was before levels (Elite). Sets the Space grade
     // windows, the punch a miss still gets, the kick-out tolerances passed to
@@ -264,6 +265,10 @@ private:
     bool flyLeft_ = false, flyDown_ = false, flyUp_ = false;
     int flyShape_ = -1;
     void flyShapeChanged();
+    // Up alone = back handspring (Mads 2026-12-26): does an Up press now pick
+    // the handspring, or is it the tight straight of a salto?
+    bool upPicksHandspring() const;
+    bool upPicked_ = false;   // the Up held now picked a handspring after a salto's kick-out: it doesn't close him again
     tumble::SkillId carry_ = tumble::SkillId::Landing;   // a skill pressed too late, taken at the next landing
     bool carrying_ = false, carried_ = false;
     std::string lastGrade_;
@@ -275,7 +280,7 @@ bool freePlayAvailable();
 // The element picked by the keys held at Space in free play: Up = back
 // handspring, Down = whip, otherwise the salto from chooseTakeoff.
 tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos);
-// Fly controls: Space + Up = handspring, Space + Down = whip, else a salto whose
+// Fly controls: Space + Down = handspring (Up alone too, LiveRun::apply), else a salto whose
 // shape and count are decided in the air (falls back to chooseElement)
 tumble::SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos);
 std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...

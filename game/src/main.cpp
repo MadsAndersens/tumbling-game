@@ -279,7 +279,7 @@ struct App {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
             // nothing held: the round-off goes into a whip (the usual pass)
-            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete(), front.airTrack());
+            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : LiveRun::flyControls() && LiveRun::handspringOnUp() && up && !down && !left && saltos == 1 ? tumble::SkillId::BackHandspring : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete(), front.airTrack());
             state = State::Live;
             t = live->startTime();
             pending.clear();
@@ -552,7 +552,7 @@ struct App {
         static const std::string h = [] {
             const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
             std::string t = LiveRun::flyControls()
-                ? std::string(hsDown ? "Space = take off into a salto (Space+Down = handspring)." : "Space = take off into a salto (Space+Up = handspring).") +
+                ? std::string(!hsDown ? "Space = take off into a salto (Space+Up = handspring)." : LiveRun::handspringOnUp() ? "Space = take off into a salto, Up alone = back handspring." : "Space = take off into a salto (Space+Down = handspring).") +
                       "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike, Shift = twist, add it to a shape (Left+Shift = twisting tuck, Up+Shift = twisting straight); the last key let go = kick out.  Whips run by themselves"
                 : std::string("Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller");
             return t;
@@ -563,7 +563,7 @@ struct App {
     // the keys of a pass, in as many lines as the width of the window needs
     std::vector<std::string> keyList(float s) const {
         const char* help[] = {
-            freePlayAvailable() ? (LiveRun::flyControls() ? (std::getenv("TUMBLE_HANDSPRING_UP") ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Up = handspring" : "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Down = handspring") : "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land")
+            freePlayAvailable() ? (LiveRun::flyControls() ? (std::getenv("TUMBLE_HANDSPRING_UP") ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Up = handspring" : (LiveRun::handspringOnUp() ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Up (no Space) = back handspring" : "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Down = handspring")) : "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land")
                                 : "Space starts the pass: run-up, round-off, back handspring, salto.",
             saltoHelp().c_str(),
             "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  A: Easy, Medium or Hard",
