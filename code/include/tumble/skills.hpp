@@ -38,9 +38,12 @@ enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullT
                      // a salto with nothing decided but the takeoff: what it
                      // becomes is up to the shape held in the air (setElement
                      // only; pass() and the reports have what it is by then)
-                     Salto };
+                     Salto,
+                     // decided in the air only: three somersaults straight, and four
+                     // (they play the clips of the double layout and of the triple tuck)
+                     TripleLayout, QuadBackTuck };
 SkillId baseSkill(SkillId id);        // technique the element runs on (itself for the 8)
-double skillSomersaults(SkillId id);  // 1, 2 or 3 (0 for links)
+double skillSomersaults(SkillId id);  // 1 to 4 (0 for links)
 double skillTwists(SkillId id);
 std::vector<SkillId> bigSkills();     // the clip-played big saltos
 const char* skillName(SkillId id);
@@ -443,9 +446,9 @@ private:
         double Lopen = 1e9;              // ... and what it goes to at most once he is open
         double Lheld = 0;                // ... and what he had in the shape
         double pitch = 0, pitch0 = 0;    // how far round he is, running on from the takeoff, and there (rad)
-        double best[4] = {};             // when to let go to land after 1, 2, 3 somersaults
+        double best[5] = {};             // when to let go to land after 1 to 4 somersaults
         static constexpr int kTries = 10;
-        double at[kTries] = {}, lands[4][kTries] = {};   // how far round (somersaults) he comes down by himself, let go at these moments: out of a single (he kills the rotation), a double, a triple
+        double at[kTries] = {}, lands[5][kTries] = {};   // how far round (somersaults) he comes down by himself, let go at these moments: out of a single (he kills the rotation), a double, a triple, a quadruple
         double late = 0;                 // how much too late he let go (s)
         double ahead = 0;                // how much further round than he should he comes down for that (rad)
         double further = 0;              // ... and how much, or less, because the next element was picked too late to come down for it (rad)
@@ -529,15 +532,15 @@ private:
     struct Law { double L1, in, lacks = 0; };   // his momentum goes to L1 within `in` s. (lacks: how far he is short of twice round all the same, rad)
     Outcome outcomeOpen(const AirTwist& w, double L, const Law& law) const;
     Law evenLaw(const AirTwist& w, double L, const Law& other) const;
-    struct Lands { double by[3]; };      // how far round he comes down (rad) with each of three such
-    Lands comesRound(Simulator& s2, const LandTarget& goal, double t1, double T1, double pitch, double opened, const AirTwist& w, double L, const Law (&to)[3]) const;
+    struct Lands { double by[4]; };      // how far round he comes down (rad) with each of four such
+    Lands comesRound(Simulator& s2, const LandTarget& goal, double t1, double T1, double pitch, double opened, const AirTwist& w, double L, const Law (&to)[4]) const;
     void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
     double momentumIn(Shape s, double before = 0) const;
     double momentumAt(double since) const;
     double helpAt(double since) const;
     double momentumOut(double L, int k, double since) const;
     double killTo(double L) const;
-    double tighter(double since) const, pulled(double since) const;
+    double highUp() const, tighter(double since) const, pulled(double since) const;
     Pose heldPose(double since, double wrap) const;
     Pose openPose(double since, double T, double wrap) const;
     double fallTime(const LandTarget& goal, const Quat& q) const;
