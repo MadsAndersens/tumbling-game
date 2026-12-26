@@ -102,6 +102,8 @@ private:
     Pose aimed(double since, double wrap, double* L) const;
     double inertia(const Pose& a) const;
     double landing(int n) const { return 2 * 3.14159265358979323846 * n + goalSom_; }
+    bool highForThree() const;
+    double comes(double th, double L, double l, double since, double wrap) const;
     double fromHere() const;             // how far round he comes down by himself, let go now (rad)
     void judge(double at, int& n, int& came, bool& fall) const;
     void setGoal();
@@ -137,6 +139,7 @@ private:
     double off_ = 0;                                    // how much further round than that he is as he comes down (rad)
     int n_ = 1, came_ = 0;
     bool fall_ = false, locked_ = false;
+    bool three_ = false;                 // straight he goes for three
     double best_ = 9, nextLook_ = 0, most_ = 0;
     std::vector<double> open_[5];        // turns (rad per unit of momentum) made so long after letting go of each shape, and of the tuck he twists in
     // the twist

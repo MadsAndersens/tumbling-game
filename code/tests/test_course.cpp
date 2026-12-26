@@ -16,6 +16,7 @@ struct Pass {
     bool crashed = false;
     double jump = 0, jumpT = 0;      // the most any joint moves in one step beyond 25 m/s (m)
     double end = 0;                  // where he stands at last, from the front of the setup (m)
+    double slowest = 1e9, fastest = 0;   // somersaults a second in the first salto, from 0.35 s after the takeoff until he lets go
     double bed = 0;                  // height the last element took off from
     double deep = 0, rim = 9;        // onto a trampoline: how far his feet press it in, and how near they come to its far end (m)
     double heave = 0;                // the fastest he is moved up or down onto the pieces' heights (m/s)
@@ -31,11 +32,11 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
     const double mat = x0 + s.start(m);
     Body body;
     Simulator sim(body);
-    PassController pc(sim, {SkillId::FrontSalto});
+    const Params p{{"level", double(level)}, {"punch", 1.0}};
+    PassController pc(sim, {SkillId::FrontSalto}, {p});
     pc.adaptive = false;
     pc.surface = Surface::AirTrack;
     pc.setCourse(s, x0);
-    const Params p{{"level", double(level)}, {"punch", 1.0}};
     pc.setElement(0, SkillId::FrontSalto, p);
     pc.reset(kRoundOffRunSpeed);
     if (k + 1 != m) pc.setElement(1, SkillId::Whip, p);
@@ -45,6 +46,7 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
     double lift = 0, up = -1;
     bool pressed = false, tapped = false;
     int cur = 0, given = 1, salto = -1;
+    double somAt = 0, somT = -1;
     while (!pc.finished() && sim.time() < 15) {
         const double t = sim.time();
         if (cur == 0) {
@@ -56,6 +58,14 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
             pc.hold(t < up + 0.75 ? Shape::Tuck : Shape::Open);
         }
         pc.step(1e-3);
+        if (cur == 0 && off > 0 && sim.time() > 0.52 && sim.time() < off) {
+            if (somT > 0 && sim.time() - somT >= 0.1) {
+                const double v = (pc.air().som - somAt) / (sim.time() - somT);
+                out.slowest = std::min(out.slowest, v); out.fastest = std::max(out.fastest, v);
+                somT = -1;
+            }
+            if (somT < 0) { somT = sim.time(); somAt = pc.air().som; }
+        }
         const Kinematics now = sim.kinematics();
         for (int j = 0; j < kNumSeg; ++j) {
             const double d = norm(now.origin[j] - was.origin[j] + Vec3{0, 0, pc.lift() - lift}) - 25 * (sim.time() - t);
@@ -97,7 +107,7 @@ static const Setup& ready(const char* name) {
 int main() {
     for (const char* name : {"Stick it", "Over and on", "Plateau", "Steps", "Double mini"})
         for (int level = 0; level < 3; ++level)
-            for (const double off : {0.0, 0.68})
+            for (const double off : {0.0, 0.6})
                 for (const int twist : {0, 1, 2}) {
                     const bool half = twist > 0;   // (as good as a half: he comes down backwards)
                     const Setup& s = ready(name);
@@ -140,6 +150,8 @@ int main() {
             const std::string what = std::string(shape == Shape::Tuck ? "quad tuck" : "triple straight") + ", level " + std::to_string(level);
             const Pass p = fly(ready("Stick it"), 1.45, 0, level, shape);
             CHECK(!p.crashed && p.jump < 0.005);
+            CHECK(p.fastest < 1.12 * p.slowest);   // (at an even speed)
+            if (p.fastest >= 1.12 * p.slowest) std::printf("   %.2f to %.2f somersaults a second\n", p.slowest, p.fastest);
             CHECK(std::lround(p.reports[0].somersault + 0.1) == (shape == Shape::Tuck ? 4 : 3));
         }
     std::printf(failures ? "%d checks FAILED\n" : "course: all checks passed\n", failures);
