@@ -165,11 +165,11 @@ struct CameraRig {
         const auto lens = [&](float fovy) { return 2.f * std::atan(std::tan(fovy / 2.f) * zoom); };
         switch (mode) {
             case 0: {
-                c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = lens(0.46f + wide);
+                c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = lens((onSetup ? 0.51f : 0.46f) + wide);
                 // high saltos: keep the track (where he lands) and his highest
                 // point both in the picture, tilting and widening as needed
                 const float dist = 6.2f, half = dist * std::tan(c.fovy / 2.f);
-                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - (onSetup ? 5.f : 4.1f));   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
+                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - (onSetup ? 5.4f : 4.1f));   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
                 if (c.at.z - half > lo || c.at.z + half < hi) {
                     const float need = std::max(half, 0.5f * (hi - lo));
                     c.at.z = std::clamp(c.at.z, hi - need, std::max(hi - need, lo + need));   // (the picture is at least as tall as lo .. hi)
@@ -178,7 +178,8 @@ struct CameraRig {
                 break;
             }
             case 1: follow(138.f, 5.8f, 6.6f, 2.3f, 2.7f); break;
-            case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = lens(0.75f); break;
+            case 2:     // on a setup: above the edge of the highest block, and a little lower for the run-up on the hall floor
+                c.eye = {focus.x - 1.8f, 4.2f, onSetup ? 0.9f : 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + (onSetup ? 0.1f : 0.35f)}; c.fovy = lens(onSetup ? 0.8f : 0.75f); break;
             case 3: follow(0.f, 5.4f, 6.8f, 2.0f, 2.6f); break;
             case 5: follow(38.f, 5.6f, 6.6f, 2.2f, 2.7f); break;
             default: {  // end-on judging view from behind the landing mat: a fixed
@@ -187,6 +188,7 @@ struct CameraRig {
                 c.eye = {matEndSeen + 6.0f, 0.0f, 2.9f};    // ~3 m up, like the Worlds end-on shot; room below for long finals
                 c.at = {matEndSeen - 11.0f, 0, 0.6f};
                 c.fovy = lens(0.46f);
+                if (onSetup) { c.at.z = 2.1f; c.fovy = lens(0.63f); }   // off a trampoline he goes up to 5.5 m
                 break;
             }
         }
@@ -1191,6 +1193,7 @@ int capture(App& app) {
     app.showHelp = false;
     app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl), extraRun, app.opt.air);
     if (!setup.pieces.empty()) app.showSetup(setup, setupX0);
+    app.cam.onSetup = app.renderer.layout.setup != nullptr;
     const double t0 = std::max(tl.t0(), app.opt.from);
     const double t1 = app.opt.to < 1e8 ? app.opt.to : tl.t1() + (app.opt.clip.empty() ? 0.8 : 0.0);
     int n = 0;
