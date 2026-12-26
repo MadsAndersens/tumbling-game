@@ -268,7 +268,6 @@ private:
     // Up alone = back handspring (Mads 2026-12-26): does an Up press now pick
     // the handspring, or is it the tight straight of a salto?
     bool upPicksHandspring() const;
-    bool upPicked_ = false;   // the Up held now picked a handspring after a salto's kick-out: it doesn't close him again
     tumble::SkillId carry_ = tumble::SkillId::Landing;   // a skill pressed too late, taken at the next landing
     bool carrying_ = false, carried_ = false;
     std::string lastGrade_;

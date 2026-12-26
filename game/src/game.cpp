@@ -778,18 +778,15 @@ void LiveRun::apply(const KeyEvent& e) {
     // he is still in the salto before, and must not bend him there.
     if (free_ && flyControls() && (e.key == Key::Left || e.key == Key::Down || e.key == Key::Up)) {
         if (e.key == Key::Up && handspringOnUp()) {
-            // Up alone picks the back handspring (Mads 2026-12-26; Space + Down
-            // still does too). Up stays the tight straight of a salto: in a
-            // salto before the kick-out, and once Space has picked a salto for
-            // the coming takeoff. Space after Up takes the salto instead, with
+            // Up alone after a whip, handspring or round-off picks the back
+            // handspring (Mads 2026-12-26; Space + Down still does too). Up stays
+            // the straight position of a salto: all through a salto, and once
+            // Space has picked a salto for the coming takeoff. Space after Up takes the salto instead, with
             // Up held = tight straight. Up still held from a salto as he lands
             // is no press: nothing happens.
             if (e.down && upPicksHandspring()) {
-                const bool saltoAir = inFlight();
                 chooseNext(SkillId::BackHandspring);
-                if (saltoAir) { upPicked_ = true; return; }   // open after the kick-out: Up must not close him again
             }
-            if (!e.down && upPicked_) { upPicked_ = false; return; }
         }
         (e.key == Key::Left ? flyLeft_ : e.key == Key::Down ? flyDown_ : flyUp_) = e.down;
         flyShapeChanged();
@@ -938,13 +935,9 @@ bool LiveRun::upPicksHandspring() const {
 #ifdef TUMBLE_HAS_FLY
     if (!free_ || !flyControls() || pc_.finished()) return false;
     const int cur = pc_.currentSkill();
-    if (inFlight()) {
-        // in a salto: Up is the tight straight until he has kicked out (no
-        // shape, no twist held); after that it picks the handspring off the
-        // coming landing (to close again after a kick-out: Left)
-        if ((flyShape_ >= 0 && flyShape_ != int(Shape::Open)) || twistHeld_) return false;
-        return pc_.air().out;
-    }
+    // in a salto Up is always the straight position (Mads 2026-12-26); a
+    // handspring out of a salto is Space + Down
+    if (inFlight()) return false;
     // a salto Space picked for the coming takeoff stays: Up is its tight straight
     const int idx = clock_ < 0 ? 1 : pc_.onFeet() && pc_.canChoose(cur) ? cur : cur + 1;
     if (idx < int(pass_.size()) && pass_[idx] != SkillId::Landing && isSaltoId(pass_[idx]) && !(idx < int(autoFill_.size()) && autoFill_[idx]))
