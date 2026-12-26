@@ -15,7 +15,7 @@ namespace {
 // All limits for the player: [GUESS].
 const PieceSpec kSpecs[int(PieceKind::Count)] = {
     // key           name             width  length  min   max  step   height  min   max  step   front
-    {"run",        "Run-up",          1.5,   14.0, 10.0, 22.0, 1.0,   0.30,  0.30, 0.30, 0.0,   0.0},
+    {"run",        "Run-up",          1.5,   14.0, 12.0, 22.0, 1.0,   0.30,  0.30, 0.30, 0.0,   0.0},
     {"track",      "Track",           2.0,   12.0,  4.0, 26.0, 1.0,   0.30,  0.30, 1.20, 0.30,  0.0},
     {"airtrack",   "Air track",       3.0,   12.0,  4.0, 26.0, 1.0,   0.30,  0.30, 1.20, 0.30,  0.0},
     {"minitramp",  "Mini-tramp",      1.3,   1.25, 1.25, 1.25, 0.0,   0.75,  0.75, 0.75, 0.0,   0.22},

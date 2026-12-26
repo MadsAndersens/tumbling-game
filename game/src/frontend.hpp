@@ -45,6 +45,7 @@ public:
     // Freestyle: the equipment that stands there instead of track and mat (nullptr: those),
     // and the piece the player is changing (-1: none).
     const tumble::Setup* setup() const;
+    bool onSetup() const { return screen_ == Screen::None && mode_ == Mode::Freestyle; }   // about to tumble on it, or doing so
     int markedPiece() const { return screen_ == Screen::Builder ? pieceAt_ : -1; }
     int venue() const;                                   // where he is now (venue.hpp)
     bool frozen() const { return screen_ == Screen::Pause; }
