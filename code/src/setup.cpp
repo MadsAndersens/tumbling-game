@@ -58,6 +58,7 @@ double Setup::topAt(double x) const {
     const int i = at(x);
     if (i < 0) return 0;
     const Piece& p = pieces[i];
+    if (i == 0 && runOnFloor()) return 0;
     if (!bouncy(p.kind)) return p.height;
     const double front = pieceSpec(p.kind).front;
     const double slope = p.length * (p.kind == PieceKind::DoubleMini ? kDoubleSlope : 1.0);
@@ -94,7 +95,7 @@ const std::vector<Setup>& readySetups() {
     static const std::vector<Setup> v = {
         {"Long track", {{K::Run, 14, 0.3}, {K::AirTrack, 25, 0.3}, {K::Mat, 6, 0.3}}},
         {"Stick it", {{K::Run, 18, 0.3}, makePiece(K::MiniTramp), {K::Mat, 7, 0.6}}},
-        {"Plateau", {{K::Run, 12, 0.3}, {K::AirTrack, 5, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 6, 0.9}, {K::AirTrack, 12, 0.3}, makePiece(K::DoubleMini), {K::Mat, 6, 0.6}}},
+        {"Plateau", {{K::Run, 17, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 6, 0.9}, {K::AirTrack, 12, 0.3}, makePiece(K::DoubleMini), {K::Mat, 6, 0.6}}},
         {"Double mini", {{K::Run, 18, 0.3}, makePiece(K::DoubleMini), {K::Mat, 6, 0.6}}},
         {"Over and on", {{K::Run, 16, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 18, 0.3}, {K::Mat, 6, 0.3}}},
         {"Steps", {{K::Run, 16, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 8, 1.2}, {K::AirTrack, 8, 0.6}, {K::AirTrack, 9, 0.3}, {K::Mat, 6, 0.3}}},

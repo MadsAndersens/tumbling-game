@@ -88,7 +88,11 @@ double shapeSpin(Shape s, double since) {
     }
 }
 double pace(Shape s) { return s == Shape::Open ? 15 : s == Shape::Tight ? 14 : 17; }   // how quick he gets into it (1/s) [GUESS]
-constexpr double kTwistFast = 15;      // rad/s with Shift held [GUESS: a double full in 0.85 s]
+constexpr double kTwistFast = 20;      // rad/s with Shift held, laid out [GUESS: about as fast as our saltos backwards] ...
+constexpr double kTwistTight = 9;      // ... straight and tight, one twist a somersault in a double ...
+constexpr double kTwistTuck = 7;       // ... and tucked
+constexpr double kTwistMost = 26;      // the fastest he gets to finish one in time
+constexpr double kTap = 0.2;           // s: Shift let go sooner is a tap
 
 Pose wrappedIn(Pose p, double w) {     // the arms across the chest for a twist
     for (int side = 0; side < 2; ++side) {
@@ -284,7 +288,15 @@ Pose FrontSalto::shapePose(Shape s, double since) const {
     both(p, AnkleL, {45 * kDeg, 0, 0});
     return p;
 }
-double FrontSalto::shapeRate(Shape s, double since) const { return shapeSpin(s, since) * s_.spin; }
+// How fast he twists with Shift held: let go of the shape and he is long and thin, and goes faster.
+double FrontSalto::twistPace() const { return held_ == Shape::Open ? kTwistFast : held_ == Shape::Tuck ? kTwistTuck : kTwistTight; }
+// (a pike can't twist: Shift snaps him straight, as backwards)
+Shape FrontSalto::now() const { return held_ == Shape::Pike && holdTwist_ ? Shape::Tight : held_; }
+// (Straight he turns as fast as two somersaults take in the time he has, if he can: held all the way it is a double.)
+double FrontSalto::shapeRate(Shape s, double since) const {
+    const double most = shapeSpin(s, since) * s_.spin;
+    return s == Shape::Tight && !onBed() && left() > kLock ? std::clamp(1.05 * (landing(2) - th_) / left(), 0.75 * most, most) : most;
+}
 
 double FrontSalto::turned() const { return (th_ - th1_) / (2 * kPi); }
 
@@ -318,7 +330,8 @@ void FrontSalto::hold(Shape s) {
     if (!onBed() && s == Shape::Open) judge(fromHere(), n_, came_, fall_);
     held_ = s;
     since_ = 0; nextLook_ = 0; best_ = 9;
-    if (s == Shape::Open && waiting_ && !onBed()) { const int k = waiting_; waiting_ = 0; halves_ += k; setGoal(); planTwist(halves_ * kPi + goalTwist_, std::min(left() - 0.03, 0.34 + 0.12 * k)); }
+    if (s == Shape::Open && !onBed()) makeWaiting();
+    if (s != Shape::Tuck && s != Shape::Pike && shift_) startTwist();
 }
 
 // Held on: how far round he comes at most, and the best moment to let go before that.
@@ -332,11 +345,11 @@ void FrontSalto::lookAhead() {
     double past = -9;
     for (int k = 1; k <= 4; ++k) if (k > 1 && was - landing(k) > 0 && was - landing(k) < s_.clean * 1.2) past = -(was - landing(k)) / 9;
     for (; l > kLock; l -= h, s += h) {
-        const Pose to = shapePose(held_, s);
-        const double w = pace(held_);
+        const Pose to = shapePose(now(), s);
+        const double w = pace(now());
         for (int j = 1; j < kNumSeg; ++j) { ad[j] += ((to[j] - a[j]) * (w * w) - ad[j] * (2 * w)) * h; a[j] += ad[j] * h; }
         const double I = inertia(a);
-        L += (shapeRate(held_, s) * inertia(to) - L) * std::min(1.0, h / 0.07);
+        L += (shapeRate(now(), s) * inertia(to) - L) * std::min(1.0, h / 0.07);
         th += L / I * h;
         at = th + L * g[std::min(g.size() - 1, size_t(l * 240))];
         if (best_ > 8)
@@ -352,32 +365,56 @@ void FrontSalto::lookAhead() {
     if (s_.saves && best_ < 0 && n > 1 && over > 0.75 * s_.clean && most_ < landing(n + 1) - 1.8 * s_.clean) hold(Shape::Open);
 }
 
+// The twist goes as in a salto backwards: Shift held keeps him twisting, at one twist a somersault
+// or so while he is in a shape, and faster once he has let go of that. What differs is where it
+// ends: forwards on a half (1/2, 1 1/2, 2 1/2), which is what brings him down backwards.
 void FrontSalto::twist(bool down) {
     if (down == shift_) return;
     shift_ = down;
     if (down) {
         shiftAt_ = t_;
-        if (onBed() || held_ == Shape::Tuck || held_ == Shape::Pike || locked_ || decided_) return;
-        if (left() > kLock + 0.12) holdTwist_ = true;
+        if (held_ != Shape::Tuck && held_ != Shape::Pike) startTwist();   // (folded a tap is a half as he opens: see step())
         return;
     }
-    const bool tap = t_ - shiftAt_ < 0.2;
     if (locked_ || decided_) return;
-    if (onBed() || held_ == Shape::Tuck || held_ == Shape::Pike) { if (tap) ++waiting_; return; }   // (as he opens)
-    if (!holdTwist_) return;
-    holdTwist_ = false;
-    // a tap: one half more than he was going to do. Held: the half turn he is in, or the next if that one can't be stopped in
+    const bool tap = t_ - shiftAt_ < kTap;
+    if (holdTwist_) endTwist(tap);
+    else if (tap && (onBed() || held_ == Shape::Tuck || held_ == Shape::Pike)) ++waiting_;
+}
+void FrontSalto::startTwist() {
+    if (onBed() || locked_ || decided_ || holdTwist_) return;
+    const int to = nextHalf();
+    if ((to * kPi + goalTwist_ - tw_) * 1.9 > kTwistMost * (left() - 0.03)) return;   // (no time for it any more)
+    holdTwist_ = true;
+    if (halves_ != to) { halves_ = to; setGoal(); }
+}
+// The half he can stop at soonest from here, with an odd number of them made.
+int FrontSalto::nextHalf() const {
     const double stop = twd_ * twd_ / (2 * 60);
-    int to = tap ? halves_ + 1 : std::max(halves_, int(std::ceil((tw_ + stop) / kPi - 0.15)));
+    int to = std::max(1, int(std::ceil((tw_ + stop) / kPi - 0.15)));
+    if (to % 2 == 0) ++to;
+    if (!holdTwist_ && halves_ % 2 && to <= halves_) to = halves_ + 2;   // (Shift once more: one twist more)
+    return to;
+}
+void FrontSalto::endTwist(bool tap) {
     const double most = left() - 0.03;
-    while (to > halves_ + 1 && (to * kPi - tw_) / most > 14) --to;
-    halves_ = to;
+    holdTwist_ = false;
     setGoal();
     const double d = halves_ * kPi + goalTwist_ - tw_;
-    planTwist(halves_ * kPi + goalTwist_, tap ? std::clamp(left() - 0.12, 0.28, 0.50) : std::clamp(1.9 * d / std::max(6.0, twd_), 0.22, most));
+    planTwist(halves_ * kPi + goalTwist_, tap && d < 1.2 * kPi ? std::clamp(left() - 0.12, 0.28, 0.50) : std::clamp(1.9 * d / std::max(6.0, twd_), std::min(0.22, most), most));
 }
-
-// To this angle within D, from as he turns now, without a jump in how fast or how hard.
+// The halves tapped while he was folded: he makes them now that he opens.
+void FrontSalto::makeWaiting() {
+    if (!waiting_) return;
+    const int was = halves_;
+    int to = halves_ + 2 * waiting_ - (halves_ % 2 ? 0 : 1);
+    waiting_ = 0;
+    while (to > was + 1 && (to * kPi - tw_) * 1.9 > kTwistMost * (left() - 0.03)) to -= 2;
+    if (to < 1) return;
+    halves_ = to;
+    setGoal();
+    planTwist(halves_ * kPi + goalTwist_, std::min(left() - 0.03, 0.34 + 0.12 * (to - was)));
+}
 void FrontSalto::planTwist(double to, double D) {
     D = std::max(0.05, std::min(D, left() - 1e-3));
     const double x = to - tw_, v = twd_ * D, a = twdd_ * D * D;
@@ -391,7 +428,6 @@ bool FrontSalto::settles(double dt) {
     if (held_ != Shape::Open) hold(Shape::Open);
     if (holdTwist_) {   // held to the end: the half turn he can still finish
         holdTwist_ = false;
-        halves_ = std::max(halves_, int(std::lround((tw_ + twd_ * 0.5 * left()) / kPi)));
         twEnd_ = -1;
     }
     return decided_ = true;
@@ -425,8 +461,8 @@ void FrontSalto::step(double dt) {
         L_ = thd_ * inertia(a_);
         dt = t_ - kOnBed;
         setGoal();
-        if (held_ == Shape::Open && waiting_) { halves_ += waiting_; waiting_ = 0; setGoal(); planTwist(halves_ * kPi + goalTwist_, left() - 0.12); }
-        if (shift_ && held_ == Shape::Open) holdTwist_ = true;
+        if (held_ == Shape::Open) makeWaiting();
+        if (shift_ && held_ != Shape::Tuck && held_ != Shape::Pike) startTwist();
         since_ = 0; nextLook_ = 0;
     }
     c_ = c_ + v_ * dt; c_.z -= 0.5 * kG * dt * dt; v_.z -= kG * dt;
@@ -437,7 +473,16 @@ void FrontSalto::step(double dt) {
     if (!locked_ && held_ != Shape::Open && t_ >= nextLook_) { nextLook_ = t_ + 0.02; lookAhead(); }
     else if (best_ < 8) best_ -= dt;
     // the twist
-    if (holdTwist_) { const double a = std::clamp((kTwistFast - twd_) * 14, -120.0, 120.0); twdd_ += (a - twdd_) * std::min(1.0, dt / 0.03); twd_ += twdd_ * dt; tw_ += twd_ * dt; }
+    if (shift_ && !holdTwist_ && !locked_ && !waiting_ && t_ - std::max(shiftAt_, kOnBed) >= kTap && t_ - dt - std::max(shiftAt_, kOnBed) < kTap) startTwist();   // (folded: it is no tap)
+    if (holdTwist_) {
+        const int to = nextHalf();
+        if (to != halves_) {   // past one: on to the next, if there is time to come round to it
+            const double v = std::max(twd_, twistPace());
+            if (to * kPi + goalTwist_ - tw_ < v * (left() - 0.06) - v * v / (2 * 60)) halves_ = to;
+            else endTwist(false);
+        }
+    }
+    if (holdTwist_) { const double a = std::clamp((twistPace() - twd_) * 14, -120.0, 120.0); twdd_ += (a - twdd_) * std::min(1.0, dt / 0.03); twd_ += twdd_ * dt; tw_ += twd_ * dt; }
     else if (t_ < twEnd_ + dt) {
         const double D = twEnd_ - twStart_, u = std::min(1.0, (t_ - twStart_) / D);
         const double* k = twC_;
@@ -454,11 +499,11 @@ void FrontSalto::step(double dt) {
     }
     // the joints go to the shape, as fast as he gets into it
     const double wrap = smooth(std::fabs(twd_) / 9);
-    const Pose to = wrappedIn(shapePose(held_, since_), held_ == Shape::Tuck || held_ == Shape::Pike ? 0 : wrap);
-    const double w = pace(held_);
+    const Pose to = wrappedIn(shapePose(now(), since_), now() == Shape::Tuck || now() == Shape::Pike ? 0 : wrap);
+    const double w = pace(now());
     for (int j = 1; j < kNumSeg; ++j) { ad_[j] += ((to[j] - a_[j]) * (w * w) - ad_[j] * (2 * w)) * dt; a_[j] += ad_[j] * dt; }
     const double I = inertia(a_);
-    const double want = held_ == Shape::Open ? (landing(n_) + 0.2 * came_ - th_) / std::max(0.1, left()) * I : shapeRate(held_, since_) * inertia(shapePose(held_, since_));
+    const double want = held_ == Shape::Open ? (landing(n_) + 0.2 * came_ - th_) / std::max(0.1, left()) * I : shapeRate(now(), since_) * inertia(shapePose(now(), since_));
     L_ += (want - L_) * std::min(1.0, dt / 0.07);
     thd_ = L_ / I;
     th_ += thd_ * dt;
@@ -504,7 +549,7 @@ RefMotion runOntoBed(const Body& body, const RefMotion& run, double leave, const
     Vec3 c0 = comOf(body, off) + Vec3{0, 0, floor};
     // (onto the higher bed of a double mini he jumps longer, so that the push stays the same)
     constexpr double vz1 = -1.55, kLift = 0.10;
-    const double T = std::clamp((-vz1 + std::sqrt(vz1 * vz1 + 2 * kG * std::max(0.0, c1.z - c0.z - kLift))) / kG, FrontSalto::kHurdle, 0.46), vz0 = vz1 + kG * T;
+    const double T = std::clamp((-vz1 + std::sqrt(vz1 * vz1 + 2 * kG * std::max(0.0, c1.z - c0.z - kLift))) / kG, FrontSalto::kHurdle, 0.60), vz0 = vz1 + kG * T;
     // (his height at the push and the time in the air have to fit; what is left is made up in the push)
     double lift = c1.z - 0.5 * (vz0 + vz1) * T - c0.z;
     const double had = (comOf(body, run.at(leave)) - comOf(body, run.at(leave - 2e-3))).z / 2e-3 * pace;

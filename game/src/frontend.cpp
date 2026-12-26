@@ -853,7 +853,7 @@ void Frontend::drawReady(Hud& h) {
         lines("He runs by himself. What you hold in the air decides what the salto becomes, as on the track.", kChalk);
         y += 26 * u;
         const std::pair<std::vector<const char*>, const char*> keys[] = {
-            {{"Space"}, "Off the bed, or into a salto"}, {{"Left"}, "Tuck"}, {{"Left", "Down"}, "Pike"}, {{"Up"}, "Straight and tight"}, {{"Shift"}, "A tap: half twist out"}};
+            {{"Space"}, "Off the bed, or into a salto"}, {{"Left"}, "Tuck"}, {{"Left", "Down"}, "Pike"}, {{"Up"}, "Straight and tight"}, {{"Shift"}, "Tap: half twist. Hold: more"}};
         for (const auto& k : keys) {
             float kx = x;
             for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, c, false) + 10 * u;
