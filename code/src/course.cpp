@@ -323,7 +323,7 @@ void PassController::ontoTrampoline(double& vx, double vz) {
 
 // Does he come down on a bed out of this flight?
 bool PassController::ontoBed() const {
-    if (!onCourse_) return false;
+    if (!onCourse_ || fronting_) return false;
     return trampolineAt(edgeAt_ != 0 ? edgeAt_ : feetTo_) >= 0;
 }
 

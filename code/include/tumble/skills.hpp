@@ -230,6 +230,7 @@ public:
     void setCourse(const Setup& s, double x0);
     int trampolineAt(double x) const;               // the piece, if a bed he can take off from is there; -1 if not
     bool trampolineAhead(double x) const;          // is there one still to come, past x?
+    bool ontoBed() const;                          // does he come down on one out of this flight?
     static FrontSalto::Setting frontSetting(const Setup& s, double x0, int piece, const Athlete& a, double level);
     bool punch(double quality);      // Space for that takeoff, 0 to 1; false: his feet are not on the bed any more, or it is no such one
     double toBed() const;            // s until they touch it (negative: since)
@@ -544,7 +545,6 @@ private:
     double beatOff(int n) const;         // off the right moment (s, - early, + late)
     void offTrampoline(const Takeoff& o, double& vx, double& vz) const;
     void ontoTrampoline(double& vx, double vz);
-    bool ontoBed() const;
     Takeoff takeoffAt(double off) const;
     // The twist in such a salto. While Shift is down he twists as fast as the
     // shape lets him, for as many whole turns as there is time for; let go, he
