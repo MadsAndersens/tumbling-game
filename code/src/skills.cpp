@@ -385,6 +385,7 @@ Params PassController::buildParams(int i, const Params& overrides) const {
     }
     if (isFree(i - 1) && pass_[i] == SkillId::Whip && !(exitIdx_ == i - 1 && exitKind_ != 0))
         if (auto it = tech("salto__whip")) for (auto& kv : (*it)) d[kv.first] = kv.second;
+    if (i == cur_ && bed_ >= 0) bedGives(d);
     for (auto& kv : overrides) d[kv.first] = kv.second;
     return d;
 }
@@ -4823,6 +4824,7 @@ void PassController::beginSkill(int idx) {
         }
     }
     cur_ = idx;
+    bed_ = -1;
     // the last element lands on the landing mat at the end of the track
     sim_->setOnLandingMat(pass_[idx] == SkillId::Landing);
     SkillReport r;

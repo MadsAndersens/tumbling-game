@@ -390,6 +390,7 @@ private:
     bool liftAir_ = false;
     void liftStep();
     void onTrampoline();                            // this contact: which bed is under his feet, and how it gives
+    static void bedGives(Params& q);
     void aimOnCourse();
     struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0;  double yaw = 0, roll = 0; };
     enum class Until { Takeoff, NextTouchdown };

@@ -251,14 +251,20 @@ constexpr double kFeetAhead = 0.45;   // m, his feet in front of his centre of m
 
 void PassController::onTrampoline() {
     bed_ = onCourse_ && cur_ > 0 && !inRollout_ && id() != SkillId::Landing ? trampolineAt(reports_.back().xStart + kFeetAhead) : -1;
-    if (bed_ < 0) return;
-    Params& q = params_[cur_];
+    if (bed_ >= 0) bedGives(params_[cur_]);
+}
+
+// What a trampoline does that a track does not, as parameters of the element that takes off from it.
+void PassController::bedGives(Params& q) {
     q["feetMost"] = 0.21;      // s
     q["airStay"] = 1.9;
     q["overStay"] = 0.17;
     q["sinkSome"] = 0.30;      // m the bed gives [GUESS: a trampoline gives more than the air track]
     q["sinkMost"] = 0.38;
-    q["airTurn"] = 1.04;       // (film: triples with one and two twists off it) [GUESS]
+    q["airTurn"] = 1.0;        // (film: triples with one and two twists off it: he turns as from the track)
+    q["tuckPullT"] = 1.2;
+    q["shapeT"] = 1.25;
+    q["tuckEaseT"] = 1.46;
 }
 
 // It throws him up more than any track does, and the way he goes along is what is left to the
