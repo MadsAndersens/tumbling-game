@@ -329,7 +329,8 @@ double PassController::offEdge(double x) const {
 // flight so that he falls further with a little more weight, and lands harder for it; up to a
 // higher piece he leaves the floor faster. [Our own way of doing it: the clips stay as they are.]
 void PassController::liftStep(double dt) {
-    if (!onCourse_ || fronting_) return;
+    if (!onCourse_) return;
+    if (fronting_) return bedHolds(!front_.onBed());
     const double t = sim_->state().t;
     const bool air = !finished_ && (phase_ == Phase::Flight || phase_ == Phase::Flight1);
     if (air && !liftAir_) {

@@ -17,7 +17,7 @@ struct Pass {
     double jump = 0, jumpT = 0;      // the most any joint moves in one step beyond 25 m/s (m)
     double end = 0;                  // where he stands at last, from the front of the setup (m)
     double bed = 0;                  // height the last element took off from
-    double deep = 0, rim = 9;        // onto a trampoline out of tumbling: how far his feet press it in, and how near they come to its far end (m)
+    double deep = 0, rim = 9;        // onto a trampoline: how far his feet press it in, and how near they come to its far end (m)
     double heave = 0;                // the fastest he is moved up or down onto the pieces' heights (m/s)
 };
 
@@ -62,11 +62,11 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
             if (d > out.jump) { out.jump = d; out.jumpT = sim.time(); }
         }
         out.heave = std::max(out.heave, std::fabs(pc.lift() - lift) / std::max(1e-6, sim.time() - t));
-        for (size_t i = 0; cur > 0 && sim.inContact() && i < now.cp.size(); ++i) {
+        for (size_t i = 0; sim.inContact() && i < now.cp.size(); ++i) {
             const int seg = body.contacts()[i].seg, on = pc.trampolineAt(now.cp[i].x);
             if ((seg != FootL && seg != FootR) || on < 0) continue;
             out.deep = std::max(out.deep, s.zAt(now.cp[i].x - x0) - now.cp[i].z - pc.lift());
-            out.rim = std::min(out.rim, x0 + s.start(on + 1) - now.cp[i].x);
+            if (cur > 0) out.rim = std::min(out.rim, x0 + s.start(on + 1) - now.cp[i].x);
         }
         was = now;
         lift = pc.lift();
@@ -107,6 +107,7 @@ int main() {
                     const bool mat = s.pieces[s.next(PieceKind::MiniTramp) >= 0 ? s.next(PieceKind::MiniTramp) + 1 : m].kind == PieceKind::Mat;
                     CHECK(!p.crashed);
                     CHECK(p.jump < 0.005);
+                    CHECK(p.deep < 0.36);
                     if (p.jump >= 0.005) std::printf("   %.3f m at %.3f s\n", p.jump, p.jumpT);
                     CHECK(p.reports[0].flightTime > 1.0 && p.reports[0].flightTime < 1.9);
                     const double tw = p.reports[0].twist;
