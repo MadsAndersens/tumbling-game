@@ -48,6 +48,8 @@ struct Setup {
     double start(int i) const;                      // where piece i begins (x, m); i = size: the end
     double length() const { return start(int(pieces.size())); }
     int at(double x) const;                         // the piece at x; -1 before the first and past the last
+    // Straight into a mini-tramp he runs on the hall floor, with no strip under him (Mads 2026-12-26).
+    bool runOnFloor() const { return pieces.size() > 1 && pieces[0].kind == PieceKind::Run && pieces[1].kind == PieceKind::MiniTramp; }
     double topAt(double x) const;                   // height of the surface at x, slopes included; 0 = hall floor
     double zAt(double x) const { return topAt(x) - kTrackTop; }   // ... in the engine's frame
     int next(PieceKind k, int from = 0) const;      // the first piece of this kind from `from` on, or -1

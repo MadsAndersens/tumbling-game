@@ -356,6 +356,12 @@ struct App {
             // still while the pieces change behind him.
             const auto run = front.onSetup() ? LiveRun::freestyle(*s, !opt.elite, front.athlete()) : nullptr;
             startOnSetup = run ? run->timeline().s.front() : idle;
+            if (!run) {   // (idle stands on the track, z = 0)
+                const double up = s->zAt(idle.com.x - setupStart());
+                startOnSetup.com.z += up;
+                for (auto& o : startOnSetup.o) o.z += up;
+                for (auto& c : startOnSetup.cp) c.z += up;
+            }
             showSetup(*s, run ? run->setupX0() : setupStart());
         }
         else setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack());

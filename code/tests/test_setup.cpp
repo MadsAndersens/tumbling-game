@@ -30,9 +30,10 @@ int main() {
     }
     const Setup p = readySetups()[2];   // Plateau
     CHECK(p.at(-0.1) == -1 && p.at(p.length() + 0.1) == -1 && p.at(p.start(1) + 0.01) == 1);
-    CHECK(std::fabs(p.topAt(p.start(2)) - 0.22) < 1e-6);                // the mini-tramp is low at the front
-    CHECK(std::fabs(p.topAt(p.start(3) - 1e-6) - 0.75) < 1e-3);         // ... and high at the far edge
-    CHECK(std::fabs(p.topAt(p.start(3) + 1) - 0.90) < 1e-9);
+    CHECK(std::fabs(p.topAt(p.start(1)) - 0.22) < 1e-6);                // the mini-tramp is low at the front
+    CHECK(std::fabs(p.topAt(p.start(2) - 1e-6) - 0.75) < 1e-3);         // ... and high at the far edge
+    CHECK(std::fabs(p.topAt(p.start(2) + 1) - 0.90) < 1e-9);
+    CHECK(p.runOnFloor() && p.topAt(1) == 0 && !readySetups()[0].runOnFloor() && std::fabs(readySetups()[0].topAt(1) - 0.3) < 1e-9);   // he runs on the hall floor to a mini-tramp only
     CHECK(p.next(PieceKind::Mat) == int(p.pieces.size()) - 1 && p.next(PieceKind::Track) == -1);
     Setup bad;
     CHECK(!setupFromText("no colon", bad) && !setupFromText("x: trapeze 3", bad) && !setupFromText("x:", bad));

@@ -100,7 +100,7 @@ another one, T = tumble on it, E = keep it and change it.
 
 In the builder Up / Down choose a line, Left / Right change it, Tab goes to the next piece and
 Space tumbles. A setup starts with a run-up and ends with a landing mat, at most 54 m in all.
-In between goes what you like:
+In between goes what you like. Straight into a mini-tramp he runs on the hall floor, everywhere else on a strip as high as the track.
 
 | Piece | Length | Height |
 |---|---|---|
