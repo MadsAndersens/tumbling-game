@@ -23,7 +23,7 @@ struct Pass {
 
 // off: when he lets go of the tuck (0: he never pulls it in), twist: 1 = a tap on Shift,
 // 2 = held until 1.3 s; level: 0 Easy to 2 Hard. After it whips by themselves, and a double tuck off a double mini.
-static Pass fly(const Setup& s, double off, int twist, int level) {
+static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = Shape::Tuck) {
     int k = 0;
     while (s.pieces[k].kind != PieceKind::MiniTramp && s.pieces[k].kind != PieceKind::DoubleMini) ++k;
     const double x0 = -bedOf(s, k).x;
@@ -48,12 +48,12 @@ static Pass fly(const Setup& s, double off, int twist, int level) {
     while (!pc.finished() && sim.time() < 15) {
         const double t = sim.time();
         if (cur == 0) {
-            if (off > 0) pc.hold(t >= 0.17 && t < off ? Shape::Tuck : Shape::Open);
+            if (off > 0) pc.hold(t >= 0.17 && t < off ? shape : Shape::Open);
             if (twist && !pressed && t >= 0.3) { pc.input(Input::TwistHold); pressed = true; }
             if (pressed && !tapped && t >= (twist == 2 ? 1.3 : 0.4)) { pc.input(Input::TwistRelease); tapped = true; }
         } else if (cur == salto) {
             if (up < 0) { up = t; out.bed = s.zAt(sim.state().com.x + 0.4 - x0); }
-            pc.hold(t < up + 0.95 ? Shape::Tuck : Shape::Open);
+            pc.hold(t < up + 0.75 ? Shape::Tuck : Shape::Open);
         }
         pc.step(1e-3);
         const Kinematics now = sim.kinematics();
@@ -97,7 +97,7 @@ static const Setup& ready(const char* name) {
 int main() {
     for (const char* name : {"Stick it", "Over and on", "Plateau", "Steps", "Double mini"})
         for (int level = 0; level < 3; ++level)
-            for (const double off : {0.0, 0.88})
+            for (const double off : {0.0, 0.68})
                 for (const int twist : {0, 1, 2}) {
                     const bool half = twist > 0;   // (as good as a half: he comes down backwards)
                     const Setup& s = ready(name);
@@ -119,7 +119,7 @@ int main() {
                     // off the double mini behind the plateau: 1.31 to 1.52 s on film, a little more here
                     if (std::string(name) == "Plateau") {
                         const SkillReport& last = p.reports[p.reports.size() - 2];
-                        CHECK(last.free && last.flightTime > 1.5 && last.flightTime < 1.8);
+                        CHECK(last.free && last.flightTime > 1.5 && last.flightTime < 2.0);
                         CHECK(p.bed > 0.3);
                     }
                 }
@@ -133,6 +133,14 @@ int main() {
                 CHECK(p.deep < 0.36 && p.rim > 0.25);
                 CHECK(p.jump < 0.005 && p.heave < 4);
             }
+    // off the mini-tramp held on he goes for one more: a quad tuck, a triple straight
+    for (int level = 0; level < 3; ++level)
+        for (const Shape shape : {Shape::Tuck, Shape::Tight}) {
+            const std::string what = std::string(shape == Shape::Tuck ? "quad tuck" : "triple straight") + ", level " + std::to_string(level);
+            const Pass p = fly(ready("Stick it"), 1.45, 0, level, shape);
+            CHECK(!p.crashed && p.jump < 0.005);
+            CHECK(std::lround(p.reports[0].somersault + 0.1) == (shape == Shape::Tuck ? 4 : 3));
+        }
     std::printf(failures ? "%d checks FAILED\n" : "course: all checks passed\n", failures);
     return failures ? 1 : 0;
 }

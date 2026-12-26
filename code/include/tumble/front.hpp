@@ -97,6 +97,9 @@ private:
     void planBed(double t0);
     Pose shapePose(Shape s, double since) const;
     double shapeRate(Shape s, double since) const;
+    double wrap() const;
+    double opening(double l, double wrap) const;
+    Pose aimed(double since, double wrap, double* L) const;
     double inertia(const Pose& a) const;
     double landing(int n) const { return 2 * 3.14159265358979323846 * n + goalSom_; }
     double fromHere() const;             // how far round he comes down by himself, let go now (rad)
@@ -135,7 +138,7 @@ private:
     int n_ = 1, came_ = 0;
     bool fall_ = false, locked_ = false;
     double best_ = 9, nextLook_ = 0, most_ = 0;
-    std::vector<double> open_[4];        // turns (rad per unit of momentum) made so long after letting go of each shape
+    std::vector<double> open_[5];        // turns (rad per unit of momentum) made so long after letting go of each shape, and of the tuck he twists in
     // the twist
     bool shift_ = false;
     double shiftAt_ = 0;

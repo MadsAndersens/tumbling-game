@@ -119,14 +119,14 @@ If a trampoline comes right after the run-up (or after at most 8 m of track) he 
 | When | Keys | What happens |
 |---|---|---|
 | Feet on the bed | Space | takeoff: the better the timing, the higher (a bar at the bottom fills up) |
-| In the front salto | Left, Left + Down, Up, or nothing | tuck, pike, tight straight, layout; let go = he opens, as on the track |
+| In the front salto | Left, Left + Down, Up, or nothing | tuck, pike, tight straight, layout; let go = he opens, as on the track. The longer you hold it the more somersaults: with a well-timed takeoff up to four tucked and three straight |
 | | tap Shift | a half twist: he lands backwards and goes on into whips |
 | | hold Shift | he keeps twisting, as on the track, and faster once you let go of the shape key. Forwards he always finishes on a half (1/2, 1 1/2, 2 1/2), so he lands backwards |
 | | no half twist | he lands forwards and goes into a round-off by himself |
 
 Every other setup begins with a round-off, with Space in the run-up as always. After that the keys are
 those of any pass. If a trampoline comes later in the pass, the whips take him onto it by themselves, and it throws
-him up into the highest salto of all, 1.6 s and more in the air: hold the tuck for a double, longer for a triple. Space as his
+him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple. Space as his
 feet touch the bed is the takeoff here too; without it he still goes up.
 
 Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
