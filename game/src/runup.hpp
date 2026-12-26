@@ -27,4 +27,4 @@ void shiftSample(Sample& s, double dt, double dx);
 
 // The run-up to a trampoline of a setup, down to the feet on the bed (t = 0): the same run and
 // a hurdle onto both feet (tumble::runOntoBed).
-std::vector<Sample> makeRunToBed(const tumble::Body& body, const tumble::FrontSalto::Setting& s, double pace = 1);
+std::vector<Sample> makeRunToBed(const tumble::Body& body, const tumble::FrontSalto::Setting& s, double floor, double pace = 1);

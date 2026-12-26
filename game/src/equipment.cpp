@@ -194,7 +194,7 @@ void buildEquipment(const Setup& s, float x0, std::vector<EnvPiece>& out) {
         const float a = x0 + float(s.start(i)), e = a + float(p.length), half = float(spec.width) / 2;
         const float z = float(p.height - tumble::kTrackTop), front = float(spec.front - tumble::kTrackTop);
         switch (p.kind) {
-            case PieceKind::Run: b.run(a, e, half, z); break;
+            case PieceKind::Run: if (!s.runOnFloor()) b.run(a, e, half, z); break;
             case PieceKind::Track: b.rodTrack(a, e, half, z); break;
             case PieceKind::AirTrack: b.airTrack(a, e, half, z); break;
             case PieceKind::MiniTramp: b.miniTramp(a, e, half, front, z); break;

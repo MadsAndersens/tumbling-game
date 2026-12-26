@@ -240,7 +240,7 @@ void Frontend::drawSide(Hud& h, float x, float y, float w, float ht, bool pick) 
             if (bend < b - 1) h.line(bend, hi, b - 2 * u, hi, 6 * u, c);
             h.line(a + 3 * u, lo, a + 3 * u, floor, 3 * u, c.alpha(0.7f));
             h.line(b - 3 * u, hi, b - 3 * u, floor, 3 * u, c.alpha(0.7f));
-        } else {
+        } else if (i > 0 || !setup_.runOnFloor()) {
             const int layers = p.kind == PieceKind::Run ? 1 : std::max(1, int(p.height / 0.3 + 0.5));
             const float t = float(p.height) * up * (p.kind == PieceKind::Run ? 0.35f : 1.f) / float(layers);
             for (int k = 0; k < layers; ++k) h.box(a + 1.5f * u, floor - t * float(k + 1) + 1.5f * u, b - a - 3 * u, t - 2 * u, 4 * u, c);
@@ -286,7 +286,7 @@ void Frontend::drawBuilder(Hud& h) {
         {"Piece", std::to_string(pieceAt_ + 1) + " of " + std::to_string(n), true},
         {"What", spec.name, !end},
         {"Length", metres(p.length), spec.maxLength > spec.minLength},
-        {"Height", metres(p.height), spec.maxHeight > spec.minHeight},
+        {"Height", pieceAt_ == 0 && setup_.runOnFloor() ? "On the floor" : metres(p.height), spec.maxHeight > spec.minHeight},
         {"Add a piece behind it", "", n < kMostPieces},
         {"Take it away", "", !end},
         {"Surprise me", "", true},

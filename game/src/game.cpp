@@ -623,7 +623,7 @@ std::unique_ptr<LiveRun> LiveRun::freestyle(const Setup& setup, bool assist, con
     if (tramp >= 0) {
         const auto s = PassController::frontSetting(setup, r->setupX0_, tramp, who, level());
         r->pc_.reset(kRoundOffRunSpeed);
-        r->tl_.s = makeRunToBed(r->body_, s, r->pc_.runPace());
+        r->tl_.s = makeRunToBed(r->body_, s, setup.zAt(setup.start(tramp) - 0.01), r->pc_.runPace());
         r->clock_ = r->tl_.s.front().t;
         r->record();
     } else {

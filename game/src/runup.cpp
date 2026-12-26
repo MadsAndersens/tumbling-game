@@ -158,12 +158,21 @@ RunUp makeRunUp(const Body& body, bool extraSteps, double pace) {
     return r;
 }
 
-std::vector<Sample> makeRunToBed(const Body& body, const FrontSalto::Setting& s, double pace) {
-    const RefMotion m = runOntoBed(body, runUpMotion(), runUpLeaveTime(), s, 0, pace);
+std::vector<Sample> makeRunToBed(const Body& body, const FrontSalto::Setting& s, double floor, double pace) {
+    const RefMotion m = runOntoBed(body, runUpMotion(), runUpLeaveTime(), s, floor, pace);
     std::vector<Sample> v = motionSamples(body, m, m.t0(), m.t1());
     v.pop_back();
     const double leave = m.event("leave"), start = v.front().t;
+    const auto raise = [&](double by) {
+        for (auto& k : v) {
+            k.com.z += by;
+            for (auto& o : k.o) o.z += by;
+            for (auto& c : k.cp) c.z += by;
+        }
+    };
+    raise(-floor);   // (the feet are planted on z = 0)
     plantFeet(body, v, leave + 0.10);
+    raise(floor);
     for (auto& k : v) k.fist = float(smooth(start + 1.1, start + 1.5, k.t) * (1 - smooth(leave - 0.1, leave + 0.15, k.t)));
     return v;
 }
