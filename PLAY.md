@@ -126,7 +126,7 @@ If a trampoline comes right after the run-up (or after at most 8 m of track) he 
 
 Every other setup begins with a round-off, with Space in the run-up as always. After that the keys are
 those of any pass. If a trampoline comes later in the pass, the whips take him onto it by themselves, and it throws
-him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple. Space as his
+him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple, longest for a quadruple. Space as his
 feet touch the bed is the takeoff here too; without it he still goes up.
 
 Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
