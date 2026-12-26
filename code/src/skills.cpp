@@ -3838,7 +3838,7 @@ void PassController::kickOut(bool forced) {
     // is short (feet too far in front of him: a high, wobbly whip follows) or
     // over-rotated (that throws him into a back handspring). Any more is a fall.
     const int n = cur_ + 1;
-    const bool mat = pass_[n] == SkillId::Landing;
+    const bool mat = pass_[n] == SkillId::Landing, bed = ontoBed();   // (off a trampoline he goes up again all the same)
     const double clean = o.late < 0 ? window("outEarly", 0.07, 0.1, 0.14) : window("outLate", 0.09, 0.12, 0.16), saved = o.late < 0 ? window("outShort", 0.17, 0.23, 0.3) : window("outOver", 0.19, 0.25, 0.32);
     const double off = o.came == 0 ? std::min(1.0, std::fabs(o.late) / clean)
                      : l.lacks > 0 ? std::min(1.0, l.lacks / 0.2)
@@ -3857,7 +3857,7 @@ void PassController::kickOut(bool forced) {
         if (mat) flyShort_ = o.came == 0 ? -0.11 * sign * off : -o.came * (0.13 + 0.2 * off);
         else {
             fly_.ahead = o.came == 0 ? 0.14 * sign * off : 0.12 * o.came * off;
-            if (o.came != 0) {
+            if (o.came != 0 && !bed) {
                 exitIdx_ = cur_; exitKind_ = o.came;
                 pass_[n] = variant_[n] = o.came > 0 ? SkillId::BackHandspring : SkillId::Whip;
                 free_[n] = 0;
@@ -3873,7 +3873,7 @@ void PassController::kickOut(bool forced) {
         if (o.came == 0 || needs < (o.came < 0 ? pd("spurMost", 3.0) : pd("brakeMost", 5.0)) + 1.5 + 2 * late) {
             // Over-rotated he goes on turning, and comes down leaning back, on the way into
             // the handspring already (as far as that takes no push).
-            if (!mat && o.came > 0) {
+            if (!mat && !bed && o.came > 0) {
                 for (double from = this->on("overFrom", 0.6, 0.4);; from -= 0.15) {
                     fly_.from = from > 0.01 ? from : 0.0;
                     flyShape();
@@ -4496,6 +4496,7 @@ void PassController::installGuide(bool hands) {
                     vzEnd = high;
                 }
                 if (bed_ >= 0) { pace_ = 1; offTrampoline(o, vxEnd, vzEnd); }
+                ontoTrampoline(vxEnd, vzEnd);
             }
         } else if (graded) {
             // 60% of the extra speed is carried, so a series settles at about

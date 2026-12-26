@@ -1019,7 +1019,8 @@ void LiveRun::autoFillAfter(int cur) {
     // (a salto that he goes on from takes off flatter than a last one. It goes
     // about 3.8 m for a double and 2.6 m for a single; a whip he can go on from
     // needs another 3 m)
-    if (isSalto(pass_[cur]) && sim_.state().com.x + (skillSomersaults(pass_[cur]) >= 2 ? 3.8 : 2.6) + 3.0 >= trackEnd_) return;
+    // (with a trampoline still to come he always goes on: he lands on it and takes off again)
+    if (isSalto(pass_[cur]) && !(setup_ && pc_.trampolineAhead(sim_.state().com.x)) && sim_.state().com.x + (skillSomersaults(pass_[cur]) >= 2 ? 3.8 : 2.6) + 3.0 >= trackEnd_) return;
     // Mads (2026-12-23): whips run by themselves and build speed; no press
     // needed (TUMBLE_TIMED_WHIPS=1: the old rule, no press = a weak, late whip)
     static const bool timed = std::getenv("TUMBLE_TIMED_WHIPS") != nullptr;
@@ -1206,7 +1207,8 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         // comes in to stand, so a big finish just short of the mat still ends there.
         // Up to the sixth skill (cur 5) he whips on while one more whip fits
         // (2.5 m, feet 0.55 m ahead): the eighth then takes off right after it.
-        if (free_ && cur < int(pass_.size()) && isSalto(pass_[cur]) && tookOff() && !sim_.inContact() && cur + 1 < int(autoFill_.size()) && autoFill_[cur + 1] &&
+        if (free_ && cur < int(pass_.size()) && isSalto(pass_[cur]) && tookOff() && !sim_.inContact() && cur + 1 < int(autoFill_.size()) && autoFill_[cur + 1] && !landsOnBed() &&
+            !(setup_ && pc_.trampolineAhead(sim_.state().com.x + sim_.state().vcom.x * predictedLead())) &&
             sim_.state().com.x + sim_.state().vcom.x * predictedLead() + (cur < 6 ? 3.05 : 1.05 * sim_.state().vcom.x + 0.3) >= trackEnd_ && pc_.setElement(cur + 1, SkillId::Landing)) {
             pass_.resize(cur + 1); pass_.push_back(SkillId::Landing);
             pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size()); autoFill_.resize(pass_.size());

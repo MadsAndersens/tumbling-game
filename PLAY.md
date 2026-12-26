@@ -125,7 +125,8 @@ If a trampoline comes right after the run-up (or after at most 8 m of track) he 
 | | no half twist | he lands forwards and goes into a round-off by himself |
 
 Every other setup begins with a round-off, with Space in the run-up as always. After that the keys are
-those of any pass. If a trampoline comes later in the pass, the whips take him onto it by themselves, and it throws
+those of any pass. If a trampoline comes later in the pass, the whips take him onto it by themselves, or a salto that
+takes off up to about four metres in front of it (a double straight, say) comes down on its bed. It throws
 him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple, longest for a quadruple. Space as his
 feet touch the bed is the takeoff here too; without it he still goes up.
 

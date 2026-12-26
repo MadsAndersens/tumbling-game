@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include "tumble/skills.hpp"
 
@@ -98,6 +99,57 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
     return out;
 }
 
+// Out of a round-off and some whips: a double straight, and off where that lands a quad tuck.
+struct Onto { double from, to = -99, jump = 0; bool crashed; int quad = 0; };   // the double's takeoff and where his feet land, from the front of the trampoline (m)
+static Onto onto(const Setup& s, int whips, int level) {
+    const double x0 = -(s.start(1) + 0.6);
+    const double at = x0 + s.start(2);
+    const Params p{{"level", double(level)}, {"punch", 1.0}};
+    Body body;
+    Simulator sim(body);
+    PassController pc(sim, {SkillId::RoundOff}, {p});
+    pc.adaptive = false;
+    pc.surface = s.pieces[1].kind == PieceKind::AirTrack ? Surface::AirTrack : Surface::Track;
+    pc.setCourse(s, x0);
+    pc.reset(kRoundOffRunSpeed);
+    Onto out;
+    Kinematics was = sim.kinematics();
+    double lift = 0, up = -1;
+    int cur = -1;
+    while (!pc.finished() && sim.time() < 25) {
+        const double t = sim.time();
+        if (pc.currentSkill() != cur) {
+            cur = pc.currentSkill();
+            up = -1;
+            if (cur == whips + 2) {
+                double x = 0;
+                int n = 0;
+                for (size_t i = 0; i < was.cp.size(); ++i)
+                    if (body.contacts()[i].seg == FootL || body.contacts()[i].seg == FootR) { x += was.cp[i].x; ++n; }
+                out.to = x / n - at;
+            }
+            if (cur < whips + 2) pc.setElement(cur + 1, cur < whips ? SkillId::Whip : SkillId::Salto, p);
+            else if (cur == whips + 2) pc.setElement(cur + 1, SkillId::Landing, p);
+        }
+        if (cur > whips && cur < whips + 3 && int(pc.reports().size()) > cur && pc.reports()[cur].tTakeoff > 0) {
+            if (up < 0) up = t;
+            const bool first = cur == whips + 1;
+            pc.hold(t < up + (first ? 0.7 : 1.25) ? first ? Shape::Tight : Shape::Tuck : Shape::Open);
+        }
+        pc.step(1e-3);
+        const Kinematics now = sim.kinematics();
+        for (int j = 0; j < kNumSeg; ++j)
+            out.jump = std::max(out.jump, norm(now.origin[j] - was.origin[j] + Vec3{0, 0, pc.lift() - lift}) - 25 * (sim.time() - t));
+        was = now;
+        lift = pc.lift();
+    }
+    const auto& r = pc.reports();
+    out.crashed = pc.crashed();
+    out.from = int(r.size()) > whips + 1 ? r[whips + 1].xStart + 0.45 - at : -99;
+    if (int(r.size()) > whips + 2) out.quad = int(std::lround(r[whips + 2].somersault));
+    return out;
+}
+
 static const Setup& ready(const char* name) {
     for (const Setup& s : readySetups()) if (s.name == name) return s;
     std::printf("no setup %s\n", name);
@@ -154,6 +206,27 @@ int main() {
             if (p.fastest >= 1.12 * p.slowest) std::printf("   %.2f to %.2f somersaults a second\n", p.slowest, p.fastest);
             CHECK(std::lround(p.reports[0].somersault + 0.1) == (shape == Shape::Tuck ? 4 : 3));
         }
+    // a double straight that takes off in front of a double mini or a mini-tramp comes down on its bed,
+    // wherever he takes off, and a quad goes on from there
+    for (const PieceKind track : {PieceKind::Track, PieceKind::AirTrack})
+        for (const PieceKind kind : {PieceKind::DoubleMini, PieceKind::MiniTramp})
+            for (double length = 18; length < 22; length += 1)
+                for (int level = 0, seen = 0; level < 3; ++level, seen = 0) {
+                    const Setup s{"", {{PieceKind::Run, 14, 0.3}, {track, length, 0.3}, makePiece(kind), {PieceKind::Mat, 6, 0.6}}};
+                    std::string what;
+                    for (int whips = 2; whips < 7; ++whips) {
+                        const Onto o = onto(s, whips, level);
+                        if (o.from < -4.4 || o.from > -0.3) continue;
+                        what = std::string(kind == PieceKind::MiniTramp ? "mini-tramp" : "double mini") + (track == PieceKind::Track ? " after " : " after an air track of ") + std::to_string(length) + " m, " + std::to_string(whips) + " whips, level " + std::to_string(level);
+                        const double len = s.pieces[2].length, a = kind == PieceKind::MiniTramp ? 0.25 : 0.4 * len, b = kind == PieceKind::MiniTramp ? len - 0.25 : len - 0.4;
+                        ++seen;
+                        CHECK(o.to > a && o.to < b);
+                        CHECK(!o.crashed && o.quad == 4);
+                        CHECK(o.jump < 0.005);
+                        if (std::getenv("SHOW")) std::printf("   %s: %.2f to %.2f, %d%s, %.4f\n", what.c_str(), o.from, o.to, o.quad, o.crashed ? " falls" : "", o.jump);
+                    }
+                    CHECK(seen > 0);
+                }
     std::printf(failures ? "%d checks FAILED\n" : "course: all checks passed\n", failures);
     return failures ? 1 : 0;
 }

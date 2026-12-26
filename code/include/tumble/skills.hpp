@@ -229,6 +229,7 @@ public:
 #define TUMBLE_HAS_COURSE 1
     void setCourse(const Setup& s, double x0);
     int trampolineAt(double x) const;               // the piece, if a bed he can take off from is there; -1 if not
+    bool trampolineAhead(double x) const;          // is there one still to come, past x?
     static FrontSalto::Setting frontSetting(const Setup& s, double x0, int piece, const Athlete& a, double level);
     bool punch(double quality);      // Space for that takeoff, 0 to 1; false: his feet are not on the bed any more, or it is no such one
     double toBed() const;            // s until they touch it (negative: since)
@@ -392,6 +393,8 @@ private:
     double lift_ = 0, liftFrom_ = 0, liftTo_ = 0, liftT0_ = 0, liftT_ = 1, liftDown_ = -1, liftV_ = 0, liftOff_ = 0;
     double footDown_ = -0.744;                       // where in the round-off's motion he comes in
     double edgeAt_ = 0, driftV_ = 0;                 // where his feet are to come down beside an edge, and how fast he goes there
+    int toBed_ = -1;                                 // the trampoline this salto goes for
+    double feetTo_ = 0;                              // where they come down as he is flying now
     bool liftAir_ = false;
     void liftStep(double dt);
     int holdBed_ = -1;                               // the trampoline he is down on, and how much it holds him up
@@ -540,6 +543,8 @@ private:
     };
     double beatOff(int n) const;         // off the right moment (s, - early, + late)
     void offTrampoline(const Takeoff& o, double& vx, double& vz) const;
+    void ontoTrampoline(double& vx, double vz);
+    bool ontoBed() const;
     Takeoff takeoffAt(double off) const;
     // The twist in such a salto. While Shift is down he twists as fast as the
     // shape lets him, for as many whole turns as there is time for; let go, he

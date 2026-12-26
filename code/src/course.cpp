@@ -291,6 +291,42 @@ void PassController::offTrampoline(const Takeoff& o, double& vx, double& vz) con
     vx = std::clamp((to - from) / T, 1.4, 3.4) * (1 + 0.25 * o.late - 0.12 * o.early);   // (late: long and low)
 }
 
+// Is there a trampoline still to come, further along the pass than x?
+bool PassController::trampolineAhead(double x) const {
+    for (int i = 0; onCourse_ && i < int(course_.pieces.size()); ++i) {
+        const PieceKind k = course_.pieces[i].kind;
+        if ((k == PieceKind::MiniTramp || k == PieceKind::DoubleMini) && courseX_ + course_.start(i) > x) return true;
+    }
+    return false;
+}
+
+// A salto that comes down near a trampoline goes for its bed: he takes off longer or shorter, up
+// to nearly half, and what counts as his speed stays the same (`pace_`). Farther away he goes as far
+// as he goes. liftStep() does the rest in the air.
+void PassController::ontoTrampoline(double& vx, double vz) {
+    toBed_ = -1;
+    if (!onCourse_) return;
+    const double from = reports_.back().xStart + kFeetAhead, T = 2 * vz / 9.81, lands = from + vx * T;
+    for (int i = 0; i < int(course_.pieces.size()); ++i) {
+        const Piece& p = course_.pieces[i];
+        const double at = courseX_ + course_.start(i);
+        if (i == bed_ || at + 0.5 * p.length < from) continue;
+        double a, b;
+        if (p.kind == PieceKind::MiniTramp) a = b = courseX_ + bedOf(course_, i).x;
+        else if (p.kind == PieceKind::DoubleMini) { a = at + kDoubleSlope * p.length + 0.15; b = at + p.length - 0.85; }
+        else continue;
+        const double f = (std::clamp(lands, a, b) - from) / (lands - from);
+        if (f > 0.62 && f < 1.5) { vx *= f; pace_ *= f; toBed_ = i; }   // [GUESS: as much as still looks like the same salto]
+        return;
+    }
+}
+
+// Does he come down on a bed out of this flight?
+bool PassController::ontoBed() const {
+    if (!onCourse_) return false;
+    return trampolineAt(edgeAt_ != 0 ? edgeAt_ : feetTo_) >= 0;
+}
+
 // The whips before a trampoline are a little longer or shorter, as those before the end mat are,
 // so that he comes down on the flat of its bed; and his feet stay off the edge between two pieces.
 void PassController::aimOnCourse() {
@@ -341,6 +377,7 @@ void PassController::liftStep(double dt) {
     if (!air && liftAir_) {   // down: what is left of the fall goes into the floor
         const double u = std::clamp((t - liftT0_) / liftT_, 0.0, 1.0), d = liftTo_ - liftFrom_;
         liftDown_ = t;
+        toBed_ = -1;
         liftV_ = d < 0 ? 2 * d * u / liftT_ : 0;
         liftOff_ = lift_ - liftTo_;
     }
@@ -355,14 +392,14 @@ void PassController::liftStep(double dt) {
             const Quat q = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * l.q;
             ahead = (q.toMat() * (0.5 * (f.o[FootL] + f.o[FootR]) - sim_->body().aggregate(f).com)).x + 0.05;
         }
-        const double feet = sim_->state().com.x + sim_->state().vcom.x * left + ahead, none = 9;
+        const double feet = feetTo_ = sim_->state().com.x + sim_->state().vcom.x * left + ahead, none = 9;
         // (to the side whose height he is falling to)
         const auto good = [&](double x) { return offEdge(x) == 0 && std::fabs(groundAt(x) - liftTo_) < 0.05; };
         double by = none;
-        if (edgeAt_ == 0 && trampolineAt(feet) < 0 && !good(feet))
+        if (edgeAt_ == 0 && toBed_ < 0 && trampolineAt(feet) < 0 && !good(feet))
             for (double d = 0.05; d < 0.9 && by == none; d += 0.05) by = good(feet + d) ? d : good(feet - d) ? -d : none;
         if (by != none) edgeAt_ = feet + by;
-        const int bed = trampolineAt(feet);   // down on the middle of a mini-tramp's short bed, and off the pads at the ends of a double mini's
+        const int bed = toBed_ >= 0 ? toBed_ : trampolineAt(feet);   // down on the middle of a mini-tramp's short bed, and off the pads at the ends of a double mini's
         if (edgeAt_ == 0 && bed >= 0) {
             const double at = courseX_ + course_.start(bed), len = course_.pieces[bed].length;
             const double to = course_.pieces[bed].kind == PieceKind::MiniTramp ? courseX_ + bedOf(course_, bed).x
