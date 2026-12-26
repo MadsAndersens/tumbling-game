@@ -268,8 +268,8 @@ void PassController::bedGives(Params& q) const {
     q["airStay"] = 1.9;
     q["overStay"] = 0.17;
     const bool mini = course_.pieces[bed_].kind == PieceKind::MiniTramp;
-    q["sinkSome"] = mini ? 0.20 : 0.30;   // m the bed gives [GUESS: a trampoline gives more than the air track; the small one stands low]
-    q["sinkMost"] = mini ? 0.24 : 0.38;
+    q["sinkSome"] = mini ? 0.16 : 0.30;   // m the bed gives [GUESS: a trampoline gives more than the air track; the small one stands low]
+    q["sinkMost"] = mini ? 0.18 : 0.38;
     q["airTurn"] = 1.0;        // (film: triples with one and two twists off it: he turns as from the track)
     q["tuckPullT"] = 1.2;
     q["shapeT"] = 1.25;
@@ -353,8 +353,13 @@ void PassController::liftStep(double dt) {
             const Quat q = Quat::fromAxisAngle({0, 1, 0}, -flyShort_) * l.q;
             ahead = (q.toMat() * (0.5 * (f.o[FootL] + f.o[FootR]) - sim_->body().aggregate(f).com)).x + 0.05;
         }
-        const double feet = sim_->state().com.x + sim_->state().vcom.x * left + ahead, by = offEdge(feet);
-        if (by != 0 && edgeAt_ == 0) edgeAt_ = feet + by;
+        const double feet = sim_->state().com.x + sim_->state().vcom.x * left + ahead, none = 9;
+        // (to the side whose height he is falling to)
+        const auto good = [&](double x) { return offEdge(x) == 0 && std::fabs(groundAt(x) - liftTo_) < 0.05; };
+        double by = none;
+        if (edgeAt_ == 0 && trampolineAt(feet) < 0 && !good(feet))
+            for (double d = 0.05; d < 0.9 && by == none; d += 0.05) by = good(feet + d) ? d : good(feet - d) ? -d : none;
+        if (by != none) edgeAt_ = feet + by;
         if (edgeAt_ != 0 && t < liftT0_ + liftT_) {
             driftV_ += dt * (6 * std::clamp(edgeAt_ - feet, -0.6, 0.6) / (left * left) - 4 * driftV_ / left);
             sim_->shift({driftV_ * dt, 0, 0});
@@ -386,6 +391,7 @@ PassController::Air PassController::frontAir() const {
     a.landsAs = SkillId::FrontSalto;
     a.kickOut = front_.toBest();
     a.left = front_.left();
+    a.falls &= front_.backward();   // (facing forward he saves it)
     a.name = frontName(n, front_.halves(), front_.used());
     return a;
 }

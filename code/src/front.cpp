@@ -300,7 +300,7 @@ void FrontSalto::judge(double at, int& n, int& came, bool& fall) const {
     n = 1; came = 0; fall = false;
     for (int k = 1; k <= 4; ++k) {
         double off = at - landing(k);
-        if (k == 1) off = off < 0 ? 0 : std::max(0.0, off - 1.0);
+        if (k == 1) off = off < 0 ? 0 : std::max(0.0, off - 0.7);
         const double a = std::fabs(off) / s_.clean;
         if (a >= least) continue;
         least = a;
@@ -400,7 +400,7 @@ bool FrontSalto::settles(double dt) {
 void FrontSalto::lock(double dt) {
     settles(dt);
     setGoal();
-    if (twEnd_ < t_) planTwist(halves_ * kPi + goalTwist_, left() - 1e-3);
+    planTwist(halves_ * kPi + goalTwist_, left() - 1e-3);   // (anew: how he is to come down is known only now)
     locked_ = true;
     tl_ = t_ - dt;
     lth_ = th_; lthd_ = thd_; llean_ = lean_; lleand_ = leand_; la_ = a_; lad_ = ad_;
