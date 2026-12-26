@@ -535,6 +535,7 @@ private:
         double late = 0, early = 0;      // 0 to 1: so much flatter, or steeper, than he should he goes ...
         double keep = 1;                 // ... with so much of his speed
         double spin = 1;                 // and of his momentum about the cross axis
+        double snap = 0;                 // 1: right on the beat, 0: a little beside it already
         double over = 0;                 // how much further he is over his feet by then (m)
     };
     double beatOff(int n) const;         // off the right moment (s, - early, + late)
@@ -591,7 +592,7 @@ private:
     double helpAt(double since) const;
     double momentumOut(double L, int k, double since) const;
     double killTo(double L) const;
-    double highUp() const, tighter(double since) const, pulled(double since) const;
+    double highUp() const, longer() const, tighter(double since) const, pulled(double since) const;
     Pose heldPose(double since, double wrap) const;
     Pose openPose(double since, double T, double wrap) const;
     double fallTime(const LandTarget& goal, const Quat& q) const;
@@ -618,6 +619,7 @@ private:
     double aimMiss_ = 0;
     double whipUp(double vx, double vz);   // how fast a whip leaves the floor upwards to come down where it should ...
     void whipStyle(double& vx, double& vz);   // ... and at the rhythm of the film, or in a personal style ("whipHeight")
+    double snap_ = 0;     // how much of the extra height of a takeoff on the beat at full speed he has (see highUp)
     double pace_ = 1;                      // how fast along he goes in it against the speed that counts
     double whipQuick_ = 1;                 // ... and how much quicker than usual he turns over in it, when it is a short one
     double handsKeep_ = 0;           // what he kept of it over the hands in the last back handspring (0: no clip)

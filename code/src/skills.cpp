@@ -3370,6 +3370,7 @@ PassController::Takeoff PassController::takeoffAt(double off) const {
     o.keep = 1 - pd("lateLoss", 0.03) * late;
     o.spin = 1 - pd("earlySpin", 0.32) * early;
     o.over = pd("lateOver", 0.2) * late - pd("earlyOver", 0.14) * early;
+    o.snap = (1 - smooth01((off - pd("snapFree", 0.02)) / pd("snapOver", 0.035))) * (1 - smooth01((-off - pd("snapFree", 0.02)) / pd("snapOver", 0.035)));
     return o;
 }
 
@@ -3487,12 +3488,16 @@ double PassController::momentumIn(Shape s, double before) const {
 }
 
 // High enough for one more than the triple tuck and the double straight (0 to 1): only the
-// last one, taken off well and at full speed. He goes into the shape with more for it at
+// last one, taken off on the beat and at full speed. He goes into the shape with more for it at
 // once and then turns evenly: how long he holds it decides how many come out.
+// Off a double mini the bed gives him the height, whenever he pressed.
 double PassController::highUp() const {
     if (!fly_.last || reports_.empty()) return 0;
-    return smooth01((kinAirEnd_ - reports_.back().tTakeoff - pd("highFrom", 1.48)) / pd("highOver", 0.08));
+    return bed_ >= 0 ? smooth01((kinAirEnd_ - reports_.back().tTakeoff - pd("highFrom", 1.48)) / pd("highOver", 0.08)) : snap_;
 }
+
+// ... and how much longer than for a triple tuck he is up then (0 to 1: 0.2 s)
+double PassController::longer() const { return reports_.empty() ? 0 : highUp() * smooth01((kinAirEnd_ - reports_.back().tTakeoff - pd("longFrom", 1.48)) / pd("longOver", 0.2)); }
 
 // The longer he holds a tuck the tighter he pulls it, when it is the last one and
 // he is up long enough for a triple: how far he has by `since` seconds after he
@@ -3501,7 +3506,7 @@ double PassController::highUp() const {
 double PassController::tighter(double since) const {
     if (!fly_.last) return 0;
     const double F = kinAirEnd_ - reports_.back().tTakeoff, high = smooth01((F - pd("tuckEaseT", 1.36)) / pd("tuckEaseOver", 0.12));
-    const double ease = pd("tuckEase", 0.88) * high * (1 - highUp() * smooth01((since - pd("quadAt", 0.1)) / pd("quadIn", 0.25)));
+    const double ease = pd("tuckEase", 0.88) * high * (1 - longer() * smooth01((since - pd("quadAt", 0.1)) / pd("quadIn", 0.25)));
     return smooth01((F - on("tuckPullT", 1.2, 1.42)) / 0.08) * (1 - ease) * smooth01((since - pd("tuckTighterAt", 0.55)) / (pd("tuckTighter", 0.3) + pd("tuckSlower", 0.35) * high));
 }
 
@@ -3511,9 +3516,9 @@ double PassController::pulled(double since) const {
     const double high = fly_.goes > 2 ? 0.0 : highUp();   // (tapped again and again it brings nothing more)
     // (straight he has it from the floor on and then turns evenly, whether two come out of it or
     // three: only the moment he lets go decides. Pressed later on the way he gets no more.)
-    if (fly_.shape == Shape::Tight) return pd("tightPull", 36.0) * high * smooth01(since / pd("tightPullIn", 0.25)) * (1 - smooth01((fly_.t0 - reports_.back().tTakeoff - 0.1) / 0.25));
+    if (fly_.shape == Shape::Tight) return pd("tightPull", 37.0) * high * smooth01(since / pd("tightPullIn", 0.25)) * (1 - smooth01((fly_.t0 - reports_.back().tTakeoff - 0.1) / 0.25));
     if (fly_.shape == Shape::Pike) return pd("pikePull", 12.0) * high * smooth01((since - pd("quadAt", 0.1)) / pd("quadIn", 0.25));
-    return fly_.last ? pd("tuckPull", 4.0) * tighter(since + 0.1) + pd("quadPull", 10.0) * high * smooth01((since - pd("quadAt", 0.1)) / pd("quadIn", 0.25)) * (1 - pd("quadTwist", 0.5) * wrapAt(twist_, fly_.t0 + since)) : pd("tuckPullOn", 5.0) * smooth01((since - 0.9) / 0.25);
+    return fly_.last ? pd("tuckPull", 4.0) * tighter(since + 0.1) + high * smooth01((since - pd("quadAt", 0.1)) / pd("quadIn", 0.25)) * (pd("quadPull", 10.0) * longer() + (pd("fullPull", 12.0) - pd("fullPullLong", 7.0) * longer() - pd("quadPull", 10.0) * longer()) * wrapAt(twist_, fly_.t0 + since)) : pd("tuckPullOn", 5.0) * smooth01((since - 0.9) / 0.25);
 }
 
 // What he gets on top of it in a shape: that, and more when he pulls his arms in for a twist
@@ -3811,7 +3816,7 @@ void PassController::kickOut(bool forced) {
     fly_.in = 0.2;
     if (!was) { fly_.opened = t; fly_.Lopen = momentumOut(fly_.L0, spins ? 2 : o.k, since); }
     fly_.L1 = std::min(fly_.L0, fly_.Lopen);
-    if (!was && spins && fly_.shape == Shape::Tight) { fly_.L1 = (pd("spinKeep", 0.57) - pd("spinKeepHigh", 0.2) * highUp()) * (fly_.L0 - extra);   // (with more time he slows down more: Up just tapped stays a single)
+    if (!was && spins && fly_.shape == Shape::Tight) { fly_.L1 = (pd("spinKeep", 0.57) - pd("spinKeepHigh", 0.2) * std::min(1.0, 2.5 * longer())) * (fly_.L0 - extra);   // (with more time he slows down more: Up just tapped stays a single)
         fly_.in = pd("spinIn", 0.6); }
     if (!was && twist_.even && fly_.t0 - reports_.back().tTakeoff < 0.1) fly_.straight = offBy(2, kinAirEnd_ - pd("autoOut", 0.18));
     const Law l = twist_.even ? evenLaw(twist_, fly_.L0, {fly_.L1, fly_.in}) : Law{fly_.L1, fly_.in};
@@ -3945,8 +3950,8 @@ PassController::AirTwist PassController::planTwist(AirTwist w, double t, double 
     double r0 = 0;
     // (straight on after Up in a double: the turns are spread over the time that is
     // left, and done a little earlier, as in the filmed doubles with three twists)
-    const double fourth = w.even ? pd("evenFour", 0.92) - pd("evenFourHigh", 0.15) * highUp() : 1.0;   // (the fourth one only when it takes less than his fastest, with more time still less: Up let go late stays a Miller)
-    const double made = twistAt(w, t, &r0), end = T - std::min(w.even ? pd("evenDone", 0.1) + pd("evenHigh", 0.05) * highUp() : pd("twistDone", 0.06), 0.3 * T);
+    const double fourth = w.even ? pd("evenFour", 0.92) - pd("evenFourHigh", 0.15) * longer() : 1.0;   // (the fourth one only when it takes less than his fastest, with more time still less: Up let go late stays a Miller)
+    const double made = twistAt(w, t, &r0), end = T - std::min(w.even ? pd("evenDone", 0.1) + pd("evenHigh", 0.05) * longer() : pd("twistDone", 0.06), 0.3 * T);
     const bool still = r0 < 1.0;   // he doesn't twist yet
     // (a fast twist slows down only bit by bit when he goes for the somersault again)
     const double out = std::min(0.13, 0.3 * end), in = std::min(still ? pd("twistIn", 0.2) : w.held && r0 > 1.2 * fast ? pd("twistSlows", 0.35) : w.even && w.held ? pd("evenIn", 0.2) : 0.12, 0.35 * end);
@@ -4477,10 +4482,11 @@ void PassController::installGuide(bool hands) {
                 // (from the vertical: late up to so flat, early so steep)
                 const double v = o.keep * std::hypot(vxEnd, vzEnd), best = std::atan2(vxEnd, vzEnd);
                 const double up = best + 0.9 * o.late * std::max(0.0, pd("lateFlat", 0.7) - best) - o.early * std::clamp(best - pd("earlySteep", 0.17), 0.0, 0.2);
-                // At full speed the last one goes higher still, high enough for a quadruple and
-                // a triple straight. [GUESS: a game's height, no tumbler on film is up for so long]
+                // At full speed and pressed on the beat the last one goes a little higher still, just
+                // high enough for a triple straight. [GUESS: a game's height, no tumbler on film is up for so long]
                 const bool top = bed_ < 0 && surface != Surface::AirTrack && cur_ + 1 < (int)pass_.size() && pass_[cur_ + 1] == SkillId::Landing;
-                const double more = top ? pd("vzTop", 1.05) * smooth01((full - pd("vzTopFrom", 7.05)) / 0.2) * (1 - 0.3 * o.late) : 0.0;
+                snap_ = top ? o.snap * smooth01((full - pd("vzTopFrom", 7.05)) / 0.2) : 0.0;
+                const double more = pd("vzTop", 0.3) * snap_;
                 vxEnd = v * std::sin(up);
                 vzEnd = v * std::cos(up) + more;
                 if (surface == Surface::AirTrack) {   // (as far as from the track, in the longer time)
