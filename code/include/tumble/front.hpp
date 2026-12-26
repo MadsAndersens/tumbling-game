@@ -56,7 +56,7 @@ public:
 
     void press(double quality);          // Space: 0 to 1; on the bed for kLatePress at the latest
     void hold(Shape s);                  // the shape held, from any moment on
-    void twist(bool down);               // Shift: a tap is one half twist, held he twists on
+    void twist(bool down);               // Shift: a tap is one half twist, held he twists on up to a half (1/2, 1 1/2, ...)
     void step(double dt);
     // What he comes down for has changed (another element was picked): until settled().
     void aim(const Goals& goals) { if (!locked_) { goals_ = goals; setGoal(); } }
@@ -104,6 +104,12 @@ private:
     void setGoal();
     void lookAhead();
     void planTwist(double to, double D);
+    void startTwist();
+    void endTwist(bool tap);
+    void makeWaiting();
+    int nextHalf() const;
+    double twistPace() const;
+    Shape now() const;
     void lock(double dt);
 
     const Body* body_ = nullptr;
