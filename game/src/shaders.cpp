@@ -503,24 +503,19 @@ float ridges(float s, float t, float len) {
     float a = sin((s + w.x * len * 1.5) / len * 6.2832);
     return (0.5 + 0.5 * a) * (0.5 + 0.5 * a) * clamp(0.55 + 2.2 * w.y, 0.0, 1.3);
 }
-// Height (m) of the tight cloth over the smooth body: the muscles that show
-// through it, and the folds it throws where the body bends.
+// Height (m) of the tight cloth over the smooth body: the groove of
+// the spine, and the folds it throws where the body bends.
 float clothHeight(vec3 P) {
     float y = abs(P.y), front = smoothstep(-0.01, 0.06, P.x), back = 1.0 - front;
     float round = atan(P.y, P.x + 0.02) * 0.14;                          // metres round the waist
     float h = 0.0;
     if (uKind == 1) {
-        // straight belly muscle: middle line, outer edge, three bands across
-        float belly = smoothstep(0.985, 1.02, P.z) * (1.0 - smoothstep(1.17, 1.215, P.z)) * front;
-        float rows = 0.0;
-        for (int i = 0; i < 3; ++i) { float d = (P.z - 1.045 - 0.052 * float(i) - 0.10 * y) / 0.0085; rows += exp(-d * d); }
-        h -= belly * (0.0021 * exp(-pow(y / 0.0095, 2.0)) + 0.0015 * rows * (1.0 - smoothstep(0.045, 0.066, y))
-                    + 0.0020 * exp(-pow((y - 0.072 - 0.05 * (P.z - 1.05)) / 0.013, 2.0)));
         // groove of the spine
         h -= back * 0.0026 * exp(-pow(y / 0.014, 2.0)) * smoothstep(1.0, 1.05, P.z) * (1.0 - smoothstep(1.30, 1.38, P.z));
     }
     float waist = smoothstep(0.93, 1.0, P.z) * (1.0 - smoothstep(1.12, 1.20, P.z));
-    h += waist * ridges(P.z + 0.25 * y, round, 0.027) * (0.0034 * uFold.x * front + 0.0034 * uFold.y * back);
+    // (aslant across the belly and none there until he really bends: even bands read as a six-pack, which Mads does not want)
+    h += waist * ridges(P.z + 0.25 * mix(y, P.y, front), round, 0.027) * (0.0034 * max(uFold.x - 0.35, 0.0) / 0.65 * front + 0.0034 * uFold.y * back);
     // pulled aslant when the shoulders turn against the hips
     float sl = smoothstep(0.96, 1.02, P.z) * (1.0 - smoothstep(1.22, 1.32, P.z));
     h += sl * ridges(P.z * 0.8 + round * 0.75, round - P.z, 0.040) * 0.0026 * abs(uFold.w);
@@ -530,7 +525,7 @@ float clothHeight(vec3 P) {
     float groin = (P.z - 0.885 - 0.45 * (y - 0.06));
     h += front * exp(-pow(groin / 0.045, 2.0)) * ridges(groin, y * 1.3 + P.x, 0.024) * 0.0036 * hip;
     // at rest: a few soft ones over the hip and under the arm
-    h += ridges(P.z + 0.5 * y * sign(P.x), round * 1.6 + 0.2, 0.034) * 0.0006 * (waist + 0.5 * smoothstep(0.80, 0.86, P.z) * (1.0 - smoothstep(0.90, 0.95, P.z)));
+    h += ridges(P.z + 0.5 * y * sign(P.x), round * 1.6 + 0.2, 0.034) * 0.0006 * (waist * (1.0 - front * (1.0 - smoothstep(0.07, 0.11, y))) + 0.5 * smoothstep(0.80, 0.86, P.z) * (1.0 - smoothstep(0.90, 0.95, P.z)));
     return h;
 }
 // The normal N tipped by a height that changes over the surface (Mikkelsen 2010).

@@ -147,7 +147,7 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
   strength follows the body texture's alpha (thinness), plus light through
   ears and fingers from behind; kit has a fabric sheen.
   `TUMBLE_FIGURE_GLB=path` loads another figure (with the `shoulder_correction.bin` next to it, if any).
-  Lycra (kinds 1 and 2 in `kSkinFS`) shows the muscles under it and folds where the body folds: `scene.cpp` measures
+  Lycra (kinds 1 and 2 in `kSkinFS`) lies smooth over the belly (no six-pack, Mads) and folds where the body folds: `scene.cpp` measures
   how far the trunk and hips bend and twist each frame (`uFold`, `uHipFold`), the shader draws the ridges. Drawn only.
 * **Face**: he blinks when he is calm and screws up his face with speed. The shapes are the hand's morph targets on
   the head's vertices. `TUMBLE_FACE="blink,effort"` (0 to 1 each) holds one still.
