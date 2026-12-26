@@ -32,7 +32,7 @@ are set up in the [README](README.md#build-it-yourself). On Windows, work in WSL
 the Linux steps; building with Visual Studio has not been tried.
 
 ```bash
-# Engine and its tests. "fly" measures time, so it runs by itself. About 7 minutes on 4 cores.
+# Engine and its tests. "fly" measures time, so it runs by itself. About 5 minutes on 4 cores.
 cmake -S code -B build-code -DCMAKE_BUILD_TYPE=Release
 cmake --build build-code -j
 ctest --test-dir build-code --output-on-failure -j4 -E fly

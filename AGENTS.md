@@ -34,7 +34,7 @@ cmake --build build -j --target tumbling_game score_test style_test
 ctest --test-dir build --output-on-failure                   # score, style
 ```
 
-The engine tests take about 7 minutes. While you work, run the one that covers your change;
+The engine tests take about 5 minutes. While you work, run the one that covers your change;
 run all of them once before the pull request.
 
 Run one test with `ctest --test-dir build-code -R physics --output-on-failure`.
