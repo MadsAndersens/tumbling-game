@@ -30,6 +30,7 @@ public:
         std::function<void()> nextCamera;
         std::function<std::string()> cameraName;
         std::function<void(const Tumbler&)> tumbler;     // his looks and style (creator.cpp)
+        std::function<void(const tumble::Setup&, double)> lay;   // this setup in the hall, front edge at x
         std::function<double()> setupStart;              // where the front edge of the setup on show is (x)
         std::function<bool()> running;                   // a pass is going on
     };
@@ -92,6 +93,7 @@ private:
     void startAgain() { startAgainAs(mode_); }
     void startAgainAs(Mode m) { ready(m); host_.run(); }
     int home() const { return mode_ == Mode::Freestyle ? int(kWorlds) : mode_ == Mode::Contest ? Competition::events()[contest_.event()].venue : int(kGym); }   // where this pass is done
+    void lay(const Recording& r);
     void watch(const Recording* r, Screen from);
     bool ownTumbler() const { return mode_ == Mode::Contest || (mode_ == Mode::Training && !data_.career.guest); }
     void takeRecords(const Recording& r);

@@ -3,6 +3,7 @@
 // (TUMBLE_SAVE_DIR overrides it, for tests).
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "career.hpp"
@@ -17,6 +18,8 @@ struct Recording {
     double trackEnd = 0, extraRun = 0;
     uint32_t seed = 1;               // the judges' rounding (score::judge)
     bool airTrack = false;
+    std::shared_ptr<const tumble::Setup> setup;   // freestyle: what he went over (such passes are not kept in a file)
+    double setupX = 0;               // hall x of its front edge
     int venue = kWorlds;             // where it was done; replays from before there were venues are from the big arena
 };
 

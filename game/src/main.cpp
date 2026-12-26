@@ -352,6 +352,7 @@ struct App {
     void startFront() {
         Frontend::Host h;
         h.stand = [this] { stand(); if (freePlayAvailable()) showStart(); };
+        h.lay = [this](const tumble::Setup& s, double x) { showSetup(s, x); };
         h.setupStart = [this] { return double(renderer.layout.setup ? renderer.layout.setupX : setupStart()); };
         h.run = [this] { startLive(false, false, false, false, 1); };
         h.quit = [this] { glfwSetWindowShouldClose(win, 1); };
@@ -615,10 +616,21 @@ struct App {
             std::snprintf(d, sizeof d, "%+.1f", dv);
             hud.text(bx + hud.textWidth(sp, s * 0.9f) + 8 * s, by - 14 * s / 2, d, s * 1.1f, dv > 0 ? 0.4f : 1.0f, dv > 0 ? 1.0f : 0.45f, dv > 0 ? 0.5f : 0.4f);
         }
-        const double toMat = renderer.layout.trackEnd - shown.com.x;
+        double toMat = renderer.layout.trackEnd - shown.com.x;
+        std::string what = "MAT";
+        if (const auto& set = renderer.layout.setup) {   // freestyle: the next trampoline comes before the mat
+            const double x = shown.com.x - renderer.layout.setupX;
+            for (size_t i = 0; i < set->pieces.size(); ++i) {
+                const tumble::PieceKind k = set->pieces[i].kind;
+                if ((k != tumble::PieceKind::MiniTramp && k != tumble::PieceKind::DoubleMini) || set->start(int(i)) < x) continue;
+                toMat = set->start(int(i)) - x;
+                what = k == tumble::PieceKind::MiniTramp ? "MINI-TRAMP" : "DOUBLE MINI";
+                break;
+            }
+        }
         if (toMat > -0.5 && !(over && toMat > 0.3)) {   // after the pass ended off the mat: no distance
             char m[48];
-            std::snprintf(m, sizeof m, toMat > 0.3 ? "MAT IN %.0f m" : "ON THE MAT", toMat);
+            std::snprintf(m, sizeof m, toMat > 0.3 ? "%s IN %.0f m" : "ON THE %s", what.c_str(), toMat);
             const float mw = hud.textWidth(m, s * 0.9f);
             hud.panel(bx + bw - mw - 4, by + bh + 2 * s, mw + 8, 10 * s, 0.02f, 0.03f, 0.06f, 0.45f);
             hud.text(bx + bw - mw, by + bh + 4 * s, m, s * 0.9f, toMat < 4 ? 1.0f : 0.8f, toMat < 4 ? 0.85f : 0.85f, toMat < 4 ? 0.3f : 0.9f);
@@ -1230,7 +1242,7 @@ int capture(App& app) {
     // impacts at the engine's own rate, not the frame rate: the rhythm is exact
     static const char* kImpactName[] = {"step", "hand", "feet", "big", "mat"};
     for (double t = t0; t <= t1; t += 1.0 / 240)
-        for (const auto& h : app.impacts.step(sampleAt(t), app.renderer.layout.trackEnd, app.renderer.layout.air)) {
+        for (const auto& h : app.impacts.step(sampleAt(t), app.renderer.layout)) {
             hits.push_back({(t - t0) / app.opt.slow, h});
             std::printf("hit %7.3f s  %-4s  %.2f\n", t, kImpactName[int(h.kind)], h.gain);
         }
@@ -1458,7 +1470,7 @@ int main(int argc, char** argv) {
         app.frameWall = now;
         const Sample& s = app.shown;
         for (auto q : app.twistCues(s)) if (!app.front.quiet()) audio::play(q);
-        for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd, app.renderer.layout.air)) if (!app.front.quiet()) audio::play(h);
+        for (const auto& h : app.impacts.step(s, app.renderer.layout)) if (!app.front.quiet()) audio::play(h);
         app.feelHall(s, dt, app.front.showing() ? app.front.showsFall() : app.live && app.live->fell());
         app.renderer.draw(s, c);
         app.drawOverlay();

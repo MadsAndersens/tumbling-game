@@ -227,6 +227,8 @@ src/runup.*          recorded run-up into the round-off (tables: run_up_motion.i
                      made with ../code/tools/clip2inc.py)
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
 src/venues.cpp       the halls he tumbles in (see Venues)
+src/builder.cpp      the Freestyle screens: the list of setups and the builder (part of Frontend)
+src/equipment.*      builds the pieces of a setup for the renderer (see Freestyle setups)
 src/creator.cpp      the screen "Your tumbler" (part of Frontend)
 src/tumbler.*        what the player chose: looks, colours, style, ready-made styles, the file tumbler.txt
 src/wardrobe.*       puts the looks on the figure: head, skin and hair colours, clothes
@@ -235,6 +237,22 @@ src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the phy
 src/hud.*            2D overlay (stb_easy_font)
 src/gfx.*            math and GL helpers
 ```
+
+## Freestyle setups
+
+A `tumble::Setup` (`code/include/tumble/setup.hpp`) is a row of pieces, each touching the next: run-up, tracks,
+mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`setupProblem`), the ready-made ones and
+`randomSetup`; here are the screens and the look.
+
+* `Frontend::setup()` is the one to show. `App::showSetup` puts it into `Layout::setup`, with its front edge at
+  `Layout::setupX`; the renderer then draws `buildEquipment()` instead of track and mat. `Layout::ground(x)` is the
+  height under him, 0 on the competition track.
+* A bed or an inflated track sinks in by how deep his contact points are below `ground(x)` (`EnvPiece::bends`,
+  `uDeform` 4 and 5 in `shaders.cpp`).
+* Own setups are in `setups.txt` in the progress folder, one line each (`setupText`). A line that does not
+  read or breaks a rule is left out.
+* A freestyle pass has its setup in its `Recording`, so the replay shows it. It is not written to a file:
+  freestyle has no best list, no records and no XP.
 
 ## Your tumbler
 

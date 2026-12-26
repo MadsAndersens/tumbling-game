@@ -250,7 +250,7 @@ void Frontend::back() {
         case Screen::Replay: {
             const Screen to = replayFrom_;
             show_.stop();
-            if (to == Screen::Result) { host_.track(last_.trackEnd, last_.extraRun, last_.airTrack); screen_ = to; since_ = 99; }   // no second reveal
+            if (to == Screen::Result) { lay(last_); screen_ = to; since_ = 99; }   // no second reveal
             else open(to);
             break;
         }
@@ -271,10 +271,16 @@ int Frontend::venue() const {
     }
 }
 
+// The equipment a pass was done on, back in the hall.
+void Frontend::lay(const Recording& r) {
+    if (r.setup) host_.lay(*r.setup, r.setupX);
+    else host_.track(r.trackEnd, r.extraRun, r.airTrack);
+}
+
 void Frontend::watch(const Recording* r, Screen from) {
     watched_ = r->venue;
     replayFrom_ = from;
-    host_.track(r->trackEnd, r->extraRun, r->airTrack);
+    lay(*r);
     show_.start(r, false);
     screen_ = Screen::Replay;
     since_ = 0;
@@ -634,8 +640,13 @@ void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double gr
     auto X = [&](double v) { return x + float(v - xa) * m; };
     auto Y = [&](double z) { return ground - float(std::max(0.0, z)) * m * 0.92f; };
     // track and mat
-    h.line(X(xa), ground + 3 * u, X(last_.trackEnd), ground + 3 * u, 6 * u, Ink{0.96f, 0.52f, 0.20f, 1});
-    h.box(X(last_.trackEnd), ground - 3 * u, X(xb) - X(last_.trackEnd), 14 * u, 2 * u, kChalk.alpha(0.9f));
+    if (last_.setup) for (size_t i = 0; i < last_.setup->pieces.size(); ++i) {   // what he went over, each piece at its height
+        const double a = std::max(xa, last_.setupX + last_.setup->start(int(i))), b = last_.setupX + last_.setup->start(int(i)) + last_.setup->pieces[i].length;
+        const bool mat = last_.setup->pieces[i].kind == tumble::PieceKind::Mat;
+        if (b > a) h.line(X(a), Y(last_.setup->zAt(a - last_.setupX + 1e-6)) + 3 * u, X(b), Y(last_.setup->zAt(b - last_.setupX - 1e-6)) + 3 * u, 6 * u, mat ? kChalk.alpha(0.9f) : Ink{0.96f, 0.52f, 0.20f, 1});
+    }
+    else h.line(X(xa), ground + 3 * u, X(last_.trackEnd), ground + 3 * u, 6 * u, Ink{0.96f, 0.52f, 0.20f, 1});
+    if (!last_.setup) h.box(X(last_.trackEnd), ground - 3 * u, X(xb) - X(last_.trackEnd), 14 * u, 2 * u, kChalk.alpha(0.9f));
     const double upTo = card_.elements.front().takeoff + (tl.t1() - card_.elements.front().takeoff) * grown;
     const int n = int(card_.elements.size());
     auto tone = [&](int i) {
