@@ -225,6 +225,7 @@ public:
     // in front of what was picked.
 #define TUMBLE_HAS_COURSE 1
     void setCourse(const Setup& s, double x0);
+    int trampolineAt(double x) const;               // the piece, if a bed he can take off from is there; -1 if not
     static FrontSalto::Setting frontSetting(const Setup& s, double x0, int piece, const Athlete& a, double level);
     bool punch(double quality);      // Space for that takeoff, 0 to 1; false: his feet are not on the bed any more, or it is no such one
     double toBed() const;            // s until they touch it (negative: since)
@@ -374,6 +375,7 @@ private:
     // a freestyle setup (course.cpp)
     Setup course_;
     double courseX_ = 0;
+    int bed_ = -1;                                   // the trampoline he takes off from, backwards, out of tumbling
     bool onCourse_ = false, fronting_ = false, frontBack_ = false, frontMat_ = false;
     double landZ_ = 0;
     FrontSalto front_;
@@ -387,6 +389,8 @@ private:
     double lift_ = 0, liftFrom_ = 0, liftTo_ = 0, liftT0_ = 0, liftT_ = 1, liftDown_ = -1, liftV_ = 0, liftOff_ = 0;
     bool liftAir_ = false;
     void liftStep();
+    void onTrampoline();                            // this contact: which bed is under his feet, and how it gives
+    void aimOnCourse();
     struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0;  double yaw = 0, roll = 0; };
     enum class Until { Takeoff, NextTouchdown };
     Rollout rollout(const Params& trial, bool hands, Until until) const;
@@ -523,6 +527,7 @@ private:
         double over = 0;                 // how much further he is over his feet by then (m)
     };
     double beatOff(int n) const;         // off the right moment (s, - early, + late)
+    void offTrampoline(const Takeoff& o, double& vx, double& vz) const;
     Takeoff takeoffAt(double off) const;
     // The twist in such a salto. While Shift is down he twists as fast as the
     // shape lets him, for as many whole turns as there is time for; let go, he

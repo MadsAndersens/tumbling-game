@@ -238,6 +238,64 @@ void PassController::playInStep(double dt) {
     updateAngles();
 }
 
+// Out of tumbling he takes a trampoline backwards. On film it is always the flat part of a
+// double mini, in one contact of 0.15 to 0.24 s, and then 1.31 to 1.52 s in the air.
+int PassController::trampolineAt(double x) const {
+    const int i = pieceAt(x);
+    if (i < 0) return -1;
+    const PieceKind k = course_.pieces[i].kind;
+    return k == PieceKind::MiniTramp || (k == PieceKind::DoubleMini && x - courseX_ > course_.start(i) + kDoubleSlope * course_.pieces[i].length - 0.1) ? i : -1;
+}
+
+constexpr double kFeetAhead = 0.45;   // m, his feet in front of his centre of mass as he comes down from a whip
+
+void PassController::onTrampoline() {
+    bed_ = onCourse_ && cur_ > 0 && !inRollout_ && id() != SkillId::Landing ? trampolineAt(reports_.back().xStart + kFeetAhead) : -1;
+    if (bed_ < 0) return;
+    Params& q = params_[cur_];
+    q["feetMost"] = 0.21;      // s
+    q["airStay"] = 1.9;
+    q["overStay"] = 0.17;
+    q["sinkSome"] = 0.30;      // m the bed gives [GUESS: a trampoline gives more than the air track]
+    q["sinkMost"] = 0.38;
+    q["airTurn"] = 1.04;       // (film: triples with one and two twists off it) [GUESS]
+}
+
+// It throws him up more than any track does, and the way he goes along is what is left to the
+// middle of the next piece. How well he hits it (`o`) counts as in any takeoff.
+void PassController::offTrampoline(const Takeoff& o, double& vx, double& vz) const {
+    const double in = std::clamp((vxArrive_ - 3.6) / 2.4, 0.0, 1.0);   // (a faster pass gives more)
+    vz = (5.9 + 0.55 * able(athlete.strength, 0.2) + 0.45 * in) * o.keep * (1 - 0.08 * o.late - 0.06 * o.early);
+    const double from = reports_.back().xStart + 0.35, T = 2 * vz / 9.81;
+    double to = from + 3.3;
+    if (bed_ + 1 < int(course_.pieces.size())) {
+        const double next = courseX_ + course_.start(bed_ + 1), len = course_.pieces[bed_ + 1].length;
+        to = std::clamp(to, next + 0.9, next + std::max(1.0, len - 2.2));
+    }
+    vx = std::clamp((to - from) / T, 1.4, 3.4) * (1 + 0.25 * o.late - 0.12 * o.early);   // (late: long and low)
+}
+
+// The whips before a trampoline are a little longer or shorter, as those before the end mat are,
+// so that he comes down on the flat of its bed; and his feet stay off the edge between two pieces.
+void PassController::aimOnCourse() {
+    if (!onCourse_ || inRollout_) return;
+    aim_ = Aim{};
+    const double x = reports_.back().xStart, v = std::max(vxArrive_, speedCarried());
+    for (int i = std::max(0, pieceAt(x + 1.0)); i < int(course_.pieces.size()); ++i) {
+        const Piece& p = course_.pieces[i];
+        if (p.kind != PieceKind::MiniTramp && p.kind != PieceKind::DoubleMini && p.kind != PieceKind::Mat) continue;
+        const double at = courseX_ + course_.start(i);
+        double a, b;
+        if (p.kind == PieceKind::Mat) { a = at - 2.7; b = at - 1.1; }
+        else if (p.kind == PieceKind::MiniTramp) a = b = at + 0.5 * p.length - kFeetAhead;
+        else { a = at + (kDoubleSlope + 0.17) * p.length - kFeetAhead; b = at + 0.80 * p.length - kFeetAhead; }
+        const double each = whipReach(std::clamp(v + 0.3, 4.5, 7.2), 1.82, false);
+        if (b < x + 0.6 * each && p.kind != PieceKind::Mat) continue;   // (too near for this one: he goes over it)
+        aim_ = {cur_ + std::max(1, int(std::lround((0.5 * (a + b) - x) / each))), a, b, 0.45};
+        return;
+    }
+}
+
 // How high he stands: the pieces he goes over are not all as high as the track. The engine
 // tumbles on level ground at z = 0; lift() is how high that is now. A drop is spread over the
 // flight so that he falls further with a little more weight, and lands harder for it; up to a

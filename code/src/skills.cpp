@@ -4267,6 +4267,7 @@ double PassController::whipReach(double vx, double vz, bool intoSalto) {
 
 double PassController::whipUp(double vx, double vz) {
     whipQuick_ = 1;
+    aimOnCourse();
     auto salto = [&](int k) { return k >= 0 && k < (int)pass_.size() && skillSomersaults(real(k)) >= 1; };
     auto floor = [&](int k) { return salto(k - 1) ? kWhipFloorOutOfSalto : kWhipFloor; };
     auto reach = [&](int k, double v, double up) { return whipReach(v, up, k + 1 == aim_.n || salto(k + 1)) + floor(k) - kWhipFloor; };
@@ -4448,6 +4449,7 @@ void PassController::installGuide(bool hands) {
                     vxEnd *= pace_;
                     vzEnd = high;
                 }
+                if (bed_ >= 0) { pace_ = 1; offTrampoline(o, vxEnd, vzEnd); }
             }
         } else if (graded) {
             // 60% of the extra speed is carried, so a series settles at about
@@ -4853,6 +4855,7 @@ void PassController::beginSkill(int idx) {
 // after the touchdown.
 void PassController::startContact(double since) {
     guideEndOk_ = false;
+    onTrampoline();
     {   // clip mode (kinematic contact) ahead: its takeoff targets are the
         // technique's "kin.X" keys (the fully simulated mode keeps X)
         auto c = clipOf(cur_);
