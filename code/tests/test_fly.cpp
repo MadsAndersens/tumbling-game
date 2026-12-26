@@ -694,8 +694,8 @@ int main() {
     }
     // into the tuck: knees first, the hands meet them (the filmed ones: 0.16 to 0.26 s from overhead to the shins)
     {
-        const Tucks early = tuckAt(-1, 0.65), late = tuckAt(0.03, 0.65), three = tuckAt(-1, 0.95);
-        const Tucks pike = tuckAt(-1, 0.65, Shape::Pike);
+        const Tucks early = tuckAt(-1, 0.55), late = tuckAt(0.03, 0.55), three = tuckAt(-1, 0.8);
+        const Tucks pike = tuckAt(-1, 0.55, Shape::Pike);
         std::printf("     hands and shins: palms %.1f to %.1f cm from the middle of the shin in a tuck, %.1f with Left pressed late, %.1f to %.1f in a pike\n", 100 * early.palms[0], 100 * early.palms[1], 100 * late.palms[0], 100 * pike.palms[0], 100 * pike.palms[1]);
         check(early.palms[0] > 0.065 && late.palms[0] > 0.058 && pike.palms[0] > 0.08, "his hands go round his legs, never through them");
         check(early.palms[1] < 0.09 && pike.palms[1] < 0.105, "... and lie on them while he holds on");
@@ -798,10 +798,10 @@ int main() {
         std::vector<std::vector<El>> jobs;
         for (int l = 0; l < 3; ++l) {
             const auto add = [&](int whips, El e) { jobs.push_back(level(pass(whips, {e, END}), l)); };
-            add(6, held(Shape::Tuck, 1.42)); add(6, held(Shape::Tight, 1.2)); add(6, keys("left 0-1.08, shift 0-1.08"));
-            add(6, held(Shape::Tuck, 0.88)); add(6, held(Shape::Tuck, 0.6)); add(6, held(Shape::Tight, 0.8));
+            add(6, held(Shape::Tuck, 1.4)); add(6, held(Shape::Tight, 1.1)); add(6, keys("left 0-1, shift 0-1"));
+            add(6, held(Shape::Tuck, 0.8)); add(6, held(Shape::Tuck, 0.5)); add(6, held(Shape::Tight, 0.6));
             add(6, held(Shape::Tuck, 9)); add(6, held(Shape::Tight, 9)); add(6, keys("left 0-9, shift 0-9"));
-            add(6, held(Shape::Tuck, 1.2)); add(1, held(Shape::Tuck, 9)); add(1, held(Shape::Tight, 9));
+            add(6, held(Shape::Tuck, 1.15)); add(1, held(Shape::Tuck, 9)); add(1, held(Shape::Tight, 9));
         }
         const auto f = flyAll(jobs);
         note(f);
@@ -826,7 +826,19 @@ int main() {
         check(never, "... never let go is never clean");
         check(early, "... a quadruple let go too early is a fall");
         check(high, "... and without the speed for them there are none");
-        check(four < 3.05 && three < 2.8 && straight < 2.3, "... he turns no faster than about the filmed triple (2.95/s), in a triple slower");
+        check(four < 2.8 && three < 2.8 && straight < 2, "... he turns no faster than about the filmed triple (2.95/s), but slower");
+        // ... and evenly: once he is in the shape (0.45 s after the takeoff) he doesn't pick up speed any more
+        double most = 0, mostTuck = 0;
+        for (int l = 0; l < 3; ++l) for (int i : {1, 5, 0, 3, 4}) {
+            const Flown& x = f[12 * l + i];
+            const double until = (i == 1 ? 1.1 : i == 5 ? 0.6 : i == 0 ? 1.4 : i == 3 ? 0.8 : 0.5) - 0.02;
+            double lo = 1e9, hi = 0;
+            for (size_t k = 0; k < x.over.size(); ++k) if (0.0052 * k > 0.45 && 0.0052 * k < until) { lo = std::min(lo, x.over[k]); hi = std::max(hi, x.over[k]); }
+            double& m = i == 1 || i == 5 ? most : mostTuck;
+            m = std::max(m, hi / lo - 1);
+        }
+        std::printf("     from 0.45 s to the kick-out his turning speed changes by at most %.0f %% straight, %.0f %% tucked\n", 100 * most, 100 * mostTuck);
+        check(most < 0.08 && mostTuck < 0.12, "... and evenly: held on he picks up no speed on the way to the last somersault");
     }
     // let go with hardly any time left, or never: out of the tuck his legs go
     // straight to how he lands, not all the way out and bent again at the last moment
