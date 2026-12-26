@@ -99,14 +99,14 @@ void Wardrobe::build(const FigureMesh& fig) {
     std::vector<float> deg(m, 0.f);
     for (const auto& e : edges) { ++deg[e[0]]; ++deg[e[1]]; }
     for (size_t i = 0; i < m; ++i) q[i] = p[i] + nn[i] * kThick;
-    for (int round = 0; round < 24; ++round) {
+    for (int round = 0; round < 40; ++round) {
         std::fill(sum.begin(), sum.end(), V{0, 0, 0});
         for (const auto& e : edges) { sum[e[0]] += q[e[1]]; sum[e[1]] += q[e[0]]; }
         for (size_t i = 0; i < m; ++i) {
             if (deg[i] == 0) continue;
             const V a = q[i] + (sum[i] * (1.f / deg[i]) - q[i]) * 0.6f;
             const float out = gfx::dot(a - p[i], nn[i]);
-            const float most = p[i].z < 0.2f ? 0.006f : 0.016f;             // it bridges, it does not hang
+            const float most = p[i].z < 0.2f ? 0.006f : 0.022f;             // it bridges, it does not hang
             q[i] = p[i] + nn[i] * std::clamp(out, kThick, most);              // straight out only, or the drawn edges would wave
         }
     }
@@ -249,6 +249,16 @@ void Wardrobe::sew(FigureMesh& fig, ShoulderFix& fix, const Look& look) {
             }
         any[f] = hi > 0;
         if (lo < 250) for (int k = 0; k < 3; ++k) deep[weld_[t[k]]] = 0;
+    }
+    // one sees some way up under a loose hem: skin stays there for a few more rings
+    for (int ring = 0; ring < 5; ++ring) {
+        std::vector<char> next = deep;
+        for (size_t f = 0; f < nf; ++f) {
+            const unsigned* t = &s.faces[f * 3];
+            if (deep[weld_[t[0]]] && deep[weld_[t[1]]] && deep[weld_[t[2]]]) continue;
+            for (int k = 0; k < 3; ++k) next[weld_[t[k]]] = 0;
+        }
+        deep.swap(next);
     }
     // his own singlet and shorts stay as they are: the skin under them is hidden as in the glb
     const size_t shown = !look.body ? size_t(glbBodyFaces_) / 3 : nf;

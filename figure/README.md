@@ -45,7 +45,8 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   AO, roughness from its specular map). Hair, eyes and mouth are in the head mesh and
   texture, so v5 has no `hair` or `eyes` primitives.
 * **Kit**: singlet and shorts cut straight out of the body surface (`tools/blender/cut_kit.py`),
-  offset 3.5 and 6 mm, with the skin's own weights; skin under them is hidden.
+  offset at least 3.5 and 6 mm and pulled straight over hollows (`stretched`), with the skin's own weights; skin well
+  under them is hidden. The game adds the looseness (`kDrape`).
 * **Shoulder correction**: `out/shoulder_correction.bin` belongs to `out/gymnast.glb`. Always copy,
   replace and commit the two together: the file lists vertices of that one glb. `tools/blender/build.sh`
   makes both from a glb written by `make_figure.py`; see `tools/blender/README.md`.

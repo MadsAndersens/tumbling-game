@@ -388,6 +388,43 @@ void main() {
 }
 )GLSL";
 
+// How far the cloth stands off the body, in front of every shader that draws the tumbler. P and N are on the
+// standing body (x forward, y left, z up). All sizes by eye [GUESS].
+extern const char* const kDrape = R"GLSL(
+uniform vec4 uEase;         // how loose (m): trunk, leg at its hem, sleeve; then the length of the trouser leg from the hip
+uniform vec3 uHang[3];      // the way cloth falls and is blown, seen from the trunk, the left and the right thigh (length up to 1)
+float drape(vec3 P, vec3 N) {
+    float side = P.y < 0.0 ? -1.0 : 1.0, y = abs(P.y), h = 0.0;
+    float leg = dot(vec3(P.x, y, P.z) - vec3(0.0, 0.082, 0.887), vec3(0.0, 0.120, -0.993));
+    if (uEase.y > 0.0 && P.z < 0.965 && y < 0.24) {
+        float left = smoothstep(-0.03, 0.03, P.y);      // the two legs meet in the middle without a step
+        vec3 hang = mix(uHang[2], uHang[1], left);
+        float t = smoothstep(-0.080, uEase.w, leg) * (1.0 - smoothstep(uEase.w + 0.015, uEase.w + 0.030, leg)), out_ = N.y * side * smoothstep(0.0, 0.03, y) + (1.0 - smoothstep(0.0, 0.03, y)) * -0.7;
+        float a = atan(P.x, (y - 0.09) * 1.0 + 0.0001);
+        // stands off most where it hangs free, lies on the leg on the other side; little between the legs
+        h = uEase.y * t * (0.62 + 0.55 * dot(N, hang)) * mix(0.35, 1.0, smoothstep(-0.7, 0.1, out_)) * smoothstep(0.004, 0.035, y);
+        // pleats run down from the waistband and open towards the hem
+        float wave = sin(a * 5.0 + left * 1.8 + leg * 7.0) + 0.6 * sin(a * 8.0 - left * 3.4 - leg * 11.0);
+        h += uEase.y * 0.16 * t * wave * smoothstep(-0.8, 0.0, out_);
+    }
+    if (uEase.x > 0.0 && P.z > 0.965 && y < 0.21) {
+        float t = smoothstep(0.985, 1.025, P.z) * (1.0 - smoothstep(1.12, 1.38, P.z));     // over the waistband, up to the chest
+        float a = atan(P.y, P.x);
+        h = uEase.x * t * (0.62 + 0.50 * dot(N, uHang[0]) + 0.20 * sin(a * 4.0 + P.z * 27.0) + 0.15 * sin(a * 7.0 - P.z * 38.0 + 1.3));
+    }
+    float arm = dot(vec3(P.x, y, P.z) - vec3(0.0, 0.169, 1.372), vec3(0.0, 0.866, -0.5));
+    if (uEase.z > 0.0 && arm > 0.0 && y > 0.17) h = uEase.z * smoothstep(0.02, 0.14, arm) * (1.0 - smoothstep(0.42, 0.45, arm)) * (0.7 + 0.5 * dot(N, uHang[0]));
+    return max(h, 0.0);
+}
+// The way it stands off: straight out from the middle of the leg, so that the hem stays one clean line.
+vec3 drapeWay(vec3 P, vec3 N) {
+    if (uEase.y <= 0.0 || P.z > 0.93) return N;
+    float side = P.y < 0.0 ? -1.0 : 1.0, y = abs(P.y);
+    vec3 out_ = normalize(vec3(P.x, (y - 0.085) * side, 0.0) + 1e-5);
+    return normalize(mix(N, out_, 0.85 * (1.0 - smoothstep(0.86, 0.93, P.z)) * smoothstep(0.015, 0.05, y)));
+}
+)GLSL";
+
 extern const char* const kSkinVS = R"GLSL(
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
@@ -409,6 +446,7 @@ uniform mat4 uVP;
 uniform float uInflate;     // push clothes out along the normal (m)
 out vec3 vPos; out vec3 vNrm; out vec3 vCol;
 out vec2 vUV; out vec4 vTan;
+out vec3 vBindN;
 out vec3 vBind;             // the same point on the standing body (x forward, y left, z up)
 
 uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
@@ -470,9 +508,10 @@ void main() {
         P0 += (N0 + comb * 0.8 * uShell) * len * uShell;
     }
 #endif
+    P0 += drapeWay(aPos, N0) * drape(aPos, N0);
     vec3 n = normalize(mix(mat3(S) * N0, qrot(r, N0), uDQMix));
     vec3 p = mix((S * vec4(P0, 1.0)).xyz, qrot(r, P0) + dqTrans(r, d), uDQMix) + n * uInflate;
-    vPos = p; vNrm = n; vCol = aCol; vUV = aUV; vBind = aPos;
+    vPos = p; vNrm = n; vCol = aCol; vUV = aUV; vBind = aPos; vBindN = N0;
     vTan = vec4(normalize(mix(mat3(S) * aTan.xyz, qrot(r, aTan.xyz), uDQMix) + 1e-6), aTan.w);
     gl_Position = uVP * vec4(p, 1.0);
 }
@@ -480,7 +519,7 @@ void main() {
 
 extern const char* const kSkinFS = R"GLSL(
 in vec3 vPos; in vec3 vNrm; in vec3 vCol;
-in vec2 vUV; in vec4 vTan; in vec3 vBind;
+in vec2 vUV; in vec4 vTan; in vec3 vBind; in vec3 vBindN;
 uniform vec4 uFold;         // how far the trunk is bent forward, back, sideways and turned (0 to 1)
 uniform vec2 uHipFold;      // how far the left and the right hip are bent (0 to 1)
 uniform vec3 uBase;
@@ -511,7 +550,7 @@ float clothHeight(vec3 P) {
     float h = 0.0;
     if (uKind == 1) {
         // groove of the spine
-        h -= back * 0.0026 * exp(-pow(y / 0.014, 2.0)) * smoothstep(1.0, 1.05, P.z) * (1.0 - smoothstep(1.30, 1.38, P.z));
+        h -= back * 0.0010 * exp(-pow(y / 0.014, 2.0)) * smoothstep(1.0, 1.05, P.z) * (1.0 - smoothstep(1.30, 1.38, P.z));
     }
     float waist = smoothstep(0.93, 1.0, P.z) * (1.0 - smoothstep(1.12, 1.20, P.z));
     // (aslant across the belly and none there until he really bends: even bands read as a six-pack, which Mads does not want)
@@ -579,7 +618,9 @@ void main() {
         wrap = 0.18; sheen = 0.7; f0 = 0.04;
         rough = mix(rough, 0.70, 0.55);
         float h = clothHeight(vBind);
-        N = tipped(N, h);
+        float off = drape(vBind, normalize(vBindN));
+        N = tipped(N, h + off);
+        if (!gl_FrontFacing) { float in_ = smoothstep(0.006, 0.014, off); ao *= 1.0 - 0.65 * in_; albedo *= 1.0 - 0.4 * in_; }      // looking in at the hem
         ao *= 1.0 - clamp(-h * 70.0, 0.0, 0.16);
         float knit = texture(uNoise, vec2(atan(vBind.y, vBind.x) * 0.9, vBind.z * 7.0) * 1.3).r - 0.5;
         albedo *= 1.0 + 0.10 * knit;
@@ -617,6 +658,7 @@ void main() {
 
 extern const char* const kShadowSkinVS = R"GLSL(
 layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
 layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
 layout(location = 7) in vec4 aFlat;
@@ -673,6 +715,7 @@ void main() {
     bool left = aFlat.w > 0.0;
     vec3 P0 = aPos;
     if (aFlat.w < 1.5) P0 += (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
+    P0 += drapeWay(aPos, aNrm) * drape(aPos, aNrm);
     gl_Position = uLightVP * vec4(mix((S * vec4(P0, 1.0)).xyz, qrot(r, P0) + dqTrans(r, d), uDQMix), 1.0);
 }
 )GLSL";
@@ -683,6 +726,7 @@ void main() {}
 // The athlete's own movement on the screen since the last frame (for motion blur).
 extern const char* const kVelSkinVS = R"GLSL(
 layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
 layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
 layout(location = 7) in vec4 aFlat;
@@ -741,6 +785,7 @@ void main() {
     bool left = aFlat.w > 0.0;
     vec3 P0 = aPos;
     if (aFlat.w < 1.5) P0 += (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
+    P0 += drapeWay(aPos, aNrm) * drape(aPos, aNrm);
     gPrev = 1; gTurn = uTurnPrev; vPrev = uVPPrev * vec4(posed(P0), 1.0);
     gPrev = 0; gTurn = uTurnNow; vNow = uVPNow * vec4(posed(P0), 1.0);
     gl_Position = vNow;

@@ -29,8 +29,8 @@ GLuint makeWearTexture(GLuint noise);
 bool Renderer::init(std::string* err) {
     try {
         litProg_ = compileProgram(kLitVS, std::string(kCommon) + kLitFS);
-        shadowSkinProg_ = compileProgram(kShadowSkinVS, kShadowFS);
-        velProg_ = compileProgram(kVelSkinVS, kVelFS);
+        shadowSkinProg_ = compileProgram(std::string(kDrape) + kShadowSkinVS, kShadowFS);
+        velProg_ = compileProgram(std::string(kDrape) + kVelSkinVS, kVelFS);
         hallDepthProg_ = compileProgram(kLitVS, kShadowFS);
         post_.init();
     } catch (const std::exception& e) {
@@ -107,7 +107,7 @@ bool Renderer::setLook(const Look& look, std::string* err) {
     bool cut = false;
     for (const auto& pt : figure_.parts) cut |= pt.alphaCutoff >= 0 && !pt.hidden;
     GLuint& prog = skinProgs_[cut];
-    try { if (!prog) prog = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS, cut ? "#define CUTOUT\n" : ""); }
+    try { if (!prog) prog = compileProgram(std::string(kDrape) + kSkinVS, std::string(kCommon) + kDrape + kSkinFS, cut ? "#define CUTOUT\n" : ""); }
     catch (const std::exception& e) { if (err) *err = e.what(); return false; }
     skinProg_ = prog;
     look_ = l;
@@ -123,7 +123,7 @@ bool Renderer::setLook(const Look& look, std::string* err) {
     if (!l.body && !strands && own) {
         if (head) fur_.grow(*head, head->texMask, false);
         else fur_.grow(*own, wardrobe_.hairMask(l.body, platform::figureFile("looks")), true);
-        try { if (!furProg_) furProg_ = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS, "#define FUR\n"); }
+        try { if (!furProg_) furProg_ = compileProgram(std::string(kDrape) + kSkinVS, std::string(kCommon) + kDrape + kSkinFS, "#define FUR\n"); }
         catch (const std::exception& e) { if (err) *err = e.what(); return false; }
     }
     return true;
@@ -753,9 +753,34 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
     setF(shadowSkinProg_, "uDQMix", 1.f);   // same shape as the body, arm turns included
-    auto drawFigure = [&] {
+    // How loose each piece of clothing is (kDrape), and which way it falls: down, and away from the wind of his flight.
+    float hang[9];
+    {
+        const tumble::Vec3 pull = tumble::Vec3{0, 0, -0.8} - s.vcom * 0.13;                    // [GUESS]
+        const tumble::Vec3 way = pull * (1.0 / std::max(1.0, tumble::norm(pull)));
+        const int seg[3] = {tumble::Abdomen, tumble::ThighL, tumble::ThighR};
+        for (int k = 0; k < 3; ++k) {
+            const tumble::Vec3 d = s.R[seg[k]].transpose() * way;
+            hang[k * 3] = float(d.x); hang[k * 3 + 1] = float(d.y); hang[k * 3 + 2] = float(d.z);
+        }
+    }
+    auto setDrape = [&](GLuint p, const FigurePart& part) {
+        float e[4] = {0, 0, 0, 0.13f};
+        if (part.name == "singlet") e[0] = 0.014f;
+        else if (part.name == "shorts") { e[1] = 0.022f; e[3] = 0.165f; }
+        else if (part.name == "outfit") {      // leotards and tights stay tight
+            const std::string top = tumbler::tops(look_.body)[look_.top], legs = tumbler::legs(look_.body)[look_.legs];
+            if (top.compare(0, 7, "Leotard") != 0) { e[0] = 0.018f; e[2] = top == "Short sleeves" ? 0.012f : 0.006f; }
+            if (legs == "Shorts") e[1] = 0.022f;
+            if (legs == "Long shorts") { e[1] = 0.022f; e[3] = 0.30f; }
+        }
+        glUniform4fv(glGetUniformLocation(p, "uEase"), 1, e);
+        glUniform3fv(glGetUniformLocation(p, "uHang"), 3, hang);
+    };
+    auto drawFigure = [&](GLuint p) {
         for (const auto& part : figure_.parts) {
             if (part.hidden) continue;
+            setDrape(p, part);
             glBindVertexArray(part.vao);
             glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
         }
@@ -765,7 +790,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_[k]);
         glClear(GL_DEPTH_BUFFER_BIT);
         setM4(shadowSkinProg_, "uLightVP", lightVP_[k]);
-        drawFigure();
+        drawFigure(shadowSkinProg_);
     }
 
     stage("shadows");
@@ -804,6 +829,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         setV3(skinProg_, "uBase", part.base);
         setF(skinProg_, "uRough", part.roughness);
         setF(skinProg_, "uInflate", 0.f);
+        setDrape(skinProg_, part);
         {
             const GLuint tex[3] = {part.texBase, part.texNormal, part.texORM};
             const char* sam[3] = {"uTexBase", "uTexNormal", "uTexORM"};
@@ -939,7 +965,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
             glUniform4fv(glGetUniformLocation(velProg_, "uHand"), 1, hand);
             glUniform4fv(glGetUniformLocation(velProg_, "uTurnFrom"), 4, turnFrom);
             glUniform3fv(glGetUniformLocation(velProg_, "uTurnAxis"), 4, turnAxis);
-            drawFigure();
+            drawFigure(velProg_);
         }
         // the shutter is open for 1/170 s, as on a sports camera
         ps.reproject = moving ? prevVP_ * inverse(vp) : M4::identity();

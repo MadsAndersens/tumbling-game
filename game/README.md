@@ -149,6 +149,9 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
   `TUMBLE_FIGURE_GLB=path` loads another figure (with the `shoulder_correction.bin` next to it, if any).
   Lycra (kinds 1 and 2 in `kSkinFS`) lies smooth over the belly (no six-pack, Mads) and folds where the body folds: `scene.cpp` measures
   how far the trunk and hips bend and twist each frame (`uFold`, `uHipFold`), the shader draws the ridges. Drawn only.
+* **Loose clothes** (`kDrape` in `shaders.cpp`, put in front of every shader that draws him): shorts and tops stand off
+  the body, most at the hem, and more on the side they fall or are blown to (`uHang`). How loose each piece is:
+  `setDrape` in `scene.cpp` [GUESS]. Leotards and tights stay tight.
 * **Face**: he blinks when he is calm and screws up his face with speed. The shapes are the hand's morph targets on
   the head's vertices. `TUMBLE_FACE="blink,effort"` (0 to 1 each) holds one still.
 * **Hair** (`src/fur.cpp`): short hair is drawn in thin layers over the scalp, up to 12 on high, 7 on medium, none on low, fewer when he is far off.
