@@ -126,7 +126,7 @@ If a trampoline comes right after the run-up (or after at most 8 m of track) he 
 
 Every other setup begins with a round-off, with Space in the run-up as always. After that the keys are
 those of any pass. If a trampoline comes later in the pass, the whips take him onto it by themselves, and it throws
-him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple. Space as his
+him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple, longest for a quadruple. Space as his
 feet touch the bed is the takeoff here too; without it he still goes up.
 
 Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
@@ -142,11 +142,12 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | Before a landing | Space | take off into a salto from that landing |
 | | Space + Down | back handspring instead (hands down to the track) |
 | In the salto | nothing | layout: he opens and kills the rotation (a single) |
-| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
-| | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips) |
+| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.2 s (needs 5 whips). At full speed: double at about 0.5 s, triple at 0.8 s, quadruple at 1.4 s |
+| | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.8-0.95 s (needs 3 whips). At full speed: double layout at about 0.6 s, triple layout at 1.1 s |
 | | hold Left + Down | pike (held long: double back pike) |
 | | hold Shift | twist, on its own key: Shift alone = a single that keeps twisting (2 twists out of the round-off, 3 after 2-3 whips, 4 after 4); a tap = a full (a half onto the mat) |
 | | Up + Shift | about one twist per somersault: full-full (let go about 0.8 s) |
+| | Left + Shift | the same in the tuck: full-full at about 0.5-0.7 s, and at full speed full-full-full (3 saltos, 3 twists) at about 1 s |
 | | let go of Up, keep Shift | he twists faster: the earlier Up goes, the more twists and the more evenly they are spread. On the mat after 5 whips, Up let go at 0.15-0.35 s = Killer (2 saltos, 4 twists), at 0.45-0.7 s = Miller. For the smoothest Miller let go of Up at 0.2 s and of Shift at about 0.9 s. Pressing Up again on the way keeps it going: he goes for the somersault once more and keeps the twist |
 | | change keys | any shape at any time: tuck a double straight that runs short; pike can't twist (Shift snaps him straight); the last key let go is the kick-out |
 | | KICK OUT cue | a bar closes in from both sides; let go as it closes on the middle line (aim for it, don't wait for it): mid-track he lands a little over-rotated and keeps his speed into the whips; on the end mat he lands square |
@@ -172,7 +173,7 @@ F12 saves a picture in the folder with your progress.
 
 - With two or more handsprings in a pass, or a badly timed double in the middle, the pass can end up to
   about 1.5 m before the landing mat. That costs a little in the marks.
-- The last salto stays in the air a little longer than in real life (about 1.5 s; filmed ones 0.8 to 1.3 s).
+- The last salto stays in the air a little longer than in real life (about 1.5 s, at full speed 1.7 s; filmed ones 0.8 to 1.3 s).
 - On Easy and Medium a last salto let go much too late slows down in the air and still lands.
 - The downloads make their own impact sounds; the recorded ones are only in the source folder.
 - The Windows and Linux downloads are tested by scripts, not yet widely by players.

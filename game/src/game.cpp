@@ -250,7 +250,7 @@ std::string classify(const SkillReport& r, bool tucked, bool piked) {
         else if (halfTw >= 2) name = "Double with a full" + sh;
         else if (halfTw == 1) name = "Double with a half" + sh;
         else name = piked || tucked ? std::string("Double back ") + shape : std::string("Double layout");
-    } else name = std::string("Triple back ") + shape;
+    } else name = std::string(nS == 3 ? "Triple " : "Quadruple ") + (piked || tucked ? "back " : "") + shape;
     if (halfTw == 2 && (tucked || piked) && nS == 1) name = std::string("Full-twisting ") + shape;
     return name;
 }
@@ -287,7 +287,7 @@ double entrySpeed(const std::vector<SkillId>& pass) {
     return pass[0] == SkillId::RoundOff ? kRoundOffRunSpeed : defaultParams(pass[0]).at("startSpeed");
 }
 bool isTuckSkill(SkillId id) {
-    return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck || id == SkillId::FullFullTuck || id == SkillId::TripleBackTuck ||
+    return id == SkillId::BackTuck || id == SkillId::DoubleBackTuck || id == SkillId::FullFullTuck || id == SkillId::TripleBackTuck || id == SkillId::QuadBackTuck ||
            id == SkillId::FullInTuck || id == SkillId::FullOutTuck;
 }
 // What the judges need to know of an element (score.*)
@@ -322,6 +322,8 @@ std::string displayName(SkillId id) {
         case SkillId::FullFullTuck: return "Full-full (tuck)";
         case SkillId::TripleBackTuck: return "Triple back tuck";
         case SkillId::Miller: return "Miller";
+        case SkillId::TripleLayout: return "Triple layout";
+        case SkillId::QuadBackTuck: return "Quadruple back tuck";
         case SkillId::HalfTwist: return "Half twist";
         case SkillId::OneHalfTwist: return "1 1/2 twist";
         case SkillId::FullInTuck: return "Full-in (tuck)";
