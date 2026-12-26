@@ -232,6 +232,7 @@ uniform float uRough;
 uniform sampler2D uTex;
 uniform float uEmissive;
 uniform float uTrackLen;
+uniform vec2 uMatSize;       // landing mat: length, width
 uniform int uAir;
 uniform int uProbe;          // taking the picture of the hall for its own light: no shadows, no mirror
 out vec4 fragColor;
@@ -243,6 +244,8 @@ vec3 bump(vec3 N, vec2 uv, float k) {      // small waves from the noise clouds 
     vec2 g = vec2(texture(uNoise, uv + e.xy).a - h, texture(uNoise, uv + e.yx).a - h);
     return normalize(N - vec3(g * k, 0.0));
 }
+// uWear, painted once by makeWearTexture: rg how a slack cover tips at its creases, b their depth, a rubs and scuffs.
+uniform sampler2D uWear;
 void main() {
     vec3 N = normalize(vNrm);
     if (!gl_FrontFacing) N = -N;
@@ -284,6 +287,9 @@ void main() {
             albedo = red * felt * wear;
             // rubbed paler down the middle, where every pass runs
             albedo = mix(albedo, albedo * vec3(1.12, 1.35, 1.5), 0.35 * exp(-y * y * 9.0) * wide.g);
+            // used by hundreds of feet: pale rubs, and dirt along the way
+            albedo = mix(albedo, albedo * 0.72 + vec3(0.075, 0.050, 0.042), 0.75 * texture(uWear, p * 0.1).a);
+            albedo *= 1.0 - 0.20 * smoothstep(0.50, 0.70, wide.a);
             float edge = smoothstep(-0.004, 0.004, abs(y) - 0.93);
             albedo = mix(albedo, vec3(0.42, 0.035, 0.028) * felt, edge);
             float marks = max(line(abs(y) - 0.70, 0.025), line(y, 0.022));
@@ -296,6 +302,9 @@ void main() {
             // carpet rolls meet: a thin dark joint every 3 m
             albedo *= 1.0 - 0.30 * line(fract(u / 3.0) * 3.0 - 1.5, 0.005);
         }
+        // the rolls never lie quite flat: a soft swell at every joint
+        float roll = fract(u / 3.0) * 3.0 - 1.5;
+        N = normalize(N + vec3(-roll * 0.9 * exp(-roll * roll * 45.0), 0.0, 0.0));
         albedo = mix(albedo, white * 1.1, line(u - 0.05, 0.05) * step(abs(y), 0.93));   // start line
         N = bump(N, p * vec2(0.23, 0.35), 7.0);
         N = bump(N, p * 1.7, 0.6);
@@ -306,6 +315,23 @@ void main() {
         vec2 q = vUV;                              // mat-local coordinates (x along, y across)
         albedo *= 1.0 - 0.18 * line(q.x - 3.0, 0.006);
         N = bump(N, p * vec2(0.29, 0.21), 14.0);    // the cover never lies quite flat
+        // pulled into long creases from where everybody lands, and across its corners
+        vec2 c = q - vec2(2.6, 0.0);
+        float far = length(c), way = atan(c.y, c.x);
+        float fan = smoothstep(0.35, 0.9, far) * (1.0 - smoothstep(1.6, 3.6, far));
+        vec2 round = vec2(-c.y, c.x) / max(far, 0.1);
+        // the turn is taken from the steps of c, as the angle jumps behind him
+        vec4 star = textureGrad(uWear, vec2(way / 6.2832, far * 0.05), vec2(dot(round, dFdx(c)) / max(far, 0.1) / 6.2832, dFdx(far) * 0.05),
+                                vec2(dot(round, dFdy(c)) / max(far, 0.1) / 6.2832, dFdy(far) * 0.05));
+        vec4 worn = texture(uWear, p * vec2(0.08, 0.05) + 0.3);
+        float slope = (star.r * 2.0 - 1.0) * fan;
+        N = normalize(N + vec3(round * slope * 0.22 + (worn.rg * 2.0 - 1.0) * 0.12, 0.0));
+        // one side of a crease faces the hall, the other the dark: more than the lamps from above show
+        albedo *= (0.94 - 0.13 * star.b * fan + 0.10 * slope - 0.05 * worn.b) * (1.0 - 0.10 * worn.a);
+        // seam a hand's breadth inside the edge, with its stitches
+        float rim = min(min(q.x, uMatSize.x - q.x), 0.5 * uMatSize.y - abs(q.y)) - 0.09;
+        float along = abs(q.y) > 0.5 * uMatSize.y - 0.12 ? q.x : q.y;
+        albedo *= 1.0 - 0.22 * line(rim, 0.002) - 0.12 * line(rim - 0.012, 0.0015) * step(0.35, fract(along * 90.0));
         // Pressed-in cover: shallow creases radiating from the feet, darker in the bowl.
         float dent = clamp(-vDent / 0.04, 0.0, 1.0);
         if (dent > 0.0) {
@@ -319,7 +345,10 @@ void main() {
         rough = 0.42;
     } else if (uMaterial == 3) {                  // arena floor: competition carpet
         vec4 fine = texture(uNoise, p * 1.9), wide = texture(uNoise, p * 0.045);
-        albedo *= 0.70 * (0.70 + 0.60 * fine.r) * (0.84 + 0.32 * wide.g);
+        albedo *= 0.74 * (0.70 + 0.60 * fine.r) * (0.80 + 0.40 * wide.g);
+        // laid in rolls two metres wide: the pile leans the other way on every second one
+        float lane = p.y / 2.0 + 0.5, odd = step(0.5, fract(lane * 0.5));
+        albedo *= (0.975 + 0.05 * odd) * (1.0 - 0.22 * line((fract(lane + 0.5) - 0.5) * 2.0, 0.004));
         rough = 0.95; sheen = 0.15;
     } else if (uMaterial == 4) {                  // walls: painted panels
         albedo *= 0.9 + 0.15 * texture(uNoise, vUV * 0.2).g;
@@ -329,7 +358,12 @@ void main() {
         albedo = vec3(0.0);
     } else if (uMaterial == 6) {                  // foam mats in vinyl covers
         albedo *= 0.90 + 0.18 * texture(uNoise, p * 0.4 + vPos.z).g;
-        if (N.z > 0.5) N = bump(N, p * vec2(0.37, 0.31), 14.0);
+        if (N.z > 0.5) {
+            N = bump(N, p * vec2(0.37, 0.31), 14.0);
+            vec4 worn = texture(uWear, p * 0.1);
+            N = normalize(N + vec3((worn.rg * 2.0 - 1.0) * 0.05, 0.0));
+            albedo = mix(albedo, albedo * 0.8 + 0.055, 0.4 * worn.a);      // chalk and rubbed vinyl
+        }
         rough = 0.45;
     } else if (uMaterial == 11) {                 // textured (print, screens)
         vec4 t = texture(uTex, vUV);
@@ -362,15 +396,20 @@ layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
 layout(location = 5) in vec2 aUV;
 layout(location = 6) in vec4 aTan;
-layout(location = 7) in vec4 aFlat;   // hand morph deltas (bind pose), w = side (+1 left)
+layout(location = 7) in vec4 aFlat;   // hand morph deltas (bind pose), w = side (+1 left); 2 = the face: blink and effort
 layout(location = 8) in vec3 aFist;
 layout(location = 9) in vec3 aFlatN;
 layout(location = 10) in vec3 aFistN;
 uniform vec4 uHand;          // flat L, flat R, fist L, fist R weights
+uniform vec2 uFace;          // how far the eyes are shut, how strained the face is
+#ifdef FUR
+uniform float uShell;        // this layer: 0 at the skin, 1 at the tips
+#endif
 uniform mat4 uVP;
 uniform float uInflate;     // push clothes out along the normal (m)
 out vec3 vPos; out vec3 vNrm; out vec3 vCol;
 out vec2 vUV; out vec4 vTan;
+out vec3 vBind;             // the same point on the standing body (x forward, y left, z up)
 
 uniform vec4 uDQ[64];       // per bone: real part (rotation quat xyzw), dual part (translation)
 uniform vec4 uTurn;         // turn of the forearm left, right and the upper arm left, right (rad)
@@ -420,11 +459,20 @@ void main() {
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
     bool left = aFlat.w > 0.0;
     float wf = left ? uHand.x : uHand.y, wk = left ? uHand.z : uHand.w;
+    if (aFlat.w > 1.5) { wf = uFace.x; wk = uFace.y; }
     vec3 P0 = aPos + wf * aFlat.xyz + wk * aFist;
     vec3 N0 = normalize(aNrm + wf * aFlatN + wk * aFistN + 1e-6);
+#ifdef FUR
+    {   // out from the skin, longer on top, and combed: forward on the crown, down at the sides
+        float len = mix(0.0030, 0.0085, smoothstep(1.585, 1.655, P0.z));
+        vec3 comb = vec3(0.7, 0.0, -0.8);
+        comb -= N0 * dot(comb, N0);
+        P0 += (N0 + comb * 0.8 * uShell) * len * uShell;
+    }
+#endif
     vec3 n = normalize(mix(mat3(S) * N0, qrot(r, N0), uDQMix));
     vec3 p = mix((S * vec4(P0, 1.0)).xyz, qrot(r, P0) + dqTrans(r, d), uDQMix) + n * uInflate;
-    vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
+    vPos = p; vNrm = n; vCol = aCol; vUV = aUV; vBind = aPos;
     vTan = vec4(normalize(mix(mat3(S) * aTan.xyz, qrot(r, aTan.xyz), uDQMix) + 1e-6), aTan.w);
     gl_Position = uVP * vec4(p, 1.0);
 }
@@ -432,7 +480,9 @@ void main() {
 
 extern const char* const kSkinFS = R"GLSL(
 in vec3 vPos; in vec3 vNrm; in vec3 vCol;
-in vec2 vUV; in vec4 vTan;
+in vec2 vUV; in vec4 vTan; in vec3 vBind;
+uniform vec4 uFold;         // how far the trunk is bent forward, back, sideways and turned (0 to 1)
+uniform vec2 uHipFold;      // how far the left and the right hip are bent (0 to 1)
 uniform vec3 uBase;
 uniform float uRough;
 uniform int uKind;          // 0 skin, 1 singlet (lycra), 2 shorts, 3 hair, 4 eyes
@@ -440,13 +490,70 @@ uniform int uKind;          // 0 skin, 1 singlet (lycra), 2 shorts, 3 hair, 4 ey
 uniform sampler2D uTexBase, uTexNormal, uTexORM;
 uniform int uHasBase, uHasNormal, uHasORM;
 uniform float uNormalScale, uAOStrength, uAlphaCutoff;
+#ifdef FUR
+uniform float uShell;
+uniform sampler2D uTexMask;
+uniform int uAtlas;         // the head is the right half of the sheet
+#endif
 out vec4 fragColor;
+
+// One fold after another along s (metres), len apart, uneven and never quite parallel.
+float ridges(float s, float t, float len) {
+    vec2 w = texture(uNoise, vec2(t * 0.9, s * 0.8) + 0.37).ga - 0.5;
+    float a = sin((s + w.x * len * 1.5) / len * 6.2832);
+    return (0.5 + 0.5 * a) * (0.5 + 0.5 * a) * clamp(0.55 + 2.2 * w.y, 0.0, 1.3);
+}
+// Height (m) of the tight cloth over the smooth body: the muscles that show
+// through it, and the folds it throws where the body bends.
+float clothHeight(vec3 P) {
+    float y = abs(P.y), front = smoothstep(-0.01, 0.06, P.x), back = 1.0 - front;
+    float round = atan(P.y, P.x + 0.02) * 0.14;                          // metres round the waist
+    float h = 0.0;
+    if (uKind == 1) {
+        // straight belly muscle: middle line, outer edge, three bands across
+        float belly = smoothstep(0.985, 1.02, P.z) * (1.0 - smoothstep(1.17, 1.215, P.z)) * front;
+        float rows = 0.0;
+        for (int i = 0; i < 3; ++i) { float d = (P.z - 1.045 - 0.052 * float(i) - 0.10 * y) / 0.0085; rows += exp(-d * d); }
+        h -= belly * (0.0021 * exp(-pow(y / 0.0095, 2.0)) + 0.0015 * rows * (1.0 - smoothstep(0.045, 0.066, y))
+                    + 0.0020 * exp(-pow((y - 0.072 - 0.05 * (P.z - 1.05)) / 0.013, 2.0)));
+        // groove of the spine
+        h -= back * 0.0026 * exp(-pow(y / 0.014, 2.0)) * smoothstep(1.0, 1.05, P.z) * (1.0 - smoothstep(1.30, 1.38, P.z));
+    }
+    float waist = smoothstep(0.93, 1.0, P.z) * (1.0 - smoothstep(1.12, 1.20, P.z));
+    h += waist * ridges(P.z + 0.25 * y, round, 0.027) * (0.0034 * uFold.x * front + 0.0034 * uFold.y * back);
+    // pulled aslant when the shoulders turn against the hips
+    float sl = smoothstep(0.96, 1.02, P.z) * (1.0 - smoothstep(1.22, 1.32, P.z));
+    h += sl * ridges(P.z * 0.8 + round * 0.75, round - P.z, 0.040) * 0.0026 * abs(uFold.w);
+    h += waist * ridges(P.z, round, 0.026) * 0.0030 * clamp(uFold.z * sign(P.y), 0.0, 1.0) * smoothstep(0.05, 0.11, y);
+    // the crease of the hip, and the seat pulled flat
+    float hip = P.y > 0.0 ? uHipFold.x : uHipFold.y;
+    float groin = (P.z - 0.885 - 0.45 * (y - 0.06));
+    h += front * exp(-pow(groin / 0.045, 2.0)) * ridges(groin, y * 1.3 + P.x, 0.024) * 0.0036 * hip;
+    // at rest: a few soft ones over the hip and under the arm
+    h += ridges(P.z + 0.5 * y * sign(P.x), round * 1.6 + 0.2, 0.034) * 0.0006 * (waist + 0.5 * smoothstep(0.80, 0.86, P.z) * (1.0 - smoothstep(0.90, 0.95, P.z)));
+    return h;
+}
+// The normal N tipped by a height that changes over the surface (Mikkelsen 2010).
+vec3 tipped(vec3 N, float h) {
+    vec3 px = dFdx(vPos), py = dFdy(vPos), r1 = cross(py, N), r2 = cross(N, px);
+    float det = dot(px, r1);
+    vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+    return normalize(max(abs(det), 1e-12) * N - g);
+}
 void main() {
     vec3 Ng = normalize(vNrm);
     if (!gl_FrontFacing) Ng = -Ng;
     vec4 tb = uHasBase != 0 ? texture(uTexBase, vUV) : vec4(1.0);
 #ifdef CUTOUT
     if (uAlphaCutoff >= 0.0 && tb.a < uAlphaCutoff) discard;      // hairline (alphaMode MASK)
+#endif
+#ifdef FUR
+    vec2 hv = uAtlas != 0 ? vec2(vUV.x * 2.0 - 1.0, vUV.y) : vUV;
+    float grows = smoothstep(0.15, 0.9, texture(uTexMask, hv, 1.0).r) * smoothstep(1.500, 1.525, vBind.z + 0.35 * max(0.03 - vBind.x, 0.0));
+    if (abs(vBind.y) > 0.068 && vBind.z < 1.605 && vBind.x > -0.02) grows = 0.0;      // the ears
+    float tall = smoothstep(0.22, 0.72, texture(uNoise, hv * 3.7).r) * grows;     // each hair its own length
+    float cover = clamp((tall - uShell) / max(fwidth(tall), 0.12) + 0.5, 0.0, 1.0);
+    if (cover < 0.08) cover = 0.0;      // not discard: that gave dots on Apple's cards
 #endif
     vec3 N = Ng;
     if (uHasNormal != 0) {
@@ -472,13 +579,27 @@ void main() {
         thin = uHasBase != 0 ? tb.a : 0.5;
         wrap = 0.18 + 0.3 * thin; sss = vec3(1.0, 0.42, 0.28) * (0.5 + 0.5 * thin); f0 = 0.028;
     }
-    else if (uKind == 1) { wrap = 0.15; sheen = 0.6; f0 = 0.05; }
-    else if (uKind == 2) { wrap = 0.2; sheen = 0.5; }
+    else if (uKind == 1 || uKind == 2) {
+        // elastic knit: dull seen from the front, a soft shine along the edges
+        wrap = 0.18; sheen = 0.7; f0 = 0.04;
+        rough = mix(rough, 0.70, 0.55);
+        float h = clothHeight(vBind);
+        N = tipped(N, h);
+        ao *= 1.0 - clamp(-h * 70.0, 0.0, 0.16);
+        float knit = texture(uNoise, vec2(atan(vBind.y, vBind.x) * 0.9, vBind.z * 7.0) * 1.3).r - 0.5;
+        albedo *= 1.0 + 0.10 * knit;
+    }
     else if (uKind == 3) {
         wrap = 0.3; sheen = 0.25;
         if (uHasBase == 0) albedo *= 0.85 + 0.3 * texture(uNoise, vec2(vPos.z * 9.0, (vPos.x + vPos.y) * 1.3)).r;
     }
     else if (uKind == 4) { f0 = 0.06; rough = min(rough, 0.15); }   // wet cornea
+#ifdef FUR
+    // dark between the roots, light on the tips
+    albedo *= mix(0.45, 1.25, uShell);
+    ao *= mix(0.5, 1.0, uShell);
+    rough = 0.9; sheen = 0.15; wrap = 0.35;
+#endif
     vec3 sh = vec3(bodyShadow(0, vPos, Ng), bodyShadow(1, vPos, Ng), bodyShadow(2, vPos, Ng));
     if (uKind == 0 || uKind == 4) sh = mix(vec3(0.22), vec3(1.0), sh);   // skin passes light on into its shadows
     ao *= 0.85 + 0.15 * clamp(N.z * 0.5 + 0.5, 0.0, 1.0);   // a little sky occlusion under the body
@@ -491,7 +612,11 @@ void main() {
             col += uLCol[k] * back * sh[k] * vec3(1.0, 0.3, 0.18) * albedo * thin * thin;
         }
     }
+#ifdef FUR
+    fragColor = vec4(haze(col, vPos), cover);
+#else
     fragColor = vec4(haze(col, vPos), 1.0);
+#endif
 }
 )GLSL";
 
@@ -551,7 +676,8 @@ void main() {
     mat4 S = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
            + aWeights.z * uBones[int(aJoints.z)] + aWeights.w * uBones[int(aJoints.w)];
     bool left = aFlat.w > 0.0;
-    vec3 P0 = aPos + (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
+    vec3 P0 = aPos;
+    if (aFlat.w < 1.5) P0 += (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
     gl_Position = uLightVP * vec4(mix((S * vec4(P0, 1.0)).xyz, qrot(r, P0) + dqTrans(r, d), uDQMix), 1.0);
 }
 )GLSL";
@@ -618,7 +744,8 @@ vec3 posed(vec3 P0) {
 }
 void main() {
     bool left = aFlat.w > 0.0;
-    vec3 P0 = aPos + (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
+    vec3 P0 = aPos;
+    if (aFlat.w < 1.5) P0 += (left ? uHand.x : uHand.y) * aFlat.xyz + (left ? uHand.z : uHand.w) * aFist;
     gPrev = 1; gTurn = uTurnPrev; vPrev = uVPPrev * vec4(posed(P0), 1.0);
     gPrev = 0; gTurn = uTurnNow; vNow = uVPNow * vec4(posed(P0), 1.0);
     gl_Position = vNow;

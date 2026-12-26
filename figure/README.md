@@ -50,6 +50,13 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   replace and commit the two together: the file lists vertices of that one glb. `tools/blender/build.sh`
   makes both from a glb written by `make_figure.py`; see `tools/blender/README.md`.
   `make_all.sh` runs it (numpy only, no Blender).
+* **Trunk and legs** (2026-12-26, `tools/muscle_sculpt.py`): the man's waist is taken in and his back, stomach, thighs
+  and calves get more shape. Sizes are by eye [GUESS]. `TRUNK_SCULPT` scales it (1 man, 0 woman).
+* **Skin tone** (2026-12-26): slow differences in the photo texture are evened towards the neck's tone, so the body is not
+  blotched under hall lights (`FIG_EVEN`, 0.8 man, 0 woman).
+* **Face shapes** (2026-12-26): `FACES` in `fit_rocketbox.py` turns the avatar's own face bones into closed eyes and
+  effort. They ride on the hand's two morph targets (flat = closed eyes, fist = effort), as no vertex needs both.
+  `make_heads.py` gives the other heads the same.
 * **Feet** (2026-12-24, `tools/level_feet.py`): the fit lays the line from the ankle to the tip of the
   toes, which slopes down, along the foot's level axis, so the whole foot came out turned up by
   26 deg in every pose. The tool turns it back about the ankle joint and gives it the height

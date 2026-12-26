@@ -102,6 +102,41 @@ def pose_fingers(prims, names, joints):
         p["P"] = out / np.maximum(p["W"].sum(1, keepdims=True), 1e-9)
     return prims
 
+# The face, in degrees about the axis from ear to ear unless said otherwise. The avatars stare wide-eyed with the
+# lips apart; "rest" lets the upper lids down a little and closes the mouth. "blink" and "effort" become morph
+# targets (make_figure.py): effort is the strained face of a jump, eyes narrowed, brows drawn down, jaw set.
+FACES = {
+    "rest": {"lid_top": 7, "lid_bottom": 2, "jaw": -2.0, "corner": (0.0, 0.0008), "brow": 0.0},
+    "blink": {"lid_top": 34, "lid_bottom": 5, "jaw": -2.0, "corner": (0.0, 0.0008), "brow": -0.0005},
+    "effort": {"lid_top": 14, "lid_bottom": 8, "jaw": -1.0, "corner": (0.003, -0.001), "brow": -0.0045},
+}
+FACE = dict(FACES["rest"])
+
+def pose_face(prims, names, joints):
+    """Moves the lids, jaw, corners of the mouth and brows with the avatar's own face bones (linear blend)."""
+    y = np.array([0, 1.0, 0]); T = {}
+    def turn(bone, about, deg):
+        if bone in joints and about in joints:
+            R = _axis_rot(y, deg); o = joints[about]; T[bone] = (R, o - R @ o)          # + = front goes down
+    for S in "LR":
+        turn(f"Bip01 {S}EyeBlinkTop", f"Bip01 {S}Eye", FACE["lid_top"])
+        turn(f"Bip01 {S}EyeBlinkBottom", f"Bip01 {S}Eye", -FACE["lid_bottom"])
+        sg = 1 if S == "L" else -1; out, up = FACE["corner"]
+        T[f"Bip01 {S}MouthCorner"] = (np.eye(3), np.array([-0.3 * out, sg * out, up]))
+        T[f"Bip01 {S}InnerEyebrow"] = (np.eye(3), np.array([0, 0.4 * sg * FACE["brow"], FACE["brow"]]))
+        T[f"Bip01 {S}OuterEyebrow"] = (np.eye(3), np.array([0, 0, 0.5 * FACE["brow"]]))
+    T["Bip01 MMiddleEyebrow"] = (np.eye(3), np.array([0, 0, FACE["brow"]]))
+    for b in ("MJaw", "MBottomLip", "LMouthBottom", "RMouthBottom", "MTongue"):
+        turn("Bip01 " + b, "Bip01 MJaw", FACE["jaw"])
+    for p in prims:
+        if "body" in p["name"]: continue
+        P = p["P"]; out = np.zeros_like(P); one = (np.eye(3), np.zeros(3))
+        for k in range(4):
+            Rk = np.stack([T.get(names[j], one)[0] for j in p["J"][:, k]]); tk = np.stack([T.get(names[j], one)[1] for j in p["J"][:, k]])
+            out += p["W"][:, k:k + 1] * (np.einsum("nij,nj->ni", Rk, P) + tk)
+        p["P"] = out / np.maximum(p["W"].sum(1, keepdims=True), 1e-9)
+    return prims
+
 # parts of an avatar's own clothes that lie on the skin as loose strips: (primitive, uv box) of the faces left out
 DROP = {"sports_female_01": [("body", (0.30, 0.785, 0.70, 0.826))]}
 
@@ -251,7 +286,7 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     prims = drop_strips(prims, os.path.basename(glb)[:-4])
     prims = sorted(prims, key=lambda p: [o in p["name"] for o in order].index(True) if any(o in p["name"] for o in order) else 9)
     for p in prims: p["P0"] = p["P"].copy()   # weld on the unposed positions: same vertex order for any hand pose
-    prims = pose_fingers(prims, names, joints)
+    prims = pose_face(pose_fingers(prims, names, joints), names, joints)
     V, F, FUV, part, first = weld(prims, atlas_u)
     seg_names = [s["name"] for s in segs]
     # artist weights summed per physics segment

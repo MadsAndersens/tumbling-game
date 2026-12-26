@@ -142,7 +142,7 @@ class Glb:
         self.g['textures'].append({'source': len(self.g['images']) - 1})
         return {'index': len(self.g['textures']) - 1}
 
-    def part(self, name, V, N, T, J, W, UV, F, material):
+    def part(self, name, V, N, T, J, W, UV, F, material, shapes=None):
         up = lambda a: np.float32(np.c_[a[:, 0], a[:, 2], -a[:, 1]])
         self.g['materials'].append({'name': name, **material})
         self.g['meshes'][0]['primitives'].append({'material': len(self.g['materials']) - 1, 'attributes': {
@@ -150,6 +150,9 @@ class Glb:
             'TANGENT': self.array(np.float32(np.c_[up(T[:, :3]), T[:, 3]]), 'VEC4'),
             'JOINTS_0': self.array(np.uint8(J), 'VEC4'), 'WEIGHTS_0': self.array(np.float32(W), 'VEC4'),
             'TEXCOORD_0': self.array(np.float32(UV), 'VEC2')}, 'indices': self.array(np.uint32(F.reshape(-1, 1)), 'SCALAR')})
+        if shapes:                                                                           # in the order of the body's: blink, -, effort, -
+            none = self.array(np.zeros((len(V), 3), np.float32), 'VEC3')
+            self.g['meshes'][0]['primitives'][-1]['targets'] = [{'POSITION': none if s is None else self.array(up(s), 'VEC3')} for s in shapes]
 
     def save(self, path):
         self.b += b'\0' * (-len(self.b) % 4)
@@ -196,6 +199,11 @@ def main(body, model, name, outdir, assets, sheet=False):
     _, segs = mf.load_skeleton(SKELETON)
     fr.aim_eyes = lambda V, *a: V
     V, F, eyes, _, FUV, part = fr.fit(segs, np.ones(16), glb, atlas_u=((2., 1.), (0., 1.), (4., 1.)), order=('body', 'head', 'opacity'))
+    faces = []
+    for shape in ('blink', 'effort'):                                                        # morph targets, as on the body's own head
+        fr.FACE.update(fr.FACES[shape])
+        faces.append(fr.fit(segs, np.ones(16), glb, atlas_u=((2., 1.), (0., 1.), (4., 1.)), order=('body', 'head', 'opacity'))[0] - V)
+    fr.FACE.update(fr.FACES['rest'])
     eye = np.array([eyes['l'][0], eyes['r'][0]])
     who = 'man' if eye[0, 0] > .06 else 'woman'
     pictures = {}
@@ -243,13 +251,13 @@ def main(body, model, name, outdir, assets, sheet=False):
         single &= ~((mid[:, 0] > a) & (mid[:, 0] < b) & (mid[:, 1] > c) & (mid[:, 1] < d))
     hF, hUV, ball = hF[single], hUV[single], ball[single]
     print(name, who, len(balls), 'eyes')
-    V2, F2, UV2, _ = uvmesh.loop_subdivide(V, hF, hUV)
+    V2, F2, UV2, moves = uvmesh.loop_subdivide(V, hF, hUV, X=np.hstack(faces))
     ball = np.repeat(ball, 4)
     cut = cut_height(V2, who)
     keep = (V2[:, 2] > cut - .012)[F2].any(1)
     F2, UV2, ball = F2[keep], UV2[keep], ball[keep]
     used, F2 = np.unique(F2, return_inverse=True)
-    V2, F2 = V2[used], F2.reshape(-1, 3)
+    V2, F2, moves = V2[used], F2.reshape(-1, 3), moves[used]
     N2 = uvmesh.vertex_normals(V2, F2)
     # ---- on the neck of the body
     cut = cut_height(V2, who)
@@ -356,7 +364,7 @@ def main(body, model, name, outdir, assets, sheet=False):
     material = {'pbrMetallicRoughness': {'baseColorTexture': out.picture(png(c), 'JPEG', 90), 'metallicFactor': 0, 'roughnessFactor': 1,
                                          'metallicRoughnessTexture': shade}, 'occlusionTexture': shade,
                 'normalTexture': out.picture(Image.fromarray(n), 'JPEG', 88), 'emissiveTexture': out.picture(png(mask), 'JPEG', 90)}
-    out.part('head', V3, N3, T3, J2[vid], W2[vid], UV, Fs, material)
+    out.part('head', V3, N3, T3, J2[vid], W2[vid], UV, Fs, material, (moves[vid, :3], None, moves[vid, 3:], None))
 
     # ---- loose strands
     st = part == 2

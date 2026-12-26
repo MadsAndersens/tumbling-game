@@ -350,6 +350,23 @@ GLuint Wardrobe::tinted(GLuint base, GLuint mask, const Tint& t, GLuint& into) {
     return into;
 }
 
+GLuint Wardrobe::hairMask(int body, const std::string& looksDir) {
+    if (maskOf_ == body) return bodyMask_;
+    maskOf_ = body;
+    if (bodyMask_) glDeleteTextures(1, &bodyMask_);
+    bodyMask_ = 0;
+    const std::string path = looksDir + (body ? "/woman_mask.png" : "/man_mask.png");
+    int w = 0, h = 0, n = 0;
+    if (unsigned char* px = stbi_load(path.c_str(), &w, &h, &n, 4)) {
+        bodyMask_ = sheet(GL_RGBA8, w, h);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        stbi_image_free(px);
+    } else std::fprintf(stderr, "no hair mask %s\n", path.c_str());
+    return bodyMask_;
+}
+
 void Wardrobe::tint(FigureMesh& fig, const Look& look, const std::string& looksDir) {
     FigurePart* body = find(fig, "body");
     if (!bodyBase_) {
@@ -364,20 +381,8 @@ void Wardrobe::tint(FigureMesh& fig, const Look& look, const std::string& looksD
                 for (int c = 0; c < 3; ++c) m[c] += lin(px[size_t(y * 128 + x) * 4 + c]);
         for (int c = 0; c < 3; ++c) skinMean_[c] = float(m[c] / (64 * 64));
     }
-    if (maskOf_ != look.body) {
-        maskOf_ = look.body;
-        if (bodyMask_) glDeleteTextures(1, &bodyMask_);
-        bodyMask_ = 0;
-        const std::string path = looksDir + (look.body ? "/woman_mask.png" : "/man_mask.png");
-        int w = 0, h = 0, n = 0;
-        if (unsigned char* px = stbi_load(path.c_str(), &w, &h, &n, 4)) {
-            bodyMask_ = sheet(GL_RGBA8, w, h);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
-            glGenerateMipmap(GL_TEXTURE_2D);
-            stbi_image_free(px);
-        } else std::fprintf(stderr, "no hair mask %s\n", path.c_str());
-    }
+    hairMask(look.body, looksDir);
+
     static const float ownHair[2][3] = {{0.0497f, 0.0284f, 0.0152f}, {0.1046f, 0.0578f, 0.0222f}};   // printed by make_heads.py --own
     auto set = [](float* to, const float* from) { std::copy_n(from, 3, to); };
     auto pick = [](float* to, const tumbler::Colour& c) { to[0] = lin(c.r); to[1] = lin(c.g); to[2] = lin(c.b); };

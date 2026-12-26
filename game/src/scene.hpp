@@ -6,6 +6,7 @@
 #include "crowd.hpp"
 #include "env.hpp"
 #include "figure_mesh.hpp"
+#include "fur.hpp"
 #include "shoulder_fix.hpp"
 #include "game.hpp"
 #include "gfx.hpp"
@@ -80,6 +81,8 @@ private:
     FigureMesh figure_;
     ShoulderFix shoulderFix_;
     Wardrobe wardrobe_;
+    Fur fur_;
+    GLuint furProg_ = 0;
     Look look_;
     int loadedBody_ = 0;
     bool dressed_ = false;               // something else than the glb's own kit was put on
@@ -96,7 +99,7 @@ private:
     GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, velProg_ = 0, hallDepthProg_ = 0;
     gfx::Target hdr_, resolve_, hallShadow_;
     Post post_;
-    GLuint shadowTex_ = 0, shadowFbo_[3] = {0, 0, 0}, samplers_[2] = {0, 0}, envTex_ = 0, noise_ = 0, white_ = 0;
+    GLuint shadowTex_ = 0, shadowFbo_[3] = {0, 0, 0}, samplers_[2] = {0, 0}, envTex_ = 0, noise_ = 0, wear_ = 0, white_ = 0;
     int shadowSize_ = 2048;
     gfx::V3 lightDir_[3], sh_[9];
     gfx::M4 lightVP_[3], hallVP_;
