@@ -1,0 +1,13 @@
+Package: power-tumbling
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Power Tumbling project
+Section: games
+Priority: optional
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.35), libgl1, libx11-6, libxcursor1, libxi6, libxinerama1, libxrandr2
+Recommends: libasound2t64 | libasound2, libpulse0
+Homepage: https://github.com/MadsAndersens/tumbling-game
+Description: Power tumbling game
+ Control a tumbler through a whole pass: run-up, round-off, whips, and the
+ saltos you choose and shape in the air.

@@ -1,5 +1,6 @@
 """Draws the game's icon (a tumbler arched over the red track) and writes
-icon.png, icon.ico and icon.icns next to this file. Needs Pillow."""
+icon.png, icon.ico, icon.icns and the side picture of the Windows setup
+(windows/setup.bmp) next to this file. Needs Pillow."""
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -41,6 +42,17 @@ def main():
     d.ellipse([(322) * S, (486) * S, (442) * S, (606) * S], fill=skin)       # head
 
     im = im.resize((N, N), Image.LANCZOS)
+    # the setup's side picture: 164 x 314, the same scene with more sky
+    w, h = 164 * S, 314 * S
+    side = Image.new("RGB", (w, h))
+    side.paste(im.crop((150, 130, 974, N)).resize((w, w * (N - 130) // 824), Image.LANCZOS), (0, h - w * (N - 130) // 824))
+    seam = h - w * (N - 130) // 824
+    above = Image.new("RGB", (1, seam))
+    first = im.getpixel((200, 130))
+    for y in range(seam):
+        above.putpixel((0, y), tuple(round(a + (b - a) * y / seam) for a, b in zip((44, 62, 124), first)))
+    side.paste(above.resize((w, seam)), (0, 0))
+    side.resize((164, 314), Image.LANCZOS).save(here / "windows" / "setup.bmp")
     # rounded, with the margin macOS icons have
     body, r = 824, 185
     mask = Image.new("L", (body * S, body * S))
