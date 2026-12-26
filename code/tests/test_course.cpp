@@ -97,7 +97,7 @@ static const Setup& ready(const char* name) {
 int main() {
     for (const char* name : {"Stick it", "Over and on", "Plateau", "Steps", "Double mini"})
         for (int level = 0; level < 3; ++level)
-            for (const double off : {0.0, 0.6})
+            for (const double off : {0.0, 0.68})
                 for (const int twist : {0, 1, 2}) {
                     const bool half = twist > 0;   // (as good as a half: he comes down backwards)
                     const Setup& s = ready(name);
