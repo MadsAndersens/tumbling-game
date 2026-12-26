@@ -617,7 +617,7 @@ std::unique_ptr<LiveRun> LiveRun::freestyle(const Setup& setup, bool assist, con
     r->setup_ = std::make_shared<Setup>(setup);
     r->touchT_.assign(1, 0.0);
     // x = 0 is where his feet touch the bed, or the hands of the round-off the track
-    r->setupX0_ = tramp >= 0 ? -bedOf(setup, tramp).x : -(setup.start(1) + 0.6);
+    r->setupX0_ = tramp >= 0 ? -bedOf(setup, tramp).x : -std::max(setup.start(1) + 0.6, 15.6);   // (he starts 15.1 m before the hands: behind a short strip they come further along the track)
     r->pc_.setCourse(setup, r->setupX0_);
     r->trackEnd_ = r->setupX0_ + setup.start(mat >= 0 ? mat : int(setup.pieces.size()));
     if (tramp >= 0) {

@@ -312,6 +312,7 @@ void Frontend::passOver(Recording r, bool counts) {
     r.venue = home();
     last_ = std::move(r);
     counts_ = counts;
+    if (mode_ == Mode::Freestyle) last_.out.skills = std::max<int>(1, int(last_.out.elements.size()));   // as many skills as the setup has room for
     const bool contest = counts && mode_ == Mode::Contest && contest_.active();
     card_ = score::judge(last_.out, last_.tl, last_.trackEnd, last_.seed, contest ? &contest_.used() : nullptr, mode_ != Mode::Contest);
     news_.clear();
@@ -634,7 +635,7 @@ void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double gr
     if (card_.elements.empty() || tl.s.empty()) return;
     const double xa = card_.elements.front().x0 - 1.4, xb = std::max(last_.trackEnd + 4.0, tl.s.back().com.x + 0.6);
     double top = 0;
-    for (const auto& e : card_.elements) top = std::max(top, e.height);
+    for (const auto& e : card_.elements) top = std::max(top, last_.setup ? e.height + 1.0 : e.height);
     const float m = std::min(w / float(xb - xa), (ht - 160 * u) / float(0.92 * std::max(1.0, top)));   // pixels per metre, both ways (a short pass: as high as there is room)
     const float ground = y + ht - 118 * u;
     auto X = [&](double v) { return x + float(v - xa) * m; };
@@ -661,16 +662,17 @@ void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double gr
         const double t1 = i + 1 < n ? card_.elements[i + 1].takeoff : std::min(tl.t1(), e.land + 0.5);
         const bool on = i == looked_;
         const Ink c = tone(i);
-        double px = 0, pz = 0;
+        double px = 0, pz = 0, apex = e.height;
         for (int k = 0; k <= 28; ++k) {
             const double t = e.takeoff + (t1 - e.takeoff) * k / 28;
             if (t > upTo) break;
             const Sample s = tl.at(t);
             if (k) h.line(X(px), Y(pz), X(s.com.x), Y(s.com.z), (on ? 8 : 5) * u, c);
             px = s.com.x; pz = s.com.z;
+            if (last_.setup) apex = std::max(apex, pz);   // (his height is counted from what he took off from)
         }
         if (e.land > upTo) continue;
-        if (e.somersaults > 0) h.type(X((e.x0 + e.x1) / 2), Y(e.height) - 14 * u, fixed(e.height, 1) + " m", 24 * u, Face::Narrow, kChalk, Align::Center);
+        if (e.somersaults > 0) h.type(X((e.x0 + e.x1) / 2), Y(apex) - 14 * u, fixed(e.height, 1) + " m", 24 * u, Face::Narrow, kChalk, Align::Center);
         // marks below
         const float lo = i ? X(e.x0) : x, hi = i + 1 < n ? X(card_.elements[i + 1].x0) : x + w;
         const float cx = std::clamp(X((e.x0 + e.x1) / 2), lo, hi), room = std::clamp(hi - lo - 8 * u, 90 * u, 210 * u);
@@ -751,6 +753,7 @@ void Frontend::drawResult(Hud& h) {
     drawFlight(h, x, by + 10 * u, W - 2 * x, bh - 14 * u, grown);
     if (tableNext_) hints(h, {{"Enter", "Table"}, {"P", "Replay"}, {"Right", "Marks per skill"}});
     else if (lesson) hints(h, {{"Enter", !lessonOk_ ? "Try again" : lesson_ + 1 < int(lessons().size()) ? "Next lesson" : "Done"}, {"Space", "Once more"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "All lessons"}});
+    else if (mode_ == Mode::Freestyle) hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "Setups"}});
     else hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"U", "Upgrades"}, {"Esc", "Menu"}});
 }
 

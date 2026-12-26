@@ -61,10 +61,19 @@ struct Builder {
         return b;
     }
 
+    // The four sides under a surface that gives. No lid: his feet would press the surface through it.
+    void sides(Geo& g, V3 a, V3 b, V3 c) {
+        const auto wall = [&](V3 p, V3 q, V3 n) { g.quad4(g.vert({p.x, p.y, a.z}, n, c), g.vert({q.x, q.y, a.z}, n, c), g.vert({q.x, q.y, b.z}, n, c), g.vert({p.x, p.y, b.z}, n, c)); };
+        wall({a.x, a.y, 0}, {b.x, a.y, 0}, {0, -1, 0});
+        wall({b.x, b.y, 0}, {a.x, b.y, 0}, {0, 1, 0});
+        wall({a.x, b.y, 0}, {a.x, a.y, 0}, {-1, 0, 0});
+        wall({b.x, a.y, 0}, {b.x, b.y, 0}, {1, 0, 0});
+    }
+
     void run(float x0, float x1, float half, float z) {
         surface(top(x0, x1, half, z, srgb(0.27f, 0.27f, 0.29f), 0.1f), MatFreeTrack, 0.8f, x0, x1, half, 0.3f, 0.02f);
         Geo g;
-        g.block({x0, -half, F}, {x1, half, z - 0.004f}, kSide);
+        sides(g, {x0, -half, F}, {x1, half, z}, kSide);
         add(g, MatPlain, 0.7f);
     }
     void airTrack(float x0, float x1, float half, float z) {
@@ -85,7 +94,7 @@ struct Builder {
         Geo g;
         const V3 cloth = srgb(0.55f, 0.12f, 0.10f), box = srgb(0.42f, 0.33f, 0.24f);
         const float under = z - kLayer;
-        g.block({x0, -half, under}, {x1, half, z - 0.004f}, cloth);
+        sides(g, {x0, -half, under}, {x1, half, z}, cloth);
         for (float zz = F; zz < under - 0.01f; zz += kLayer)
             for (float x = x0; x < x1 - 0.01f; x += 1.f) g.padBox({x + 0.01f, -half + 0.03f, zz}, {std::min(x + 1.f, x1) - 0.01f, half - 0.03f, zz + kLayer}, 0.015f, box);
         add(g, MatSkirt, 0.9f);
@@ -95,7 +104,7 @@ struct Builder {
         out.back().length = x1 - x0;
         out.back().foam = true;
         Geo g;
-        g.padBox({x0 + 0.01f, -half, z - 0.20f}, {x1, half, z - 0.004f}, 0.03f, kSide);
+        sides(g, {x0, -half, z - 0.20f}, {x1, half, z}, kSide);
         g.padBox({x0 + 0.01f, -half - 0.25f, F}, {x1 + 0.25f, half + 0.25f, z - 0.20f}, 0.04f, kPads);   // the base it lies on
         add(g, MatSafety, 0.5f);
     }

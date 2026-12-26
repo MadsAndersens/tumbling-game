@@ -113,6 +113,7 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
             el.worth = saltoDifficulty(el.somersaults, el.halfTwists, e.shape);
             const int sh = e.shape == Shape::Tuck ? 0 : e.shape == Shape::Pike ? 1 : 2;
             el.key = std::to_string(el.somersaults) + "/" + std::to_string(el.halfTwists) + "/" + std::to_string(sh);
+            if (e.name.find("ront") != std::string::npos) el.key += "/forward";   // off a mini-tramp: another salto than the same one backwards
             // where in a double the twist lies makes it another element (13.4)
             if (el.somersaults > 1 && el.halfTwists > 0) el.key += "/" + e.name;
         } else {
