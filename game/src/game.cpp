@@ -669,6 +669,10 @@ bool LiveRun::landsOnMat() const {
     return st.com.x + st.vcom.x * lead + 0.3 >= trackEnd_;
 }
 
+bool LiveRun::landsOnBed() const {
+    return setup_ && tookOff() && !sim_.inContact() && pc_.trampolineAt(sim_.state().com.x + sim_.state().vcom.x * predictedLead() + 0.45) >= 0;
+}
+
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there
@@ -1251,6 +1255,13 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
             pass_.resize(cur + 1); pass_.push_back(SkillId::Landing);
             pressT_.resize(pass_.size(), -1.0); pressGrade_.resize(pass_.size()); autoFill_.resize(pass_.size());
             autoFill_[cur + 1] = 0; pressGrade_[cur + 1].clear();
+        }
+        // Down on a trampoline he goes up into a salto: the whip filled in becomes one.
+        if (setup_ && tookOff() && !sim_.inContact() && cur >= 1 && cur + 1 < int(pass_.size()) && cur + 1 < int(autoFill_.size()) && autoFill_[cur + 1] && pass_[cur + 1] == SkillId::Whip &&
+            pc_.trampolineAt(sim_.state().com.x + sim_.state().vcom.x * predictedLead() + 0.45) >= 0) {
+            Params ov;
+            ov["level"] = level(); ov["pass"] = passNo_; ov["punch"] = 0.6;
+            if (pc_.setElement(cur + 1, SkillId::Salto, ov)) { pass_[cur + 1] = SkillId::Salto; pressGrade_[cur + 1] = "Auto"; }
         }
         // The end mat ends the pass: an element whose landing reaches the mat
         // is the last one, whatever was chosen after it.

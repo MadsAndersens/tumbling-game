@@ -745,8 +745,9 @@ struct App {
                 const std::string bed = nextBed(&toMat);
                 const bool whipNow = c >= 1 && c < int(pe.size()) && pe[c] == tumble::SkillId::Whip;
                 const bool saltoNext = c + 1 < int(pe.size()) && pe[c + 1] != tumble::SkillId::Whip && pe[c + 1] != tumble::SkillId::BackHandspring && pe[c + 1] != tumble::SkillId::Landing;
-                if (whipNow && !saltoNext && (bed.empty() ? toMat > 3.5 && toMat < 13.0 : toMat < 5.0)) {   // the last ~3 whips
-                    const std::string h = bed.empty() ? "LAST SALTO: Space" : bed + ": Space";
+                const bool toBedNext = whipNow && live->landsOnBed() && live->time() - live->lastGradeAt() > 0.7;   // (not pressed yet)
+                if (toBedNext || (whipNow && !saltoNext && bed.empty() && toMat > 3.5 && toMat < 13.0)) {   // the last ~3 whips
+                    const std::string h = toBedNext ? "ON THE BED: Space" : "LAST SALTO: Space";
                     const float hw = hud.textWidth(h, s * 1.4f), hy = H * 0.26f;   // above him, clear of hips and hands
                     hud.panel((W - hw) / 2 - 8 * s, hy - 5 * s, hw + 16 * s, 22 * s, 0.25f, 0.18f, 0.03f, 0.65f);
                     hud.text((W - hw) / 2, hy, h, s * 1.4f, 1.0f, 0.85f, 0.35f);

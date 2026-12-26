@@ -385,6 +385,7 @@ Params PassController::buildParams(int i, const Params& overrides) const {
     }
     if (isFree(i - 1) && pass_[i] == SkillId::Whip && !(exitIdx_ == i - 1 && exitKind_ != 0))
         if (auto it = tech("salto__whip")) for (auto& kv : (*it)) d[kv.first] = kv.second;
+    if (i == cur_ && bed_ >= 0) bedGives(d);
     for (auto& kv : overrides) d[kv.first] = kv.second;
     return d;
 }
@@ -4267,13 +4268,15 @@ double PassController::whipReach(double vx, double vz, bool intoSalto) {
 
 double PassController::whipUp(double vx, double vz) {
     whipQuick_ = 1;
+    aimOnCourse();
     auto salto = [&](int k) { return k >= 0 && k < (int)pass_.size() && skillSomersaults(real(k)) >= 1; };
     auto floor = [&](int k) { return salto(k - 1) ? kWhipFloorOutOfSalto : kWhipFloor; };
     auto reach = [&](int k, double v, double up) { return whipReach(v, up, k + 1 == aim_.n || salto(k + 1)) + floor(k) - kWhipFloor; };
     const double mine = reach(cur_, vx, vz);
     double want = pd("reach", 0.0);
     if (want <= 0) {
-        if (cur_ >= aim_.n) return vz;
+        const double x0 = reports_.back().xStart + kFeetAhead;
+        if (cur_ >= aim_.n && offEdge(x0 + mine) == 0) return vz;
         // where he would come down for that element if nothing was changed: whip
         // after whip a little faster, up to the top speed
         double x = reports_.back().xStart + mine, v = vx;
@@ -4282,11 +4285,13 @@ double PassController::whipUp(double vx, double vz) {
             x += salto(k) ? 4.0 : reach(k, v, 1.82);
         }
         // (never more than an eighth of his way: a slow whip is a short one already)
-        const double off = x < aim_.x0 ? aim_.x0 - x : x > aim_.x1 ? aim_.x1 - x : 0.0, most = std::min(aim_.most, mine / 8);
+        const double off = cur_ >= aim_.n ? 0.0 : x < aim_.x0 ? aim_.x0 - x : x > aim_.x1 ? aim_.x1 - x : 0.0, most = std::min(aim_.most, mine / 8);
         const double all = most * (aim_.n - cur_);
         aimMiss_ = off > all ? all - off : off < -all ? -all - off : 0.0;
-        if (off == 0) return vz;
-        want = mine + std::clamp(off / (aim_.n - cur_), -most, most);
+        want = off == 0 ? mine : mine + std::clamp(off / (aim_.n - cur_), -most, most);
+        const double edge = cur_ + 1 == aim_.n ? 0.0 : offEdge(x0 + want);
+        if (off == 0 && edge == 0) return vz;
+        want += edge;
     }
     want = std::clamp(want, mine - 0.45, mine + 0.45);
     const double T = std::max(0.25, (want - floor(cur_)) / vx);
@@ -4448,6 +4453,7 @@ void PassController::installGuide(bool hands) {
                     vxEnd *= pace_;
                     vzEnd = high;
                 }
+                if (bed_ >= 0) { pace_ = 1; offTrampoline(o, vxEnd, vzEnd); }
             }
         } else if (graded) {
             // 60% of the extra speed is carried, so a series settles at about
@@ -4821,6 +4827,7 @@ void PassController::beginSkill(int idx) {
         }
     }
     cur_ = idx;
+    bed_ = -1;
     // the last element lands on the landing mat at the end of the track
     sim_->setOnLandingMat(pass_[idx] == SkillId::Landing);
     SkillReport r;
@@ -4853,6 +4860,7 @@ void PassController::beginSkill(int idx) {
 // after the touchdown.
 void PassController::startContact(double since) {
     guideEndOk_ = false;
+    onTrampoline();
     {   // clip mode (kinematic contact) ahead: its takeoff targets are the
         // technique's "kin.X" keys (the fully simulated mode keeps X)
         auto c = clipOf(cur_);

@@ -63,7 +63,7 @@ public:
     // The last moment to change anything has come: he opens and ends his twist now, and
     // halves(), came() and falls() are final. True once; the next step goes to the landing.
     bool settles(double dt);
-    void lead(const Goals& goals) { goals_ = goals; }    // ... and, right then, where that takes him
+    void lead(const Goals& goals, double off = 0) { goals_ = goals; off_ = off; }    // ... and, right then, where that takes him
     MotionState state() const;
 
     double t() const { return t_; }
@@ -125,6 +125,7 @@ private:
     double L_ = 0;                       // momentum about the cross axis
     Shape held_ = Shape::Open, used_ = Shape::Open;
     double since_ = 0, heldFor_[4] = {};
+    double off_ = 0;                                    // how much further round than that he is as he comes down (rad)
     int n_ = 1, came_ = 0;
     bool fall_ = false, locked_ = false;
     double best_ = 9, nextLook_ = 0, most_ = 0;
