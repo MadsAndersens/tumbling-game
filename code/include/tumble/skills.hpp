@@ -231,7 +231,7 @@ public:
     double toBed() const;            // s until they touch it (negative: since)
     bool fronting() const { return fronting_; }
     // How high (m) the ground is that z = 0 stands for now: to be added to all heights that are drawn.
-    double lift() const { return lift_; }
+    double lift() const { return lift_ + bedHold_; }
     // Element idx is a back handspring he can't get out of: he came over-rotated
     // out of the double before it (Mads: that forces one, and it costs speed).
     // Nothing else is taken there but the landing on the mat; a pick is for the
@@ -391,6 +391,9 @@ private:
     double edgeAt_ = 0, driftV_ = 0;                 // where his feet are to come down beside an edge, and how fast he goes there
     bool liftAir_ = false;
     void liftStep(double dt);
+    int holdBed_ = -1;                               // the trampoline he is down on, and how much it holds him up
+    double bedHold_ = 0;
+    void bedHolds(bool air);
     void onTrampoline();                            // this contact: which bed is under his feet, and how it gives
     void bedGives(Params& q) const;
     double offEdge(double x) const;

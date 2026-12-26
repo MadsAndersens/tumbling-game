@@ -17,6 +17,8 @@ struct Pass {
     double jump = 0, jumpT = 0;      // the most any joint moves in one step beyond 25 m/s (m)
     double end = 0;                  // where he stands at last, from the front of the setup (m)
     double bed = 0;                  // height the last element took off from
+    double deep = 0, rim = 9;        // onto a trampoline out of tumbling: how far his feet press it in, and how near they come to its far end (m)
+    double heave = 0;                // the fastest he is moved up or down onto the pieces' heights (m/s)
 };
 
 // off: when he lets go of the tuck (0: he never pulls it in), twist: 1 = a tap on Shift,
@@ -58,6 +60,13 @@ static Pass fly(const Setup& s, double off, int twist, int level) {
         for (int j = 0; j < kNumSeg; ++j) {
             const double d = norm(now.origin[j] - was.origin[j] + Vec3{0, 0, pc.lift() - lift}) - 25 * (sim.time() - t);
             if (d > out.jump) { out.jump = d; out.jumpT = sim.time(); }
+        }
+        out.heave = std::max(out.heave, std::fabs(pc.lift() - lift) / std::max(1e-6, sim.time() - t));
+        for (size_t i = 0; cur > 0 && sim.inContact() && i < now.cp.size(); ++i) {
+            const int seg = body.contacts()[i].seg, on = pc.trampolineAt(now.cp[i].x);
+            if ((seg != FootL && seg != FootR) || on < 0) continue;
+            out.deep = std::max(out.deep, s.zAt(now.cp[i].x - x0) - now.cp[i].z - pc.lift());
+            out.rim = std::min(out.rim, x0 + s.start(on + 1) - now.cp[i].x);
         }
         was = now;
         lift = pc.lift();
@@ -114,6 +123,16 @@ int main() {
                         CHECK(p.bed > 0.3);
                     }
                 }
+    // a trampoline in the middle of a pass, met at different places: his feet stay on the bed and don't go through it
+    for (const PieceKind kind : {PieceKind::MiniTramp, PieceKind::DoubleMini})
+        for (double length = 16; length < 19; length += 0.5)
+            for (const int twist : {0, 1}) {
+                Setup s{"", {{PieceKind::Run, 14, 0.3}, makePiece(PieceKind::MiniTramp), {PieceKind::AirTrack, length, 0.3}, makePiece(kind), {PieceKind::Mat, 6, 0.6}}};
+                const std::string what = std::string(kind == PieceKind::MiniTramp ? "mini-tramp" : "double mini") + " after " + std::to_string(length) + (twist ? " m, half" : " m");
+                const Pass p = fly(s, 0.0, twist, 1);
+                CHECK(p.deep < 0.36 && p.rim > 0.25);
+                CHECK(p.jump < 0.005 && p.heave < 4);
+            }
     std::printf(failures ? "%d checks FAILED\n" : "course: all checks passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -361,6 +361,13 @@ void PassController::liftStep(double dt) {
         if (edgeAt_ == 0 && trampolineAt(feet) < 0 && !good(feet))
             for (double d = 0.05; d < 0.9 && by == none; d += 0.05) by = good(feet + d) ? d : good(feet - d) ? -d : none;
         if (by != none) edgeAt_ = feet + by;
+        const int bed = trampolineAt(feet);   // down on the middle of a mini-tramp's short bed, and off the pads at the ends of a double mini's
+        if (edgeAt_ == 0 && bed >= 0) {
+            const double at = courseX_ + course_.start(bed), len = course_.pieces[bed].length;
+            const double to = course_.pieces[bed].kind == PieceKind::MiniTramp ? courseX_ + bedOf(course_, bed).x
+                                                                              : std::clamp(feet, at + kDoubleSlope * len + 0.2, at + len - 0.75);
+            if (to != feet) edgeAt_ = to;
+        }
         if (edgeAt_ != 0 && t < liftT0_ + liftT_) {
             driftV_ += dt * (6 * std::clamp(edgeAt_ - feet, -0.6, 0.6) / (left * left) - 4 * driftV_ / left);
             sim_->shift({driftV_ * dt, 0, 0});
@@ -373,6 +380,26 @@ void PassController::liftStep(double dt) {
         const double D = 0.14, u = std::min(1.0, (t - liftDown_) / D);
         lift_ = liftTo_ + liftOff_ * (1 - u * u * (3 - 2 * u)) + liftV_ * D * u * (1 - u) * (1 - u);
     }
+    bedHolds(air);
+}
+
+// A bed gives only so far: what the engine sinks him deeper than that, he is held up. (His feet
+// went right through a mini-tramp.) The first part of the way down stays as it is.
+void PassController::bedHolds(bool air) {
+    const auto k = sim_->kinematics();
+    const double feet = 0.5 * (k.origin[FootL].x + k.origin[FootR].x);
+    if (!air && holdBed_ < 0 && phase_ == Phase::FeetContact) holdBed_ = trampolineAt(feet);
+    bedHold_ = 0;
+    if (holdBed_ < 0) return;
+    const Bed b = bedOf(course_, holdBed_);
+    const bool mini = course_.pieces[holdBed_].kind == PieceKind::MiniTramp;
+    const double easy = mini ? 0.10 : 0.20, most = mini ? 0.28 : 0.36;   // m [GUESS: the small one stands 0.35 to 0.75 m high]
+    double deep = 0;
+    const auto& cps = sim_->body().contacts();
+    for (size_t i = 0; i < cps.size(); ++i)
+        if (cps[i].seg == FootL || cps[i].seg == FootR) deep = std::max(deep, b.z + std::tan(b.slope) * (k.cp[i].x - courseX_ - b.x) - (k.cp[i].z + lift_));
+    if (deep > easy) bedHold_ = deep - easy - (most - easy) * (1 - std::exp(-(deep - easy) / (most - easy)));
+    else if (air) holdBed_ = -1;
 }
 
 PassController::Air PassController::frontAir() const {

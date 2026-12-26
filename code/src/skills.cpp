@@ -4644,7 +4644,7 @@ void PassController::reset(double approachSpeed) {
     sim_->extForce = nullptr;
     playing_ = fronting_ = frontBack_ = liftAir_ = false;
     playT0_ = playX_ = playIn_ = 0;
-    lift_ = 0; liftDown_ = -1;
+    lift_ = 0; liftDown_ = -1; holdBed_ = -1; bedHold_ = 0;
     if (real(0) == SkillId::FrontSalto) { frontStart(); if (fronting_) return; }
     if (pass_[0] == SkillId::RoundOff && (recordIdx_ >= 0 ? tlRefRoMotion : pd("roMotion", 1.0)) > 0) {
         playStart(approachSpeed);
