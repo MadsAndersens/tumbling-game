@@ -669,6 +669,10 @@ bool LiveRun::landsOnMat() const {
     return st.com.x + st.vcom.x * lead + 0.3 >= trackEnd_;
 }
 
+bool LiveRun::landsOnBed() const {
+    return setup_ && tookOff() && !sim_.inContact() && pc_.trampolineAt(sim_.state().com.x + sim_.state().vcom.x * predictedLead() + 0.45) >= 0;
+}
+
 bool LiveRun::chooseNext(SkillId next) {
     if (!free_ || pc_.finished()) return false;
     if (landsOnMat()) return false;   // this landing is on the end mat: the pass ends there

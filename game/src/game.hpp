@@ -218,6 +218,7 @@ public:
     // before it (whips build speed, big skills spend it). at = takeoff time, -1 none.
     double speedChange(double* at) const;
     bool landsOnMat() const;      // airborne and the next touchdown is on the end mat
+    bool landsOnBed() const;      // ... or on a trampoline of the setup that he can take off from
     bool inContactNow() const { return pc_.onFeet(); }   // on his feet (not the hands of a handspring)
     // the last Space press: predicted grade and when (sim time)
     const std::string& lastGrade() const { return lastGrade_; }
