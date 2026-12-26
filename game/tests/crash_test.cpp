@@ -108,7 +108,7 @@ int main(int argc, char**) {
     }
     const size_t level = plans.size();
     for (int n = 0; n < 10; ++n)
-        for (int w : {0, 2, 3, 5}) for (double h : {0.25, 1.3}) for (bool half : {false, true})
+        for (int w : {0, 2, 3, 5}) for (double h : {0.25, 0.5, 1.3}) for (bool half : {false, true})
             plans.push_back({w, {Key::Left}, h, false, h > 1 ? 1.0 : 0.3, n, half});
     std::vector<Fall> falls(plans.size());
     std::vector<std::future<void>> jobs;
@@ -142,6 +142,31 @@ int main(int argc, char**) {
     judge(0, level);
     std::printf("over freestyle setups: ");
     judge(level, plans.size());
+    // Dropped (on his feet, 0.2 m) in the middle of every piece he comes to lie on what is drawn there: its top, or
+    // the hall floor where he runs up to a mini-tramp without a strip.
+    double off = 0, bare = 0;
+    for (int c = 0; c < 10; ++c) {
+        const Setup set = course(c);
+        for (int i = 0; i < int(set.pieces.size()); ++i) {
+            const double x = set.start(i) + set.pieces[i].length / 2;
+            Body body;
+            Kinematics k = Simulator(body).kinematics();
+            const Vec3 to{x - k.origin[Pelvis].x, 0, set.zAt(x) + 1.15 - k.origin[Pelvis].z};
+            for (auto& o : k.origin) o += to;
+            for (auto& v : k.segVel) v = {0, 0, -1};
+            for (auto& w : k.segOmega) w = {0, 1.5, 0};
+            Ragdoll r(body, k, Ragdoll::course(set, 0));
+            while (!r.done() && r.time() < 8) r.step(1e-3);
+            const auto v = r.view();
+            const Vec3 hips = v.origin[Pelvis];
+            const double gap = std::fabs(hips.z - set.zAt(hips.x) - 0.1);   // (lying, the hips are about 0.1 m up)
+            if (argc > 1) std::printf("  dropped on %s of %s: hips %.2f m over it, %.2f m from where he was dropped\n", pieceSpec(set.pieces[i].kind).name, set.name.c_str(), hips.z - set.zAt(hips.x), hips.x - x);
+            off = std::max(off, gap);
+            if (i == 0 && set.runOnFloor()) bare = std::max(bare, gap);
+        }
+    }
+    check(bare < 0.1, "he lies on the hall floor where there is no strip (hips, m off)", bare, 0.1);
+    check(off < 0.1, "... and on every other piece (hips, m off)", off, 0.1);
     std::printf(bad ? "%d checks failed\n" : "all checks passed\n", bad);
     return bad ? 1 : 0;
 }

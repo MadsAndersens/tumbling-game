@@ -75,6 +75,7 @@ Ragdoll::Floor Ragdoll::course(const Setup& s, double x0) {
     Floor f;
     f.ground = -kTrackTop;
     for (int i = 0; i < int(s.pieces.size()); ++i) {
+        if (i == 0 && s.runOnFloor()) continue;   // (no strip there: the hall floor)
         const Piece& p = s.pieces[i];
         const PieceSpec& spec = pieceSpec(p.kind);
         const double a = x0 + s.start(i), b = a + p.length, w = spec.width / 2, z = p.height - kTrackTop;
