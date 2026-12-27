@@ -397,6 +397,7 @@ struct Hands {
 };
 static Hands handsAt(double until, double level) {
     Hands o;
+    const int last = level == 0 ? 2 : 4;   // (the salto: not at full speed, where he goes up for three)
     Body body; Simulator sim(body);
     PassController pc(sim, {SkillId::RoundOff});
     pc.reset(6.5);
@@ -405,10 +406,10 @@ static Hands handsAt(double until, double level) {
     double down = -1; Vec3 was;
     while (!pc.finished() && sim.state().t < 25) {
         const int cur = pc.currentSkill();
-        if (planned <= cur && planned <= 7) { ++planned; pc.setElement(planned, planned < 7 ? SkillId::Whip : planned == 7 ? SkillId::Salto : SkillId::Landing, planned > 7 ? Params{} : good); }
+        if (planned <= cur && planned <= last) { ++planned; pc.setElement(planned, planned < last ? SkillId::Whip : planned == last ? SkillId::Salto : SkillId::Landing, planned > last ? Params{} : good); }
         const auto& r = pc.reports();
-        if (cur == 7) pc.hold(r.back().tTakeoff > 0 && sim.state().t > r.back().tTakeoff + until ? Shape::Open : Shape::Tight);
-        if (cur > 7) {
+        if (cur == last) pc.hold(r.back().tTakeoff > 0 && sim.state().t > r.back().tTakeoff + until ? Shape::Open : Shape::Tight);
+        if (cur > last) {
             if (down < 0) down = sim.state().t;
             const double t = sim.state().t - down;
             const auto k = sim.kinematics();
@@ -790,6 +791,52 @@ int main() {
         check(round(g[1], 4, SkillId::BackLayout, 1), "a tap: he lays out");
         check(round(g[2], 4, SkillId::DoubleBackTuck, 2) && g[2].r[4].came == 0, "the key pressed only in the air: a double all the same");
     }
+    // The hardest ones: at full speed and with Space on the beat he is just high enough for a triple
+    // straight and a full-full-full, on every level. Held shorter they are a double, held to the end
+    // never clean; with less speed, or Space beside the beat, he goes no higher than he did for a triple tuck
+    {
+        std::vector<std::vector<El>> jobs;
+        const auto off = [](El e, double beat) { e.beat = beat; return e; };
+        for (int l = 0; l < 3; ++l) {
+            const auto add = [&](int whips, El e) { jobs.push_back(level(pass(whips, {e, END}), l)); };
+            add(6, held(Shape::Tight, 1.2)); add(6, keys("left 0-1.2, shift 0-1.2"));
+            add(6, held(Shape::Tight, 0.6)); add(6, keys("left 0-0.52, shift 0-0.52"));
+            add(6, held(Shape::Tight, 9)); add(6, keys("left 0-9, shift 0-9")); add(1, held(Shape::Tight, 9));
+            add(6, off(held(Shape::Tight, 1.2), 0.07)); add(6, off(held(Shape::Tight, 1.2), -0.3));
+        }
+        const auto f = flyAll(jobs);
+        note(f);
+        const char* const names[] = {"Triple layout", "Full-full-full (tuck)", "Double layout", "Full-full (tuck)"};
+        bool all = true, less = true, never = true, high = true, beside = true; double spin = 0, up = 0, most = 0;
+        for (int l = 0; l < 3; ++l) {
+            const auto of = [&](int i) -> const Flown& { return f[9 * l + i]; };
+            for (int i = 0; i < 4; ++i) {
+                const auto& r = of(i).r[7];
+                const bool ok = saltoName(r) == names[i] && !of(i).crashed && r.came == 0;
+                if (!ok) std::printf("     level %d: %s %+d instead of %s\n", l, saltoName(r).c_str(), r.came, names[i]);
+                (i < 2 ? all : less) &= ok;
+            }
+            for (int i : {4, 5}) never &= of(i).crashed || of(i).r[7].came != 0;
+            high &= skillSomersaults(of(6).r[2].id) < 3;
+            if (l > 0) for (int i : {7, 8}) { beside &= skillSomersaults(of(i).r[7].id) < 3; if (skillSomersaults(of(i).r[7].id) >= 3) std::printf("     level %d, job %d: %s\n", l, i, saltoName(of(i).r[7]).c_str()); }   // (on easy the beat counts for less)
+            spin = std::max(spin, of(0).spin);
+            up = std::max(up, of(0).r[7].peakCom);
+            std::printf("     level %d: %.2f s in the air, %.2f m high; Space 0.1 s late %.2f s, %.2f m\n", l, of(0).r[7].flightTime, of(0).r[7].peakCom, of(7).r[7].flightTime, of(7).r[7].peakCom);
+            // (in the shape 0.45 s after the takeoff)
+            for (int i : {0, 2}) {
+                double lo = 1e9, hi = 0;
+                for (size_t k = 0; k < of(i).over.size(); ++k) if (0.0052 * k > 0.45 && 0.0052 * k < (i ? 0.58 : 1.18)) { lo = std::min(lo, of(i).over[k]); hi = std::max(hi, of(i).over[k]); }
+                most = std::max(most, hi / lo - 1);
+            }
+        }
+        check(all, "at full speed, Space on the beat: a triple straight and a full-full-full, on every level");
+        check(less, "... let go earlier a double straight and a full-full");
+        check(never, "... never let go is never clean");
+        check(high && beside, "... and without the speed or beside the beat there is no third one");
+        check(up < 4.05, "... no higher than he has to go for them");
+        std::printf("     a triple straight turns at %.2f somersaults/s, from 0.45 s to the kick-out it changes by at most %.0f %%\n", spin, 100 * most);
+        check(spin < 2.15 && most < 0.08, "... and he turns evenly: held on he picks up no speed on the way to the last somersault");
+    }
     // let go with hardly any time left, or never: out of the tuck his legs go
     // straight to how he lands, not all the way out and bent again at the last moment
     {
@@ -1084,7 +1131,8 @@ int main() {
         int three = 0, four = 0;
         for (size_t i = 0; i < f.size(); ++i) {
             const auto& r = f[i].r[i < last ? 7 : 4];
-            const bool gift = skillSomersaults(r.id) == 3 && r.twist > 0.5 && !f[i].crashed, more = i >= last && skillSomersaults(r.id) == 2 && r.twist > 3.5;
+            // (with Left down all along a third one is a full-full-full, but not a clean one)
+            const bool gift = skillSomersaults(r.id) == 3 && r.twist > 0.5 && !f[i].crashed && (r.came == 0 || how[i].rfind("left 0-9", 0) != 0), more = i >= last && skillSomersaults(r.id) == 2 && r.twist > 3.5;
             if (f[i].spin > 2.8 || f[i].back > 0.2 || gift || more) std::printf("     %.60s ..: %.2f somersaults/s, %.2f back, %s %+d\n", how[i].c_str(), f[i].spin, f[i].back, saltoName(r).c_str(), r.came);
             fast = std::max(fast, f[i].spin);
             back = std::max(back, f[i].back);

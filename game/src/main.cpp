@@ -745,7 +745,7 @@ struct App {
                 else if (!falls && tw) {
                     const double T = shown.twistTarget > 0.25 ? shown.twistTarget : std::round(shown.twist * 2) / 2;
                     const int n = skillSomersaults(SkillId(shown.airLands));
-                    lands = std::string(n >= 3 ? "Triple" : n == 2 ? "Double" : "Single") + " salto, " + turnsText(T) + " twist";
+                    lands = std::string(n >= 4 ? "Quadruple" : n == 3 ? "Triple" : n == 2 ? "Double" : "Single") + " salto, " + turnsText(T) + " twist";
                 }
                 if (!falls) lands += shown.airCame < 0 ? " (short)" : shown.airCame > 0 ? " (over)" : "";
                 const std::string bot = "-> " + lands;
