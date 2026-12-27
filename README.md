@@ -55,7 +55,7 @@ not, is in [code/VALIDATION.md](code/VALIDATION.md).
 Bug reports, ideas and pull requests are welcome. Read
 [CONTRIBUTING.md](CONTRIBUTING.md) first; coding agents also follow
 [AGENTS.md](AGENTS.md). Every change to `main` goes through a pull request that
-the maintainer reviews.
+the maintainer reviews and merges. Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ## License
 
