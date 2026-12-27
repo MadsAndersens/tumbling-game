@@ -77,6 +77,7 @@ public:
     int somersaults() const { return n_; }
     int came() const { return came_; }                           // -1 short, 0 clean, +1 over-rotated
     bool falls() const { return fall_; }
+    double leaves() const;                                       // how far over he leaves the bed (rad): the line from his toes to his centre of mass, he is folded
     double turned() const;                                       // somersaults since the bed
     double twisted() const { return tw_ / (2 * 3.14159265358979323846); }
     double spin() const { return thd_ / (2 * 3.14159265358979323846); }

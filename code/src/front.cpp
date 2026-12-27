@@ -42,10 +42,10 @@ Vec3 ball(const Body& b, int side) {
 // The body on the bed at some moments of the contact, by eye from film. [GUESS]
 struct Key { double u, spine, neck, shoulder, abd, elbow, hip, knee, foot; };   // deg; foot: how the sole points, toes down +
 constexpr Key kKeys[] = {
-    {0.00, 12, -4, 100, 14, 22, 50, 30, -10},    // down with the feet in front, the arms on their way up
-    {0.36, 6, -10, 158, 10, 18, 26, 34, -20},    // deepest: arms overhead, looking ahead
-    {0.70, 6, -4, 152, 10, 14, 10, 14, 0},
-    {1.00, 16, 6, 112, 12, 12, 10, 5, 38},       // off over the toes, arms and chest thrown forward and down
+    {0.00, 14, -4, 95, 14, 45, 60, 40, -10},     // down leaning back, the feet in front, the hands at head height
+    {0.36, 10, -4, 135, 12, 58, 45, 42, -16},    // deepest: the elbows bent, looking ahead
+    {0.70, 20, 4, 132, 10, 46, 30, 22, 2},
+    {1.00, 34, 12, 100, 12, 30, 46, 8, 38},      // off over the toes, already folding: chest and arms thrown forward and down
 };
 Pose keyed(double u, double& foot, double hip = -1) {
     constexpr int n = int(sizeof kKeys / sizeof kKeys[0]);
@@ -76,14 +76,14 @@ At placed(const Body& b, const Pose& p, double pitch) {
     const Mat3 R = Quat::fromAxisAngle({0, 1, 0}, pitch).toMat();
     return {R * b.aggregate(f).com, R * (f.o[FootL] + f.R[FootL] * ball(b, 0))};
 }
-constexpr double kPitch0 = -13 * kDeg;
+constexpr double kPitch0 = -24 * kDeg;
 
 // How fast he turns in a shape at his best (rad/s). [GUESS: on film 2.1 to 2.5 a second
 // tucked for a triple; the maintainer wants more, enough for four off a mini-tramp]
 double shapeSpin(Shape s, double since) {
     switch (s) {
-        case Shape::Tuck: return 2 * kPi * (2.65 + 0.15 * smooth((since - 0.1) / 0.3));
-        case Shape::Pike: return 2 * kPi * 2.1;
+        case Shape::Tuck: return 2 * kPi * (2.47 + 0.28 * smooth((since - 0.1) / 0.6));
+        case Shape::Pike: return 2 * kPi * 1.96;
         case Shape::Tight: return 2 * kPi * 1.62;
         default: return 0;
     }
@@ -92,7 +92,7 @@ double pace(Shape s) { return s == Shape::Open ? 15 : s == Shape::Tight ? 14 : 1
 constexpr double kTwistFast = 20;      // rad/s with Shift held, laid out [GUESS: about as fast as our saltos backwards] ...
 constexpr double kTwistTight = 12.2;   // ... straight and tight, as backwards (skills.cpp: twistTight) ...
 constexpr double kTwistTuck = 14.5;    // ... and tucked, as backwards (skills.cpp: twistTuck)
-constexpr double kTuckSpin = 1.75;     // somersaults a second meanwhile, a good deal more open than in a ball [GUESS]
+constexpr double kTuckSpin = 1.63;     // somersaults a second meanwhile, a good deal more open than in a ball [GUESS]
 constexpr double kTwistMost = 26;      // the fastest he gets to finish one in time
 constexpr double kStraightMost = 1.9;  // somersaults a second at most in a straight triple [GUESS]
 constexpr double kThreeFrom = 0.62, kThreeSure = 0.86;   // s he holds a tight straight: up to here he opens for two, from there on he goes round three times [GUESS]
@@ -230,7 +230,7 @@ void FrontSalto::planBed(double t0) {
         const double x = c1_.x + 3.8 * T_;
         v1_.x = std::clamp((std::clamp(x, s_.x0, s_.x1) - c1_.x) / T_, 1.4, 4.7);
     }
-    thd1_ = std::clamp((landing(1) - th1_) / T_ * 1.25, 5.0, 8.5);
+    thd1_ = std::clamp((landing(1) - th1_) / T_ * 2.4, 8.0, 11.0);
 }
 
 FrontSalto::Joints FrontSalto::onBedAt(double t) const {
@@ -322,7 +322,8 @@ double FrontSalto::shapeRate(Shape s, double since) const {
     return std::clamp(1.05 * (landing(2) - th_) / left(), 0.75 * most, most);
 }
 
-double FrontSalto::turned() const { return (th_ - th1_) / (2 * kPi); }
+double FrontSalto::leaves() const { return std::atan2(c1_.x - s_.bed.x, c1_.z - s_.bed.z); }
+double FrontSalto::turned() const { return (th_ - leaves()) / (2 * kPi); }
 
 // How far his arms are in for the twist (0 to 1).
 double FrontSalto::wrap() const { return smooth(std::fabs(twd_) / 9); }
@@ -634,9 +635,9 @@ RefMotion runOntoBed(const Body& body, const RefMotion& run, double leave, const
         both(p, KneeL, {0, 0, 0});
         for (int side = 0; side < 2; ++side) {
             const int k = side ? KneeR : KneeL, h = k - 1, sh = side ? ShoulderR : ShoulderL;
-            p[k] = way(off.a[k], off.ad[k], end.a[k], end.ad[k], T, u) + Vec3{0.45 * m, 0, 0};
-            p[h].x += 0.45 * m;
-            p[sh].x -= 0.35 * m;
+            p[k] = way(off.a[k], off.ad[k], end.a[k], end.ad[k], T, u) + Vec3{(side ? 1.1 : 0.9) * m, 0, 0};
+            p[h].x += (side ? -0.1 : 0.3) * m;
+            p[sh].x += 0.3 * m;
         }
         return p;
     };

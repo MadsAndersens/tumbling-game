@@ -179,7 +179,7 @@ void PassController::frontStep(double dt) {
         r.vTakeoff = front_.vcom();
         r.LTakeoff = sim_->state().L;
         r.comTakeoff = front_.com().z;
-        thetaTakeoff_ = theta_;
+        thetaTakeoff_ = front_.leaves();   // (his trunk is much further over already)
         psiTakeoff_ = 0;
         phase_ = Phase::Flight;
         tPhase_ = t;
