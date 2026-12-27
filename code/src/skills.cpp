@@ -841,6 +841,7 @@ std::map<int, std::shared_ptr<Clip>>& defaultClips() {
         std::map<int, std::shared_ptr<Clip>> r;
         for (const auto& d : kDefaultClips) {
             const std::string k = d.key; const auto u = k.find("__");
+            if (k == "trampoline") continue;   // (no skill's: see offBed)
             auto c = Clip::fromText(d.text);
             if (!c) continue;
             if (const auto v = k.find("__to__"); v != std::string::npos) {
@@ -857,6 +858,23 @@ std::map<int, std::shared_ptr<Clip>>& defaultClips() {
     return m;
 }
 }  // namespace
+
+// A salto's clip with the takeoff from a trampoline in place of the one from the track.
+static std::shared_ptr<Clip> offBed(const std::shared_ptr<Clip>& c) {
+    static const std::shared_ptr<Clip> bed = [] {
+        for (const auto& d : kDefaultClips) if (std::string(d.key) == "trampoline") return Clip::fromText(d.text);
+        return std::shared_ptr<Clip>();
+    }();
+    if (!c || !bed || !PassController::useDefaultClips) return c;
+    std::lock_guard<std::mutex> g(gClipMu);
+    static std::map<std::shared_ptr<Clip>, std::shared_ptr<Clip>> made;
+    auto& m = made[c];
+    if (!m) {
+        m = std::make_shared<Clip>(*c);
+        for (auto& ph : m->phases) if (ph.kind == "feet") { ph = bed->phases.front(); break; }
+    }
+    return m;
+}
 
 // How far the pose a clip ends in is from the one another clip starts in (rad^2, joints only).
 static double joinGap(const Clip& a, const Clip& b) {
@@ -932,7 +950,8 @@ std::shared_ptr<Clip> PassController::clipOf(int i) const {
     // While he holds a shape he reckons with a double's: what it is shows when he opens)
     const bool holds = i == cur_ + 1 && fly_.on && !fly_.out;
     const int prev = i == 0 || pass_[i] != SkillId::Landing ? clipPrev(i) : (int)(holds ? shapeAs(fly_.shape, 2) : real(i - 1));
-    return clipFor2(prev, real(i), i + 1 >= (int)variant_.size() ? -1 : i + 1 == asWhip_ ? kAnySalto : (int)real(i + 1));
+    const auto c = clipFor2(prev, real(i), i + 1 >= (int)variant_.size() ? -1 : i + 1 == asWhip_ ? kAnySalto : (int)real(i + 1));
+    return i == cur_ && bed_ >= 0 && isFree(i) ? offBed(c) : c;
 }
 
 void PassController::clipEnter(const char* kind, double duration) {
@@ -2364,6 +2383,7 @@ void PassController::kinFinish() {
     else if (phase_ == Phase::HandContact) onHandTakeoff();
     sim_->extTorque = nullptr;   // (steering is for the contact)
     kinAir_ = true;
+    if (bed_ >= 0) { bedOff_ = sim_->motor().pose(t); bedOffRate_ = sim_->motor().velocity(t); bedOffT_ = t; }
     fly_ = {};
     fly_.last = cur_ + 1 >= (int)pass_.size() || pass_[cur_ + 1] == SkillId::Landing;
     decided_ = false;
@@ -3027,11 +3047,28 @@ static void roundLegs(const Body& body, std::vector<Pose>& q, double dt) {
     }
 }
 
+// Off a trampoline he goes up stretched, arched and with his arms over his head. Then his
+// knees come in first, his arms and his hips after them: on film the legs are bent 0.1 s
+// after the feet are off, and he is in the shape after about 0.25 s.
+Pose PassController::offBedYet(Pose q, double t) const {
+    const double since = t - bedOffT_;
+    if (bed_ < 0 || !isFree(cur_) || since < -1e-9 || since > 0.3) return q;
+    constexpr double kEase = 0.12;   // s in which the joints come to rest from how they left the bed
+    const double x = std::clamp(since, 0.0, kEase), on = x * (1 - x / kEase) * (1 - x / kEase);
+    for (int j = 1; j < kNumSeg; ++j) {
+        const bool leg = j >= HipL, hip = j == HipL || j == HipR;
+        const double from = leg && !hip ? 0.0 : pd("bedStretch", 0.05), w = smooth01((since - from) / pd("bedInto", 0.2));
+        q[j] = (bedOff_[j] + bedOffRate_[j] * on) * (1 - w) + q[j] * w;
+    }
+    return q;
+}
+
 // Puts the poses of a flight on the motor program, n of them over the T seconds
 // from now to its end: at(x), x seconds from now, from the pose and the speed
 // the joints have now and into the pose the next element starts in (goal, if
 // it has one).
-void PassController::flyPoses(MotorProgram& m, double t, double T, int n, const std::function<Pose(double)>& at, const LandTarget* goal, bool takeoff) const {
+void PassController::flyPoses(MotorProgram& m, double t, double T, int n, const std::function<Pose(double)>& to0, const LandTarget* goal, bool takeoff) const {
+    const auto at = [&](double x) { return offBedYet(to0(x), t + x); };
     static const std::vector<int> joints = [] { std::vector<int> j; for (int i = 1; i < kNumSeg; ++i) j.push_back(i); return j; }();
     // C1 through the samples (rates by central differences; the last
     // sample keeps the next pose's rate, or the clip's own end rate, then

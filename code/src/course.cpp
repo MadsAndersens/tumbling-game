@@ -266,8 +266,8 @@ void PassController::onTrampoline() {
 // What a trampoline does that a track does not, as parameters of the element that takes off from it.
 void PassController::bedGives(Params& q) const {
     q["feetMost"] = 0.21;      // s
-    q["airStay"] = 1.9;
-    q["overStay"] = 0.17;
+    q["airStay"] = 1.0;        // (trampoline.clip has its own time already)
+    q["overStay"] = 0.20;
     const bool mini = course_.pieces[bed_].kind == PieceKind::MiniTramp;
     q["sinkSome"] = mini ? 0.16 : 0.30;   // m the bed gives [GUESS: a trampoline gives more than the air track; the small one stands low]
     q["sinkMost"] = mini ? 0.18 : 0.38;
@@ -340,10 +340,20 @@ void PassController::aimOnCourse() {
         double a, b;
         if (p.kind == PieceKind::Mat) { a = at - 2.7; b = at - 1.1; }
         else if (p.kind == PieceKind::MiniTramp) a = b = at + 0.5 * p.length - kFeetAhead;
-        else { a = at + (kDoubleSlope + 0.17) * p.length - kFeetAhead; b = at + 0.80 * p.length - kFeetAhead; }
-        const double each = whipReach(std::clamp(v + 0.3, 4.5, 7.2), 1.82, false);
-        if (b < x + 0.6 * each && p.kind != PieceKind::Mat) continue;   // (too near for this one: he goes over it)
-        aim_ = {cur_ + std::max(1, int(std::lround((0.5 * (a + b) - x) / each))), a, b, 0.45};
+        else { a = at + (kDoubleSlope + 0.10) * p.length - kFeetAhead; b = at + 0.60 * p.length - kFeetAhead; }   // (film: just past the bend)
+        const auto each = [&](double v) { return whipReach(std::clamp(v, 4.5, 7.2), 1.82, false); };
+        if (b < x + 0.6 * each(v + 0.3) && p.kind != PieceKind::Mat) continue;   // (too near for this one: he goes over it)
+        // (every whip is a little faster and longer than the one before)
+        int n = 1;
+        double at1 = x + each(v + 0.3), fast = v + 0.3;
+        const double mid = 0.5 * (a + b);
+        while (at1 < mid) {
+            fast += std::max(0.0, 0.1 * (9.3 - fast));   // (as he gathers speed on the track, fitted)
+            const double more = each(fast);
+            if (at1 + 0.5 * more > mid) break;
+            at1 += more; ++n;
+        }
+        aim_ = {cur_ + n, a, b, 0.45};
         return;
     }
 }
@@ -403,7 +413,7 @@ void PassController::liftStep(double dt) {
         if (edgeAt_ == 0 && bed >= 0) {
             const double at = courseX_ + course_.start(bed), len = course_.pieces[bed].length;
             const double to = course_.pieces[bed].kind == PieceKind::MiniTramp ? courseX_ + bedOf(course_, bed).x
-                                                                              : std::clamp(feet, at + kDoubleSlope * len + 0.2, at + len - 0.75);
+                                                                              : std::clamp(feet, at + kDoubleSlope * len + 0.35, at + len - 0.75);
             if (to != feet) edgeAt_ = to;
         }
         if (edgeAt_ != 0 && t < liftT0_ + liftT_) {

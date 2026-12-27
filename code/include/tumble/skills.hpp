@@ -381,6 +381,9 @@ private:
     Setup course_;
     double courseX_ = 0;
     int bed_ = -1;                                   // the trampoline he takes off from, backwards, out of tumbling
+    Pose bedOff_, bedOffRate_;                       // how he left it, and when
+    double bedOffT_ = -1e9;
+    Pose offBedYet(Pose q, double t) const;
     bool onCourse_ = false, fronting_ = false, frontBack_ = false, frontMat_ = false;
     double landZ_ = 0;
     FrontSalto front_;
