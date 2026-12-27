@@ -1,0 +1,2 @@
+# Aider does not find AGENTS.md by itself.
+read: [AGENTS.md, CONTRIBUTING.md]

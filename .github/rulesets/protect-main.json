@@ -2,13 +2,31 @@
   "name": "Protect main",
   "target": "branch",
   "enforcement": "active",
-  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "~DEFAULT_BRANCH"
+      ],
+      "exclude": []
+    }
+  },
   "bypass_actors": [
-    { "actor_id": 91118010, "actor_type": "User", "bypass_mode": "pull_request" }
+    {
+      "actor_id": 5,
+      "actor_type": "RepositoryRole",
+      "bypass_mode": "pull_request"
+    }
   ],
   "rules": [
-    { "type": "deletion" },
-    { "type": "non_fast_forward" },
+    {
+      "type": "update"
+    },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
     {
       "type": "pull_request",
       "parameters": {
@@ -24,9 +42,15 @@
       "parameters": {
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
-          { "context": "game (macos-latest)" },
-          { "context": "game (ubuntu-latest)" },
-          { "context": "tests" }
+          {
+            "context": "game (macos-latest)"
+          },
+          {
+            "context": "game (ubuntu-latest)"
+          },
+          {
+            "context": "tests"
+          }
         ]
       }
     }
