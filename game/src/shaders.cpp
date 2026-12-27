@@ -239,7 +239,7 @@ void main() {
     if (uDeform == 3) p.z -= aUV.y * depthAt(vec2(p.x, clamp(p.y, -1.0, 1.0)));
     p += uHallOff;
     vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
-    vDent = (uDeform == 2 || uDeform == 5) ? p.z - aPos.z : 0.0;
+    vDent = (uDeform == 2 || uDeform > 3) ? p.z - aPos.z : 0.0;
     vDentC = uDish.xy;
     gl_Position = uVP * vec4(p, 1.0);
 }
@@ -387,6 +387,7 @@ void main() {
         albedo *= 1.0 - 0.45 * net * smoothstep(0.30, 0.45, max(weave.x, weave.y));
         float marks = max(line(max(q.x, q.y) - 0.62, 0.025), max(line(q.x, 0.03) * step(q.y, 0.16), line(q.y, 0.03) * step(q.x, 0.16)));
         albedo = mix(albedo, vec3(0.55, 0.05, 0.04), marks);
+        albedo *= 1.0 - 0.45 * clamp(-vDent / 0.30, 0.0, 1.0);           // less light gets down into the hollow
         rough = 0.6;
     } else if (uMaterial == 7) {                  // track side skirt (fabric)
         albedo *= 0.8 + 0.3 * texture(uNoise, vec2(vUV.x * 0.9, vUV.y * 0.3)).g;
