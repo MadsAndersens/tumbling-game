@@ -16,7 +16,7 @@ import os
 
 import numpy as np
 
-SCALE = float(os.environ.get("MUSCLE_SCULPT", 1.2 if "_female_" in os.environ.get("FIG_RB_MODEL", "") else 1.4))
+SCALE = float(os.environ.get("MUSCLE_SCULPT", 0.8 if "_female_" in os.environ.get("FIG_RB_MODEL", "") else 1.4))
 # name: (height m, centre t along shoulder->elbow, length sigma in t, direction (front, outer), angular width)
 BUMPS = {
     "deltoid": (0.0075, 0.10, 0.17, (0.0, 1.0), 1.55),

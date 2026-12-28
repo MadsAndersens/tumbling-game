@@ -129,6 +129,7 @@ float crystals(out float glint) {
 void main() {
     y = abs(vP.y);
     along = dot(vec3(vP.x, y, vP.z) - vec3(0.0, 0.169, 1.372), vec3(0.0, 0.866, -0.5));
+    if (uWoman == 1) along /= 0.93;              // her arms are shorter (kWomanArm): sleeves and bands sit as on his
     if (vLimb.x < 0.02) along = -1.0;
     leg = dot(vec3(vP.x, y, vP.z) - vec3(0.0, 0.082, 0.887), vec3(0.0, 0.120, -0.993));
     float texel = max(length(dFdx(vP)), length(dFdy(vP)));

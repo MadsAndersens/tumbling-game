@@ -7,6 +7,7 @@
 #include <vector>
 #include "runup.hpp"
 #include "style.hpp"
+#include "tumble_figure/bone_pose.hpp"
 
 using namespace tumble;
 
@@ -237,6 +238,48 @@ int main() {
             check(least > std::max(25.0, was + 5), "feet more pointed with better form (deg)", least, std::max(25.0, was + 5));
             was = least;
         }
+    }
+    // the woman's shorter arms: hands that carry her or hold her legs stay where they are, and nothing jumps
+    {
+        double off = 0, held = 0, extra = 0, twitch = 0, stretch = 0, spin = 0;
+        int down = 0, holding = 0;
+        auto pass = [&](const std::vector<Sample>& v) {
+            for (size_t i = 0; i < v.size(); ++i) {
+                const Sample q = style::womanArms(v[i]);
+                for (int u : {int(UpperArmL), int(UpperArmR)}) {
+                    const size_t a = size_t(u), h = a + 2, shank = u == UpperArmL ? size_t(ShankL) : size_t(ShankR);
+                    const double moved = norm(q.o[h] - v[i].o[h]);
+                    if (v[i].o[h].z < 0.10) { off = std::max(off, moved); ++down; }
+                    const Vec3 at = v[i].R[shank].transpose() * (v[i].o[h] - v[i].o[shank]);
+                    if (std::hypot(at.x, at.y) < 0.11 && at.z < 0 && at.z > -0.40) { held = std::max(held, moved); ++holding; }
+                    const double k = tumble_figure::kWomanArm;
+                    stretch = std::max(stretch, std::fabs(norm(q.o[a + 1] - q.o[a]) - k * norm(v[i].o[a + 1] - v[i].o[a])));
+                    stretch = std::max(stretch, std::fabs(norm(q.o[h] - q.o[a + 1]) - k * norm(v[i].o[h] - v[i].o[a + 1])));
+                    if (!i) continue;
+                    const Sample& w = v[i - 1];
+                    const Sample b = style::womanArms(w);
+                    const double dt = v[i].t - w.t;
+                    for (size_t j : {a, a + 1, h}) extra = std::max(extra, (norm(q.o[j] - b.o[j]) - norm(v[i].o[j] - w.o[j])) / dt);
+                    auto turned = [](const Mat3& m, const Mat3& n) { const Mat3 d = m.transpose() * n; return std::acos(std::clamp((d(0, 0) + d(1, 1) + d(2, 2) - 1) / 2, -1.0, 1.0)) * 180 / kPi; };
+                    spin = std::max(spin, turned(q.R[h], b.R[h]) - turned(v[i].R[h], w.R[h]));
+                    twitch = std::max(twitch, std::fabs(elbow(q, u) - elbow(b, u)) - std::fabs(elbow(v[i], u) - elbow(w, u)));
+                }
+            }
+        };
+        for (const Timeline& tl : tls) {
+            std::vector<Sample> v;
+            for (double x = 0; x < tl.t1(); x += 1 / 120.0) v.push_back(tl.at(x));
+            pass(v);
+        }
+        pass(makeRunUp(Body(), false).samples);
+        std::printf("woman's arms: %d hands on the floor, %d on the legs\n", down, holding);
+        check(down > 20 && holding > 20, "pictures with a hand on the floor and on the legs", std::min(down, holding), 20);
+        check(off < 0.002, "her hand moves on the floor (m)", off, 0.002);
+        check(held < 0.004, "her hand moves on the leg (m)", held, 0.004);
+        check(stretch < 0.001, "her arm changes its length (m)", stretch, 0.001);
+        check(extra < 2, "a joint of her arm faster than the engine's (m/s)", extra, 2);
+        check(spin < 6, "her hand turns faster (deg per picture, more than the engine's)", spin, 6);
+        check(twitch < 3, "her elbow twitches (deg per picture, more than the engine's)", twitch, 3);
     }
     // the run-up: a foot on the floor stays where it is, and does not turn
     for (bool extra : {false, true}) {

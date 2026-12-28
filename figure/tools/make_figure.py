@@ -296,7 +296,7 @@ RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "n
       "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
 FEMALE = "_female_" in RB["model"]
 if FEMALE:   # a gymnast's shoulders and legs on a slim source woman
-    RB["girth"] = {"upperarm": 1.05, "forearm": 1.04, "hand": 0.96, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
+    RB["girth"] = {"upperarm": 1.01, "forearm": 1.02, "hand": 0.95, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
 # toe joints and collarbones of the drawn bones: bone_pose.hpp has one table (kToes, kClavs), measured on
 # Sports_Male_01; any other body takes them from there instead of from its own mesh
 OWN_TABLES = RB["model"].startswith("sports_male_01")

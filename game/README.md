@@ -226,6 +226,10 @@ he is without a career, and lessons, demos, scripts and the title pass use that.
 never reaches the physics: `score.cpp` takes it off the execution, and `style.cpp` draws looser feet, knees and arms (`Sample::form`). The numbers are our
 own choices, not measurements. Kept in `progress.txt` with the rest.
 
+The woman's arms are drawn shorter than the skeleton's (`style::womanArms`). Hands on the floor or on the legs
+stay where the engine has them and the shoulder gives; while she stands, the arms hang straighter with the
+palms to the thighs. The physics is the same for both bodies.
+
 The air track is a surface of the engine's (`LiveRun::freePlay(..., airTrack)`), five
 skills in `LiveRun::skills()` and for the judges (`PassOutcome::skills`), and `Layout::air` for the
 picture. The limits for the grade of a press on Space are half as wide again there, like the engine's

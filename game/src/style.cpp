@@ -1,4 +1,5 @@
 #include "style.hpp"
+#include "tumble_figure/bone_pose.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -225,6 +226,53 @@ Sample apply(const Sample& s, const Style& st) {
         if (to > most) to = std::max(a.x * 0.68, most + give * (1 - std::exp(-(to - most) / give)));
         a.x += (to - a.x) * w;
         r.R[f] = r.R[f - 1] * Body::jointRotation(j, a);
+    }
+    return r;
+}
+
+// The whole arm is made smaller about the shoulder, so its shape in the air is the engine's. Where the hand holds
+// something (the floor, the shins) it has to stay there: the shoulder goes towards it by what the arm lacks, up to
+// 3.7 cm, as the shoulder blade does when one pushes tall in a handstand or reaches for the legs.
+Sample womanArms(const Sample& s) {
+    constexpr double k = tumble_figure::kWomanArm;
+    Sample r = s;
+    for (int side = 0; side < 2; ++side) {
+        const size_t u = side ? size_t(UpperArmR) : size_t(UpperArmL), f = u + 1, h = u + 2, shank = side ? size_t(ShankR) : size_t(ShankL);
+        const Vec3 at = s.o[u], local = s.R[shank].transpose() * (s.o[h] - s.o[shank]);
+        const double floor = 1 - ramp(0.12, 0.45, s.o[h].z);
+        const double legs = (1 - ramp(0.12, 0.30, std::hypot(local.x, local.y))) * (1 - ramp(0.02, 0.25, local.z)) * (1 - ramp(0.42, 0.65, -local.z));
+        const double hold = std::max(floor, legs);
+        Vec3 upper = s.o[f] - at, fore = s.o[h] - s.o[f];
+
+        // Hanging arms while she stands: the engine carries them as a broad man does, bent, elbows out and the palms to the
+        // front. Beside her slimmer trunk that is a bow from shoulder to hand, so they hang straighter and closer,
+        // elbows behind and palms to the thighs [GUESS, judged by eye].
+        const double calm = 1 - ramp(0.4, 2.0, norm(s.vcom));
+        const Mat3& chest = s.R[Thorax];
+        const Vec3 d = chest.transpose() * unit(upper + fore);
+        const double hang = calm * ramp(0.50, 0.90, -d.z) * (1 - hold);
+        if (hang > 0) {
+            const double away = side ? -1 : 1;                                   // y of her outer side
+            auto turnArm = [&](const Mat3& t, bool all) {
+                if (all) { upper = t * upper; r.R[u] = t * r.R[u]; }
+                fore = t * fore;
+                for (size_t i : {f, h}) r.R[i] = t * r.R[i];
+            };
+            const double bend = std::acos(std::clamp(dot(unit(upper), unit(fore)), -1.0, 1.0));
+            turnArm(about(r.R[u].col(1), 0.5 * hang * bend), false);             // the elbow is a hinge about -y
+            const Vec3 line = unit(upper + fore), off = chest.transpose() * (upper - line * dot(upper, line));
+            const double sideways = std::atan2(away * off.y, -off.x) * ramp(0.005, 0.04, norm(off));
+            turnArm(about(line, away * hang * sideways), true);
+            const double out = std::atan2(away * d.y, -d.z);
+            turnArm(about(chest.col(0), -away * 0.75 * hang * std::max(0.0, out - 3 * kDeg)), true);
+            // the palm (x of the hand) towards the thigh and a little back
+            const Vec3 bone = unit(fore), want = chest * Vec3{-0.3, -away, 0}, palm = r.R[h].col(0);
+            const double turn = std::atan2(dot(cross(palm, want), bone), dot(palm, want) - dot(palm, bone) * dot(want, bone));
+            turnArm(about(bone, 0.85 * hang * turn * (1 - ramp(130 * kDeg, 175 * kDeg, std::fabs(turn)))), false);
+        }
+        r.o[u] = at + (upper + fore) * ((1 - k) * hold);
+        r.o[f] = r.o[u] + upper * k;
+        r.o[h] = r.o[f] + fore * k;
     }
     return r;
 }
