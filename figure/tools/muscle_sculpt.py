@@ -6,6 +6,11 @@ arm's own frame in the bind pose, so they ride with the arm's skin weights:
   biceps   front of the upper arm, mid to lower half
   triceps  back of the upper arm, upper to mid half (long head bulges towards the inside)
 
+The man's trunk and legs (TRUNK, in the standing bind pose: x forward, y sideways, z up; metres). The source
+man has a deep belly for an athlete (waist 29 x 23 cm at 1.67 m, about 82 cm round); drawn in to about 75 cm,
+with a little more on the lats, the seat, the thighs and the calves, the outline tapers as a tumbler's does.
+The sizes are our own eye [GUESS], judged beside the real men in the Worlds video.
+
 Heights are in metres (MUSCLE_SCULPT env scales all of them; 0 turns it off)."""
 import os
 
@@ -20,6 +25,53 @@ BUMPS = {
     "biceps": (0.0050, 0.58, 0.17, (1.0, 0.1), 0.75),
     "triceps": (0.0045, 0.45, 0.20, (-1.0, -0.2), 0.85),
 }
+
+TRUNK_SCALE = float(os.environ.get("TRUNK_SCULPT", 1.0))
+# name: (height m, z centre, z sigma, direction (front, outer), angular width rad)
+TRUNK = {
+    "belly": (-0.0290, 1.080, 0.085, (1.0, 0.0), 0.75),
+    "flank": (-0.0170, 1.085, 0.070, (0.0, 1.0), 0.70),
+    "lats": (0.0130, 1.270, 0.050, (-0.45, 1.0), 0.60),
+    "chest": (0.0070, 1.300, 0.032, (1.0, 0.55), 0.45),
+    "seat": (0.0110, 0.890, 0.045, (-1.0, 0.45), 0.55),
+}
+# the same down each leg, about the line hip - knee - ankle: z centre, z sigma, direction (front, outer), width
+LEG = {
+    "quads": (0.0120, 0.690, 0.085, (1.0, 0.35), 0.85),
+    "vastus": (0.0070, 0.560, 0.040, (0.8, -1.0), 0.60),
+    "hamstrings": (0.0080, 0.660, 0.080, (-1.0, 0.0), 0.80),
+    "calf_in": (0.0090, 0.365, 0.050, (-0.8, -0.8), 0.65),
+    "calf_out": (0.0075, 0.385, 0.050, (-0.8, 0.8), 0.60),
+}
+
+
+def _round(P, N, centre, table):
+    """Offsets along the normal by height and by the direction from the middle line `centre` (n, 2)."""
+    r = P[:, :2] - centre
+    r[:, 1] *= np.where(P[:, 1] >= 0, 1, -1)                                  # outer side positive
+    ang = np.arctan2(r[:, 1], r[:, 0])
+    d = np.zeros(len(P))
+    for h, zc, zs, (cf, co), width in table.values():
+        a = np.arctan2(co, cf)
+        da = np.abs((ang - a + np.pi) % (2 * np.pi) - np.pi)
+        d += h * np.exp(-0.5 * ((P[:, 2] - zc) / zs) ** 2) * np.exp(-0.5 * (da / width) ** 2)
+    return d
+
+
+def trunk_and_legs(V, N, W, segs):
+    names = [s["name"] for s in segs]
+    o = lambda n: np.asarray(segs[names.index(n)]["o"], float)
+    trunk = W[:, [names.index(n) for n in ("pelvis", "abdomen", "thorax")]].sum(1)
+    mid = np.zeros((len(V), 2)); mid[:, 0] = 0.02
+    d = _round(V, N, mid, TRUNK) * np.clip(trunk, 0, 1)
+    for sd in "lr":
+        hip, knee, ankle = o("thigh_" + sd), o("shank_" + sd), o("foot_" + sd)
+        z = V[:, 2]
+        c = np.where((z > knee[2])[:, None], knee[:2] + (hip - knee)[:2] * ((z - knee[2]) / (hip[2] - knee[2]))[:, None],
+                     ankle[:2] + (knee - ankle)[:2] * ((z - ankle[2]) / (knee[2] - ankle[2]))[:, None])
+        leg = W[:, [names.index("thigh_" + sd), names.index("shank_" + sd)]].sum(1)
+        d += _round(V, N, c, LEG) * np.clip(leg, 0, 1)
+    return TRUNK_SCALE * d
 
 
 def displacement(V, N, w_arm, shoulder, elbow, side):
@@ -58,8 +110,6 @@ def _smooth(d, F, passes):
 def sculpt(V, N, W, segs, F=None, passes=12):
     """V (n,3) bind-pose vertices, N normals, W (n,16) per-segment weights, segs with 'name' and 'o'.
     F (faces) smooths the offsets over the surface."""
-    if SCALE == 0:
-        return V.copy()
     names = [s["name"] for s in segs]
     d = np.zeros(len(V))
     for side in "lr":
@@ -67,6 +117,8 @@ def sculpt(V, N, W, segs, F=None, passes=12):
         wu = W[:, iu]
         w = wu + 0.6 * W[:, names.index("thorax")] * np.clip(wu / 0.3, 0, 1)   # top of the shoulder cap
         d += displacement(V, N, w, np.asarray(segs[iu]["o"]), np.asarray(segs[ie]["o"]), side)
+    if TRUNK_SCALE != 0:
+        d += trunk_and_legs(V, N, W, segs)
     if F is not None:
         d = _smooth(d, F, passes)
     return V + N * d[:, None]

@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 #include "tumble/motion.hpp"
+#include "tumble/ragdoll.hpp"
 #include "tumble/skills.hpp"
 
 // One recorded moment: enough to skin the figure and deform the floor.
@@ -173,10 +174,11 @@ public:
     // before 0 are the (recorded) run-up. If the run gets two extra steps, times
     // before 0 move back by what they take: go by time() afterwards.
     void advance(double tEnd, std::vector<KeyEvent>& events, double maxCpuSeconds);
-    double time() const { return clock_ < 0 ? clock_ : sim_.time(); }
+    double time() const { return clock_ < 0 ? clock_ : now(); }
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
     static bool flyControls();
+    static bool handspringOnUp();   // Up alone = back handspring (TUMBLE_NO_UP_HANDSPRING=1 off)
     // Difficulty (controls thread, Mads 2026-12-23): 0 Easy, 1 Medium, 2 Hard.
     // Hard = the timing as it was before levels (Elite). Sets the Space grade
     // windows, the punch a miss still gets, the kick-out tolerances passed to
@@ -191,7 +193,7 @@ public:
     AirView air() const;
     bool passOver() const { return pc_.finished() || pc_.falling(); }   // landed or fell (a fall may still be playing out)
     bool fell() const { return pc_.crashed() || pc_.falling(); }      // ... and it was a fall
-    bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first
+    bool done() const { return pc_.finished() && (crash_ ? crash_->done() : !pc_.settling()); }   // a fall plays out first
     PassOutcome outcome() const;
     std::string phaseLabel() const;
     bool tucked() const { return tuckHeld_; }
@@ -221,6 +223,8 @@ private:
     void apply(const KeyEvent& e);
     double addRunSteps();        // two more steps before the round-off; returns the time they take
     void record();
+    double now() const { return crash_ ? crashAt_ + crash_->time() : sim_.time(); }
+    void crash(const tumble::Kinematics& before);   // from here on the ragdoll has his body
     bool chooseNext(tumble::SkillId next);   // free play; false if not accepted
     double predictedLead() const;            // seconds until his feet come down (1 while he is on them)
     bool playerElement(int i) const;         // flight keys act on element i
@@ -231,6 +235,10 @@ private:
     std::vector<tumble::SkillId> pass_;
     int last_ = 0;               // index of the player's element
     tumble::PassController pc_;
+    // A fall: the engine still plays its own to the end, for the report, but what is
+    // recorded and shown is the ragdoll (TUMBLE_NO_RAGDOLL=1: the engine's fall as before).
+    std::unique_ptr<tumble::Ragdoll> crash_;
+    double crashAt_ = 0, crashX_ = 0;
     Timeline tl_;
     double nextRecord_ = 0;
     double clock_ = 0;           // display clock during the run-up (< 0)
@@ -264,6 +272,9 @@ private:
     bool flyLeft_ = false, flyDown_ = false, flyUp_ = false;
     int flyShape_ = -1;
     void flyShapeChanged();
+    // Up alone = back handspring (Mads 2026-12-26): does an Up press now pick
+    // the handspring, or is it the tight straight of a salto?
+    bool upPicksHandspring() const;
     tumble::SkillId carry_ = tumble::SkillId::Landing;   // a skill pressed too late, taken at the next landing
     bool carrying_ = false, carried_ = false;
     std::string lastGrade_;
@@ -275,7 +286,7 @@ bool freePlayAvailable();
 // The element picked by the keys held at Space in free play: Up = back
 // handspring, Down = whip, otherwise the salto from chooseTakeoff.
 tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos);
-// Fly controls: Space + Up = handspring, Space + Down = whip, else a salto whose
+// Fly controls: Space + Down = handspring (Up alone too, LiveRun::apply), else a salto whose
 // shape and count are decided in the air (falls back to chooseElement)
 tumble::SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos);
 std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...

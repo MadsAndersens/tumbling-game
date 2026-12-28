@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Power Tumbling
+Comment=Control a tumbler through a whole pass
+Exec=/opt/power-tumbling/power-tumbling
+Icon=power-tumbling
+Terminal=false
+Categories=Game;SportsGame;
+StartupWMClass=Power Tumbling

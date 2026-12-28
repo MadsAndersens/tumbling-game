@@ -33,6 +33,9 @@ After a pass: Space = go again, P = replay, Left / Right = the marks for each sk
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
 Esc in a pass = pause. F11 = full screen.
 
+**Update game**: in a downloaded game this button appears at the top right when a new version is out. It downloads
+it and starts the game again; your progress stays. Settings > Look for updates turns it off.
+
 **XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in free
 training or a competition earns XP: more for a higher score and harder skills, 30 %
 extra on Hard, half after a fall, and a bonus the first time you land a skill. A last salto that
@@ -103,7 +106,7 @@ Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 | Run-up | Space | round-off at the next step that fits (no press: two more steps, then he goes anyway) |
 | Whips | nothing | whips run by themselves and build speed |
 | Before a landing | Space | take off into a salto from that landing |
-| | Space + Down | back handspring instead (hands down to the track) |
+| | Up (no Space) | back handspring instead, after a whip, handspring or round-off, off the coming landing (Space + Down does it too). Up only picks the handspring where it can't mean the tight straight: not once Space has picked a salto (Up then = its tight straight; Space after Up = the salto), and never in a salto: there Up is always the straight position (a handspring out of a salto: Space + Down). Up still held from a salto as he lands does nothing |
 | In the salto | nothing | layout: he opens and kills the rotation (a single) |
 | | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
 | | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips). At full speed with Space on the beat: double layout at about 0.6 s, triple layout at about 1.2 s |

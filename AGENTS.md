@@ -30,8 +30,8 @@ ctest --test-dir build-code --output-on-failure -j4 -E fly   # physics, freeplay
 ctest --test-dir build-code --output-on-failure -R fly       # measures time: run it alone
 
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j --target tumbling_game score_test style_test
-ctest --test-dir build --output-on-failure                   # score, style
+cmake --build build -j --target tumbling_game score_test style_test crash_test update_test
+ctest --test-dir build --output-on-failure                   # score, style, crash, update
 ```
 
 The engine tests take about 5 minutes. While you work, run the one that covers your change;

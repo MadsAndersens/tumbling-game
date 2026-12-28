@@ -18,7 +18,7 @@ jobs:
       - run: packaging/pack.sh macos
       - uses: actions/upload-artifact@v4
         with: {name: macos, path: dist/*, retention-days: 14, compression-level: 0}
-      - run: packaging/check.sh dist/*.zip shots
+      - run: packaging/check.sh dist/*.dmg shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: pictures-macos, path: shots/*.png, retention-days: 14}
@@ -31,13 +31,13 @@ jobs:
       - run: packaging/pack.sh linux
       - uses: actions/upload-artifact@v4
         with: {name: linux, path: dist/*, retention-days: 14, compression-level: 0}
-      - run: xvfb-run -a -s "-screen 0 1280x1024x24" packaging/check.sh dist/*.tar.gz
+      - run: xvfb-run -a -s "-screen 0 1280x1024x24" bash -c 'packaging/check.sh dist/*.deb && packaging/check.sh dist/*.tar.gz'
 
   windows:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix nsis
       - run: packaging/pack.sh windows
       - uses: actions/upload-artifact@v4
         with: {name: windows, path: dist/*, retention-days: 14, compression-level: 0}
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {name: windows, path: dist}
       - run: /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-mesa
-      - run: MESA_DIR=/c/msys64/mingw64/bin packaging/check.sh dist/*.zip shots
+      - run: MESA_DIR=/c/msys64/mingw64/bin packaging/check.sh dist/*-Setup.exe shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: pictures-windows, path: shots/*.png, retention-days: 14}

@@ -779,6 +779,17 @@ void LiveRun::apply(const KeyEvent& e) {
     // Free play: the arrows only say which skill Space picks. They go down while
     // he is still in the salto before, and must not bend him there.
     if (free_ && flyControls() && (e.key == Key::Left || e.key == Key::Down || e.key == Key::Up)) {
+        if (e.key == Key::Up && handspringOnUp()) {
+            // Up alone after a whip, handspring or round-off picks the back
+            // handspring (Mads 2026-12-26; Space + Down still does too). Up stays
+            // the straight position of a salto: all through a salto, and once
+            // Space has picked a salto for the coming takeoff. Space after Up takes the salto instead, with
+            // Up held = tight straight. Up still held from a salto as he lands
+            // is no press: nothing happens.
+            if (e.down && upPicksHandspring()) {
+                chooseNext(SkillId::BackHandspring);
+            }
+        }
         (e.key == Key::Left ? flyLeft_ : e.key == Key::Down ? flyDown_ : flyUp_) = e.down;
         flyShapeChanged();
         return;
@@ -917,6 +928,28 @@ bool LiveRun::flyControls() {
 #endif
 }
 
+bool LiveRun::handspringOnUp() {
+    static const bool on = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr && std::getenv("TUMBLE_NO_UP_HANDSPRING") == nullptr;
+    return on;
+}
+
+bool LiveRun::upPicksHandspring() const {
+#ifdef TUMBLE_HAS_FLY
+    if (!free_ || !flyControls() || pc_.finished()) return false;
+    const int cur = pc_.currentSkill();
+    // in a salto, from its takeoff contact on, Up is always the straight position (Mads 2026-12-26); a
+    // handspring out of a salto is Space + Down
+    if (playerElement(pc_.currentSkill())) return false;   // (not inFlight(): it turns true some ms after the feet leave)
+    // a salto Space picked for the coming takeoff stays: Up is its tight straight
+    const int idx = clock_ < 0 ? 1 : pc_.onFeet() && pc_.canChoose(cur) ? cur : cur + 1;
+    if (idx < int(pass_.size()) && pass_[idx] != SkillId::Landing && isSaltoId(pass_[idx]) && !(idx < int(autoFill_.size()) && autoFill_[idx]))
+        return false;
+    return true;
+#else
+    return false;
+#endif
+}
+
 void LiveRun::flyShapeChanged() {
 #ifdef TUMBLE_HAS_FLY
     const Shape sh = flyLeft_ && flyDown_ ? Shape::Pike : flyLeft_ ? Shape::Tuck : flyUp_ ? Shape::Tight : Shape::Open;
@@ -984,7 +1017,32 @@ void LiveRun::releaseTwist() {
     releaseTarget_ = pc_.twistTarget();
 }
 
+void LiveRun::crash(const Kinematics& before) {
+    static const bool off = std::getenv("TUMBLE_NO_RAGDOLL") != nullptr;
+    if (off || crash_ || !(pc_.falling() || pc_.crashed())) return;
+    // His pose as it is drawn now, moving as he did just before he touched down.
+    Kinematics k = pc_.shown();
+    k.segVel = before.segVel;
+    k.segOmega = before.segOmega;
+    crashAt_ = sim_.time();
+    crashX_ = sim_.state().com.x;
+    crash_ = std::make_unique<Ragdoll>(body_, k, Ragdoll::hall(trackEnd_, air5_));
+}
+
 void LiveRun::record() {
+    if (crash_) {
+        const auto v = crash_->view();
+        Sample s;
+        s.t = now();
+        s.R = v.R; s.o = v.origin; s.com = v.com; s.vcom = v.vcom; s.cp = v.cp;
+        s.cpForce.assign(v.force.begin(), v.force.end());
+        s.skill = pc_.currentSkill();
+        s.form = float(pc_.reports().empty() ? pc_.athlete.style : pc_.reports().back().style);
+        shiftSample(s, 0, handX_);
+        tl_.s.push_back(std::move(s));
+        nextRecord_ = now() + kRecordDt;
+        return;
+    }
     tl_.s.push_back(sampleFrom(sim_, pc_.currentSkill(), pc_.shown()));
     shiftSample(tl_.s.back(), 0, handX_);
     tl_.s.back().form = float(pc_.reports().empty() ? pc_.athlete.style : pc_.reports().back().style);
@@ -1047,10 +1105,19 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         }
         play(std::min(tEnd, 0.0));
     }
-    while (clock_ >= 0 && sim_.time() < tEnd && (!pc_.finished() || pc_.settling())) {
-        while (ei < events.size() && events[ei].t <= sim_.time()) apply(events[ei++]);
+    while (clock_ >= 0 && now() < tEnd && (crash_ ? !done() : !pc_.finished() || pc_.settling())) {
+        while (ei < events.size() && events[ei].t <= now()) apply(events[ei++]);
+        if (crash_) {
+            crash_->step(kDt);
+            if (!pc_.finished()) pc_.step(kDt);
+            if (now() >= nextRecord_) record();
+            if (std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count() > maxCpu) break;
+            continue;
+        }
         const bool wasFlight = inFlight();
+        const Kinematics before = sim_.kinematics();
         pc_.step(kDt);
+        crash(before);
         const int cur = pc_.currentSkill();
         if (cur != curSeen_) {
             // New element (touchdown): its contact runs on the autopilot, and
@@ -1155,10 +1222,10 @@ void LiveRun::advance(double tEnd, std::vector<KeyEvent>& events, double maxCpu)
         if (sim_.time() >= nextRecord_) record();
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - c0).count() > maxCpu) break;
     }
-    if (clock_ >= 0) clock_ = sim_.time();
+    if (clock_ >= 0) clock_ = now();
     // Events not yet reached stay queued.
     events.erase(events.begin(), events.begin() + ei);
-    if (pc_.finished() && (tl_.s.empty() || tl_.s.back().t < sim_.time())) record();
+    if (pc_.finished() && (tl_.s.empty() || tl_.s.back().t < now())) record();
 }
 
 std::string LiveRun::phaseLabel() const {
@@ -1255,7 +1322,7 @@ PassOutcome LiveRun::outcome() const {
         else if (salto && o.reason == "came down short" && e.name.find("short") == std::string::npos) e.name += " - short";
     }
     if (free_ && o.finished) {
-        if (!tl_.s.empty() && tl_.s.back().com.x < trackEnd()) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
+        if (!tl_.s.empty() && (crash_ ? crashX_ + handX_ : tl_.s.back().com.x) < trackEnd()) o.note += std::string(o.note.empty() ? "" : ", ") + "landed on the track, not the mat";
     }
     return o;
 }

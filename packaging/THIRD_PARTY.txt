@@ -36,6 +36,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ======================================================================
+Monocypher   https://monocypher.org   (CC0, public domain, or BSD 2-clause)
+Copyright (c) 2017-2020 Loup Vaillant
+
+======================================================================
 miniaudio   https://miniaud.io   (public domain, or MIT No Attribution)
 Copyright David Reid
 

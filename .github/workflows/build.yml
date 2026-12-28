@@ -47,5 +47,5 @@ jobs:
       - name: Scoring and style tests
         run: |
           cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j 4 --target score_test style_test
+          cmake --build build -j 4 --target score_test style_test crash_test update_test
           ctest --test-dir build --output-on-failure
