@@ -20,6 +20,9 @@ public:
     bool dress(FigureMesh& fig, ShoulderFix& fix, const Look& look, const std::string& looksDir, std::string* err);
     void forget();                 // another figure was loaded
 
+    // The hair mask of the body's own head (red = hair).
+    GLuint hairMask(int body, const std::string& looksDir);
+
 private:
     void build(const FigureMesh& fig);
     void sew(FigureMesh& fig, ShoulderFix& fix, const Look& look);

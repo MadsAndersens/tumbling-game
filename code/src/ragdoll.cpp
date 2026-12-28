@@ -6,6 +6,7 @@ namespace tumble {
 namespace {
 constexpr double kStep = 2.5e-4;      // s
 constexpr double kG = 9.81;
+constexpr double kAirTrack = 22000;    // N/m at each point: an air track pumped hard gives about 12 cm, as under his feet
 constexpr double kFoam = 1100;         // N/m at each point: he lies about 0.08 m deep in it [GUESS]
 constexpr double kFastest = 28;       // rad/s, a joint: 1600 degrees a second [GUESS: no arm is flung about faster]
 
@@ -62,7 +63,7 @@ Ragdoll::Floor Ragdoll::hall(double e, bool air) {
     Floor f;
     const double b = air ? -2.0 : e - 26;                               // where the track begins
     f.blocks = {
-        {b, e, -1, 1, 0, air ? 8000.0 : 11000.0, true},                 // the track
+        {b, e, -1, 1, 0, air ? kAirTrack : 11000.0, true},              // the track
         {b - 14, b, -0.75, 0.75, 0, 14000, true},                       // the run-up
         {e, e + 6, -1.5, 1.5, 0, 9000, true},                            // the landing mat
         {e - 36, e, 1, 3, -0.25, 14000}, {e - 36, e, -3, -1, -0.25, 14000},
@@ -93,7 +94,7 @@ Ragdoll::Floor Ragdoll::course(const Setup& s, double x0) {
                 f.blocks.push_back({a, b, -w, w, z, kFoam, true, 0, matMost(p)});
                 f.blocks.push_back({a, b + 0.25, -w - 0.25, w + 0.25, std::max(-kTrackTop, z - 0.28), 12000});
                 break;
-            default: f.blocks.push_back({a, b, -w, w, z, p.kind == PieceKind::Run ? 14000.0 : p.kind == PieceKind::AirTrack ? 8000.0 : 11000.0, true});
+            default: f.blocks.push_back({a, b, -w, w, z, p.kind == PieceKind::Run ? 14000.0 : p.kind == PieceKind::AirTrack ? kAirTrack : 11000.0, true});
         }
     }
     return f;

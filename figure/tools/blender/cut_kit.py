@@ -11,6 +11,7 @@ import sys
 import fast_simplification
 import numpy as np
 import trimesh
+from scipy.sparse import coo_matrix
 from scipy.spatial import cKDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,7 +21,8 @@ import make_figure as mf  # noqa: E402
 import uvmesh  # noqa: E402
 from game_skin import SKELETON, dense, keep_chain, load_part, top4  # noqa: E402
 
-KIT = {'singlet': dict(offset=.0035, triangles=14000), 'shorts': dict(offset=.006, triangles=10000)}
+KIT = {'singlet': dict(offset=.0035, rounds=50, triangles=14000), 'shorts': dict(offset=.006, rounds=120, triangles=12000)}
+LONGER = .030   # the shorts' legs reach this much further down than kit_regions says (m) [GUESS]
 TEXTURES = (('baseColor', 'base'), ('normal', 'normal'), ('orm', 'orm'))
 
 
@@ -28,7 +30,7 @@ def region(name, V, arm, base):
     """Signed field over the body vertices, negative where the garment covers the skin."""
     x, y, z = V[:, 0], np.abs(V[:, 1]), V[:, 2]
     if name == 'shorts':
-        return np.maximum(z - mf.KIT['shorts']['waist_z'], base - .012)   # hem 1.2 cm lower, covers the avatar's trunks
+        return np.maximum(z - mf.KIT['shorts']['waist_z'], base - LONGER)
     armhole = (arm - .42) * .12
     r = np.maximum(base, np.where(z < 1.41, armhole, armhole - np.clip((z - 1.41) / .02, 0, 1) * .2))
     strap = np.maximum(np.abs(y - .092) - .021, (1.385 - z) * .5)         # 4 cm strap over the shoulder
@@ -36,17 +38,29 @@ def region(name, V, arm, base):
     return np.maximum(r, .965 - z)                                        # tucked 3 cm into the shorts
 
 
-def cut(V, F, D, N, field, offset):
+def stretched(V, F, N, offset, rounds):
+    """Cloth over the body: pulled straight across hollows (chest, small of the back, seat, crotch), never under the skin."""
+    e = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0)
+    link = coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (len(V), len(V))).tocsr()
+    link = link.multiply(1 / np.maximum(np.asarray(link.sum(1)), 1)).tocsr()
+    q = V + offset * N
+    for _ in range(rounds):
+        q = q + .6 * (link @ q - q)
+        q += np.maximum(offset - ((q - V) * N).sum(1), 0)[:, None] * N
+    return q
+
+
+def cut(V, F, D, field):
     """Part of the surface with field < 0; triangles are split along the zero line."""
     inside = field < 0
-    points, weights, normals, cache, out = list(V), list(D), list(N), {}, []
+    points, weights, cache, out = list(V), list(D), {}, []
 
     def crossing(a, b):
         a, b = min(a, b), max(a, b)
         if (a, b) not in cache:
             u = np.clip(field[a] / (field[a] - field[b]), .02, .98)
             cache[a, b] = len(points)
-            for lst, src in ((points, V), (weights, D), (normals, N)):
+            for lst, src in ((points, V), (weights, D)):
                 lst.append(src[a] + (src[b] - src[a]) * u)
         return cache[a, b]
 
@@ -59,9 +73,7 @@ def cut(V, F, D, N, field, offset):
                 poly.append(crossing(a, b))
         out += [[poly[0], poly[i], poly[i + 1]] for i in range(1, len(poly) - 1)]
     used, faces = np.unique(np.array(out), return_inverse=True)
-    n = np.array(normals)[used]
-    n /= np.linalg.norm(n, axis=1, keepdims=True)
-    return np.array(points)[used] + offset * n, faces.reshape(-1, 3), np.array(weights)[used]
+    return np.array(points)[used], faces.reshape(-1, 3), np.array(weights)[used]
 
 
 def largest_piece(V, F, D):
@@ -110,7 +122,7 @@ def main(glb, work):
     hide = np.zeros(len(V), bool)
     for name, cfg in KIT.items():
         field = mf.neighbours_avg(region(name, V, arm, regions[name][0](V))[:, None], F, 14)[:, 0]
-        v, f, w = largest_piece(*cut(V, F, D, N, field, cfg['offset']))
+        v, f, w = largest_piece(*cut(stretched(V, F, N, cfg['offset'], cfg['rounds']), F, D, field))
         if len(f) > cfg['triangles'] * 1.1:
             v, f, w = decimate(v, f, w, cfg['triangles'])
         J, W = top4(keep_chain(w), .02)
@@ -132,7 +144,13 @@ def main(glb, work):
         print(f'{name}: {len(f)} triangles, {len(v)} vertices')
 
         # skin well inside the garment is not drawn
-        hide |= (cKDTree(v).query(V)[0] < .012) & (cKDTree(v[np.unique(edges)]).query(V)[0] > .022)
+        # (more of it stays under the shorts' loose legs, which one can look into)
+        rim = v[np.unique(edges)]
+        hem = rim[rim[:, 2] < .9] if name == 'shorts' else rim[:0]
+        well = cKDTree(rim).query(V)[0] > .022
+        if len(hem):
+            well &= cKDTree(hem).query(V)[0] > .075
+        hide |= (field < -.004) & well
     visible = ~hide[F].all(1)
     np.savez(os.path.join(work, 'body_faces.npz'), visible=visible)
     print(f'body: {(~visible).sum()} of {len(F)} faces hidden')

@@ -35,8 +35,7 @@ std::wstring wide(const std::string& s) {
 }
 #endif
 
-#ifdef TUMBLE_PACKAGED
-fs::path programDir() {
+fs::path ownDir() {
 #if defined(_WIN32)
     std::wstring b(32768, L'\0');
     b.resize(GetModuleFileNameW(nullptr, b.data(), DWORD(b.size())));
@@ -55,11 +54,13 @@ fs::path programDir() {
 #endif
 }
 
+#ifdef TUMBLE_PACKAGED
+
 std::string packagedDir() {
 #ifdef __APPLE__
-    return (programDir().parent_path() / "Resources" / "data").generic_u8string();   // Power Tumbling.app/Contents
+    return (ownDir().parent_path() / "Resources" / "data").generic_u8string();   // Power Tumbling.app/Contents
 #else
-    return (programDir() / "data").generic_u8string();
+    return (ownDir() / "data").generic_u8string();
 #endif
 }
 #endif
@@ -83,6 +84,8 @@ std::string figureFile(const std::string& name) { return find("/figure", "", nam
 std::string gameFile(const std::string& name) { return find("", TUMBLE_SOURCE_GAME_DIR, name); }
 std::string figureFile(const std::string& name) { return find("/figure", TUMBLE_SOURCE_FIGURE_DIR, name); }
 #endif
+
+std::string programDir() { return ownDir().u8string(); }
 
 void setEnv(const char* name, const char* value) {
 #ifdef _WIN32

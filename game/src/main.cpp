@@ -33,6 +33,7 @@
 #include "scene.hpp"
 #include "style.hpp"
 #include "score.hpp"
+#include "update.hpp"
 
 using namespace tumble;
 
@@ -286,7 +287,7 @@ struct App {
             // during each element picks the next one.
             // nothing held: the round-off goes into a whip (the usual pass)
             if (const tumble::Setup* s = front.setup()) live = LiveRun::freestyle(*s, !opt.elite, front.athlete());
-            else live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete(), front.airTrack());
+            else live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 ? tumble::SkillId::Whip : LiveRun::flyControls() && LiveRun::handspringOnUp() && up && !down && !left && saltos == 1 ? tumble::SkillId::BackHandspring : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete(), front.airTrack());
             state = State::Live;
             t = live->startTime();
             pending.clear();
@@ -605,7 +606,7 @@ struct App {
         static const std::string h = [] {
             const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
             std::string t = LiveRun::flyControls()
-                ? std::string(hsDown ? "Space = take off into a salto (Space+Down = handspring)." : "Space = take off into a salto (Space+Up = handspring).") +
+                ? std::string(!hsDown ? "Space = take off into a salto (Space+Up = handspring)." : LiveRun::handspringOnUp() ? "Space = take off into a salto, Up alone = back handspring." : "Space = take off into a salto (Space+Down = handspring).") +
                       "  In the air: nothing = layout, hold Left = tuck, Up = tight straight (more flips), Left+Down = pike, Shift = twist, add it to a shape (Left+Shift = twisting tuck, Up+Shift = twisting straight); the last key let go = kick out.  Whips run by themselves"
                 : std::string("Salto with Space: nothing = straight, Left = tuck, Left+Down = pike, Shift = twisting.  Hold 2 = double (2+Shift = full-full), 3 = triple back, 3+Shift = Miller");
             return t;
@@ -616,7 +617,7 @@ struct App {
     // the keys of a pass, in as many lines as the width of the window needs
     std::vector<std::string> keyList(float s) const {
         const char* help[] = {
-            freePlayAvailable() ? (LiveRun::flyControls() ? (std::getenv("TUMBLE_HANDSPRING_UP") ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Up = handspring" : "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Down = handspring") : "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land")
+            freePlayAvailable() ? (LiveRun::flyControls() ? (std::getenv("TUMBLE_HANDSPRING_UP") ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Up = handspring" : (LiveRun::handspringOnUp() ? "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Up (no Space) = back handspring" : "Space: start the run, Space again = round-off. Whips run by themselves; Space before a landing = salto, Space + Down = handspring")) : "Space: start the run, Space again = round-off. Then Space on each landing picks the next: Down = whip, Up = handspring, no Space = land")
                                 : "Space starts the pass: run-up, round-off, back handspring, salto.",
             saltoHelp().c_str(),
             "In the air: hold Shift = twist, let go = open on the next turn (counter top right).  A: Easy, Medium or Hard",
@@ -1404,7 +1405,8 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
-        if (a == "--shots") o.shotsDir = next();
+        if (a == "--version") { std::printf("%s\n", update::ownVersion().c_str()); return 0; }   // (also how an update is tried before it replaces the old one)
+        else if (a == "--shots") o.shotsDir = next();
         else if (a == "--fps") o.fps = std::stod(next());
         else if (a == "--from") o.from = std::stod(next());
         else if (a == "--to") o.to = std::stod(next());
@@ -1475,6 +1477,7 @@ int main(int argc, char** argv) {
         if (!o.ui.empty() || o.bot >= 0) {
             app.idle = passStartSample(livePasses().front());
             app.startFront();
+            if (std::getenv("TUMBLE_UPDATE_URL")) app.front.lookForUpdates();   // tests, never the real page
             askedCamera();
             rc = o.bot >= 0 ? runBot(app) : runUi(app);
         } else rc = capture(app);
@@ -1495,6 +1498,7 @@ int main(int argc, char** argv) {
     app.renderer.autoScale = true;
     audio::init();
     app.startFront();
+    app.front.lookForUpdates();
     askedCamera();
     glfwSetKeyCallback(app.win, keyCb);
     glfwSetScrollCallback(app.win, scrollCb);

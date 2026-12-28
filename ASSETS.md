@@ -9,7 +9,7 @@ its own scripts. The parts below come from elsewhere.
 | Coaches, judges, spectators | `figure/out/props/` | Microsoft Rocketbox avatars | MIT, same file |
 | Older body mesh | `figure/assets/makehuman/` | MakeHuman | CC0, [details](figure/assets/makehuman/README.md) |
 | Barlow fonts | `game/fonts/` | The Barlow Project Authors | SIL Open Font License 1.1, [license](game/fonts/OFL.txt) |
-| glad, cgltf, stb, miniaudio | `game/third_party/` | Their authors | Permissive; the terms are in each file |
+| glad, cgltf, stb, miniaudio, Monocypher 4.0.3 | `game/third_party/` | Their authors | Permissive; the terms are in each file |
 | GLFW | downloaded when building | glfw.org | zlib/libpng |
 | Hall textures, boards, scoreboards | `game/assets/hall/` | Drawn by `game/tools/make_*_textures.py`; events and sponsors are invented | GPL-3.0, this project |
 | Impact sounds | `game/sounds/` | Cut from a 2025 World Championships broadcast by `game/tools/cut_hits.py` | **Not ours and not covered by the GPL.** Do not reuse them. The downloads leave them out, and the game then makes its own sounds |

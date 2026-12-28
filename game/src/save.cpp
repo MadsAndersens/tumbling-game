@@ -103,6 +103,7 @@ Data load() {
         else if (k == "level") is >> d.level;
         else if (k == "key_help") is >> d.keyHelp;
         else if (k == "lesson_slow") is >> d.lessonSlow;
+        else if (k == "updates") is >> d.updates;
         else if (k == "camera") is >> d.camera >> d.zoom;
         else if (k == "lessons") is >> d.lessonsDone;
         else if (k == "passes") is >> d.passes;
@@ -144,7 +145,7 @@ Data load() {
 bool store(const Data& d) {
     std::ostringstream o;
     o.precision(10);
-    o << "muted " << d.muted << "\nelite " << d.elite << "\nlevel " << d.level << "\nkey_help " << d.keyHelp << "\nlesson_slow " << d.lessonSlow
+    o << "muted " << d.muted << "\nelite " << d.elite << "\nlevel " << d.level << "\nkey_help " << d.keyHelp << "\nlesson_slow " << d.lessonSlow << "\nupdates " << d.updates
       << "\ncamera " << d.camera << ' ' << d.zoom << "\nlessons " << d.lessonsDone << "\npasses " << d.passes << "\nstuck " << d.stuck << "\nplaces";
     for (int i = career::kAirEvents; i < career::kEvents; ++i) o << ' ' << d.place[i];
     o << "\nair_places";

@@ -37,7 +37,7 @@ struct Best {
 struct Record { double value = 0; std::string skill; };
 
 struct Data {
-    bool muted = false, elite = false, keyHelp = false, lessonSlow = true;
+    bool muted = false, elite = false, keyHelp = false, lessonSlow = true, updates = true;
     int level = -1;   // difficulty 0 Easy, 1 Medium, 2 Hard (-1: not saved yet; an old "elite 1" means Hard)
     int camera = 0;                  // CameraRig mode
     double zoom = 1;

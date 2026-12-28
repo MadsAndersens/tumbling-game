@@ -8,7 +8,7 @@ clips). Nothing in `code/` or `figure/` is modified: the game links them.
 ## Build and run
 
 Needs CMake 3.16+, a C++17 compiler and OpenGL 3.3. GLFW is used from the
-system if found, otherwise fetched from GitHub. GLAD, cgltf and stb are
+system if found, otherwise fetched from GitHub. GLAD, cgltf, stb, miniaudio and Monocypher are
 vendored in `third_party/`.
 
 ```bash
@@ -88,7 +88,8 @@ come down; Easy and Medium are wider (`LiveRun::tuning`). The kick-out windows a
 
 `frontend.*` holds every screen outside the pass and is told by `main.cpp` when
 a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
-`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files.
+`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files,
+`update.*` new versions (how: "Updates" in [packaging/README.md](../packaging/README.md)).
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:
@@ -147,6 +148,15 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
   strength follows the body texture's alpha (thinness), plus light through
   ears and fingers from behind; kit has a fabric sheen.
   `TUMBLE_FIGURE_GLB=path` loads another figure (with the `shoulder_correction.bin` next to it, if any).
+  Lycra (kinds 1 and 2 in `kSkinFS`) lies smooth over the belly (no six-pack, Mads) and folds where the body folds: `scene.cpp` measures
+  how far the trunk and hips bend and twist each frame (`uFold`, `uHipFold`), the shader draws the ridges. Drawn only.
+* **Loose clothes** (`kDrape` in `shaders.cpp`, put in front of every shader that draws him): shorts and tops stand off
+  the body, most at the hem, and more on the side they fall or are blown to (`uHang`). How loose each piece is:
+  `setDrape` in `scene.cpp` [GUESS]. Leotards and tights stay tight.
+* **Face**: he blinks when he is calm and screws up his face with speed. The shapes are the hand's morph targets on
+  the head's vertices. `TUMBLE_FACE="blink,effort"` (0 to 1 each) holds one still.
+* **Hair** (`src/fur.cpp`): short hair is drawn in thin layers over the scalp, up to 12 on high, 7 on medium, none on low, fewer when he is far off.
+  The hair mask says where it grows. Heads with modelled strands and the woman's heads are left alone.
 * **Run-up** (`runup.cpp`): one recorded whole-body movement, like the
   round-off (see "The round-off" in `../code/README.md`): shake-out, lean, six
   accelerating steps (0.5 to 1.5 m, up to 6.4 m/s), then the traced last steps,
@@ -237,6 +247,7 @@ src/equipment.*      builds the pieces of a setup for the renderer (see Freestyl
 src/creator.cpp      the screen "Your tumbler" (part of Frontend)
 src/tumbler.*        what the player chose: looks, colours, style, ready-made styles, the file tumbler.txt
 src/wardrobe.*       puts the looks on the figure: head, skin and hair colours, clothes
+src/fur.*            short hair as layers over the scalp
 src/style.*          bends the drawn body into the player's own tumbling style
 src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the physics Z-up frame
 src/hud.*            2D overlay (stb_easy_font)
@@ -323,4 +334,5 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 - Tests: `TUMBLE_QUALITY=0..2`, `NO_DOF=1`, `NO_BLUR=1`, `TUMBLE_EXPOSURE`, `TUMBLE_GLCHECK=1` (reports GL errors),
   `CROWD_QUICK=1` (faster start of captures), `CROWD_CHEER=0..1`.
 - Speed: `TUMBLE_BENCH=1 ./build/tumbling_game --demo "back_tuck" --size 2560x1600 --shots /tmp` prints the time per frame. `TUMBLE_BENCH=2` also prints the time per stage (hall, crowd, athlete, picture); it waits for the GPU between stages, so the total is a little higher.
+- Wear (creases in the mats, rubs and scuffs) is painted once at the start into one texture (`makeWearTexture`, `uWear`).
 - Hall textures: `tools/make_hall_textures.py`. People: `figure/tools/hall_people.py` (Microsoft Rocketbox, MIT).

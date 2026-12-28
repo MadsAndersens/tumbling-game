@@ -297,6 +297,7 @@ RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "n
 FEMALE = "_female_" in RB["model"]
 if FEMALE:   # a gymnast's shoulders and legs on a slim source woman
     RB["girth"] = {"upperarm": 1.12, "forearm": 1.12, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
+    os.environ.setdefault("TRUNK_SCULPT", "0")   # her waist is an athlete's already (muscle_sculpt.py)
 # toe joints and collarbones of the drawn bones: bone_pose.hpp has one table (kToes, kClavs), measured on
 # Sports_Male_01; any other body takes them from there instead of from its own mesh
 OWN_TABLES = RB["model"].startswith("sports_male_01")
@@ -345,7 +346,10 @@ LOOK = {"cavity": float(os.environ.get("FIG_CAVITY", 0.5)), "bulge": float(os.en
         # than the cheeks under the 2026-12-23 lighting): lift and desaturate it a little
         "arm_lift": float(os.environ.get("FIG_ARM_LIFT", 1.3)), "arm_sat": float(os.environ.get("FIG_ARM_SAT", 0.88)),
         # the woman's legs are a darker, more orange photo than her arms: share of the difference taken out
-        "leg_match": float(os.environ.get("FIG_LEG_MATCH", 0.8 if FEMALE else 0.0))}
+        "leg_match": float(os.environ.get("FIG_LEG_MATCH", 0.8 if FEMALE else 0.0)),
+        # the man's shins, forearms and shoulders are photos of clearly different tone (brown legs under pale
+        # shoulders): share of the slow colour differences over the body that is taken out
+        "even": float(os.environ.get("FIG_EVEN", 0.0 if FEMALE else 0.8))}
 
 CURV_REF = float(os.environ.get("FIG_CURV_REF", 40.0))   # 1/m: curvature counted as a full groove/belly
 
@@ -449,6 +453,16 @@ def rocketbox_maps(bk, ao, thick, size, curv=None, arm=None, z=None, seams=None,
         c *= 1 + (LOOK["leg_match"] * (gain - 1)) * lw[..., None]
         col = np.clip(c, 0, 255).astype(np.uint8)
         print(f"leg tone: full match would be x{np.round(gain, 2)}", file=sys.stderr)
+    if LOOK["even"]:
+        # only the slow part (about 6 cm and wider): muscles, veins and knees keep their own light and dark
+        from scipy import ndimage as ndi
+        c = col[:, :2048].astype(float); on = ((c.mean(2) > 60) & (fw[:, :2048] < .5)).astype(float)
+        w = np.maximum(ndi.gaussian_filter(on, 90), 1e-3)[..., None]
+        slow = ndi.gaussian_filter(c * on[..., None], (90, 90, 0)) / w
+        aim = np.median(col.astype(float)[(fw > .15) & (fw < .7) & (col.mean(2) > 60)], 0)      # the neck: the body goes with the face
+        gain = np.clip(aim / np.maximum(slow, 1), 0.75, 1.6) ** LOOK["even"]
+        c *= 1 + (gain - 1) * (1 - fw[:, :2048, None])
+        col = col.copy(); col[:, :2048] = np.clip(c, 0, 255).astype(np.uint8)
     if LOOK["tan"]:
         c = col.astype(float); c *= 1 - LOOK["tan"] * np.array([0.04, 0.10, 0.18]); col = np.clip(c, 0, 255).astype(np.uint8)
     rough = np.clip(rough * LOOK["rough"], 0.3, 1.0)
@@ -846,7 +860,8 @@ class GLB:
         self.views.append({"buffer": 0, "byteOffset": len(self.bin), "byteLength": len(data)})
         self.bin += data; return len(self.views) - 1
 
-# Hand morph targets (glTF, on the body primitive; weights set by the game): straight spread
+# Hand morph targets (glTF, on the body primitive; weights set by the game; on the head the same targets hold
+# the face: "flat" is a blink, "fist" the effort, see fit_rocketbox.FACES): straight spread
 # fingers for hands on the floor, and a loose sprinter's fist. Weight 0 = the relaxed fit.
 HAND_TARGETS = {"flat": {"curl": (0, 0, 0), "thumb_curl": (0, 0, 0), "close": 0.15},
                 "fist": {"curl": (50, 75, 50), "thumb_curl": (10, 35, 30), "close": 0.85}}
@@ -1227,6 +1242,11 @@ def main():
         fr.HAND_POSE.update(HAND_TARGETS["flat"]); Vflat = fr.fit(segs, scales, glb_src)[0]
         fr.HAND_POSE.update(HAND_TARGETS["fist"]); Vfist = fr.fit(segs, scales, glb_src)[0]
         fr.HAND_POSE.clear(); fr.HAND_POSE.update(hp0)
+        # the face's two shapes ride in the same morph targets: no vertex is both hand and head
+        rest = fr.fit(segs, scales, glb_src)[0]
+        fr.FACE.update(fr.FACES["blink"]); Vflat += fr.fit(segs, scales, glb_src)[0] - rest
+        fr.FACE.update(fr.FACES["effort"]); Vfist += fr.fit(segs, scales, glb_src)[0] - rest
+        fr.FACE.update(fr.FACES["rest"])
         Vf, Tf, eyes_w, Wa, FUV, partf = fr.fit(segs, scales, glb_src)
         # rounder deltoids and fuller upper arms (muscle_sculpt.py); the hand morph shapes get the same offsets
         import muscle_sculpt

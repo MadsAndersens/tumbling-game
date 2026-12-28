@@ -10,6 +10,7 @@ namespace platform {
 // its own program, a development build in the source tree. TUMBLE_DATA_DIR overrides both.
 std::string gameFile(const std::string& name);
 std::string figureFile(const std::string& name);
+std::string programDir();             // the folder the program itself is in
 
 // Windows asks about Sticky Keys after five taps of Shift, and about Filter Keys
 // when it is held for long: both are twists here. false: not while the game has

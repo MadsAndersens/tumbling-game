@@ -15,6 +15,7 @@
 #include "save.hpp"
 #include "score.hpp"
 #include "tumbler.hpp"
+#include "update.hpp"
 
 class Frontend {
 public:
@@ -35,6 +36,8 @@ public:
         std::function<bool()> running;                   // a pass is going on
     };
     void init(Host h);
+
+    void lookForUpdates() { if (data_.updates) up_.look(); }
 
     // Each frame, in this order.
     void update(double dt, const LiveRun* live);
@@ -85,7 +88,7 @@ public:
 private:
     enum class Screen { None, Title, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Setups, Builder };
     enum class Mode { Training, Lesson, Contest, Freestyle };
-    struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false; };
+    struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false, apart = false; };   // apart: list() leaves it to others to draw
     struct Rect { float x, y, w, h; };
 
     void open(Screen s);
@@ -109,6 +112,8 @@ private:
     void hints(Hud& h, const std::vector<std::pair<std::string, std::string>>& keys) const;
     void note(Hud& h, float x, float y) const;
     void drawTitle(Hud& h);
+    void updateButton();                                 // on the title screen, when there is a new version
+    void drawUpdate(Hud& h);
     void drawMenu(Hud& h, const std::string& title);
     void drawLessons(Hud& h);
     void drawUpgrades(Hud& h);
@@ -152,6 +157,7 @@ private:
     void drawBuilder(Hud& h);
 
     Host host_;
+    update::Updater up_;
     save::Data data_;
     Screen screen_ = Screen::Title, replayFrom_ = Screen::Title;
     Mode mode_ = Mode::Training;
