@@ -1151,7 +1151,7 @@ double PassController::offTurn(double t) const {
 // (The competition track hardly does: none of the clips has it.)
 double PassController::handsGive(double u) const {
     if (surface != Surface::AirTrack || u <= 0 || u >= 1) return 0;
-    return pd("airHands", 0.07) * (0.5 - 0.5 * std::cos(2 * kPi * u));
+    return pd("airHands", 0.04) * (0.5 - 0.5 * std::cos(2 * kPi * u));
 }
 
 bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
@@ -1905,11 +1905,11 @@ void PassController::kinStart(double since) {
             kinLate0_ = std::max(0.0, 1 - left / (1.9 * kinTc_));
             clip = kinTc_ * (1 - kinLate0_);
         }
-        if (surface == Surface::AirTrack) left = std::max(left, pd("airStay", 1.35) * clip);   // (it never throws him off as quickly)
+        if (surface == Surface::AirTrack) left = std::max(left, pd("airStay", 1.2) * clip);   // (it never throws him off as quickly)
         const bool leaning = !late && kinLate0_ > 0;
         if (leaning) left = std::min(1.9 * clip, std::max(left, on("overStay", 0.095, 0.135)));   // (he falls from high up: that takes time to stop)
         // (in a salto decided in the air that is all in all: a key that comes late costs no time)
-        const double longest = std::min(std::max(left, on("feetMost", 0.12, 0.175) + (late ? pd("lateMore", 0.01) - (isFree(cur_) ? since : 0.0) : 0.0)), 1.9 * clip);
+        const double longest = std::min(std::max(left, on("feetMost", 0.12, 0.15) + (late ? pd("lateMore", 0.01) - (isFree(cur_) ? since : 0.0) : 0.0)), 1.9 * clip);
         left = std::clamp(way / std::max(0.5, one.second), std::min(left, longest), longest);
         double more = way < one.first * left ? one.first * left - way : way > one.second * left ? one.second * left - way : 0.0;
         // (at most about as far as into a whip)
@@ -2176,7 +2176,7 @@ void PassController::kinStart(double since) {
         kinB_.x += kinVt_.x - ve.x;
         kinB_.z += kinVt_.z - ve.z;
         kinEvenPath();
-        if (it == 0) landDeep_ = lessDeep(sim_->body(), legs, from, on("sinkSome", 0.14, 0.23), on("sinkMost", 0.155, 0.26), pd("sinkPace", 1.5));
+        if (it == 0) landDeep_ = lessDeep(sim_->body(), legs, from, on("sinkSome", 0.14, 0.08), on("sinkMost", 0.155, 0.12), on("sinkPace", 1.5, 1.8));
     }
 }
 
@@ -2461,7 +2461,7 @@ double PassController::aheadFor(int n, double v0) const {
         const Vec3 c0 = sampleCom(body, ph, size_t(std::lround(beginsAt(n) * (ph.samples.size() - 1))));
         const double way = sampleCom(body, ph, ph.samples.size() - 1).x - c0.x;
         const double slow = surface == Surface::AirTrack ? pd("airPace", 0.68) : 1.0;   // (there he goes along so much more slowly than the speed that counts)
-        const double can = wayOver(v0, slow * leaveSpeed(n, v0 / slow), std::max(ph.duration, on("feetMost", 0.12, 0.175))).second;
+        const double can = wayOver(v0, slow * leaveSpeed(n, v0 / slow), std::max(ph.duration, on("feetMost", 0.12, 0.15))).second;
         return std::clamp(std::asin(std::clamp((way - can) / std::max(0.4, c0.z), 0.0, 1.0)), 0.0, pd("aheadMost", 0.44));
     }
     return 0;

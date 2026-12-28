@@ -1,5 +1,5 @@
-// The air track (Surface::AirTrack): softer and slower than the competition track, made for
-// learning. Checks that he sinks in deeper and stays on it longer, goes higher and turns
+// The air track (Surface::AirTrack): pumped hard, and slower than the competition track, made
+// for learning. Checks that it gives no deeper but keeps him longer, he goes higher and turns
 // slower, that a beginner whose keys are a tenth of a second off lands what he does there,
 // that a late Space still counts, and that wayTo knows where the mat has to be.
 #include <algorithm>
@@ -108,17 +108,17 @@ int main() {
     {
         std::vector<Run> t(3), a(3);
         each(6, [&](size_t j) { (j < 3 ? t : a)[j % 3] = run(j < 3 ? Surface::Track : Surface::AirTrack, all(0.5 * (j % 3)), 1, three); });
-        bool soft = true, high = true, slow = true;
+        bool firm = true, high = true, slow = true;
         for (int i = 0; i < 3; ++i) {
             const auto &x = t[i].r, &y = a[i].r;
             std::printf("     tumbler at %.1f, track / air track: a whip %.2f / %.2f s on the floor, gives %.0f / %.0f cm, %.2f / %.2f s in the air; the last salto %.2f / %.2f s and %.2f / %.2f m, at most %.2f / %.2f somersaults a second; along at %.1f / %.1f m/s\n",
                         0.5 * i, x[3].contactTime, y[3].contactTime, 100 * t[i].deep[3], 100 * a[i].deep[3], x[3].flightTime, y[3].flightTime, x[4].flightTime, y[4].flightTime, x[4].peakCom, y[4].peakCom, t[i].spin, a[i].spin, x[3].vTakeoff.x, y[3].vTakeoff.x);
-            for (int n = 1; n <= 4; ++n) soft &= y[n].contactTime > 1.1 * x[n].contactTime;
-            soft &= y[3].contactTime > 1.3 * x[3].contactTime && a[i].deep[3] > 1.25 * t[i].deep[3] && a[i].deep[3] < 0.26 && a[i].deep[4] > 1.25 * t[i].deep[4] && a[i].deep[4] < 0.26 && a[i].hands > 0.05;
+            for (int n = 1; n <= 4; ++n) firm &= y[n].contactTime > 1.05 * x[n].contactTime && a[i].deep[n] > 0.08 && a[i].deep[n] < 0.14;
+            firm &= y[3].contactTime > 1.08 * x[3].contactTime && a[i].deep[3] < 0.9 * t[i].deep[3] && a[i].hands > 0.02 && a[i].hands < 0.06;
             high &= y[3].flightTime > 1.2 * x[3].flightTime && y[4].flightTime > x[4].flightTime + 0.02 && y[4].peakCom > x[4].peakCom + 0.05 && y[4].peakCom < 4;
             slow &= y[3].vTakeoff.x < 0.85 * x[3].vTakeoff.x && a[i].spin < t[i].spin + (i < 2 ? -0.1 : 0.05);
         }
-        check(soft, "he stays on it longer and sinks in deeper, with his hands as well");
+        check(firm, "he stays on it longer, but it gives less than the track under his feet, and a little under his hands");
         check(high, "he goes higher and is longer in the air, the most for a beginner");
         check(slow, "he goes along more slowly and turns slower (the best one, high enough for a triple, as fast)");
     }
