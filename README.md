@@ -102,4 +102,9 @@ change and share it, but if you share a changed version you have to share its so
 under the same license. Models, fonts, libraries and movement data have their own
 origins and terms: see [ASSETS.md](ASSETS.md).
 
+**Is something of yours in here against your will?** If I used your video, files or anything else by
+accident, contact me, Mads, and I will remove it immediately:
+[open an issue](https://github.com/MadsAndersens/tumbling-game/issues/new) or reach me through
+[my GitHub profile](https://github.com/MadsAndersens).
+
 This is just a hobby project.

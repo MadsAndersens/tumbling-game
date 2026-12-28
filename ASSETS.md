@@ -3,6 +3,11 @@
 The [GPL, version 3](LICENSE) covers this project's own code and the files made by
 its own scripts. The parts below come from elsewhere.
 
+**Is something of yours in here against your will?** If I used your video, files or anything else by
+accident, contact me, Mads, and I will remove it immediately:
+[open an issue](https://github.com/MadsAndersens/tumbling-game/issues/new) or reach me through
+[my GitHub profile](https://github.com/MadsAndersens).
+
 | What | Where | Origin | Terms |
 |---|---|---|---|
 | Gymnast bodies, heads, hair and textures | `figure/assets/rocketbox/`, `figure/out/` | Microsoft Rocketbox avatars, refitted and re-dressed; [which ones](figure/assets/rocketbox/README.md) | MIT, [license](figure/assets/rocketbox/LICENSE.md) |
@@ -12,7 +17,7 @@ its own scripts. The parts below come from elsewhere.
 | glad, cgltf, stb, miniaudio, Monocypher 4.0.3 | `game/third_party/` | Their authors | Permissive; the terms are in each file |
 | GLFW | downloaded when building | glfw.org | zlib/libpng |
 | Hall textures, boards, scoreboards | `game/assets/hall/` | Drawn by `game/tools/make_*_textures.py`; events and sponsors are invented | GPL-3.0, this project |
-| Impact sounds | `game/sounds/` | Cut from a 2025 World Championships broadcast by `game/tools/cut_hits.py` | **Not ours and not covered by the GPL.** Do not reuse them. The downloads leave them out, and the game then makes its own sounds |
+| Impact sounds | `game/sounds/` | Cut from a 2025 World Championships broadcast by `game/tools/cut_hits.py` | **Not ours and not covered by the GPL.** Do not reuse them. They are in the downloads too; see below |
 | Body and tumbling measurements | `code/`, `tumbling_reference_data.json` | Published papers, cited where they are used | Facts and figures, cited |
 
 ## Movement data
@@ -35,7 +40,15 @@ with a broadcast of the 2025 World Championships, men's team final.
 **The rights to the source videos have not been cleared**, and the project's
 license cannot grant rights this project does not hold. Check this yourself before you
 use the movement data commercially. If you hold rights in a source and object,
-open an issue and the data concerned will be looked at.
+contact me as above and the data concerned will be removed.
+
+## Impact sounds
+
+The recordings in `game/sounds/` belong to whoever holds the rights to the broadcast, and nobody has
+given permission. They are used here in a free game that makes no money. If you hold rights in them and
+object, contact me as above and they will be removed; without the files the game makes its own sounds.
+
+They are meant to be replaced by recordings of our own: [how to send some](CONTRIBUTING.md#record-track-sounds).
 
 ## Adding something
 
