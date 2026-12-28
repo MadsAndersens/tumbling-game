@@ -33,6 +33,9 @@ After a pass: Space = go again, P = replay, Left / Right = the marks for each sk
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
 Esc in a pass = pause. F11 = full screen.
 
+**Update game**: in a downloaded game this button appears at the top right when a new version is out. It downloads
+it and starts the game again; your progress stays. Settings > Look for updates turns it off.
+
 **XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in free
 training or a competition earns XP: more for a higher score and harder skills, 30 %
 extra on Hard, half after a fall, and a bonus the first time you land a skill. A last salto that

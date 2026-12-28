@@ -170,6 +170,8 @@ void Frontend::open(Screen s) {
         }
         set(std::string("Lessons: ") + (data_.lessonSlow ? "slowed down" : "full speed"), "Slowed down gives you time to find the keys.", [this] { data_.lessonSlow = !data_.lessonSlow; });
         set(std::string("List of keys during a pass: ") + (data_.keyHelp ? "shown" : "hidden"), "H shows and hides it too.", [this] { data_.keyHelp = !data_.keyHelp; host_.keyHelp(data_.keyHelp); });
+        if (up_.possible())
+            set(std::string("Look for updates: ") + (data_.updates ? "on" : "off"), "You have version " + update::ownVersion() + ". At the start the game asks the download page whether there is a newer one. Nothing about you is sent.", [this] { data_.updates = !data_.updates; lookForUpdates(); });
         add("Full screen or window", "F11 does the same.", [this] { host_.fullscreen(); });
     } else if (s == Screen::Tumbler) {
         show_.stop();
@@ -342,6 +344,32 @@ void Frontend::update(double dt, const LiveRun*) {
     }
     if (screen_ == Screen::Replay && show_.over()) back();
     if (screen_ == Screen::Tumbler) updateTumbler(dt);
+    if (screen_ == Screen::Title) updateButton();
+}
+
+// Last in the list, so that nothing moves under the player's hand when it appears.
+// The download goes on during a pass; the game only restarts from the title screen.
+void Frontend::updateButton() {
+    using S = update::Updater::State;
+    const S s = up_.state();
+    if (s == S::Ready && up_.install()) { host_.quit(); return; }
+    const bool wanted = data_.updates && (s == S::Available || s == S::Loading || s == S::Ready || s == S::Failed);
+    if (wanted != (!items_.empty() && items_.back().apart)) {
+        if (wanted) {
+            items_.push_back({"", "", [this] { if (up_.byHand()) up_.openPage(); else up_.load(); }});
+            items_.back().apart = true;
+        } else {
+            items_.pop_back();
+            sel_ = std::min(sel_, int(items_.size()) - 1);
+        }
+    }
+    if (!wanted) return;
+    Item& it = items_.back();
+    it.label = s == S::Loading ? "Updating " + std::to_string(int(up_.progress() * 100)) + " %" : s == S::Ready ? "Restarting" : s == S::Failed && !up_.byHand() ? "Try again" : "Update game";
+    it.note = s == S::Loading ? "You can go on playing. The game restarts when you are back here."
+            : s == S::Ready ? ""
+            : up_.byHand() ? "Opens the download page, where you get version " + up_.version() + ". Your progress stays."
+                           : "Downloads version " + up_.version() + ", then the game restarts. Your progress stays.";
 }
 
 // ---------------------------------------------------------------- input
@@ -455,6 +483,7 @@ void Frontend::list(Hud& h, float x, float y, float size, float gap, float width
     for (int i = 0; i < int(items_.size()); ++i) {
         const bool on = i == sel_;
         const float hh = size * 1.12f;
+        if (items_[i].apart) { rects_.push_back({}); continue; }
         rects_.push_back({x - size * 0.3f, y, width, hh});
         if (on) h.box(x - size * 0.3f, y, h.width(items_[i].label, size, Face::Display) + size * 0.65f, hh, size * 0.08f, kChalk);
         h.type(x, y + hh * 0.78f, items_[i].label, size, Face::Display, items_[i].locked ? (on ? kNight.alpha(0.55f) : kDusk.alpha(0.5f)) : on ? kNight : kChalk.alpha(0.88f));
@@ -488,6 +517,30 @@ void Frontend::drawTitle(Hud& h) {
     h.type(x, 368 * u, "Tumbling", 190 * u, Face::Display, kChalk);
     list(h, x, 440 * u, 51 * u, 8 * u, 620 * u);
     note(h, x, h.height() - 80 * u);
+    drawUpdate(h);
+}
+
+// Top right: the button of a new version, and what became of the last update.
+void Frontend::drawUpdate(Hud& h) {
+    const float u = h.height() / 1080.f, right = h.width() - 90 * u;
+    const bool button = !items_.empty() && items_.back().apart && rects_.size() == items_.size();
+    if (button) {
+        const Item& it = items_.back();
+        const bool on = sel_ + 1 == int(items_.size());
+        const float w = std::max(330 * u, h.width(it.label, 56 * u, Face::Display) + 72 * u);
+        const Rect r{right - w, 64 * u, w, 84 * u};
+        rects_.back() = r;
+        if (on) h.frame(r.x - 8 * u, r.y - 8 * u, r.w + 16 * u, r.h + 16 * u, 18 * u, 4 * u, kChalk);
+        const bool loading = up_.state() == update::Updater::State::Loading;
+        h.box(r.x, r.y, r.w, r.h, 12 * u, loading ? kChalk : kSun);
+        if (loading) h.box(r.x, r.y, std::max(24 * u, r.w * float(up_.progress())), r.h, 12 * u, kSun);   // fills up
+        h.type(r.x + r.w / 2, r.y + 61 * u, it.label, 56 * u, Face::Display, kNight, Align::Center);
+    }
+    std::string s = up_.said();
+    if (s.empty() && button) s = "Version " + up_.version() + " is ready.";
+    if (s.empty() || (!button && clock_ > 15)) return;
+    float y = (button ? 192 : 100) * u;
+    for (const auto& l : h.wrap(s, 620 * u, 28 * u, Face::Body)) { h.type(right, y, l, 28 * u, Face::Body, kChalk, Align::Right); y += 36 * u; }
 }
 
 void Frontend::drawMenu(Hud& h, const std::string& title) {

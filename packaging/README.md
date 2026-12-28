@@ -37,8 +37,27 @@ The player's progress is in `%APPDATA%\Power Tumbling`; neither an update nor an
 old version, swaps the two by renaming and starts the game again. If anything fails the old version
 stays. The exit code is 0 only when the new version is in place.
 
-`data/package.txt` tells the game which download it came from: `windows-setup`, `macos-dmg`,
-`linux-deb` or `linux-tar`.
+## Updates
+
+A packaged game asks `releases/latest/download/update.txt` at the start for a newer version (Settings turns that
+off). If there is one, the title screen has an "Update game" button. The code is `game/src/update.*`.
+
+- `update.txt` lists version, size and BLAKE2b hash of each file and is signed with the maintainer's key. The game
+  knows only the public half (`game/src/update_key.inc`) and installs nothing that isn't in a signed list, so a
+  swapped file on the page or a look-alike page does no harm. While `update_key.inc` is empty the game never looks.
+- The file is checked first. On Mac and Linux the new version is then unpacked beside the old one, started once with
+  `--version`, and swapped in by renaming. On Windows the setup does the same with `/S /UPDATE`. If any step fails,
+  the old version stays, and the button tries again or opens the download page.
+- `data/package.txt` says how a copy was installed: `windows-setup`, `macos-dmg`, `linux-tar`, or `linux-deb`, where
+  the button only opens the download page. Without it (a build from source) there is no button.
+- Progress is in another folder and is not touched.
+
+Once, on the maintainer's own computer: `packaging/sign_update.sh key`, commit `update_key.inc`, and keep a copy of
+the private key. For each release: `packaging/sign_update.sh dist` when all files are in `dist/`, and `update.txt`
+goes on the release with them. The tag must be `v<version>`. Never rename the files: games out there ask for these names.
+
+To try it: build with `-DTUMBLE_UPDATE_KEY=<another public key>` and start the game with
+`TUMBLE_UPDATE_URL=http://127.0.0.1:8000`, a folder laid out as `latest/download/update.txt` and `download/v<version>/`.
 
 ## Signing
 
