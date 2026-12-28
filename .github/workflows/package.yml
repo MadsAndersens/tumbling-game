@@ -3,6 +3,8 @@
 name: package
 on:
   workflow_dispatch:
+  push:   # the files of a release
+    branches: [production]
   pull_request:
     paths: ['packaging/**', '.github/workflows/package.yml', 'game/src/platform.*']
 permissions:
