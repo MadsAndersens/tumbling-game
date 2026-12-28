@@ -55,14 +55,13 @@ out vec4 o;
 void main() {
     vec2 px = 1.0 / vec2(textureSize(uSrc, 0));
     vec2 c = texture(uSrc, vUV).rg;
-    float s = 0.0, w = 0.0, near = c.g;
+    float s = 0.0, w = 0.0;
     for (int y = -2; y < 2; ++y) for (int x = -2; x < 2; ++x) {
         vec2 q = texture(uSrc, vUV + (vec2(x, y) + 0.5) * px).rg;
         float k = max(0.0, 1.0 - abs(q.g - c.g) / (0.03 * c.g + 0.05)) + 1e-3;
         s += q.r * k; w += k;
-        near = min(near, q.g);                  // silhouettes stay sharp
     }
-    o = vec4(s / w, c.g, clamp((abs(near - uFocus) - 1.0) / near * 1.4, 0.0, 1.0) * uMaxCoc, 1.0);
+    o = vec4(s / w, c.g, clamp((abs(c.g - uFocus) - 1.0) / c.g * 1.4, 0.0, 1.0) * uMaxCoc, 1.0);
 }
 )GLSL";
 
@@ -111,7 +110,7 @@ void main() {
 const char* kLens = R"GLSL(
 in vec2 vUV;
 uniform sampler2D uTex, uAO, uField, uVelMax;
-uniform float uAOAmount;
+uniform float uAOAmount, uFocus, uMaxCoc;
 out vec4 o;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 vec4 lit(vec2 uv) {                    // colour with contact shade, w = blur circle
@@ -157,7 +156,15 @@ void main() {
         }
         c = sum / w;
     }
-    float r = here.w;
+    // The blur circle of this very pixel. The nearest of its four neighbours counts, so that an outline keeps its
+    // smooth edge; taken from the half-size picture there was a sharp dotted rim of hall round the athlete.
+    float r = 0.0;
+    if (uMaxCoc > 0.0 && here.w > 0.0) {
+        float z = texture(uField, vUV).z;
+        z = min(z, min(min(texture(uField, vUV + vec2(px0.x, 0.0)).z, texture(uField, vUV - vec2(px0.x, 0.0)).z),
+                       min(texture(uField, vUV + vec2(0.0, px0.y)).z, texture(uField, vUV - vec2(0.0, px0.y)).z)));
+        r = clamp((abs(z - uFocus) - 1.0) / z * 1.4, 0.0, 1.0) * uMaxCoc;
+    }
     if (r > 0.8) {
         vec3 acc = c; float wsum = 1.0;
         float a0 = ign(gl_FragCoord.xy) * 6.2832 * smoothstep(4.0, 9.0, r);   // a small blur needs no scatter: it only made thin rails dotted
@@ -357,6 +364,8 @@ void Post::run(GLuint color, GLuint depth, const PostSettings& s, int w, int h) 
         bind(lens, 2, "uField", fieldT_.tex);
         bind(lens, 3, "uVelMax", tileB_.tex);
         setF(lens, "uAOAmount", 0.75f);
+        setF(lens, "uFocus", s.focus);
+        setF(lens, "uMaxCoc", s.dof * h_ / 190.f);
         pass(lensT_, lens);
         pic = lensT_.tex;
     }
