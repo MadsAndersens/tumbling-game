@@ -37,7 +37,7 @@ struct Builder {
     // One inflated track: rounded sides, a seam along the middle of each.
     void bag(Geo& g, float x0, float x1, float half, float z0, float z1) {
         constexpr int kArc = 8;
-        const float h = z1 - z0, bulge = 0.22f * h;
+        const float h = z1 - z0, bulge = 0.125f * h;
         const auto ring = [&](int k) { const float a = kPi * float(k) / kArc; return std::pair<float, float>(bulge * std::sin(a), z0 + h * 0.5f + h * 0.5f * std::cos(a)); };
         for (int k = 0; k < kArc; ++k) {
             const auto [o0, za] = ring(k);
@@ -78,7 +78,7 @@ struct Builder {
         add(g, MatPlain, 0.7f);
     }
     void airTrack(float x0, float x1, float half, float z) {
-        surface(top(x0, x1, half, z, kGrey), MatFreeTrack, 0.42f, x0, x1, half, 0.95f, 0.15f);
+        surface(top(x0, x1, half, z, kGrey), MatFreeTrack, 0.42f, x0, x1, half, 0.75f, 0.15f);   // (as the air track of the beginners, shaders.cpp)
         Geo g;
         const int layers = std::max(1, int((z - F) / kLayer + 0.5f));
         const float h = (z - F) / float(layers);

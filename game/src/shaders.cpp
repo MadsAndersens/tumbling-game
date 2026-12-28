@@ -175,7 +175,7 @@ uniform mat4 uVP;
 uniform vec3 uHallOff;
 uniform int uAir;           // the track is an air track: gives over a slightly wider patch, its edges hardly
 uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam), 3 sides of the air track
-uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
+uniform vec4 uPress[32];    // contact point x, y, depth (m, > 0 = pressed in), unused
 uniform int uNumPress;
 uniform vec4 uGive;         // equipment (uDeform 4, 5 = soft mat, 6 = its sides): gives from x to x, +- y, over this distance round him
 uniform float uRim;         // ... and is held at its edge: gives fully only this far in

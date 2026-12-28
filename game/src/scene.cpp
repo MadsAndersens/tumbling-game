@@ -792,9 +792,10 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     setFrameUniforms(litProg_, s, c, vp);
     {
         // contact points pressing into the track / mat
-        float press[16 * 4] = {};
+        constexpr int kPress = 32;   // (as in the shader; a body lying down touches at many)
+        float press[kPress * 4] = {};
         int n = 0;
-        for (size_t j = 0; j < s.cp.size() && n < 16; ++j) {
+        for (size_t j = 0; j < s.cp.size() && n < kPress; ++j) {
             // (on his toes the figure's toes bend and stay level with the ball of the foot, toeBend(),
             // the engine's stiff foot goes in with its tip: the floor gives as deep as the foot that is seen)
             const bool toe = j == 3 || j == 7;   // palm, heel, ball, toe of each side (after a fall the rest of him follows)
@@ -809,10 +810,10 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
             const auto isMat = [&](double x) { const int p = layout.setup->at(x - layout.setupX); return p >= 0 && layout.setup->pieces[size_t(p)].kind == tumble::PieceKind::Mat; };
             const std::pair<int, float> parts[] = {{tumble::Pelvis, 0.13f}, {tumble::Thorax, 0.14f}, {tumble::Head, 0.10f}, {tumble::ShankL, 0.06f}, {tumble::ShankR, 0.06f},
                                                    {tumble::UpperArmL, 0.06f}, {tumble::UpperArmR, 0.06f}, {tumble::ForearmL, 0.05f}, {tumble::ForearmR, 0.05f}};   // m, how thick it is there
-            for (const auto& [seg, r] : parts) {
+            if (s.cp.size() <= 8) for (const auto& [seg, r] : parts) {   // (after a fall the points are those of all of him)
                 const auto& o = s.o[size_t(seg)];
                 const float depth = layout.ground(o.x) - float(o.z) + r;
-                if (depth <= 0.f || !isMat(o.x) || n >= 16) continue;
+                if (depth <= 0.f || !isMat(o.x) || n >= kPress) continue;
                 press[n * 4 + 0] = float(o.x); press[n * 4 + 1] = float(o.y); press[n * 4 + 2] = depth;
                 ++n;
             }
@@ -824,7 +825,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
             }
             if (sum > 0) { dish[0] /= sum; dish[1] /= sum; }
         }
-        glUniform4fv(glGetUniformLocation(litProg_, "uPress"), 16, press);
+        glUniform4fv(glGetUniformLocation(litProg_, "uPress"), kPress, press);
         setI(litProg_, "uNumPress", n);
         // foam dish: centre between the feet, depth = engine mat depression
         if (!layout.setup && s.sMat > 1e-4f) {

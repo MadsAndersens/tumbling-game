@@ -4,6 +4,7 @@
 // metres above the hall floor. The competition track's top is kTrackTop up, where the
 // engine has z = 0: engine z = height - kTrackTop.
 #pragma once
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,9 @@ struct PieceSpec {
     double front;             // height of the near edge (the two trampolines; the others are level: 0)
 };
 const PieceSpec& pieceSpec(PieceKind k);
+
+// How deep (m) he may go into a soft landing mat [GUESS: to the knees and over; not down to the floor].
+inline double matMost(const Piece& p) { return std::min(0.44, p.height - 0.12); }
 Piece makePiece(PieceKind k);                       // of the usual size
 
 struct Setup {

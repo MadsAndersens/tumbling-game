@@ -25,6 +25,7 @@ public:
         double k = 9000;        // N/m at each point that touches [GUESS]
         bool gives = false;     // its top is drawn pressed in where he lies
         double rise = 0;
+        double thick = 0;       // m, soft foam: he goes in as deep as this before something firm stops him (0: not soft)
         double top(double x) const { return z + rise * (x - x0) / (x1 - x0); }
     };
     struct Floor { std::vector<Block> blocks; double ground = -0.3; };   // ground: the hall floor beside them

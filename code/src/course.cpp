@@ -444,7 +444,7 @@ void PassController::matGives(bool air) {
         const int i = pieceAt(sim_->state().com.x);
         if (air || i < 0 || course_.pieces[i].kind != PieceKind::Mat || (id() != SkillId::Landing && !finished_)) return;
         matT0_ = t;
-        const double most = std::min(0.44, course_.pieces[i].height - 0.12);   // m [GUESS: to the knees and over; not down to the floor]
+        const double most = matMost(course_.pieces[i]);
         matDeep_ = std::clamp(0.08 * fallV_, 0.10, most) * (falling_ || landHands_ ? 0.6 : 1.0);   // (on his hands or his back more of the mat carries him)
     }
     constexpr double kIn = 0.20, kOut = 0.55, kStays = 0.30;   // s, s, and the part of it he still stands in [GUESS]
@@ -463,7 +463,7 @@ void PassController::bedHolds(bool air) {
     if (holdBed_ < 0) return;
     const Bed b = bedOf(course_, holdBed_);
     const bool mini = course_.pieces[holdBed_].kind == PieceKind::MiniTramp;
-    const double easy = 0.10, most = mini ? 0.28 : 0.36;   // m [GUESS: the small one stands 0.35 to 0.75 m high]
+    const double easy = 0.10, most = mini ? 0.30 : 0.36;   // m [GUESS: the small one stands 0.35 to 0.75 m high]
     double deep = 0;
     const auto& cps = sim_->body().contacts();
     for (size_t i = 0; i < cps.size(); ++i)

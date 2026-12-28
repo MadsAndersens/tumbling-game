@@ -1083,6 +1083,7 @@ void LiveRun::record() {
         s.form = float(pc_.reports().empty() ? pc_.athlete.style : pc_.reports().back().style);
         shiftSample(s, 0, handX_);
         pressed(s);
+        if (s.piece >= 0 && setup_->pieces[size_t(s.piece)].kind == PieceKind::Mat) s.sMat = s.press;
         tl_.s.push_back(std::move(s));
         nextRecord_ = now() + kRecordDt;
         return;

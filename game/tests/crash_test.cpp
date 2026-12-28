@@ -167,6 +167,28 @@ int main(int argc, char**) {
     }
     check(bare < 0.1, "he lies on the hall floor where there is no strip (hips, m off)", bare, 0.1);
     check(off < 0.1, "... and on every other piece (hips, m off)", off, 0.1);
+    // Flat on his front at 6 m/s into the soft mat of a setup: in deep, not to the floor, and not thrown back.
+    {
+        const Setup set = course(1);
+        const int m = int(set.pieces.size()) - 1;
+        const double x = set.start(m) + 3, top = set.zAt(x);
+        Body body;
+        Kinematics k = Simulator(body).kinematics();
+        const Mat3 lie = Quat::fromAxisAngle({0, 1, 0}, kPi / 2).toMat();
+        const Vec3 hips = k.origin[Pelvis];
+        for (int i = 0; i < kNumSeg; ++i) { k.origin[i] = lie * (k.origin[i] - hips) + Vec3{x, 0, top + 0.3}; k.R[i] = lie * k.R[i]; k.segVel[i] = {0, 0, -6}; k.segOmega[i] = {}; }
+        Ragdoll r(body, k, Ragdoll::course(set, 0));
+        double deep = 0, back = 0;
+        while (!r.done() && r.time() < 8) {
+            r.step(1e-3);
+            const auto v = r.view();
+            for (const Vec3& c : v.cp) deep = std::max(deep, top - c.z);
+            if (r.time() > 0.4) back = std::max(back, v.com.z - top);
+        }
+        check(deep > 0.18, "a limp fall goes deep into the soft mat (m)", deep, 0.18);
+        check(deep < set.pieces[m].height - 0.05, "... but not to the floor (m)", deep, set.pieces[m].height - 0.05);
+        check(back < 0.3, "... and it doesn't throw him back (centre of mass, m)", back, 0.3);
+    }
     std::printf(bad ? "%d checks failed\n" : "all checks passed\n", bad);
     return bad ? 1 : 0;
 }

@@ -6,6 +6,7 @@ namespace tumble {
 namespace {
 constexpr double kStep = 2.5e-4;      // s
 constexpr double kG = 9.81;
+constexpr double kFoam = 1100;         // N/m at each point: he lies about 0.08 m deep in it [GUESS]
 constexpr double kFastest = 28;       // rad/s, a joint: 1600 degrees a second [GUESS: no arm is flung about faster]
 
 Quat conj(const Quat& q) { return {q.w, -q.x, -q.y, -q.z}; }
@@ -87,8 +88,10 @@ Ragdoll::Floor Ragdoll::course(const Setup& s, double x0) {
                 break;
             }
             case PieceKind::Mat:
-                f.blocks.push_back({a, b, -w, w, z, 9000, true});
-                f.blocks.push_back({a, b + 0.25, -w - 0.25, w + 0.25, z - 0.20, 12000});   // the base it lies on (game/src/equipment.cpp)
+                // (soft, as PassController::matGives has it: as deep as he may go on his feet, a little deeper than he
+                // lies in it. The rim of its base is drawn 0.28 m lower, game/src/equipment.cpp)
+                f.blocks.push_back({a, b, -w, w, z, kFoam, true, 0, matMost(p)});
+                f.blocks.push_back({a, b + 0.25, -w - 0.25, w + 0.25, std::max(-kTrackTop, z - 0.28), 12000});
                 break;
             default: f.blocks.push_back({a, b, -w, w, z, p.kind == PieceKind::Run ? 14000.0 : p.kind == PieceKind::AirTrack ? 8000.0 : 11000.0, true});
         }
@@ -208,6 +211,7 @@ void Ragdoll::floorForces() {
         double deep = at.z - b.r < floor_.ground ? floor_.ground - (at.z - b.r) : 0, k = 80000;
         Vec3 n{0, 0, 1};
         bool top = false, gives = false;
+        double thick = 0;
         for (const Block& B : floor_.blocks) {
             const double z = B.top(std::clamp(at.x, B.x0, B.x1)), lean = B.rise / (B.x1 - B.x0);
             if (at.z - b.r >= z || at.x < B.x0 - b.r || at.x > B.x1 + b.r || at.y < B.y0 - b.r || at.y > B.y1 + b.r) continue;
@@ -226,7 +230,7 @@ void Ragdoll::floorForces() {
                 if (topAt(B.x1 + 0.02, at.y) < at.z) out_at(B.x1 - at.x, {1, 0, 0});
             }
             if (lean != 0 && way.z > 0.99) { way = normalized(Vec3{-lean, 0, 1}); d = b.r - (at.z - z) * way.z; }   // (square to the slope)
-            if (d > deep) { deep = d; n = way; k = B.k; top = way.z > 0.7 && B.gives; gives = B.gives; b.z = z; }
+            if (d > deep) { deep = d; n = way; k = B.k; thick = way.z > 0.7 ? B.thick : 0; top = way.z > 0.7 && B.gives; gives = B.gives; b.z = z; }
         }
         b.f = 0; b.top = top; b.deep = deep;
         if (deep <= 0) { b.on = false; continue; }
@@ -238,6 +242,10 @@ void Ragdoll::floorForces() {
         const double stiff = k * std::min(1.0, 0.12 + p.m / 6);
         const double gain = vn > 0 ? 0.12 : 1;   // (coming up again it pushes less: he is not a ball)
         double F = stiff * deep * (1 + deep / (gives ? 0.08 : 0.03)) * gain + (vn < 0 ? -vn * stiff * 0.004 : 0);
+        if (thick > 0) {   // foam: evenly firmer, it swallows his speed, comes up again slowly, and at the end of it is something firm
+            const double w = std::min(1.0, 0.12 + p.m / 6);
+            F = std::max(0.0, stiff * deep * (1 + deep / 0.25) - vn * w * (vn > 0 ? 400 : 150)) + 40000 * w * std::max(0.0, deep - thick);
+        }
         F = std::min(F, 9000.0);
         b.f = F * n.z;
         if (n.z < 0.7 && at.z - b.r < floor_.ground) push(p, at - Vec3{0, 0, b.r}, Vec3{0, 0, stiff * (floor_.ground - at.z + b.r)});   // (against the side of a block, but on the floor as well)
