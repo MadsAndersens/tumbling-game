@@ -271,6 +271,7 @@ void PassController::bedGives(Params& q) const {
     const bool mini = course_.pieces[bed_].kind == PieceKind::MiniTramp;
     q["sinkSome"] = mini ? 0.16 : 0.30;   // m the bed gives [GUESS: a trampoline gives more than the air track; the small one stands low]
     q["sinkMost"] = mini ? 0.18 : 0.38;
+    q["sinkPace"] = mini ? 2.8 : 1.4;
     q["airTurn"] = 1.0;        // (film: triples with one and two twists off it: he turns as from the track)
     q["tuckPullT"] = 1.2;
     q["shapeT"] = 1.25;
@@ -436,18 +437,24 @@ void PassController::liftStep(double dt) {
 void PassController::bedHolds(bool air) {
     const auto k = sim_->kinematics();
     const double feet = 0.5 * (k.origin[FootL].x + k.origin[FootR].x);
-    if (!air && holdBed_ < 0 && phase_ == Phase::FeetContact) holdBed_ = trampolineAt(feet);
+    const bool lands = !air && holdBed_ < 0 && phase_ == Phase::FeetContact;
+    if (lands) holdBed_ = trampolineAt(feet);
     bedHold_ = 0;
     if (holdBed_ < 0) return;
     const Bed b = bedOf(course_, holdBed_);
     const bool mini = course_.pieces[holdBed_].kind == PieceKind::MiniTramp;
-    const double easy = mini ? 0.10 : 0.20, most = mini ? 0.28 : 0.36;   // m [GUESS: the small one stands 0.35 to 0.75 m high]
+    const double easy = 0.10, most = mini ? 0.28 : 0.36;   // m [GUESS: the small one stands 0.35 to 0.75 m high]
     double deep = 0;
     const auto& cps = sim_->body().contacts();
     for (size_t i = 0; i < cps.size(); ++i)
         if (cps[i].seg == FootL || cps[i].seg == FootR) deep = std::max(deep, b.z + std::tan(b.slope) * (k.cp[i].x - courseX_ - b.x) - (k.cp[i].z + lift_));
-    if (deep > easy) bedHold_ = deep - easy - (most - easy) * (1 - std::exp(-(deep - easy) / (most - easy)));
-    else if (air) holdBed_ = -1;
+    if (lands) holdFrom_ = deep;   // (on the sloping bed his toes are in it a little already)
+    if (!fronting_ && deep > holdFrom_) {   // (evenly all the way down and up, or he is lifted with a jerk at the bottom)
+        const double soft = 0.06, share = mini ? 0.44 : 0.4, full = mini ? 0.24 : 0.24;
+        const double down = deep - holdFrom_, held = share * (down - soft * (1 - std::exp(-down / soft))), in = deep - held - full;
+        bedHold_ = held + (in > 0 ? in - (most - full) * (1 - std::exp(-in / (most - full))) : 0.0);
+    } else if (fronting_ && deep > easy) bedHold_ = deep - easy - (most - easy) * (1 - std::exp(-(deep - easy) / (most - easy)));
+    else if (air && deep <= easy) holdBed_ = -1;
 }
 
 PassController::Air PassController::frontAir() const {

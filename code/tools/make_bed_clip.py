@@ -2,23 +2,28 @@
 usage: python3 tools/make_bed_clip.py   (from the engine root; then tools/clips2inc.py)
 
 One "feet" phase and nothing else: it stands in for that phase of a salto's own clip
-(PassController::clipOf). The angles are read by eye from three passes over a double mini in a
-broadcast at 24 frames a second, seen from the side (two of them 1.43 and 1.50 s in the air):
-+- 8 degrees, the contact 0.19 to 0.24 s. The first key is the first frame of
-double_back_tuck.clip, which is what he comes down for. His centre of mass goes up and down as a
-bed that pushes like half a sine moves it; how deep the feet go follows from that (0.3 m; on film
-they are seen under the frame of the double mini halfway through)."""
+(PassController::clipOf). The angles are traced from one athlete's pass over a double mini in a
+broadcast at 24 frames a second, seen almost from the side: body points found in each picture
+(RTMPose; feet under the frame, blurred hands and the round of the back by eye), the camera's
+turning taken out, then one smooth movement of the engine's body fitted to all pictures at once,
+in free fall before and after. The first key is the first frame of double_back_tuck.clip, which is
+what he comes down for; from there he goes over into the traced movement. His centre of mass goes
+up and down as a bed that pushes like half a sine moves it; how deep the feet go follows from that."""
 import json, math
 
-T, N = 0.20, 49
-IN = -2.6   # m/s he comes down with
+T, N = 0.16, 49   # s (0.15 to 0.24 on film)
+IN, OUT = -3.4, 8.4   # m/s he comes down and leaves with in the game (more than on film: he goes higher)
 # part of the contact: pelvis (+ = leaning back), lumbar, thoracic, neck, shoulder, elbow, hip, knee, ankle (deg)
 KEYS = [
     (0.00, -70, 1, -3, 10, 85, 8, 53, 36, -35),
-    (0.25, -45, -1, -4, 4, 134, 20, 23, 22, -35),
-    (0.50, -22, -5, -5, 0, 164, 16, 1, 13, -33),
-    (0.75, -4, -10, -7, -6, 177, 14, -9, 8, -16),
-    (1.00, 11, -15, -9, -10, 176, 24, -17, 9, 14),
+    (0.12, -62, 5, 6, 13, 110, 32, 45, 23, -12),
+    (0.25, -49, 4, 8, 15, 130, 40, 34, 10, 4),
+    (0.38, -37, 3, 6, 14, 149, 34, 26, 3, 8),
+    (0.50, -28, 2, 4, 12, 166, 25, 22, 2, 7),
+    (0.62, -19, 1, 2, 8, 175, 18, 17, 2, -4),
+    (0.75, -7, 2, 2, 4, 178, 15, 9, 2, -18),
+    (0.88, 6, 3, 3, -1, 176, 13, -2, 3, -26),
+    (1.00, 21, 4, 5, -5, 172, 12, -11, 7, -22),
 ]
 
 
@@ -87,15 +92,22 @@ def place(o, back, p):
 
 pose = [[c(i / (N - 1)) for c in curves] for i in range(N)]
 flat = [body(v) for v in pose]
-rise = (flat[-1][0][1] - flat[-1][1][1]) - (flat[0][0][1] - flat[0][1][1])   # of his centre of mass over his feet, from beginning to end
-push = 2 * (rise - IN * T) / T   # speed the bed gives him, less his weight
+
+
+def height(u):
+    """Of his centre of mass: smooth, with his feet on the bed at both ends and in free fall there."""
+    z0, z1 = [f[0][1] - f[1][1] for f in (flat[0], flat[-1])]
+    a, b, fall = IN * T, OUT * T, -9.81 * T * T
+    return (z0 + a * u + fall / 2 * u ** 2 + (10 * (z1 - z0) - 6 * a - 4 * b - fall) * u ** 3
+            + (-15 * (z1 - z0) + 8 * a + 7 * b + fall / 2) * u ** 4 + (6 * (z1 - z0) - 3 * a - 3 * b) * u ** 5)
+
+
 out = ['tumble-clip/2 trampoline', 'phase feet %.5f %d' % (T, N)]
 deepest = 0
 for i, v in enumerate(pose):
     u = i / (N - 1)
     com, ball = flat[i]
-    z = flat[0][0][1] - flat[0][1][1] + IN * T * u + push * T * 0.5 * (u - math.sin(math.pi * u) / math.pi)
-    p = (-ball[0], z - com[1])
+    p = (-ball[0], height(u) - com[1])
     deepest = min(deepest, p[1] + ball[1])
     half = math.radians(v[0]) / 2
     row = [p[0], 0, p[1], 0, math.sin(half), 0, math.cos(half)]
@@ -106,4 +118,4 @@ for i, v in enumerate(pose):
         row += [math.radians(angles[j]), side, -1.9 if j == 'el' else 0]
     out.append(' '.join('%.6f' % x for x in row))
 open('clips/trampoline.clip', 'w').write('\n'.join(out) + '\n')
-print('feet %.2f m deep, he leaves with %.1f m/s' % (-deepest, IN + push))
+print('feet %.2f m deep' % -deepest)

@@ -402,6 +402,7 @@ private:
     bool liftAir_ = false;
     void liftStep(double dt);
     int holdBed_ = -1;                               // the trampoline he is down on, and how much it holds him up
+    double holdFrom_ = 0;                            // ... and how deep in it his feet were as he came down (m)
     double bedHold_ = 0;
     void bedHolds(bool air);
     void onTrampoline();                            // this contact: which bed is under his feet, and how it gives
@@ -515,6 +516,7 @@ private:
         double extra = 0;                // the spin (rad/s) that is added to land as planned, after letting go
         double helped = 0;               // the share of the momentum he had in the shape that was help (helpAt): it is not his own when he goes into one again
         int goes = 0;                    // how often he has gone into one
+        bool fromBed = false;            // he left a trampoline in it: all his momentum is there from the start
         double folded = 0, before = 0;   // when he first went into a tuck or a pike; and how much of the time he has been in one counts for what he needs now
         double makesUp = 0;              // the momentum he has got on top for what he has lost in between
         double blend = 0;                // ... and what is missing to the momentum he had just before he went into it (it fades in 0.1 s)

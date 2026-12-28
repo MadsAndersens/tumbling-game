@@ -3047,17 +3047,23 @@ static void roundLegs(const Body& body, std::vector<Pose>& q, double dt) {
     }
 }
 
-// Off a trampoline he goes up stretched, arched and with his arms over his head. Then his
-// knees come in first, his arms and his hips after them: on film the legs are bent 0.1 s
-// after the feet are off, and he is in the shape after about 0.25 s.
+// Off a trampoline he goes up in one straight line with his arms over his head. Then his knees
+// come up in front of him at once, his back rounds, his arms swing down in front, and only
+// after that do his hips fold. When each of them moves is traced from a triple back off a
+// double mini (tools/make_bed_clip.py says how): knees at 80 degrees 0.12 s after the feet are
+// off, arms in front of him at 0.15 s, the hips hardly folded until 0.1 s and all the way by 0.35 s.
 Pose PassController::offBedYet(Pose q, double t) const {
     const double since = t - bedOffT_;
-    if (bed_ < 0 || !isFree(cur_) || since < -1e-9 || since > 0.3) return q;
+    if (bed_ < 0 || !isFree(cur_) || since < -1e-9 || since > 0.56) return q;
     constexpr double kEase = 0.12;   // s in which the joints come to rest from how they left the bed
     const double x = std::clamp(since, 0.0, kEase), on = x * (1 - x / kEase) * (1 - x / kEase);
     for (int j = 1; j < kNumSeg; ++j) {
-        const bool leg = j >= HipL, hip = j == HipL || j == HipR;
-        const double from = leg && !hip ? 0.0 : pd("bedStretch", 0.05), w = smooth01((since - from) / pd("bedInto", 0.2));
+        double from = 0, over = 0.14;                                                          // s: the knees and the ankles
+        if (j == HipL || j == HipR) { from = 0.03; over = 0.50; }
+        else if (j <= Neck) over = 0.25;
+        else if (j == ShoulderL || j == ShoulderR) { from = 0.01; over = 0.20; }
+        else if (j < HipL) { from = 0.12; over = 0.24; }                                       // (the arms stay long until they are down)
+        const double w = smooth01((since - from) / over);
         q[j] = (bedOff_[j] + bedOffRate_[j] * on) * (1 - w) + q[j] * w;
     }
     return q;
@@ -3550,12 +3556,13 @@ double PassController::tighter(double since) const {
 // ... and so much momentum it brings him (on the way he pulls once more when it is
 // too long for a double)
 double PassController::pulled(double since) const {
+    if (fly_.fromBed) since += pd("quadAt", 0.1) + pd("quadIn", 0.25);   // (that too, what it takes for a quad)
     const double high = fly_.goes > 2 ? 0.0 : highUp();   // (tapped again and again it brings nothing more)
     // (straight he has it from the floor on and then turns evenly, whether two come out of it or
     // three: only the moment he lets go decides. Pressed later on the way he gets no more.)
-    if (fly_.shape == Shape::Tight) return pd("tightPull", 37.0) * high * smooth01(since / pd("tightPullIn", 0.25)) * (1 - smooth01((fly_.t0 - reports_.back().tTakeoff - 0.1) / 0.25));
+    if (fly_.shape == Shape::Tight) return (fly_.fromBed ? pd("tightPullBed", 32.0) : pd("tightPull", 37.0)) * high * smooth01(since / pd("tightPullIn", 0.25)) * (1 - smooth01((fly_.t0 - reports_.back().tTakeoff - 0.1) / 0.25));
     if (fly_.shape == Shape::Pike) return pd("pikePull", 12.0) * high * smooth01((since - pd("quadAt", 0.1)) / pd("quadIn", 0.25));
-    return fly_.last ? pd("tuckPull", 4.0) * tighter(since + 0.1) + high * smooth01((since - pd("quadAt", 0.1)) / pd("quadIn", 0.25)) * (pd("quadPull", 10.0) * longer() + (pd("fullPull", 12.0) - pd("fullPullLong", 7.0) * longer() - pd("quadPull", 10.0) * longer()) * wrapAt(twist_, fly_.t0 + since)) : pd("tuckPullOn", 5.0) * smooth01((since - 0.9) / 0.25);
+    return fly_.last ? pd("tuckPull", 4.0) * tighter(since + 0.1) + high * smooth01((since - pd("quadAt", 0.1)) / pd("quadIn", 0.25)) * ((pd("quadPull", 10.0) + (fly_.fromBed ? pd("quadPullBed", 1.8) : 0.0)) * longer() + (pd("fullPull", 12.0) - pd("fullPullLong", 7.0) * longer() - pd("quadPull", 10.0) * longer()) * wrapAt(twist_, fly_.t0 + since)) : pd("tuckPullOn", 5.0) * smooth01((since - 0.9) / 0.25);
 }
 
 // What he gets on top of it in a shape: that, and more when he pulls his arms in for a twist
@@ -3734,6 +3741,7 @@ void PassController::keysChanged() {
 
 // He goes into a shape: from the floor, from another one, or again.
 void PassController::goInto(Shape s) {
+    const bool first = fly_.goes == 0;
     const double t = sim_->state().t, had = sim_->state().L.y;
     // Out of a shape, or into it again: his own momentum, without the help he had in it
     // or to land. It comes anew here, so it never adds up, however often he changes.
@@ -3748,6 +3756,7 @@ void PassController::goInto(Shape s) {
     fly_.shape = s;
     twist_.even &= twist_.held && s == Shape::Tight;   // (Up again on the way through a Miller or a Killer: he goes for the somersault once more, and twists on as he does)
     fly_.t0 = t;
+    fly_.fromBed = false;
     fly_.L0 = own;
     fly_.helped = fly_.blend = fly_.makesUp = 0;
     // (what a slip of the finger has cost him he makes up for, but not with the arms in for a twist)
@@ -3762,6 +3771,13 @@ void PassController::goInto(Shape s) {
     if (fly_.L1 < fly_.L0) { fly_.L1 += pd("tuckTakes", 0.3) * (fly_.L0 - fly_.L1); fly_.in = 0.12; }   // (out of the straight shape into a tuck: with more momentum than he would get there otherwise)
     else fly_.in = pd("shapeIn", 0.25);
     fly_.blend = had - fly_.L0 - helpAt(0);   // (from the pace he has into the new one)
+    // Held as he leaves a trampoline he has it all from the bed, as on film: he turns on as fast as
+    // he came out of it, and doesn't hang there first until the momentum is there.
+    if (bed_ >= 0 && first && t - reports_.back().tTakeoff < 0.02) {
+        fly_.L0 = fly_.L1;
+        fly_.blend = 0;
+        fly_.fromBed = true;
+    } else if (bed_ >= 0 && first) fly_.in = std::min(fly_.in, 0.12);   // (just after it he gets there sooner than off the track)
     if (twist_.held) twist_.key = !twist_.even;   // (another shape, another pace)
     else if (twist_.on && std::fabs(std::remainder(twist_.to, 2 * kPi)) > 1) {   // (a half twist is for landing as he is: from here it takes a whole one)
         twist_.half = false;
