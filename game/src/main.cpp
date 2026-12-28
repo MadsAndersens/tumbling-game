@@ -214,20 +214,7 @@ struct App {
     std::string lastLabel;
     double t = 0;                    // display time within the current timeline
     Sample shown;                    // the sample on screen (twist counter, cues)
-    int twistHalvesSeen = -1;        // half turns already ticked for the shown twist
-    bool twistHeldSeen = false;
-    // Twist cues for the shown sample: a tick at each half turn, a lower
-    // click when the arms open. Returns the cues (for captures).
-    std::vector<audio::Cue> twistCues(const Sample& s) {
-        std::vector<audio::Cue> out;
-        if (s.twist < 0) { twistHalvesSeen = -1; twistHeldSeen = false; return out; }
-        const int h = int(std::floor(s.twist * 2.0 + 1e-3));
-        if (twistHalvesSeen < 0) twistHalvesSeen = 0;
-        if (h > twistHalvesSeen) { out.push_back(audio::Cue::TwistTick); twistHalvesSeen = h; }
-        if (twistHeldSeen && !s.twistHeld) out.push_back(audio::Cue::TwistRelease);
-        twistHeldSeen = s.twistHeld;
-        return out;
-    }
+    // (no twist ticks or release click: Mads 2026-12-28, the bar and the counter are enough)
     ImpactDetector impacts;          // feet, hands and falls heard on the track
     bool muted = false;
     static std::string turnsText(double turns, double lead = 0.0) {
@@ -1144,7 +1131,7 @@ int capture(App& app) {
     const std::vector<CameraKey> camPath = app.opt.camFile.empty() ? std::vector<CameraKey>{} : loadCameraPath(app.opt.camFile);
     if (!camPath.empty() && camPath.front().c.eye.y < 0) app.renderer.keyDir.y *= -1;   // light on the camera's side
     const double step = app.opt.slow / app.opt.fps;
-    std::vector<audio::Timed> cues;   // twist ticks and impacts, written as audio.wav next to the frames
+    std::vector<audio::Timed> cues;   // impacts, written as audio.wav next to the frames
     std::vector<audio::TimedHit> hits;
     auto sampleAt = [&](double t) {
         const Sample s = tl.at(t);
@@ -1204,7 +1191,6 @@ int capture(App& app) {
             continue;
         }
         app.shown = s;
-        for (auto q : app.twistCues(s)) cues.push_back({t - t0, q});
         if (app.opt.hud) app.drawHud();
         char path[512];
         std::snprintf(path, sizeof path, "%s/frame_%04d.png", app.opt.shotsDir.c_str(), n);
@@ -1460,7 +1446,6 @@ int main(int argc, char** argv) {
         const Camera c = app.frame(dt);
         app.frameWall = now;
         const Sample& s = app.shown;
-        for (auto q : app.twistCues(s)) if (!app.front.quiet()) audio::play(q);
         for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd, app.renderer.layout.air)) if (!app.front.quiet()) audio::play(h);
         app.feelHall(s, dt, app.front.showing() ? app.front.showsFall() : app.live && app.live->fell());
         app.renderer.draw(s, c);

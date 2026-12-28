@@ -156,7 +156,7 @@ void Frontend::open(Screen s) {
         auto set = [&](std::string l, std::string n, std::function<void()> f) {
             add(std::move(l), std::move(n), [this, f] { const int at = sel_; f(); keep(); open(Screen::Settings); sel_ = at; });
         };
-        set(std::string("Sound: ") + (data_.muted ? "off" : "on"), "The track, the mat and the twist ticks.", [this] { data_.muted = !data_.muted; host_.muted(data_.muted); });
+        set(std::string("Sound: ") + (data_.muted ? "off" : "on"), "The track and the mat.", [this] { data_.muted = !data_.muted; host_.muted(data_.muted); });
         set("Camera: " + host_.cameraName(), controls::name(controls::Act::Camera) + " changes it during a pass, " + controls::name(controls::Act::Zoom) + " and the mouse wheel zoom.", [this] { host_.nextCamera(); });
         {
             static const char* names[] = {"Easy", "Medium", "Hard"};
