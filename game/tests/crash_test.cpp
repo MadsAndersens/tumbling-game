@@ -21,7 +21,7 @@ void check(bool ok, const char* what, double v, double limit) {
 }
 
 struct Plan { int whips; std::vector<Key> keys; double hold; bool air; double skill; };   // the keys go down at the takeoff and are held for so long
-struct Fall { std::string what, script; bool fell = false, over = false; double from = 0, lasts = 0, far = 0, side = 0, top = 0, jump = 0, start = 0, under = 0, last = 0; int part = 0, lastPart = 0; double when = 0; Vec3 end; };
+struct Fall { std::string what, script; bool fell = false, over = false; double from = 0, lasts = 0, far = 0, side = 0, top = 0, jump = 0, start = 0, under = 0, deep = 0, last = 0; int part = 0, lastPart = 0; double when = 0; Vec3 end; };
 
 double angle(const Mat3& a, const Mat3& b) {
     const Mat3 d = a.transpose() * b;
@@ -68,6 +68,7 @@ Fall fly(const Plan& p) {
             const Vec3 e = b.o[i] + b.R[i] * body.segments()[i].distal;
             f.under = std::max(f.under, -0.3 - std::min(e.z, b.o[i].z));
         }
+        for (const auto& c : b.cp) f.deep = std::max(f.deep, -c.z);
         if (b.t > t0 + 0.4) f.top = std::max(f.top, b.com.z);   // (not on his way down)
         f.side = std::max(f.side, std::fabs(b.com.y));
     }
@@ -97,11 +98,14 @@ int main(int argc, char**) {
     for (unsigned j = 0; j < std::max(2u, std::thread::hardware_concurrency()); ++j)
         jobs.push_back(std::async(std::launch::async, [&] { for (size_t i; (i = next++) < plans.size();) falls[i] = fly(plans[i]); }));
     for (auto& j : jobs) j.get();
-    Fall w; int n = 0, over = 0;
+    Fall w; int n = 0, over = 0, onAir = 0;
+    double airDeep = 0;
     double least = 99;
-    for (const Fall& f : falls) {
+    for (size_t i = 0; i < falls.size(); ++i) {
+        const Fall& f = falls[i];
         if (argc > 1 && f.fell) std::printf("%-36s fell %d over %d: %.2f s, %5.2f m on, %.2f m aside, %.2f m high, fastest turn %.0f deg/s (%s, %.2f s), start %.3f m, under %.3f m, last %.2f m/s (%s), ends %.2f\n", f.what.c_str(), f.fell, f.over, f.lasts, f.far, f.side, f.top, f.jump, segName(f.part), f.when, f.start, f.under, f.last, segName(f.lastPart), f.end.z), std::printf("     %s\n", f.script.c_str());
         if (!f.fell) continue;
+        if (plans[i].air) { ++onAir; airDeep = std::max(airDeep, f.deep); }
         ++n; over += f.over; least = std::min(least, f.lasts);
         w.lasts = std::max(w.lasts, f.lasts); w.far = std::max(w.far, std::fabs(f.far)); w.side = std::max(w.side, f.side); w.top = std::max(w.top, f.top);
         w.jump = std::max(w.jump, f.jump); w.start = std::max(w.start, f.start); w.under = std::max(w.under, f.under); w.last = std::max(w.last, f.last); w.end.z = std::max(w.end.z, f.end.z);
@@ -113,6 +117,7 @@ int main(int argc, char**) {
     check(w.start < 0.035, "at the touch he goes on as he was moving (m off, 1/240 s)", w.start, 0.035);
     check(w.jump < 5000, "no part is whipped round (deg/s)", w.jump, 5000);
     check(w.under < 0.04, "nothing goes through the hall floor (m)", w.under, 0.04);
+    check(onAir > 0 && airDeep > 0.05 && airDeep < 0.14, "a hard pumped air track gives no deeper under him (m)", airDeep, 0.14);
     check(w.top < 0.5, "he stays down (centre of mass from 0.4 s on, m)", w.top, 0.5);
     check(w.far < 3, "... near the place (m along)", w.far, 3);
     check(w.side < 1, "... and on the track (m aside)", w.side, 1);

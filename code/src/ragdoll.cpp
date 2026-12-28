@@ -61,7 +61,7 @@ Ragdoll::Floor Ragdoll::hall(double e, bool air) {
     Floor f;
     const double b = air ? -2.0 : e - 26;                               // where the track begins
     f.blocks = {
-        {b, e, -1, 1, 0, air ? 8000.0 : 11000.0},                       // the track
+        {b, e, -1, 1, 0, air ? 22000.0 : 11000.0},                       // the track (an air track pumped hard gives about 12 cm, as under his feet)
         {b - 14, b, -0.75, 0.75, 0, 14000},                             // the run-up
         {e, e + 6, -1.5, 1.5, 0, 9000},                                  // the landing mat
         {e - 36, e, 1, 3, -0.25, 14000}, {e - 36, e, -3, -1, -0.25, 14000},
