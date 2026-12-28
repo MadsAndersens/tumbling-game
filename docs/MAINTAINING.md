@@ -32,7 +32,7 @@ A program or agent that is signed in as you can do what you can: give agents the
 
 - Read what the player will notice, then play it: `git fetch origin pull/<number>/head && git checkout FETCH_HEAD`.
 - Look first at changes to `.github/`, `packaging/`, `CMakeLists.txt` and scripts. Those run on your computer or in the checks.
-- New files need an origin in `ASSETS.md`.
+- New files need an origin in `ASSETS.md`, and other people's files also who gave permission and for what. Unsure? Ask before you merge.
 
 ## Making a release
 
