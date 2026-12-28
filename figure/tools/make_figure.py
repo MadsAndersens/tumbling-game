@@ -223,6 +223,21 @@ def polygonise(field, lo, h, tris, smooth=10, keep_largest=True):
     return m, len(comps)
 
 # ---------------------------------------------------------------- MakeHuman body
+def capped(mesh):
+    """The mesh with every open edge joined to the middle of its loop, for filling only. The avatar has a triangle missing
+    under each arm and open eye sockets: with bad luck in the grid the fill runs out there and the body counts as hollow,
+    which makes thick skin glow like an ear."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    m = trimesh.Trimesh(mesh.vertices, mesh.faces, process=True)
+    e, count = np.unique(np.sort(m.edges, axis=1), axis=0, return_counts=True)
+    e = e[count == 1]; n = len(m.vertices)
+    if not len(e): return m
+    loop = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)[1][e[:, 0]]
+    ids, loop = np.unique(loop, return_inverse=True)
+    mid = np.array([m.vertices[np.unique(e[loop == i])].mean(0) for i in range(len(ids))])
+    return trimesh.Trimesh(np.vstack([m.vertices, mid]), np.vstack([m.faces, np.c_[e, n + loop]]), process=False)
+
 class VoxGrid:
     """Signed distance (m, negative inside) of a closed mesh on a regular grid, plus per-voxel owner bone."""
     def __init__(self, mesh, W, h, pad=0.04):
@@ -232,7 +247,7 @@ class VoxGrid:
         self.h, self.lo = h, lo
         self.n = np.ceil((hi - lo) / h).astype(int) + 1
         self.axes = [lo[d] + h * np.arange(self.n[d]) for d in range(3)]
-        vg = mesh.voxelized(pitch=h).fill()
+        vg = capped(mesh).voxelized(pitch=h).fill()
         occ = np.zeros(self.n, bool)
         idx = np.round((vg.points - lo) / h).astype(int)
         ok = np.all((idx >= 0) & (idx < self.n), 1)
@@ -1368,10 +1383,6 @@ def main():
             arm_w = W16[:, [names_.index(f"{p_}_{sd}") for p_ in ("upperarm", "forearm", "hand") for sd in "lr"]].sum(1)
             leg_w = W16[:, [names_.index(f"{p_}_{sd}") for p_ in ("thigh", "shank", "foot") for sd in "lr"]].sum(1)
             hand_w = W16[:, [names_.index("hand_l"), names_.index("hand_r")]].sum(1)
-            if FEMALE:   # stray rays through her slim arms and chest: specks of glowing skin. Only hands, feet and head are thin
-                names_t = [names_.index(p_) for p_ in ("pelvis", "abdomen", "thorax", "upperarm_l", "upperarm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r")]
-                solid = np.clip(W16[:, names_t].sum(1) * 2, 0, 1) * (V[:, 2] < 1.42)
-                thick = np.maximum(thick, 0.07 * solid.reshape((-1,) + (1,) * (thick.ndim - 1)))
             ao = ao + (np.percentile(ao, 95) - ao) * (0.7 * hand_w).reshape((-1,) + (1,) * (ao.ndim - 1))
             base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex, mean_curvature(V, Fc)[vid], arm_w[vid], V[vid][:, 2], (vid, Fs, UV), leg_w[vid], hand_w[vid])
         else:
