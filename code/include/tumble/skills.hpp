@@ -145,8 +145,8 @@ struct Athlete {
 };
 
 // What he tumbles on. The competition track gives 15 cm under him for a tenth of a second.
-// An air track is softer and slower: he sinks in deeper, stays on it half as long again and
-// gets more out of it. So he goes along more slowly and higher, turns slower, and has more
+// An air track pumped hard is slower: it gives 12 cm, but keeps him longer and
+// gives him more back. So he goes along more slowly and higher, turns slower, and has more
 // time for every key. [GUESS: by how much. Measured on an air floor, thinner than an air
 // track: 0.157 s on it instead of 0.138 in the takeoff for a back salto, at the same force;
 // Sands and others 2013]
