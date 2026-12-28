@@ -34,7 +34,11 @@ case $sys in
     [ "$id" = "-" ] || flags+=(--options runtime --timestamp)
     codesign "${flags[@]}" "$app"
     ln -s /Applications "$stage/Applications"
-    hdiutil create -quiet -ov -volname "Power Tumbling" -srcfolder "$stage" -fs HFS+ -format UDZO "$out.dmg"
+    for try in 1 2 3; do   # it can fail with "Resource busy" while macOS still indexes the new files
+      hdiutil create -quiet -ov -volname "Power Tumbling" -srcfolder "$stage" -fs HFS+ -format UDZO "$out.dmg" && break
+      [ $try -lt 3 ] || exit 1
+      sleep 5
+    done
     made=("$out.dmg") ;;
   windows)
     kind windows-setup "$stage/data"

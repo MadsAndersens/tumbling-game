@@ -59,7 +59,7 @@ case $pack in
 esac
 cd "$work/elsewhere"
 # nothing of this machine's settings but the screen
-clean=(env -i HOME="$work/home" PATH="$PATH" DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" CROWD_QUICK=1 WINEPREFIX="$work/wine" WINEDEBUG=-all)
+clean=(env -i ${CHECK_INSERT:+"DYLD_INSERT_LIBRARIES=$CHECK_INSERT"} HOME="$work/home" PATH="$PATH" DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" CROWD_QUICK=1 WINEPREFIX="$work/wine" WINEDEBUG=-all)
 [ "${OS:-}" != Windows_NT ] || clean=(env APPDATA="$(cygpath -w "$work/home")" CROWD_QUICK=1)
 game() { "${clean[@]}" "${run[@]}" "$@" > "$work/out.txt" 2>&1 || { tail -20 "$work/out.txt"; fail "$*"; }; }
 rel() {   # the folder as the program names it
@@ -87,6 +87,7 @@ for look in "head 1" "body 1,head 2"; do   # another tumbler: the files in figur
 done
 ls "$shots"/*.png > /dev/null || fail "no pictures"
 if [ -n "${folder:-}" ]; then   # the uninstaller works on from a copy of itself after it returns
+  [ -z "${MESA_DIR:-}" ] || rm "$folder/opengl32.dll"   # put there above
   if [ "${run[0]}" = wine ]; then run=(wine "$folder/Uninstall.exe"); else run=("$folder/Uninstall.exe"); fi
   MSYS2_ARG_CONV_EXCL='*' "${clean[@]}" "${run[@]}" /S > /dev/null 2>&1 || fail "uninstall"
   for _ in $(seq 30); do [ -e "$folder" ] || break; sleep 1; done

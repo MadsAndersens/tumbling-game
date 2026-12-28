@@ -17,6 +17,23 @@ The Windows setup is 32-bit: testing it under Wine needs `wine32` as well.
 
 The `package` workflow (Actions tab, "Run workflow") does both for all three systems and keeps
 the files for 14 days as artifacts of the run. It does not publish anything: a release is made by hand.
+GitHub's Macs have no graphics chip that OpenGL can use, so `macos/software_gl.m` lets the check, and only
+the check, draw in software. The files players get are the ones checked.
+
+## Making a release
+
+For the maintainer. The first time, make the key for updates first (see Updates) and commit `update_key.inc`:
+a game built without it can never update itself.
+
+1. Raise `VERSION` in `game/CMakeLists.txt` and merge that into `main`.
+2. Actions > package > Run workflow, on `main`. All jobs must be green.
+3. Download the artifacts `windows`, `macos` and `linux` from that run, and unpack them all into one folder `dist`.
+   It then holds `Power-Tumbling-Setup.exe`, `Power-Tumbling.dmg`, `Power-Tumbling.deb` and
+   `Power-Tumbling-linux.tar.gz`.
+4. With that same version checked out: `packaging/sign_update.sh dist`. It adds `update.txt`.
+5. Releases > Draft a new release: tag `v<version>` on `main`, drag in the five files, keep "Set as the latest
+   release" on, publish.
+6. Try each download link in the main README while signed out of GitHub.
 
 - Version: `project(... VERSION ...)` in `game/CMakeLists.txt`.
 - Source address in the read-me files: `TUMBLE_SOURCE_URL` in `package.cmake`.
