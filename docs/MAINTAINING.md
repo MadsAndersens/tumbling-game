@@ -36,8 +36,14 @@ A program or agent that is signed in as you can do what you can: give agents the
 
 ## Making a release
 
+Once, before the very first one: run `packaging/sign_update.sh key` on your own computer, merge the changed
+`game/src/update_key.inc` and keep a copy of the private key somewhere safe. A game released without it can
+never update itself.
+
 1. Raise `VERSION` in `game/CMakeLists.txt` in a pull request and merge it.
-2. Make the three downloads from that `main`: **Actions > package > Run workflow**, or by hand as in
+2. Make the four files from that `main`: **Actions > package > Run workflow**, or by hand as in
    [packaging/README.md](../packaging/README.md). Start each one once.
-3. **Releases > Draft a new release**: new tag `v<version>` on `main`, write what changed for the player,
-   attach the three files, then **Publish release**. The link in the README always leads to the newest one.
+3. Put them in `dist/` and run `packaging/sign_update.sh dist` on your own computer. It writes `dist/update.txt`.
+4. **Releases > Draft a new release**: new tag `v<version>` on `main`, write what changed for the player,
+   attach the four files and `update.txt` under exactly these names, then **Publish release**. The links in the
+   README and the "Update game" button always lead to the newest one.
