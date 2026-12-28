@@ -4326,7 +4326,7 @@ void PassController::whipStyle(double& vx, double& vz) {
     const int n = cur_ + 1;
     const double drop = whipDrop(n == aim_.n || (n < (int)pass_.size() && skillSomersaults(real(n)) >= 1));
     const double fell = cur_ > 0 ? std::clamp((-reports_[cur_ - 1].vLandVert - 2.6) / 3.4, 0.0, 1.0) : 0.0;   // (out of a double: 1)
-    const double h = (pd("whipFilm", 1.14) + pd("whipFilmOut", 0.12) * fell) * std::clamp(pd("whipHeight", 1.0), 0.8, 1.3) * on("airWhip", 1.0, 1.35);
+    const double h = (pd("whipFilm", 1.14) + pd("whipFilmOut", 0.12) * fell) * std::clamp(pd("whipHeight", 1.0), 0.8, 1.3) * on("airWhip", 1.0, 1.2);
     auto flight = [&](double up) { return (up + std::sqrt(up * up + 2 * g * drop)) / g; };
     const double up = vz + (h - 1) * std::min(vz, usual);   // (one out of a bad landing is high already)
     pace_ = flight(vz) / flight(up);
