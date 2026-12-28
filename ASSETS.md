@@ -20,9 +20,17 @@ its own scripts. The parts below come from elsewhere.
 `code/clips/*.clip` and the tables `code/src/default_clips.inc`,
 `code/src/round_off_motion.inc`, `game/src/run_up_motion.inc` and
 `game/src/run_stride_motion.inc` hold joint angles over time. Many were traced
-from video of real tumblers, including a World Championships broadcast, and
-then adjusted; others were made by hand. They contain no picture or sound from
-the videos and name no athlete.
+from video of real tumblers and then adjusted; others were made by hand. They
+contain no picture or sound from the videos and name no athlete.
+
+| Source | Movements |
+|---|---|
+| Broadcast of the 2026 World Championships, men's final | run-up, round-off, back handspring, whips, double back tuck, double layout, full-full (straight), Miller, triple back tuck, the last landing |
+| Three side-on videos from the Danish gymnastics community, owner not known | back tuck, back pike and layout in the air, half, full, 1 1/2 and double full twist |
+| Made by hand, without a video of the skill | full-in and full-out, tucked full-full, the exits that come up short or turn too far, the falls |
+
+The joins between skills are blended from these. Timing and arm positions were also compared
+with a broadcast of the 2025 World Championships, men's team final.
 
 **The rights to the source videos have not been cleared**, and the project's
 license cannot grant rights this project does not hold. Check this yourself before you
