@@ -51,8 +51,11 @@ The player's keys are in [PLAY.md](../PLAY.md). How they reach the engine:
 
 - Space in the run-up asks for the round-off, which comes at the next left step that leads into it; without it
   he takes two more steps and goes. From the round-off's landing on everything is simulated live.
+- The keys are the player's own (`controls.*`, Settings > Controls, saved as `keys` lines in progress.txt).
+  `main.cpp` asks `controls::is` and `held(Act)`, never a GLFW key, for anything a player can change; texts
+  written with the default key names go through `controls::text`. A key the player gave away does nothing.
 - Whips fill in by themselves. Space takes off into a salto (`SkillId::Salto`) from the coming landing, with Down a
-  handspring (`chooseFly`).
+  handspring (`chooseFly`). The handspring key (minus) sends `Key::Handspring`: a handspring from the coming landing.
 - In the salto Left, Up and Left + Down are shapes (`PassController::hold`, sent on every change) and Shift is the
   twist (`Input::TwistHold`, `TwistRelease`). The engine decides what it becomes and names it (`air()`).
 - Key presses are applied at their exact time inside the 0.4 ms physics step, not at the next frame. After a pause

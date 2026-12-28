@@ -43,6 +43,7 @@ struct Data {
     career::Places place{};             // best place in each competition (0 = not finished yet)
     std::vector<Best> best;          // best first
     career::State career;
+    std::vector<std::string> keys;   // the player's own keys, as controls::save() writes them (only those changed)
 };
 
 std::string directory();

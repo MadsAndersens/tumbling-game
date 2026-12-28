@@ -56,6 +56,7 @@ Recording titlePass() {
 void Frontend::init(Host h) {
     host_ = std::move(h);
     data_ = save::load();
+    controls::load(data_.keys);
     host_.muted(data_.muted);
     if (data_.level < 0 || data_.level > 2) data_.level = data_.elite ? 2 : 1;
     if (std::getenv("TUMBLE_LEVEL")) data_.level = LiveRun::level();   // tests: this level, not the saved one
@@ -155,8 +156,8 @@ void Frontend::open(Screen s) {
         auto set = [&](std::string l, std::string n, std::function<void()> f) {
             add(std::move(l), std::move(n), [this, f] { const int at = sel_; f(); keep(); open(Screen::Settings); sel_ = at; });
         };
-        set(std::string("Sound: ") + (data_.muted ? "off" : "on"), "The track, the mat and the twist ticks.", [this] { data_.muted = !data_.muted; host_.muted(data_.muted); });
-        set("Camera: " + host_.cameraName(), "C changes it during a pass, Z and the mouse wheel zoom.", [this] { host_.nextCamera(); });
+        set(std::string("Sound: ") + (data_.muted ? "off" : "on"), "The track and the mat.", [this] { data_.muted = !data_.muted; host_.muted(data_.muted); });
+        set("Camera: " + host_.cameraName(), controls::name(controls::Act::Camera) + " changes it during a pass, " + controls::name(controls::Act::Zoom) + " and the mouse wheel zoom.", [this] { host_.nextCamera(); });
         {
             static const char* names[] = {"Easy", "Medium", "Hard"};
             static const char* what[] = {"Wide timing windows: a press near the landing still gives a high takeoff, and a kick-out a bit off still lands. Kick-out cue, twists rounded.",
@@ -169,10 +170,17 @@ void Frontend::open(Screen s) {
             });
         }
         set(std::string("Lessons: ") + (data_.lessonSlow ? "slowed down" : "full speed"), "Slowed down gives you time to find the keys.", [this] { data_.lessonSlow = !data_.lessonSlow; });
-        set(std::string("List of keys during a pass: ") + (data_.keyHelp ? "shown" : "hidden"), "H shows and hides it too.", [this] { data_.keyHelp = !data_.keyHelp; host_.keyHelp(data_.keyHelp); });
+        set(std::string("List of keys during a pass: ") + (data_.keyHelp ? "shown" : "hidden"), controls::name(controls::Act::Help) + " shows and hides it too.", [this] { data_.keyHelp = !data_.keyHelp; host_.keyHelp(data_.keyHelp); });
         if (up_.possible())
             set(std::string("Look for updates: ") + (data_.updates ? "on" : "off"), "You have version " + update::ownVersion() + ". At the start the game asks the download page whether there is a newer one. Nothing about you is sent.", [this] { data_.updates = !data_.updates; lookForUpdates(); });
         add("Full screen or window", "F11 does the same.", [this] { host_.fullscreen(); });
+        add("Controls", controls::changed() ? "Your own keys. Change any of them, or go back to the default ones." : "Choose your own keys for everything in a pass.", [this] { open(Screen::Controls); });
+    } else if (s == Screen::Controls) {
+        capture_ = -1;
+        for (int i = 0; i < controls::kActs; ++i)
+            add(controls::info(controls::Act(i)).label, controls::info(controls::Act(i)).about, [this, i] { capture_ = i; said_.clear(); });
+        add("Back to the default keys", "Every key as it was at the start.", [this] { controls::reset(); keepKeys(); said_ = "All keys are back to the default ones."; });
+        add("Back", "", [this] { back(); });
     } else if (s == Screen::Tumbler) {
         show_.stop();
         openTumbler();
@@ -181,7 +189,7 @@ void Frontend::open(Screen s) {
         if (mode_ != Mode::Contest) add("Start over", "", [this] { startAgain(); });
         add(mode_ == Mode::Contest ? "Leave the competition" : "Back to the menu", mode_ == Mode::Contest ? "It counts as not finished." : "", [this] { back(); });
     }
-    if (s == Screen::Title || s == Screen::Upgrades || s == Screen::Lessons || s == Screen::Events || s == Screen::Best || s == Screen::Settings) {
+    if (s == Screen::Title || s == Screen::Upgrades || s == Screen::Lessons || s == Screen::Events || s == Screen::Best || s == Screen::Settings || s == Screen::Controls) {
         if (!show_.running() && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun, false); show_.start(&title_, true); }
     } else if (s != Screen::Replay) show_.stop();
 }
@@ -211,6 +219,7 @@ Camera Frontend::framed(Camera c, const Sample& shown) const {
     if (screen_ == Screen::Tumbler) c = cameraTumbler(shown);
     switch (screen_) {
         case Screen::Title: case Screen::Upgrades: case Screen::Events: case Screen::Settings: case Screen::Best: right = 0.36f; break;
+        case Screen::Controls: right = 0.10f; break;
         case Screen::Lessons: right = 0.02f; break;
         case Screen::Tumbler: right = 0.40f; break;
         case Screen::Result: right = 0.10f; up = 0.20f; break;
@@ -250,6 +259,11 @@ void Frontend::back() {
             else open(to);
             break;
         }
+        case Screen::Controls: {
+            open(Screen::Settings);
+            for (size_t i = 0; i < items_.size(); ++i) if (items_[i].label == "Controls") sel_ = int(i);
+            break;
+        }
         default: open(Screen::Title);
     }
 }
@@ -262,7 +276,7 @@ int Frontend::venue() const {
         case Screen::Replay: return watched_;
         case Screen::Events: return ev[std::clamp(sel_, 0, int(ev.size()) - 1)].venue;
         case Screen::Lessons: case Screen::Tumbler: return kGym;
-        case Screen::Title: case Screen::Upgrades: case Screen::Best: case Screen::Settings: return kWorlds;
+        case Screen::Title: case Screen::Upgrades: case Screen::Best: case Screen::Settings: case Screen::Controls: return kWorlds;
         default: return home();
     }
 }
@@ -339,7 +353,7 @@ void Frontend::update(double dt, const LiveRun*) {
     since_ += dt;
     if (titleSoon_.valid() && titleSoon_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         title_ = titleSoon_.get();
-        const bool menu = screen_ == Screen::Title || screen_ == Screen::Upgrades || screen_ == Screen::Lessons || screen_ == Screen::Events || screen_ == Screen::Best || screen_ == Screen::Settings;
+        const bool menu = screen_ == Screen::Title || screen_ == Screen::Upgrades || screen_ == Screen::Lessons || screen_ == Screen::Events || screen_ == Screen::Best || screen_ == Screen::Settings || screen_ == Screen::Controls;
         if (menu && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun, false); show_.start(&title_, true); }
     }
     if (screen_ == Screen::Replay && show_.over()) back();
@@ -374,10 +388,11 @@ void Frontend::updateButton() {
 
 // ---------------------------------------------------------------- input
 bool Frontend::key(int k, bool down) {
-    if (k == GLFW_KEY_LEFT) held_.left = down;
-    if (k == GLFW_KEY_UP) held_.up = down;
-    if (k == GLFW_KEY_DOWN) held_.down = down;
-    if (k == GLFW_KEY_LEFT_SHIFT || k == GLFW_KEY_RIGHT_SHIFT) held_.shift = down;
+    if (controls::is(controls::Act::Tuck, k)) held_.left = down;
+    if (controls::is(controls::Act::Straight, k)) held_.up = down;
+    if (controls::is(controls::Act::Pike, k)) held_.down = down;
+    if (controls::is(controls::Act::Twist, k)) held_.shift = down;
+    if (screen_ == Screen::Controls && capture_ >= 0) return keyControls(down ? k : -1);
     if (k == GLFW_KEY_F11) { if (down) host_.fullscreen(); return true; }
     if (screen_ == Screen::None) {
         if (k != GLFW_KEY_ESCAPE || !down) return false;
@@ -440,6 +455,7 @@ bool Frontend::key(int k, bool down) {
         return true;
     }
     if (screen_ == Screen::Tumbler) return keyTumbler(k);
+    if (screen_ == Screen::Controls) said_.clear();
     const int n = int(items_.size());
     if (k == GLFW_KEY_ESCAPE) {
         if (screen_ == Screen::Pause) screen_ = Screen::None;
@@ -552,6 +568,57 @@ void Frontend::drawMenu(Hud& h, const std::string& title) {
     hints(h, {{"Enter", "Choose"}, {"Esc", "Back"}});
 }
 
+// A key goes down while an action waits for its new key (-1: a key came up).
+bool Frontend::keyControls(int k) {
+    if (k < 0) return true;
+    const controls::Act a = controls::Act(capture_);
+    const std::string what = controls::info(a).label;
+    if (k == GLFW_KEY_ESCAPE) { said_ = what + " stays on " + controls::names(a) + "."; capture_ = -1; return true; }
+    if (controls::reserved(k)) { said_ = "Esc, Enter, F1 to F5 and F11 stay as they are. Press another key for " + what + ", or Esc."; return true; }
+    const controls::Act from = controls::set(a, k);
+    keepKeys();
+    said_ = what + " is on " + controls::keyName(k) + " now.";
+    if (from != controls::Act::Count && from != a)
+        said_ += " " + std::string(controls::info(from).label) + " had it, and is on " + controls::names(from) + " instead.";
+    capture_ = -1;
+    return true;
+}
+
+// Two columns: the keys of a pass, the keys for any time; below, back to the
+// defaults. The menus themselves always go by the arrows, Enter and Esc.
+void Frontend::drawControls(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u, W = float(h.width()), H = float(h.height());
+    shade(h);
+    h.shade(0, 0, W, H, kNight.alpha(0.55f), kNight.alpha(0.55f));
+    h.type(x, 170 * u, "Controls", 110 * u, Face::Display, kChalk);
+    const float colW = std::min(760 * u, (W - 3 * x) / 2), row = 50 * u, top = 290 * u;
+    const int pass = int(controls::Act::Reset);
+    rects_.assign(items_.size(), Rect{});
+    auto line = [&](int i, float cx, float y) {
+        const bool on = i == sel_, waiting = i == capture_;
+        rects_[i] = {cx - 14 * u, y - row * 0.72f, colW, row};
+        if (on) h.box(cx - 14 * u, y - row * 0.72f, colW, row - 4 * u, 6 * u, waiting ? kSun : kChalk);
+        const Ink ink = on ? kNight : kChalk.alpha(0.9f);
+        h.type(cx, y, items_[i].label, 30 * u, Face::Body, ink);
+        if (i < controls::kActs) {
+            const std::string k = waiting ? "press a key" : controls::names(controls::Act(i));
+            h.type(cx + colW - 30 * u, y, k, 30 * u, Face::Body, on ? kNight : kSun, Align::Right);
+        }
+    };
+    h.type(x, top - 46 * u, "In a pass", 34 * u, Face::Display, kDusk);
+    h.type(x * 2 + colW, top - 46 * u, "Any time", 34 * u, Face::Display, kDusk);
+    for (int i = 0; i < pass; ++i) line(i, x, top + row * float(i));
+    for (int i = pass; i < controls::kActs; ++i) line(i, x * 2 + colW, top + row * float(i - pass));
+    for (int i = controls::kActs; i < int(items_.size()); ++i) line(i, x, top + row * float(pass + 1 + i - controls::kActs));
+    float y = H - 150 * u;
+    const std::string say = capture_ >= 0 ? "Press the new key for " + std::string(controls::info(controls::Act(capture_)).label) + ". Esc keeps " + controls::names(controls::Act(capture_)) + "."
+                                          : said_;
+    if (!say.empty()) h.type(x, y, say, 30 * u, Face::Body, kSun);
+    y += 44 * u;
+    if (sel_ < int(items_.size()) && capture_ < 0) h.type(x, y, items_[sel_].note, 28 * u, Face::Body, kDusk);
+    hints(h, {{"Enter", "Change"}, {"Esc", "Back"}});
+}
+
 void Frontend::drawLessons(Hud& h) {
     const float u = h.height() / 1080.f, x = 90 * u;
     shade(h);
@@ -570,11 +637,11 @@ void Frontend::drawLessons(Hud& h) {
     const float px = h.width() - 800 * u, pw = 710 * u, py = 262 * u;
     std::vector<std::vector<std::string>> steps;
     float ph = 190 * u;
-    for (const char* s : l.how) { steps.push_back(h.wrap(s, pw - 130 * u, 28 * u, Face::Body)); ph += steps.back().size() * 37 * u + 14 * u; }
+    for (const char* s : l.how) { steps.push_back(h.wrap(controls::text(s), pw - 130 * u, 28 * u, Face::Body)); ph += steps.back().size() * 37 * u + 14 * u; }
     ph += 80 * u;
     h.box(px, py, pw, ph, 14 * u, kNight.alpha(0.90f));
     h.type(px + 40 * u, py + 76 * u, l.name, 60 * u, Face::Display, kChalk);
-    h.type(px + 40 * u, py + 120 * u, l.goal, 28 * u, Face::Body, kSun);
+    h.type(px + 40 * u, py + 120 * u, controls::text(l.goal), 28 * u, Face::Body, kSun);
     float y = py + 186 * u;
     for (size_t i = 0; i < steps.size(); ++i) {
         h.type(px + 40 * u, y, std::to_string(i + 1), 34 * u, Face::Display, kDusk);
@@ -582,7 +649,7 @@ void Frontend::drawLessons(Hud& h) {
         y += 14 * u;
     }
     float kx = px + 40 * u;
-    for (const char* k : l.keys) kx += h.keycap(kx, y - 4 * u, 50 * u, k, false) + 16 * u;
+    for (const char* k : l.keys) kx += h.keycap(kx, y - 4 * u, 50 * u, controls::text(k), false) + 16 * u;
     hints(h, {{"Enter", "Start the lesson"}, {"Esc", "Back"}});
 }
 
@@ -736,7 +803,7 @@ void Frontend::drawResult(Hud& h) {
         h.type(x, 116 * u, lessons()[lesson_].name, 44 * u, Face::Display, kDusk);
         h.type(x, 212 * u, lessonOk_ ? "Lesson done" : "Not yet", 104 * u, Face::Display, lessonOk_ ? kMint : kChalk);
         y = 268 * u;
-        for (const auto& l : h.wrap(lessonWhy_, 760 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, kChalk); y += 42 * u; }
+        for (const auto& l : h.wrap(controls::text(lessonWhy_), 760 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, kChalk); y += 42 * u; }
         y += 14 * u;
         h.type(x, y, "Score " + fixed(card_.total, 1), 28 * u, Face::Body, kDusk);
     } else {
@@ -869,7 +936,7 @@ void Frontend::drawReady(Hud& h) {
         const Lesson& l = lessons()[lesson_];
         h.type(x, y, l.name, 104 * u, Face::Display, kChalk);
         y += 66 * u;
-        for (const char* s : l.how) { lines(s, kChalk); y += 8 * u; }
+        for (const char* s : l.how) { lines(controls::text(s), kChalk); y += 8 * u; }
     } else if (mode_ == Mode::Contest && contest_.active()) {
         h.type(x, y, contest_.round() == 0 ? "First final" : "Medal final", 120 * u, Face::Display, kChalk);
         y += 66 * u;
@@ -880,15 +947,15 @@ void Frontend::drawReady(Hud& h) {
     } else {
         h.type(x, y, "Free training", 120 * u, Face::Display, kChalk);
         y += 66 * u;
-        lines(LiveRun::handspringOnUp() ? "Space takes off into a salto, Up on its own into a back handspring. What you hold in the air decides what the salto becomes." : "Space takes off into a salto. What you hold in the air decides what it becomes.", kChalk);
+        lines(controls::text("Space takes off into a salto. What you hold in the air decides what it becomes. Back handspring: ") + controls::name(controls::Act::Handspring) + ".", kChalk);
         y += 26 * u;
         const std::pair<std::vector<const char*>, const char*> keys[] = {
             {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist, for as long as you hold it"},
             {{"Left", "Shift"}, "Twisting tuck. Let go of Shift early: full-in"}, {{"Up", "Shift"}, "Twisting straight. Hold both: full-full"}};
         for (const auto& k : keys) {
             float kx = x;
-            for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, c, false) + 10 * u;
-            h.type(x + 175 * u, y + 34 * u, k.second, 30 * u, Face::Body, kChalk);
+            for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, controls::text(c), false) + 10 * u;
+            h.type(std::max(x + 175 * u, kx + 20 * u), y + 34 * u, controls::text(k.second), 30 * u, Face::Body, kChalk);
             y += 68 * u;
         }
         y += 34 * u;
@@ -896,24 +963,25 @@ void Frontend::drawReady(Hud& h) {
         if (airTrack()) lines(mayLeaveAirTrack() ? "On the air track: five skills." : "On the air track: five skills. Medals and upgrades open the eight-skill track.", kSun);
         lines(data_.career.guest ? "With the world-class tumbler: no XP." : std::string(career::rank(data_.career)) + ", " + std::to_string(data_.career.xp) + " XP", kDusk);
     }
-    hints(h, {{"Space", "Run"}, {"C", "Camera"}, {"Z", "Zoom"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});
+    hints(h, {{controls::name(controls::Act::TakeOff), "Run"}, {controls::name(controls::Act::Camera), "Camera"}, {controls::name(controls::Act::Zoom), "Zoom"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});
 }
 
 void Frontend::drawCue(Hud& h, const LiveRun& live, const Sample& shown) {
     if (lessons()[lesson_].whole && live.time() >= 0) return;   // the last lesson: no help
-    const Cue c = cue(live, shown);
+    Cue c = cue(live, shown);
     if (c.say.empty()) return;
+    c.say = controls::text(c.say);
     const float u = h.height() / 1080.f, W = float(h.width()), kh = 60 * u, pad = 30 * u;
     const float tw = h.width(c.say, 50 * u, Face::Display);
     float kw = 0;
-    for (const auto& k : c.keys) kw += h.keycapWidth(kh, k) + 14 * u;
+    for (const auto& k : c.keys) kw += h.keycapWidth(kh, controls::text(k)) + 14 * u;
     const float w = tw + kw + 2 * pad + (kw > 0 ? 14 * u : 0), x = (W - w) / 2, y = 34 * u, ht = 104 * u;
     h.box(x, y, w, ht, 12 * u, kNight.alpha(0.92f));
     if (c.now) h.frame(x, y, w, ht, 12 * u, 5 * u, kSun);
     float kx = x + pad;
     for (const auto& k : c.keys) {
         const bool down = k == "Left" ? held_.left : k == "Up" ? held_.up : k == "Shift" ? held_.shift : false;
-        kx += h.keycap(kx, y + (ht - kh) / 2 - 3 * u, kh, k, down || (c.now && !c.letGo && std::fmod(clock_, 0.3) < 0.15)) + 14 * u;
+        kx += h.keycap(kx, y + (ht - kh) / 2 - 3 * u, kh, controls::text(k), down || (c.now && !c.letGo && std::fmod(clock_, 0.3) < 0.15)) + 14 * u;
     }
     if (kw > 0) kx += 14 * u;
     h.type(kx, y + 69 * u, c.say, 50 * u, Face::Display, c.now ? kSun : kChalk);
@@ -928,6 +996,7 @@ void Frontend::draw(Hud& h, const LiveRun* live, const Sample& shown) {
         case Screen::Events: drawMenu(h, "Competition"); break;
         case Screen::Best: drawBest(h); break;
         case Screen::Settings: drawMenu(h, "Settings"); break;
+        case Screen::Controls: drawControls(h); break;
         case Screen::Tumbler: drawTumbler(h); break;
         case Screen::Pause:
             h.shade(0, 0, W, H, kNight.alpha(0.85f), kNight.alpha(0.35f));
