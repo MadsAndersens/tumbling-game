@@ -81,6 +81,11 @@ Barlow typeface   https://github.com/jpt/barlow
 SIL Open Font License 1.1: see OFL.txt next to the fonts
 
 ======================================================================
+Impact sounds (the files in data/sounds)
+Cut from a broadcast of the 2025 World Championships. They belong to the
+broadcaster and are not covered by this game's licence: do not reuse them.
+
+======================================================================
 GLFW   https://www.glfw.org   (zlib License)
 
 Copyright (c) 2002-2006 Marcus Geelnard

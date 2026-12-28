@@ -22,25 +22,18 @@ the check, draw in software. The files players get are the ones checked.
 
 ## Making a release
 
-For the maintainer. The first time, make the key for updates first (see Updates) and commit `update_key.inc`:
-a game built without it can never update itself.
+The steps are in [docs/MAINTAINING.md](../docs/MAINTAINING.md#making-a-release). The artifacts `windows`, `macos` and
+`linux` of a run come as zip files: unpack all three into `dist/`. The files themselves keep their names.
 
-1. Raise `VERSION` in `game/CMakeLists.txt` and merge that into `main`.
-2. Actions > package > Run workflow, on `main`. All jobs must be green.
-3. Download the artifacts `windows`, `macos` and `linux` from that run, and unpack them all into one folder `dist`.
-   It then holds `Power-Tumbling-Setup.exe`, `Power-Tumbling.dmg`, `Power-Tumbling.deb` and
-   `Power-Tumbling-linux.tar.gz`.
-4. With that same version checked out: `packaging/sign_update.sh dist`. It adds `update.txt`.
-5. Releases > Draft a new release: tag `v<version>` on `main`, drag in the five files, keep "Set as the latest
-   release" on, publish.
-6. Try each download link in the main README while signed out of GitHub.
+## What is in the files
 
 - Version: `project(... VERSION ...)` in `game/CMakeLists.txt`.
 - Source address in the read-me files: `TUMBLE_SOURCE_URL` in `package.cmake`.
 - What goes in: `package.cmake`. A file the game reads through `platform::gameFile` or
   `platform::figureFile` must be installed there; `assets/`, `fonts/` and `figure/out/looks/` go in whole.
-- Left out on purpose: `game/sounds/*.wav`, cut from a broadcast. Without them the game makes
-  its own impact sounds (`thud` in `game/src/audio.cpp`).
+- `game/sounds/*.wav` are cut from a broadcast and are not ours. To take them out, delete the folder: the
+  game then makes its own impact sounds (`thud` in `game/src/audio.cpp`), and new recordings with the same names take
+  their place. Copies already downloaded keep what they have until they are updated.
 - New library, typeface or model: add it to `THIRD_PARTY.txt`.
 - Icon: `make_icon.py` (Pillow) writes `icon.png`, `.ico` and `.icns`.
 - A packaged game writes `log.txt` in the player's progress folder and shows start-up errors in a dialog.
