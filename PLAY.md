@@ -142,5 +142,4 @@ F12 saves a picture in the folder with your progress.
 - The last salto stays in the air a little longer than in real life (about 1.5 s; filmed ones 0.8 to 1.3 s).
 - At full speed (three whips on Easy, four on Medium, six on Hard) and with Space right on the beat, in the middle of Perfect, he goes a little higher in the last salto: just enough for a triple layout or a full-full-full.
 - On Easy and Medium a last salto let go much too late slows down in the air and still lands.
-- The downloads make their own impact sounds; the recorded ones are only in the source folder.
 - The Windows and Linux downloads are tested by scripts, not yet widely by players.

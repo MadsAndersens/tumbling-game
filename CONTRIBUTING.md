@@ -119,6 +119,28 @@ names or likenesses of real athletes.
 By sending a pull request you agree that your contribution is under the
 project's [license](LICENSE) (GPL-3.0), and that you have the right to give it.
 
+## Record track sounds
+
+The sounds of feet and hands on the track are cut from a broadcast and are not ours
+([ASSETS.md](ASSETS.md#impact-sounds)). If you train on a tumbling track, you can help replace them. A phone is enough.
+
+| Name | What to record |
+|---|---|
+| `step` | running steps on the way to the round-off |
+| `hand` | hands in a round-off or back handspring |
+| `feet` | feet after a round-off and in whips |
+| `big` | feet back on the track after a double or another big salto |
+| `mat` | the last landing, on the end mat |
+
+- Put the phone close to the track, one or two metres from where the tumbler lands, on something that does not shake with it.
+- Record in an empty or quiet hall: no music, no voices, nothing else that can be heard. Several takes of each kind.
+- Best is WAV with 48 kHz, without noise reduction or other effects. Check that the loudest hits do not crackle.
+- Only record it yourself, and ask the tumbler and the gym first. Say in the issue that we may use it under the GPL, version 3.
+
+Open an issue, attach the recording as a zip file, and say which kinds are in it and on what sort of track. You do not
+have to cut it. If you want to: one hit per file, starting right at the hit, 0.2 to 0.6 s long, mono, 16-bit, 48 kHz, named
+`step_1.wav`, `step_2.wav` and so on without gaps, in `game/sounds/`. The game picks them up by itself.
+
 ## AI tools and coding agents
 
 You may use them, and the rules are the same as for code you typed yourself: you are responsible for

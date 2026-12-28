@@ -67,8 +67,8 @@ speed he comes down with). Kinds: step (run-up, louder with speed), hand
 track after a big salto), mat. The WAV files in `sounds/` are cut from the 2025
 World Championships men's team final by `tools/cut_hits.py`, which lists the
 video time of each hit; the hall noise and voices are filtered out. They come
-from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md)); the downloads
-leave them out, and `thud` in `audio.cpp` then makes the sounds. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
+from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md#impact-sounds)); for a kind
+without files `thud` in `audio.cpp` makes the sounds. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
 are picked up by themselves. M turns the sound off and on. Captures print each
 hit with its time and write it to audio.wav.
 
