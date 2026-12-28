@@ -2,7 +2,7 @@
 
 A power tumbling game in C++. You control a tumbler through a whole pass: run-up,
 round-off, whips, and the saltos you choose and shape in the air, from a simple
-layout to a triple back or a Miller. Realism comes first: the movements follow
+layout to a triple back or a Miller. We try to make it somewhat realistic, the movements follow
 real tumbling, and speed, height and timing decide what he can do.
 
 ![A back layout in the World final hall](docs/screenshot.jpg)
@@ -102,5 +102,9 @@ change and share it, but if you share a changed version you have to share its so
 under the same license. Models, fonts, libraries and movement data have their own
 origins and terms: see [ASSETS.md](ASSETS.md).
 
-This is a hobby project. It is not connected to or endorsed by the FIG, any
-federation, or any athlete.
+**Is something of yours in here against your will?** If I used your video, files or anything else by
+accident, contact me, Mads, and I will remove it immediately:
+[open an issue](https://github.com/MadsAndersens/tumbling-game/issues/new) or reach me through
+[my GitHub profile](https://github.com/MadsAndersens).
+
+This is just a hobby project.
