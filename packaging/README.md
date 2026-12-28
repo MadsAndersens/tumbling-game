@@ -15,8 +15,9 @@ always give the newest release. Do not rename the files.
 folder, lets it play all lessons by itself and takes pictures. On Windows it uninstalls it again.
 The Windows setup is 32-bit: testing it under Wine needs `wine32` as well.
 
-The `package` workflow (Actions tab, "Run workflow") does both for all three systems and keeps
-the files for 14 days as artifacts of the run. It does not publish anything: a release is made by hand.
+The `package` workflow does both for all three systems and keeps the files for 14 days as artifacts of the
+run. It runs on every push to `production`, and a release uses the files of that run. For a try, start it on any
+branch (Actions tab, "Run workflow"). It does not publish anything: a release is made by hand.
 GitHub's Macs have no graphics chip that OpenGL can use, so `macos/software_gl.m` lets the check, and only
 the check, draw in software. The files players get are the ones checked.
 

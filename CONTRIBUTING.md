@@ -17,11 +17,13 @@ real sport, so a change is judged by how he moves and how it plays, as well as b
 1. Fork the repository and make a branch from `main`.
 2. Keep to one topic per pull request.
 3. Build and run the tests (below).
-4. Open a pull request against `main` and fill in the template. Say what the
+4. Open a pull request against `main`, never `production`, and fill in the template. Say what the
    player will notice. If anything visible changed, add before and after pictures
    or a short film.
 5. The checks have to pass. The maintainer (@MadsAndersens) reviews every change and is the
-   only one who merges into `main`, tags versions and publishes releases.
+   only one who merges, tags versions and publishes releases.
+6. Players get it with the next release: then the maintainer merges `main` into `production`,
+   the branch all releases are made from.
 
 It is a hobby project, so a review can take some time.
 

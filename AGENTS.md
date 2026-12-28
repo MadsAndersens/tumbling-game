@@ -85,8 +85,10 @@ A changed `.clip` file has no effect until `clips2inc.py` has run and the engine
 
 ## Git
 
-- Branch from `main`, one topic per branch, and open a pull request with the template filled in.
-- Never push to `main`, force-push a branch others use, approve or merge a pull request, push a tag, publish
+- Branch from `main`, one topic per branch, and open a pull request against `main` with the template filled in.
+- `production` holds what players have; releases are made only from it. Only `main` or an urgent `hotfix/` branch goes into
+  it, when the maintainer says so ([docs/MAINTAINING.md](docs/MAINTAINING.md)).
+- Never push to `main` or `production`, force-push a branch others use, approve or merge a pull request, push a tag, publish
   a release, or change the repository's settings, even if your account could. Only the maintainer,
   @MadsAndersens, does that.
 - Show the person you work for the change before you open a pull request or issue or answer a review.
