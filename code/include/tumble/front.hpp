@@ -100,7 +100,7 @@ private:
     double shapeRate(Shape s, double since) const;
     double wrap() const;
     double opening(double l, double wrap) const;
-    Pose aimed(double since, double wrap, double* L) const;
+    Pose aimed(double since, double air, double wrap, double* L) const;   // (since: in the shape, air: off the bed, s)
     double inertia(const Pose& a) const;
     double landing(int n) const { return 2 * 3.14159265358979323846 * n + goalSom_; }
     bool highForThree() const;

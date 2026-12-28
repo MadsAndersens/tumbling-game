@@ -1,6 +1,7 @@
 #include "tumble/front.hpp"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include "tumble/skills.hpp"
 
 namespace tumble {
@@ -39,14 +40,44 @@ Vec3 ball(const Body& b, int side) {
     return {};
 }
 
-// The body on the bed at some moments of the contact, by eye from film. [GUESS]
+// The body on the bed at some moments of the contact. Traced as tools/make_bed_clip.py says, from
+// one pass over a mini-tramp seen from the side at 24 pictures a second; the feet and knees are
+// behind the frame in between, by eye there. [foot: GUESS]
 struct Key { double u, spine, neck, shoulder, abd, elbow, hip, knee, foot; };   // deg; foot: how the sole points, toes down +
 constexpr Key kKeys[] = {
-    {0.00, 14, -4, 95, 14, 45, 60, 40, -10},     // down leaning back, the feet in front, the hands at head height
-    {0.36, 10, -4, 135, 12, 58, 45, 42, -16},    // deepest: the elbows bent, looking ahead
-    {0.70, 20, 4, 132, 10, 46, 30, 22, 2},
-    {1.00, 34, 12, 100, 12, 30, 46, 8, 38},      // off over the toes, already folding: chest and arms thrown forward and down
+    {0.00, 11, 6, 88, 14, 78, 70, 40, -14},      // down with the trunk upright, the feet in front, the hands before his face
+    {0.25, -2, 12, 102, 13, 62, 53, 46, -18},
+    {0.50, -9, 14, 111, 12, 30, 41, 40, -12},    // deepest: the back a little hollow, the arms reaching up and forward
+    {0.75, -2, 13, 106, 12, 9, 37, 24, 8},
+    {1.00, 6, 15, 99, 12, 4, 37, 6, 40},         // off over the toes with straight legs, the arms long in front of him
 };
+// ... and in the first moments after it: his legs stay long behind him and swing up over him, before
+// he goes into any shape (t: s since his feet left the bed)
+struct Trail { double t, spine, neck, shoulder, elbow, hip, knee; };
+constexpr Trail kTrail[] = {
+    {0.00, 6, 15, 99, 4, 37, 6}, {0.04, 13, 17, 96, 4, 38, 3}, {0.08, 17, 17, 88, 4, 38, 12},
+    {0.12, 19, 15, 75, 4, 37, 20}, {0.17, 17, 10, 60, 6, 28, 22}, {0.25, 8, 6, 50, 10, 8, 8},
+};
+Pose trailing(double t) {
+    int i = 0;
+    while (i < int(std::size(kTrail)) - 2 && t > kTrail[i + 1].t) ++i;
+    const Trail &a = kTrail[i], &b = kTrail[i + 1];
+    const double u = std::clamp((t - a.t) / (b.t - a.t), 0.0, 1.0);
+    auto val = [&](double Trail::*m) { return (a.*m + (b.*m - a.*m) * u) * kDeg; };
+    Pose p;
+    p[Lumbar] = {0.5 * val(&Trail::spine), 0, 0}; p[Thoracic] = {0.5 * val(&Trail::spine), 0, 0}; p[Neck] = {val(&Trail::neck), 0, 0};
+    both(p, ShoulderL, {val(&Trail::shoulder), 12 * kDeg, 0});
+    both(p, ElbowL, {val(&Trail::elbow), 0, kForearmNeutral});
+    both(p, HipL, {val(&Trail::hip), 0, 0});
+    both(p, KneeL, {val(&Trail::knee), 0, 0});
+    both(p, AnkleL, {40 * kDeg, 0, 0});
+    return p;
+}
+// How much of that is left, by the shape he goes for: into a tuck he pulls soon after.
+double trails(Shape s, double t) {
+    const double from = s == Shape::Tuck || s == Shape::Pike ? 0.05 : 0.10, over = s == Shape::Tuck || s == Shape::Pike ? 0.11 : 0.15;
+    return 1 - smooth((t - from) / over);
+}
 Pose keyed(double u, double& foot, double hip = -1) {
     constexpr int n = int(sizeof kKeys / sizeof kKeys[0]);
     auto val = [&](double Key::*m) {
@@ -76,13 +107,13 @@ At placed(const Body& b, const Pose& p, double pitch) {
     const Mat3 R = Quat::fromAxisAngle({0, 1, 0}, pitch).toMat();
     return {R * b.aggregate(f).com, R * (f.o[FootL] + f.R[FootL] * ball(b, 0))};
 }
-constexpr double kPitch0 = -24 * kDeg;
+constexpr double kPitch0 = -5 * kDeg, kTurn0 = 1.5;   // how he comes down on it, and how fast he turns then (rad/s) [traced as above]
 
 // How fast he turns in a shape at his best (rad/s). [GUESS: on film 2.1 to 2.5 a second
 // tucked for a triple; the maintainer wants more, enough for four off a mini-tramp]
 double shapeSpin(Shape s, double since) {
     switch (s) {
-        case Shape::Tuck: return 2 * kPi * (2.47 + 0.28 * smooth((since - 0.1) / 0.6));
+        case Shape::Tuck: return 2 * kPi * (2.56 + 0.16 * smooth((since - 0.1) / 0.6));
         case Shape::Pike: return 2 * kPi * 1.96;
         case Shape::Tight: return 2 * kPi * 1.62;
         default: return 0;
@@ -165,7 +196,7 @@ void FrontSalto::begin(const Body& body, const Setting& s, const Goals& goals) {
     c0_ = Vec3{s_.bed.x, 0, s_.bed.z} + at.com - at.ball;
     c0_.y = 0;
     v0_ = {s_.vx, 0, -1.55};
-    thd0_ = 2.2;
+    thd0_ = kTurn0;
     // how much he turns by letting go of each shape
     for (int k = 0; k < 5; ++k) {
         Pose a = k < 4 ? shapePose(Shape(k), 1) : tuckedTwist(), ad;
@@ -230,7 +261,7 @@ void FrontSalto::planBed(double t0) {
         const double x = c1_.x + 3.8 * T_;
         v1_.x = std::clamp((std::clamp(x, s_.x0, s_.x1) - c1_.x) / T_, 1.4, 4.7);
     }
-    thd1_ = std::clamp((landing(1) - th1_) / T_ * 2.4, 8.0, 11.0);
+    thd1_ = std::clamp((landing(1) - th1_) / T_ * 2.4, 10.4, 11.4);   // (10.5 traced)
 }
 
 FrontSalto::Joints FrontSalto::onBedAt(double t) const {
@@ -271,6 +302,10 @@ void FrontSalto::press(double quality) {
 }
 
 // ---------------------------------------------------------------- in the air
+
+// As long as his legs trail he turns on with what he has from the bed: how much of it he
+// goes over to the momentum of his shape with.
+static double keeps(double air) { return smooth((air - 0.03) / 0.20); }
 
 double FrontSalto::inertia(const Pose& a) const { return body_->aggregate(body_->fk(a)).inertia(1, 1); }
 
@@ -337,24 +372,37 @@ double FrontSalto::opening(double l, double wrap) const {
 }
 
 // The body he goes for in the shape he holds, and the momentum he has in it.
-Pose FrontSalto::aimed(double since, double wrap, double* L) const {
+Pose FrontSalto::aimed(double since, double air, double wrap, double* L) const {
     const Shape s = now();
     Pose p = shapePose(s, since);
+    const double late = (1 - wrap) * trails(s, air);
+    const auto after = [&](Pose q) {
+        if (late <= 0) return q;
+        const Pose t = trailing(air);
+        for (int j = 1; j < kNumSeg; ++j) q[j] = q[j] * (1 - late) + t[j] * late;
+        return q;
+    };
     if (L) *L = shapeRate(s, since) * inertia(p);
-    if (s == Shape::Pike || wrap <= 0) return p;
+    if (s == Shape::Pike || wrap <= 0) return after(p);
     if (s != Shape::Tuck) {
         p = wrappedIn(p, wrap);
         if (L && s == Shape::Tight) *L = shapeRate(s, since) * inertia(p);
-        return p;
+        return after(p);
     }
     const Pose w = tuckedTwist();
     if (L) *L += (2 * kPi * kTuckSpin * s_.spin * inertia(w) - *L) * wrap;
     for (int j = 1; j < kNumSeg; ++j) p[j] = p[j] * (1 - wrap) + w[j] * wrap;
-    return p;
+    return after(p);
 }
 
 double FrontSalto::comes(double th, double L, double l, double since, double wrap) const {
     if (held_ == Shape::Tight && three_) return landing(2) + 2 * kPi * smooth((since - kThreeFrom) / (kThreeSure - kThreeFrom));
+    const double kept = keeps(lands() - l - kOnBed);
+    if (kept < 1) {   // (what he still has on top from the bed he loses as he opens: a tap makes no triple)
+        double go;
+        aimed(since, lands() - l - kOnBed, wrap, &go);
+        L = std::min(L, go + (L - go) * kept);
+    }
     return th + L * opening(l, wrap);
 }
 double FrontSalto::fromHere() const { return comes(th_, L_, left(), since_, wrap()); }
@@ -402,11 +450,11 @@ void FrontSalto::lookAhead() {
     for (int k = 1; k <= 4; ++k) if (k > 1 && was - landing(k) > 0 && was - landing(k) < s_.clean * 1.2) past = -(was - landing(k)) / 9;
     for (; l > kLock; l -= h, s += h) {
         double go;
-        const Pose to = aimed(s, in, &go);
+        const Pose to = aimed(s, lands() - l - kOnBed, in, &go);
         const double w = pace(now());
         for (int j = 1; j < kNumSeg; ++j) { ad[j] += ((to[j] - a[j]) * (w * w) - ad[j] * (2 * w)) * h; a[j] += ad[j] * h; }
         const double I = inertia(a);
-        L += (go - L) * std::min(1.0, h / 0.07);
+        L += (go - L) * std::min(1.0, h / 0.07 * keeps(lands() - l - kOnBed));
         th += L / I * h;
         at = comes(th, L, l, s, in);
         if (best_ > 8)
@@ -557,12 +605,12 @@ void FrontSalto::step(double dt) {
     }
     // the joints go to the shape, as fast as he gets into it
     double go;
-    const Pose to = aimed(since_, wrap(), &go);
+    const Pose to = aimed(since_, t_ - kOnBed, wrap(), &go);
     const double w = pace(now());
     for (int j = 1; j < kNumSeg; ++j) { ad_[j] += ((to[j] - a_[j]) * (w * w) - ad_[j] * (2 * w)) * dt; a_[j] += ad_[j] * dt; }
     const double I = inertia(a_);
     const double want = held_ == Shape::Open ? (landing(n_) + 0.2 * came_ - th_) / std::max(0.1, left()) * inertia(to) : go;
-    L_ += (want - L_) * std::min(1.0, dt / 0.07);
+    L_ += (want - L_) * std::min(1.0, dt / 0.07 * keeps(t_ - kOnBed));
     thd_ = L_ / I;
     th_ += thd_ * dt;
     // twisting tips the long axis to the side: part of the momentum is along it then
@@ -628,16 +676,31 @@ RefMotion runOntoBed(const Body& body, const RefMotion& run, double leave, const
     std::vector<MotionFrame> f;
     const double tLeave = -T, start = tLeave - (leave - run.t0()) / pace;
     const int n = int(std::ceil(-start / dt));
-    auto poseIn = [&](double u) {   // the hurdle: the legs close in front of him, the arms swing through low and up
+    // The hurdle, traced from the same pass: the knee he swings leads and stretches in front of him,
+    // the other leg folds up behind and comes past it at the end; the arms swing down in front
+    // and up again. (u: part of it; deg)
+    struct Hurdle { double u, spine, neck, shoulder, elbow, hipB, kneeB, hipF, kneeF; };   // B: the leg he pushed off with, F: the other one
+    static constexpr Hurdle kHurdles[] = {
+        {0.05, -10, 8, 160, 18, -18, 32, 55, 104}, {0.19, -4, 12, 135, 24, -17, 67, 72, 83}, {0.32, 5, 8, 92, 28, 1, 107, 77, 70},
+        {0.45, 15, 2, 62, 28, 29, 122, 81, 56}, {0.59, 25, -4, 56, 32, 66, 98, 86, 42}, {0.72, 30, -6, 64, 44, 87, 56, 88, 38},
+        {0.85, 26, -2, 74, 64, 82, 40, 83, 38}, {1.00, 11, 6, 88, 78, 70, 40, 70, 40}};
+    const auto bump = [](double v) { return 16 * std::pow(v * (1 - v), 2); };
+    auto poseIn = [&](double u) {
         Pose p;
         for (int j = 1; j < kNumSeg; ++j) p[j] = way(off.a[j], off.ad[j], end.a[j], end.ad[j], T, u);
-        const double m = 16 * std::pow(u / T * (1 - u / T), 2);
-        both(p, KneeL, {0, 0, 0});
+        const double v = u / T, w = smooth(v / 0.35) * (1 - smooth((v - 0.8) / 0.2));
+        constexpr int n = int(std::size(kHurdles));
+        int i = 0;
+        while (i < n - 2 && v > kHurdles[i + 1].u) ++i;
+        auto val = [&](double Hurdle::*m) {
+            auto slope = [&](int k) { const int a = std::max(0, k - 1), b = std::min(n - 1, k + 1); return (kHurdles[b].*m - kHurdles[a].*m) / (kHurdles[b].u - kHurdles[a].u); };
+            return way(kHurdles[i].*m, slope(i), kHurdles[i + 1].*m, slope(i + 1), kHurdles[i + 1].u - kHurdles[i].u, v - kHurdles[i].u) * kDeg;
+        };
+        auto go = [&](int j, double x) { p[j].x += (x - p[j].x) * w; };
+        go(Lumbar, 0.6 * val(&Hurdle::spine)); go(Thoracic, 0.4 * val(&Hurdle::spine)); go(Neck, val(&Hurdle::neck));
         for (int side = 0; side < 2; ++side) {
-            const int k = side ? KneeR : KneeL, h = k - 1, sh = side ? ShoulderR : ShoulderL;
-            p[k] = way(off.a[k], off.ad[k], end.a[k], end.ad[k], T, u) + Vec3{(side ? 1.1 : 0.9) * m, 0, 0};
-            p[h].x += (side ? -0.1 : 0.3) * m;
-            p[sh].x += 0.3 * m;
+            go(side ? ShoulderR : ShoulderL, val(&Hurdle::shoulder)); go(side ? ElbowR : ElbowL, val(&Hurdle::elbow));
+            go(side ? HipR : HipL, val(side ? &Hurdle::hipF : &Hurdle::hipB)); go(side ? KneeR : KneeL, val(side ? &Hurdle::kneeF : &Hurdle::kneeB));
         }
         return p;
     };
@@ -662,7 +725,7 @@ RefMotion runOntoBed(const Body& body, const RefMotion& run, double leave, const
             }
         } else {
             const double u = t - tLeave;
-            const Turned g{way(q0.som, rate(q0.som, qb.som), q1.som, 2.2, T, u), way(q0.lean, rate(q0.lean, qb.lean), 0.0, 0.0, T, u), way(q0.twist, rate(q0.twist, qb.twist), 0.0, 0.0, T, u)};
+            const Turned g{way(q0.som, rate(q0.som, qb.som), q1.som, kTurn0, T, u) - 7 * kDeg * bump(u / T), way(q0.lean, rate(q0.lean, qb.lean), 0.0, 0.0, T, u), way(q0.twist, rate(q0.twist, qb.twist), 0.0, 0.0, T, u)};
             k.q = Quat::fromAxisAngle({0, 1, 0}, g.som) * Quat::fromAxisAngle({1, 0, 0}, g.lean) * Quat::fromAxisAngle({0, 0, 1}, g.twist);
             k.a = poseIn(u);
             Vec3 c = way(Vec3{c0.x + x, c0.y, 0}, Vec3{vx, 0, 0}, Vec3{c1.x, 0, 0}, Vec3{s.vx, 0, 0}, T, u);
