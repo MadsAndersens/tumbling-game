@@ -38,9 +38,11 @@ else()
   install(FILES ${PACK}/icon.png DESTINATION .)
 endif()
 
-# Everything the program reads (platform::gameFile and figureFile). Left out:
-# sounds/, cut from a broadcast that is not ours to pass on; the game makes its own.
+# Everything the program reads (platform::gameFile and figureFile).
 install(DIRECTORY fonts assets DESTINATION ${DATA})
+if(EXISTS ${ROOT}/game/sounds)   # cut from a broadcast: delete the folder and the game makes its own
+  install(DIRECTORY ${ROOT}/game/sounds DESTINATION ${DATA} FILES_MATCHING PATTERN "*.wav")
+endif()
 set(FIGURE ${TUMBLE_FIGURE_DIR}/out)
 install(FILES ${FIGURE}/gymnast.glb ${FIGURE}/shoulder_correction.bin DESTINATION ${DATA}/figure)
 install(DIRECTORY ${FIGURE}/looks DESTINATION ${DATA}/figure)
