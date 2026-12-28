@@ -935,9 +935,9 @@ bool LiveRun::upPicksHandspring() const {
 #ifdef TUMBLE_HAS_FLY
     if (!free_ || !flyControls() || pc_.finished()) return false;
     const int cur = pc_.currentSkill();
-    // in a salto Up is always the straight position (Mads 2026-12-26); a
+    // in a salto, from its takeoff contact on, Up is always the straight position (Mads 2026-12-26); a
     // handspring out of a salto is Space + Down
-    if (inFlight()) return false;
+    if (playerElement(pc_.currentSkill())) return false;   // (not inFlight(): it turns true some ms after the feet leave)
     // a salto Space picked for the coming takeoff stays: Up is its tight straight
     const int idx = clock_ < 0 ? 1 : pc_.onFeet() && pc_.canChoose(cur) ? cur : cur + 1;
     if (idx < int(pass_.size()) && pass_[idx] != SkillId::Landing && isSaltoId(pass_[idx]) && !(idx < int(autoFill_.size()) && autoFill_[idx]))
