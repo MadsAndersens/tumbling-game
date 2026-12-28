@@ -905,7 +905,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         for (size_t j = 0; j < s.cp.size() && n < 16; ++j) {
             // (on his toes the figure's toes bend and stay level with the ball of the foot, toeBend(),
             // the engine's stiff foot goes in with its tip: the floor gives as deep as the foot that is seen)
-            const bool toe = j > 0 && j % 4 == 3;   // palm, heel, ball, toe of each side
+            const bool toe = j == 3 || j == 7;   // palm, heel, ball, toe of each side (after a fall the rest of him follows)
             const float depth = float(-(toe ? std::max(s.cp[j].z, s.cp[j - 1].z) : s.cp[j].z));
             if (depth <= 0.f) continue;
             press[n * 4 + 0] = float(s.cp[j].x); press[n * 4 + 1] = float(s.cp[j].y); press[n * 4 + 2] = depth;

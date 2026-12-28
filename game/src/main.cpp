@@ -124,7 +124,9 @@ struct CameraRig {
         float top = com.z;
         for (const auto& o : s.o) top = std::max(top, float(o.z));
         const float over = std::max(0.f, top - 2.5f);
-        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f) + 0.7f * over};
+        // Only after a fall he lies on the floor: look down there.
+        const float lies = std::clamp((0.5f - com.z) / 0.3f, 0.f, 1.f);
+        const gfx::V3 target{com.x + 0.3f + 0.2f * float(s.vcom.x), 0.f, 0.75f - 0.45f * lies + 0.45f * std::clamp(zNext, 0.6f, 1.25f) + 0.6f * std::max(0.f, zNext - 1.25f) + 0.7f * over};
         // He only moves forward in a pass. When he is further back all at once,
         // a new one has begun: cut to him. (Gliding back, the view from straight
         // behind went through his body.)
