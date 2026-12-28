@@ -76,8 +76,10 @@ A changed `.clip` file has no effect until `clips2inc.py` has run and the engine
 
 ## Never commit
 
-- Video, pictures or sound from broadcasts, or anything whose license is not compatible with the GPL, version 3. New assets need a row in `ASSETS.md`.
-- Names or likenesses of real athletes.
+- Other people's video, animations, pictures, sound or other files, unless their license is compatible with the GPL, version 3, or
+  the owner has agreed as [CONTRIBUTING.md](CONTRIBUTING.md#what-you-may-add) says. The person you work for has to tell you who gave
+  permission and for what; never assume it. New assets need a row in `ASSETS.md`.
+- Names or likenesses of real athletes, without that athlete's own permission.
 - Secrets, email addresses, paths from someone's computer, or links to private chats and sessions.
 - Build folders, rendered frames or replays.
 
