@@ -52,7 +52,7 @@ They are meant to be replaced by recordings of our own: [how to send some](CONTR
 
 ## Adding something
 
-Only add files that you made yourself or whose license allows redistribution in a
-GPL-3.0 project. Add a row here in the same pull request, with the origin
-and the terms. Never add video, pictures or sound from broadcasts, or anything
-else you only have for private use.
+Only add files that you made yourself, whose license allows redistribution in a
+GPL-3.0 project, or that you have cleared with the owner:
+[what that means](CONTRIBUTING.md#what-you-may-add). Add a row here in the same pull request, with the
+origin and the terms, and for cleared files who gave permission and for what.

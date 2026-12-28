@@ -112,9 +112,16 @@ Known gaps are listed at the end of [PLAY.md](PLAY.md) and in
 
 ## What you may add
 
-Only your own work, or work whose license is compatible with the GPL, version 3. Add its
-origin to [ASSETS.md](ASSETS.md). No broadcast video, pictures or sound, and no
-names or likenesses of real athletes.
+- Your own work.
+- Work whose license is compatible with the GPL, version 3.
+- Other people's videos, animations, sounds, pictures or anything else, **if you have cleared it with the owner**.
+  That means the owner agrees that it is public in this project, and that others may use, change and
+  share it under the project's license.
+- Names or likenesses of real athletes, if the athlete has agreed to the same.
+
+Add the origin to [ASSETS.md](ASSETS.md#adding-something). For anything you had to clear, write there and in the
+pull request who gave permission and for what. Leave out private messages and contact details.
+Finding something on the internet or on television is not permission.
 
 By sending a pull request you agree that your contribution is under the
 project's [license](LICENSE) (GPL-3.0), and that you have the right to give it.
@@ -135,7 +142,8 @@ The sounds of feet and hands on the track are cut from a broadcast and are not o
 - Put the phone close to the track, one or two metres from where the tumbler lands, on something that does not shake with it.
 - Record in an empty or quiet hall: no music, no voices, nothing else that can be heard. Several takes of each kind.
 - Best is WAV with 48 kHz, without noise reduction or other effects. Check that the loudest hits do not crackle.
-- Only record it yourself, and ask the tumbler and the gym first. Say in the issue that we may use it under the GPL, version 3.
+- Record it yourself, or [clear it with whoever did](#what-you-may-add). Ask the tumbler and the gym first. Say in the issue that we
+  may use it under the GPL, version 3.
 
 Open an issue, attach the recording as a zip file, and say which kinds are in it and on what sort of track. You do not
 have to cut it. If you want to: one hit per file, starting right at the hit, 0.2 to 0.6 s long, mono, 16-bit, 48 kHz, named
