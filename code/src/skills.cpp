@@ -1254,12 +1254,12 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
         const double lean = pd("handsLean", 0.45) * w + pd("handsMore", 0.2) * partOf((s - 0.18) / 0.26) * (1 - partOf((s - kHandsOff) / 0.4));
         q = (Quat::fromAxisAngle(cross({0, 0, 1}, landFront_), lean) * q).normalized();
     }
-    if (landDeep_ != 0 && corr && id() == SkillId::Landing) {
+    if ((landDeep_ != 0 || landSoft_ != 0) && corr && id() == SkillId::Landing) {
         // Hard landing: the hips go down further, a little later the chest drops
         // forward and the hips back, so that he stays over his feet (soft: less of it).
         auto bump = [&](double T) { const double w = std::clamp((t - kinT0_) / T, 0.0, 1.0); return w * w * (1 - w) * (1 - w) * (1 - w) / 0.03456; };   // 1 at 0.4 T
         const double lean = pd("landLean", 1.6) * landDeep_ * bump(0.75 * landSlow_);
-        p.z -= landDeep_ * bump(0.6 * landSlow_);
+        p.z -= (landDeep_ - landSoft_) * bump(0.6 * landSlow_);
         p += landFront_ * (-0.17 * lean);
         q = (Quat::fromAxisAngle(cross({0, 0, 1}, landFront_), lean) * q).normalized();
     }
@@ -1973,7 +1973,7 @@ void PassController::kinStart(double since) {
         ph.rootAt(0.12 / kinTc_, pe, qe);
         kinTr_ = std::clamp(3 * (x.p0.z - pe.z) / std::max(1.0, -x.v0.z), pd("fallMin", 0.11), pd("fallLong", 0.16));
     }
-    landStep_ = landDeep_ = landSave_ = landWide_ = 0;
+    landStep_ = landDeep_ = landSoft_ = landSave_ = landWide_ = 0;
     landHands_ = false;
     landSlow_ = 1;
     rebound_ = {};
@@ -2013,6 +2013,12 @@ void PassController::kinStart(double since) {
         const double hard = -sim_->state().vcom.z - pd("landVz", 5.0);
         landDeep_ = std::clamp(pd("landDeep", 0.07) * hard, -0.07, 0.14);
         landSlow_ = std::clamp(1 + pd("landSlow", 0.2) * hard, 0.8, 1.4);
+        if (const int on = onCourse_ ? pieceAt(sim_->state().com.x) : -1; on >= 0 && course_.pieces[on].kind == PieceKind::Mat) {
+            // the soft mat takes the fall (matGives): his legs hardly have to, on film they stay nearly straight
+            landSoft_ = pd("landSoft", 0.10);
+            landDeep_ = std::min(landDeep_, 0.0);
+            landSlow_ = std::min(landSlow_, 1.0);
+        }
         landFront_ = x.q.toMat().col(0); landFront_.z = 0;
         landFront_ = normalized(landFront_);
     }
@@ -4741,6 +4747,7 @@ void PassController::reset(double approachSpeed) {
     playing_ = fronting_ = frontBack_ = liftAir_ = false;
     playT0_ = playX_ = playIn_ = 0;
     lift_ = 0; liftDown_ = -1; holdBed_ = -1; bedHold_ = 0;
+    matSunk_ = matDeep_ = fallV_ = 0; matT0_ = -1;
     if (real(0) == SkillId::FrontSalto) { frontStart(); if (fronting_) return; }
     if (pass_[0] == SkillId::RoundOff && (recordIdx_ >= 0 ? tlRefRoMotion : pd("roMotion", 1.0)) > 0) {
         playStart(approachSpeed);

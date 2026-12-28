@@ -20,6 +20,7 @@ struct Pass {
     double slowest = 1e9, fastest = 0;   // somersaults a second in the first salto, from 0.35 s after the takeoff until he lets go
     double bed = 0;                  // height the last element took off from
     double deep = 0, rim = 9;        // onto a trampoline: how far his feet press it in, and how near they come to its far end (m)
+    double sunk = 0, stays = 0;      // how deep he goes into the soft mat, and stands in it at the end (m)
     double heave = 0;                // the fastest he is moved up or down onto the pieces' heights (m/s)
 };
 
@@ -73,6 +74,7 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
             if (d > out.jump) { out.jump = d; out.jumpT = sim.time(); }
         }
         out.heave = std::max(out.heave, std::fabs(pc.lift() - lift) / std::max(1e-6, sim.time() - t));
+        out.sunk = std::max(out.sunk, out.stays = pc.matSunk());
         for (size_t i = 0; sim.inContact() && i < now.cp.size(); ++i) {
             const int seg = body.contacts()[i].seg, on = pc.trampolineAt(now.cp[i].x);
             if ((seg != FootL && seg != FootR) || on < 0) continue;
@@ -169,6 +171,8 @@ int main() {
                     const bool mat = s.pieces[s.next(PieceKind::MiniTramp) >= 0 ? s.next(PieceKind::MiniTramp) + 1 : m].kind == PieceKind::Mat;
                     CHECK(!p.crashed);
                     CHECK(p.jump < 0.005);
+                    // the mat at the end takes him in, a low one less, never down to the floor, and lets him up again
+                    CHECK(p.sunk > 0.09 && p.sunk < s.pieces[m].height - 0.10 && p.stays < 0.5 * p.sunk);
                     CHECK(p.deep < 0.36);
                     if (p.jump >= 0.005) std::printf("   %.3f m at %.3f s\n", p.jump, p.jumpT);
                     CHECK(p.reports[0].flightTime > 1.0 && p.reports[0].flightTime < 1.9);

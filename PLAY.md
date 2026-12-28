@@ -110,6 +110,7 @@ In between goes what you like. Straight into a mini-tramp he runs on the hall fl
 | Landing mat | 6 to 10 m | 0.3 or 0.6 m |
 
 He needs a trampoline to get up onto something higher.
+The landing mat is soft: he sinks into it, deeper the harder he lands, and deeper into the 0.6 m one.
 If something does not fit, the builder says what. Setups are kept with your progress. In freestyle
 the world-class tumbler does the pass, in your looks; it gets marks and a replay, but no XP and no place among
 your best passes, because everything is higher off a trampoline.

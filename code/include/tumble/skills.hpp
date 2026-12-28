@@ -236,7 +236,9 @@ public:
     double toBed() const;            // s until they touch it (negative: since)
     bool fronting() const { return fronting_; }
     // How high (m) the ground is that z = 0 stands for now: to be added to all heights that are drawn.
-    double lift() const { return lift_ + bedHold_; }
+    double lift() const { return lift_ + bedHold_ - matSunk_; }
+    // How deep (m) he and the soft mat at the end of a setup are down in it, beyond what the engine's own mat gives.
+    double matSunk() const { return matSunk_; }
     // Element idx is a back handspring he can't get out of: he came over-rotated
     // out of the double before it (Mads: that forces one, and it costs speed).
     // Nothing else is taken there but the landing on the mat; a pick is for the
@@ -405,6 +407,8 @@ private:
     double holdFrom_ = 0;                            // ... and how deep in it his feet were as he came down (m)
     double bedHold_ = 0;
     void bedHolds(bool air);
+    double matSunk_ = 0, matDeep_ = 0, matT0_ = -1, fallV_ = 0;   // ... in the soft mat now, at the deepest, since when, and how fast he came down
+    void matGives(bool air);
     void onTrampoline();                            // this contact: which bed is under his feet, and how it gives
     void bedGives(Params& q) const;
     double offEdge(double x) const;
@@ -672,6 +676,7 @@ private:
     void onHands(double t, const Vec3& p0, const Quat& q, Pose& pose);
     void showLanding(double t, Pose& pose) const;
     double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
+    double landSoft_ = 0;            // ... and how much less on a setup's soft mat (m)
     double landSlow_ = 1;            // ... and how much longer he takes to stand up
     Vec3 landFront_{-1, 0, 0};       // ... the way he faces
     // Out of a whip or a handspring he doesn't stop dead on the mat: that

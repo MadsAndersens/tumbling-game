@@ -26,7 +26,7 @@ std::vector<audio::Hit> ImpactDetector::step(const Sample& s, const Layout& on) 
         x[limb] = s.cp[j].x;
     }
     // the trunk has no contact points: a fall is heard when hips or chest get down to the floor
-    load[Trunk] = std::min(s.o[Pelvis].z, s.o[Thorax].z) - on.ground(float(s.o[Pelvis].x)) < 0.22 ? 1e3 : 0;
+    load[Trunk] = std::min(s.o[Pelvis].z, s.o[Thorax].z) - on.ground(float(s.o[Pelvis].x)) + (on.setup ? s.sMat : 0.f) < 0.22 ? 1e3 : 0;
     x[Trunk] = s.o[Pelvis].x;
 
     std::vector<audio::Hit> hits;

@@ -12,6 +12,7 @@ using tumble::Setup;
 namespace {
 
 constexpr float kLayer = 0.30f;      // height of one inflated track
+constexpr float kSoft = 0.28f;       // how thick the soft mat is (film: 0.25 to 0.30)
 const V3 kGrey = srgb(0.40f, 0.40f, 0.42f), kSide = srgb(0.10f, 0.10f, 0.115f), kSeam = srgb(0.20f, 0.20f, 0.22f);
 const V3 kRed = srgb(0.80f, 0.13f, 0.09f), kPads = srgb(0.10f, 0.11f, 0.14f), kBlueRim = srgb(0.12f, 0.20f, 0.62f);
 
@@ -100,13 +101,32 @@ struct Builder {
         add(g, MatSkirt, 0.9f);
     }
     void mat(float x0, float x1, float half, float z) {
-        surface(top(x0, x1, half, z, kRed, 0.04f), MatSplash, 0.5f, x0, x1, half, 0.55f, 0.10f);
+        surface(top(x0, x1, half, z, kRed, 0.04f), MatSplash, 0.5f, x0, x1, half, 0.f, 0.f);
         out.back().length = x1 - x0;
         out.back().foam = true;
         Geo g;
-        sides(g, {x0, -half, z - 0.20f}, {x1, half, z}, kSide);
-        g.padBox({x0 + 0.01f, -half - 0.25f, F}, {x1 + 0.25f, half + 0.25f, z - 0.20f}, 0.04f, kPads);   // the base it lies on
+        const float under = std::max(F, z - kSoft);
+        const auto wall = [&](V3 p, V3 q, V3 n) {
+            const int cells = std::max(1, int(length(q - p) / 0.08f));
+            for (int k = 0; k < cells; ++k) {
+                const V3 a = p + (q - p) * (float(k) / cells), b = p + (q - p) * (float(k + 1) / cells);
+                g.quad4(g.vert({a.x, a.y, under}, n, kSide, 0, 0), g.vert({b.x, b.y, under}, n, kSide, 0, 0), g.vert({b.x, b.y, z}, n, kSide, 0, 1), g.vert({a.x, a.y, z}, n, kSide, 0, 1));
+            }
+        };
+        wall({x0, -half, 0}, {x1, -half, 0}, {0, -1, 0});
+        wall({x1, half, 0}, {x0, half, 0}, {0, 1, 0});
+        wall({x0, half, 0}, {x0, -half, 0}, {-1, 0, 0});
+        wall({x1, -half, 0}, {x1, half, 0}, {1, 0, 0});
         add(g, MatSafety, 0.5f);
+        out.back().foam = true;
+        if (under - F < 0.05f) return;
+        // the base it lies on: only its rim, he sinks in deeper than the foam is thick
+        Geo base;
+        base.padBox({x0 + 0.01f, -half - 0.25f, F}, {x1 + 0.25f, -half + 0.02f, under}, 0.04f, kPads);
+        base.padBox({x0 + 0.01f, half - 0.02f, F}, {x1 + 0.25f, half + 0.25f, under}, 0.04f, kPads);
+        base.padBox({x1 - 0.02f, -half, F}, {x1 + 0.25f, half, under}, 0.04f, kPads);
+        base.padBox({x0 + 0.01f, -half, F}, {x0 + 0.05f, half, under}, 0.01f, kPads);
+        add(base, MatSafety, 0.5f);
     }
 
     // A woven bed between p (near edge) and q (far edge) with half its width, its springs out to `frame`, and pads.

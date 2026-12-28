@@ -248,7 +248,10 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
   `Layout::setupX`; the renderer then draws `buildEquipment()` instead of track and mat. `Layout::ground(x)` is the
   height under him, 0 on the competition track.
 * A bed or an inflated track sinks in by how deep his contact points are below `ground(x)` (`EnvPiece::bends`,
-  `uDeform` 4 and 5 in `shaders.cpp`).
+  `uDeform` 4 in `shaders.cpp`).
+* The mat at the end is soft (`uDeform` 5, its sides 6; `softMat()` in `shaders.cpp`): a narrow hollow round each part of
+  him that is in it, in a wide bowl with folds, and the far ends curl up while he is deep in it. How deep comes from the
+  engine (`matSunk()`, kept in `Sample::sMat`).
 * Own setups are in `setups.txt` in the progress folder, one line each (`setupText`). A line that does not
   read is left out; one that breaks a rule is listed, and can only be changed.
 * A freestyle pass has its setup in its `Recording`, so the replay shows it. It is not written to a file:

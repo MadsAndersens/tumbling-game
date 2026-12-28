@@ -275,11 +275,11 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
             setF(prog, "uTrackLen", p.length > 0 ? p.length : layout.trackLen);
             setF(prog, "uGlow", p.piece >= 0 && p.piece == marked ? 1.f : 0.f);
         }
-        if (p.bends && !depthOnly) {
+        if ((p.bends || p.foam) && !depthOnly) {
             glUniform4f(glGetUniformLocation(prog, "uGive"), p.x0, p.x1, p.half, p.spread);
             setF(prog, "uRim", p.rim);
         }
-        setI(prog, "uDeform", depthOnly ? 0 : p.bends ? (p.foam ? 5 : 4) : p.gives ? 3 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
+        setI(prog, "uDeform", depthOnly ? 0 : p.bends ? (p.foam ? 5 : 4) : p.foam ? 6 : p.gives ? 3 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
         if (p.twoSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
         p.mesh.draw();
     }
@@ -803,11 +803,31 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
             press[n * 4 + 0] = float(s.cp[j].x); press[n * 4 + 1] = float(s.cp[j].y); press[n * 4 + 2] = depth;
             ++n;
         }
+        float dish[4] = {0, 0, 0, 0};
+        if (layout.setup) {
+            // The soft mat gives under all of him that is in it, not only under feet and hands.
+            const auto isMat = [&](double x) { const int p = layout.setup->at(x - layout.setupX); return p >= 0 && layout.setup->pieces[size_t(p)].kind == tumble::PieceKind::Mat; };
+            const std::pair<int, float> parts[] = {{tumble::Pelvis, 0.13f}, {tumble::Thorax, 0.14f}, {tumble::Head, 0.10f}, {tumble::ShankL, 0.06f}, {tumble::ShankR, 0.06f},
+                                                   {tumble::UpperArmL, 0.06f}, {tumble::UpperArmR, 0.06f}, {tumble::ForearmL, 0.05f}, {tumble::ForearmR, 0.05f}};   // m, how thick it is there
+            for (const auto& [seg, r] : parts) {
+                const auto& o = s.o[size_t(seg)];
+                const float depth = layout.ground(o.x) - float(o.z) + r;
+                if (depth <= 0.f || !isMat(o.x) || n >= 16) continue;
+                press[n * 4 + 0] = float(o.x); press[n * 4 + 1] = float(o.y); press[n * 4 + 2] = depth;
+                ++n;
+            }
+            float sum = 0;
+            for (int i = 0; i < n; ++i) {
+                const float* p = press + i * 4;
+                if (!isMat(p[0])) continue;
+                sum += p[2]; dish[0] += p[0] * p[2]; dish[1] += p[1] * p[2]; dish[2] = std::max(dish[2], p[2]);
+            }
+            if (sum > 0) { dish[0] /= sum; dish[1] /= sum; }
+        }
         glUniform4fv(glGetUniformLocation(litProg_, "uPress"), 16, press);
         setI(litProg_, "uNumPress", n);
         // foam dish: centre between the feet, depth = engine mat depression
-        float dish[4] = {0, 0, 0, 0};
-        if (s.sMat > 1e-4f) {
+        if (!layout.setup && s.sMat > 1e-4f) {
             double sx = 0, sy = 0, ymin = 1e9, ymax = -1e9; int m = 0;
             for (size_t j = 0; j < s.cp.size(); ++j)
                 if (s.cp[j].z < layout.ground(s.cp[j].x) + 0.02) { sx += s.cp[j].x; sy += s.cp[j].y; ymin = std::min(ymin, s.cp[j].y); ymax = std::max(ymax, s.cp[j].y); ++m; }

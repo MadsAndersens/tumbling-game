@@ -177,23 +177,33 @@ uniform int uAir;           // the track is an air track: gives over a wider pat
 uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam), 3 sides of the air track
 uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
 uniform int uNumPress;
-uniform vec4 uGive;         // equipment (uDeform 4, 5 = foam): gives from x to x, +- y, over this distance round him
+uniform vec4 uGive;         // equipment (uDeform 4, 5 = soft mat, 6 = its sides): gives from x to x, +- y, over this distance round him
 uniform float uRim;         // ... and is held at its edge: gives fully only this far in
-uniform vec4 uDish;         // landing mat: foam dish under the feet: centre x, y, depth (engine sMat), feet half-spread
+uniform vec4 uDish;         // landing mat: foam dish under the feet: centre x, y, depth (engine sMat), feet half-spread (a setup's soft mat: where he is in it, how deep)
 out vec3 vPos; out vec3 vNrm; out vec3 vCol; out vec2 vUV;
 out float vDent; out vec2 vDentC;
 
+// The soft mat of a setup, as on film: a narrow hollow round his legs in a wide bowl, folds
+// running into it, and the far ends curl up while he is deep in it.
+float softMat(vec2 p) {
+    if (uDish.z <= 0.0) return 0.0;
+    vec2 q = p - uDish.xy;
+    float r = length(q), u = min(r / 1.6, 1.0), a = atan(q.y, q.x);
+    float bowl = 0.25 * uDish.z * (1.0 - u * u) * (1.0 - u * u);
+    float fold = 0.6 * sin(a * 7.0 + 1.3) + 0.4 * sin(a * 11.0 + 4.0 * r);
+    float d = bowl * (1.0 + 0.22 * fold * smoothstep(0.25, 0.6, r));
+    for (int i = 0; i < uNumPress; ++i)
+        d = max(d, mix(d, uPress[i].z, 1.0 - smoothstep(0.07, 0.36 + 0.05 * fold, length(p - uPress[i].xy))));
+    return d - 0.45 * max(0.0, uDish.z - 0.16) * smoothstep(1.4, 3.2, r);
+}
+
 float depthAt(vec2 p) {
+    if (uDeform > 4) return softMat(p);
     if (uDeform > 3) {
         float d = 0.0;
         for (int i = 0; i < uNumPress; ++i) {
             if (uPress[i].x < uGive.x - 0.05 || uPress[i].x > uGive.y + 0.05) continue;
             d = max(d, uPress[i].z * (1.0 - smoothstep(0.08, uGive.w, length(p - uPress[i].xy))));
-        }
-        if (uDeform == 5 && uDish.z > 0.0 && uDish.x > uGive.x) {
-            vec2 q = p - uDish.xy;
-            float u = clamp(length(vec2(q.x, max(abs(q.y) - uDish.w, 0.0))) / 0.55, 0.0, 1.0);
-            d = max(d, uDish.z * (1.0 - u * u) * (1.0 - u * u));
         }
         float in_ = min(min(p.x - uGive.x, uGive.y - p.x), uGive.z - abs(p.y));
         return uRim > 0.0 ? d * smoothstep(0.0, uRim, in_) : d;
@@ -231,12 +241,13 @@ void main() {
         p.z -= d0;
         n = normalize(vec3(dx / (2.0 * e), dy / (2.0 * e), 1.0));
     }
-    if (uDeform > 3) {
+    if (uDeform == 4 || uDeform == 5) {
         float e = 0.02;
         p.z -= depthAt(p.xy);
         n = normalize(n + n.z * vec3((depthAt(aPos.xy + vec2(e, 0)) - depthAt(aPos.xy - vec2(e, 0))) / (2.0 * e), (depthAt(aPos.xy + vec2(0, e)) - depthAt(aPos.xy - vec2(0, e))) / (2.0 * e), 0.0));
     }
     if (uDeform == 3) p.z -= aUV.y * depthAt(vec2(p.x, clamp(p.y, -1.0, 1.0)));
+    if (uDeform == 6) p.z -= aUV.y * depthAt(p.xy);
     p += uHallOff;
     vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
     vDent = (uDeform == 2 || uDeform > 3) ? p.z - aPos.z : 0.0;
@@ -376,8 +387,7 @@ void main() {
         albedo = mix(albedo, vec3(0.78, 0.75, 0.72), corner * smoothstep(0.54 - w, 0.54 + w, strokes));
         float box = max(line(abs(q.x) - 0.55, 0.008) * step(abs(q.y), 0.63), line(abs(q.y) - 0.62, 0.012) * step(abs(q.x), 0.555));
         albedo = mix(albedo, vec3(0.05, 0.05, 0.055), box * 0.8);        // the zone to land in
-        float dent = clamp(-vDent / 0.04, 0.0, 1.0);
-        albedo *= 1.0 - 0.12 * dent;
+        albedo *= 1.0 - 0.45 * smoothstep(0.02, 0.35, -vDent);           // less light gets down into the hollow
         N = bump(N, p * vec2(0.29, 0.21), 16.0);
         rough = 0.42;
     } else if (uMaterial == 14) {                 // woven bed: strings, a frame of marks and a cross in the middle

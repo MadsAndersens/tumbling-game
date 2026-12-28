@@ -377,8 +377,8 @@ double PassController::offEdge(double x) const {
 // higher piece he leaves the floor faster. [Our own way of doing it: the clips stay as they are.]
 void PassController::liftStep(double dt) {
     if (!onCourse_) return;
-    if (fronting_) return bedHolds(!front_.onBed());
-    const double t = sim_->state().t;
+    const double t = sim_->state().t, was = lift_;
+    if (fronting_) { fallV_ = -front_.vcom().z; return bedHolds(!front_.onBed()); }
     const bool air = !finished_ && (phase_ == Phase::Flight || phase_ == Phase::Flight1);
     if (air && !liftAir_) {
         const double T = std::max(0.1, timeToLanding() - (playing_ ? 0.05 : 0.0));   // (the round-off ends a little after his feet are down)
@@ -430,6 +430,26 @@ void PassController::liftStep(double dt) {
         lift_ = liftTo_ + liftOff_ * (1 - u * u * (3 - 2 * u)) + liftV_ * D * u * (1 - u) * (1 - u);
     }
     bedHolds(air);
+    if (air) fallV_ = -sim_->state().vcom.z - (lift_ - was) / dt;
+    matGives(air);
+}
+
+// The mat at the end is soft foam: on film (24 a second) he is in it to the knees about 0.1 s
+// after his feet touch it, deepest at 0.12 to 0.20 s, and out of the hollow 0.4 to 0.5 s after.
+// The engine lands him on its firm mat; here he goes down with that surface, all of him. It
+// starts and ends without a jerk, so his feet and hips go on down as the clip slows them.
+void PassController::matGives(bool air) {
+    const double t = sim_->state().t;
+    if (matT0_ < 0) {
+        const int i = pieceAt(sim_->state().com.x);
+        if (air || i < 0 || course_.pieces[i].kind != PieceKind::Mat || (id() != SkillId::Landing && !finished_)) return;
+        matT0_ = t;
+        const double most = std::min(0.44, course_.pieces[i].height - 0.12);   // m [GUESS: to the knees and over; not down to the floor]
+        matDeep_ = std::clamp(0.08 * fallV_, 0.10, most) * (falling_ || landHands_ ? 0.6 : 1.0);   // (on his hands or his back more of the mat carries him)
+    }
+    constexpr double kIn = 0.20, kOut = 0.55, kStays = 0.30;   // s, s, and the part of it he still stands in [GUESS]
+    const double u = std::min(1.0, (t - matT0_) / kIn), v = std::clamp((t - matT0_ - kIn) / kOut, 0.0, 1.0);
+    matSunk_ = matDeep_ * u * u * (6 - 8 * u + 3 * u * u) * (1 - (1 - kStays) * v * v * (3 - 2 * v));
 }
 
 // A bed gives only so far: what the engine sinks him deeper than that, he is held up. (His feet

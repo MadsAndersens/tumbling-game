@@ -1052,6 +1052,7 @@ void LiveRun::record() {
         auto& b = tl_.s.back();
         const double up = pc_.lift();
         b.com.z += up;
+        b.sMat += float(pc_.matSunk());
         for (auto& o : b.o) o.z += up;
         double deepest = 1e-4;
         int n = 0;
