@@ -119,6 +119,7 @@ float crystals(out float glint) {
     vec2 c = floor(q), j = vec2(hash(c), hash(c + 17.0)) * 0.5 + 0.25;
     float want = vLimb.x > 0.5 ? smoothstep(0.46, 0.02, along) * 0.7 : smoothstep(1.02, 1.42, vP.z);
     if (vLimb.x <= 0.5) want *= 1.0 - smoothstep(0.45, 0.65, abs(vN.z));   // on top of the shoulder they would be drawn out into streaks
+    if (vLimb.x <= 0.5 && uWoman == 1) want *= 1.0 - smoothstep(1.360, 1.385, vP.z) * step(0.05, y) * step(0.0, vP.x + 0.03);   // nor on her narrow straps
     if (hash(c + 5.0) > want * 0.9) return 0.0;
     float d = length(fract(q) - j) * 0.0125;
     glint = 0.4 + 0.6 * hash(c + 9.0);
@@ -154,8 +155,8 @@ void main() {
         rough = 0.60;
         own = dLegs;
         float waist = vP.z - 0.970;                    // the elastic
-        height += 0.0006 * smoothstep(-0.001, 0.001, waist) - 0.0005 * exp(-pow(waist / 0.0014, 2.0));
-        col *= 1.0 - 0.25 * exp(-pow(waist / 0.0012, 2.0));
+        height += 0.0006 * smoothstep(-0.001, 0.001, waist) - 0.0005 * exp(-pow(waist / (uWoman == 1 ? 0.0028 : 0.0014), 2.0));
+        col *= 1.0 - 0.25 * exp(-pow(waist / (uWoman == 1 ? 0.0026 : 0.0012), 2.0));   // hers is stretched wider in the sheet: a finer line came out in dashes
         if (uPattern != 0 && uPattern != 8 && uLegs > 1) {   // a stripe down the outside of the leg
             float s = abs(vP.x - 0.005 + 0.02 * (0.9 - vP.z)) - 0.011;
             col = mix(uSecond, col, max(smoothstep(-w, w, s), step(vN.y * sign(vP.y), 0.2)));

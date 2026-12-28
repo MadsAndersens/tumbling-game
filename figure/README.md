@@ -52,7 +52,11 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   makes both from a glb written by `make_figure.py`; see `tools/blender/README.md`.
   `make_all.sh` runs it (numpy only, no Blender).
 * **Trunk and legs** (2026-12-26, `tools/muscle_sculpt.py`): the man's waist is taken in and his back, stomach, thighs
-  and calves get more shape. Sizes are by eye [GUESS]. `TRUNK_SCULPT` scales it (1 man, 0 woman).
+  and calves get more shape. Sizes are by eye [GUESS]. `TRUNK_SCULPT` scales it.
+* **The woman's body** (2026-12-28): she shares the man's skeleton, so her shoulders are as far apart as his. She has her
+  own tables in `muscle_sculpt.py`: slimmer arms with a deltoid that ends, a wider ribcage and waist, fuller thighs. Arm
+  and waist girths follow measured female gymnasts (source in the file), the rest is by eye [GUESS]. The relief of the
+  avatar's own sports top is levelled (`level_own_top` in `make_figure.py`), so it does not show through a leotard.
 * **Skin tone** (2026-12-26): slow differences in the photo texture are evened towards the neck's tone, so the body is not
   blotched under hall lights (`FIG_EVEN`, 0.8 man, 0 woman).
 * **Face shapes** (2026-12-26): `FACES` in `fit_rocketbox.py` turns the avatar's own face bones into closed eyes and

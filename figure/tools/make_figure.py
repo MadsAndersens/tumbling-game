@@ -296,8 +296,7 @@ RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "n
       "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
 FEMALE = "_female_" in RB["model"]
 if FEMALE:   # a gymnast's shoulders and legs on a slim source woman
-    RB["girth"] = {"upperarm": 1.12, "forearm": 1.12, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
-    os.environ.setdefault("TRUNK_SCULPT", "0")   # her waist is an athlete's already (muscle_sculpt.py)
+    RB["girth"] = {"upperarm": 1.05, "forearm": 1.04, "hand": 0.96, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
 # toe joints and collarbones of the drawn bones: bone_pose.hpp has one table (kToes, kClavs), measured on
 # Sports_Male_01; any other body takes them from there instead of from its own mesh
 OWN_TABLES = RB["model"].startswith("sports_male_01")
@@ -313,6 +312,35 @@ def header_table(kind):
 # shoulders shrug the clavicle instead (no such bone in the physics), so that skin is
 # handed to the thorax, fading in from SETTLE["width"] inside the shoulder joint.
 SETTLE = {"inset": 0.035, "width": 0.045}
+
+# Her own sports top is part of the avatar's skin: its open edges stand a few millimetres proud, a line across
+# the chest and the back of every leotard. Between these heights (m, always under cloth) the skin is levelled
+# to the mean surface of its neighbourhood: a plane fit, so gaps stay closed and the chest does not shrink.
+OWN_TOP = {"z": (1.09, 1.13, 1.33, 1.38), "reach": 0.012}
+
+def level_own_top(V, F, W, segs):
+    """(positions, normals) without the relief of the avatar's own top."""
+    import uvmesh
+    from scipy.spatial import cKDTree
+    names = [s_["name"] for s_ in segs]
+    z0, z1, z2, z3 = OWN_TOP["z"]; r = OWN_TOP["reach"]
+    arm = W[:, [i for i, n_ in enumerate(names) if n_.startswith(("upperarm", "forearm", "hand"))]].sum(1)
+    k = np.clip((V[:, 2] - z0) / (z1 - z0), 0, 1) * np.clip((z3 - V[:, 2]) / (z3 - z2), 0, 1) * np.clip(1 - 3 * arm, 0, 1)
+    N = uvmesh.vertex_normals(V, F); on = np.where(k > 0)[0]
+    pool = np.where((V[:, 2] > z0 - 3 * r) & (V[:, 2] < z3 + 3 * r) & (arm < .6))[0]
+    P, Q = V.copy(), N.copy()
+    for _ in range(2):
+        tree = cKDTree(P[pool]); near = tree.query_ball_point(P[on], 2.5 * r)
+        Pn, Qn = P.copy(), Q.copy()
+        for i, nb in zip(on, near):
+            j = pool[nb]; d = P[j] - P[i]; c = Q[j] @ Q[i]
+            w = np.exp(-0.5 * (d ** 2).sum(1) / r ** 2) * np.clip(c, 0, 1)
+            q = w @ Q[j]; q /= np.linalg.norm(q)
+            Pn[i] = P[i] + q * (w @ (d @ q)) / w.sum(); Qn[i] = q
+        P, Q = Pn, Qn
+    out = V + k[:, None] * (P - V)
+    mix = k[:, None] * Q + (1 - k[:, None]) * uvmesh.vertex_normals(out, F)
+    return out, mix / np.maximum(np.linalg.norm(mix, axis=1, keepdims=True), 1e-9)
 
 def settle_shoulders(V, W, segs):
     names = [s_["name"] for s_ in segs]; th = names.index("thorax")
@@ -467,6 +495,11 @@ def rocketbox_maps(bk, ao, thick, size, curv=None, arm=None, z=None, seams=None,
         c = col.astype(float); c *= 1 - LOOK["tan"] * np.array([0.04, 0.10, 0.18]); col = np.clip(c, 0, 255).astype(np.uint8)
     rough = np.clip(rough * LOOK["rough"], 0.3, 1.0)
     n = nrm.astype(float).copy()
+    if FEMALE and z is not None:   # the photo's relief of her own top would show through a leotard
+        under = np.minimum(_m(1.10, 1.14), 1 - _m(1.33, 1.36))
+        if arm is not None:
+            under = under * (1 - np.asarray(Image.fromarray((np.clip(bk.image(np.clip(bk.interp(arm)[:, 0] * 3, 0, 1))[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(float) / 255)
+        n[..., :2] = 128 + (n[..., :2] - 128) * (1 - under[..., None])
     n[..., :2] = 128 + (n[..., :2] - 128) * (LOOK["nrm"] + (1 - LOOK["nrm"]) * fw[..., None])
     nrm = np.clip(n, 0, 255).astype(np.uint8)
     base = np.dstack([col, a_img])
@@ -1276,6 +1309,7 @@ def main():
         m = trimesh.Trimesh(V, Fc, process=False)
         ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
         N = uvmesh.vertex_normals(V, Fc)
+        if FEMALE: V, N = level_own_top(V, Fc, Wsub, segs)
         Wsub, settled = settle_shoulders(V, Wsub, segs)
         J, W, own, w_arm0, (J_kit, W_kit) = game_weights(V, Fc, segs, W0=Wsub)
         world_eyes = None
@@ -1334,6 +1368,10 @@ def main():
             arm_w = W16[:, [names_.index(f"{p_}_{sd}") for p_ in ("upperarm", "forearm", "hand") for sd in "lr"]].sum(1)
             leg_w = W16[:, [names_.index(f"{p_}_{sd}") for p_ in ("thigh", "shank", "foot") for sd in "lr"]].sum(1)
             hand_w = W16[:, [names_.index("hand_l"), names_.index("hand_r")]].sum(1)
+            if FEMALE:   # stray rays through her slim arms and chest: specks of glowing skin. Only hands, feet and head are thin
+                names_t = [names_.index(p_) for p_ in ("pelvis", "abdomen", "thorax", "upperarm_l", "upperarm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r")]
+                solid = np.clip(W16[:, names_t].sum(1) * 2, 0, 1) * (V[:, 2] < 1.42)
+                thick = np.maximum(thick, 0.07 * solid.reshape((-1,) + (1,) * (thick.ndim - 1)))
             ao = ao + (np.percentile(ao, 95) - ao) * (0.7 * hand_w).reshape((-1,) + (1,) * (ao.ndim - 1))
             base_rgba, nrm, orm = rocketbox_maps(bk, ao[vid], thick[vid], a.tex, mean_curvature(V, Fc)[vid], arm_w[vid], V[vid][:, 2], (vid, Fs, UV), leg_w[vid], hand_w[vid])
         else:
