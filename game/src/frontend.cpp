@@ -827,7 +827,7 @@ void Frontend::drawReady(Hud& h) {
     } else {
         h.type(x, y, "Free training", 120 * u, Face::Display, kChalk);
         y += 66 * u;
-        lines("Space takes off into a salto. What you hold in the air decides what it becomes.", kChalk);
+        lines(LiveRun::handspringOnUp() ? "Space takes off into a salto, Up on its own into a back handspring. What you hold in the air decides what the salto becomes." : "Space takes off into a salto. What you hold in the air decides what it becomes.", kChalk);
         y += 26 * u;
         const std::pair<std::vector<const char*>, const char*> keys[] = {
             {{"Left"}, "Tuck, spins fastest"}, {{"Up"}, "Straight and tight"}, {{"Left", "Down"}, "Pike"}, {{"Shift"}, "Twist, for as long as you hold it"},
