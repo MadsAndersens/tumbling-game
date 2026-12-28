@@ -173,7 +173,7 @@ layout(location = 2) in vec3 aCol;
 layout(location = 5) in vec2 aUV;
 uniform mat4 uVP;
 uniform vec3 uHallOff;
-uniform int uAir;           // the track is an air track: gives over a wider patch
+uniform int uAir;           // the track is an air track: gives over a slightly wider patch, its edges hardly
 uniform int uDeform;        // 0 none, 1 track (wide, stiff), 2 landing mat (soft foam), 3 sides of the air track
 uniform vec4 uPress[16];    // contact point x, y, depth (m, > 0 = pressed in), unused
 uniform int uNumPress;
@@ -183,11 +183,11 @@ out float vDent; out vec2 vDentC;
 
 float depthAt(vec2 p) {
     float core = uDeform != 2 ? 0.10 : 0.07;     // flat under the sole/hand
-    float rad  = uDeform != 2 ? (uAir == 1 ? 1.0 : 0.65) : 0.38;     // rods spread the load; foam dishes locally
+    float rad  = uDeform != 2 ? (uAir == 1 ? 0.75 : 0.65) : 0.38;     // rods spread the load; foam dishes locally
     float d = 0.0;
     for (int i = 0; i < uNumPress; ++i) {
         vec2 q = p - uPress[i].xy;
-        if (uDeform != 2 && uAir == 1) q.y *= 0.5;   // (it gives across most of its width)
+        if (uDeform != 2 && uAir == 1) q.y *= 0.8;
         float r = length(q);
         float f = 1.0 - smoothstep(core, rad, r);
         d = max(d, uPress[i].z * f);
