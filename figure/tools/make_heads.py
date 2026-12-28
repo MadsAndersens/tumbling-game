@@ -39,10 +39,11 @@ CUT = {'man': (1.480, .010), 'woman': (1.464, -.020)}
 HEAD = 3
 # how the hair is told from the skin: hairline height above the eyes at the forehead (m), and how different in
 # colour from the skin it has to be there (Lab); tail: the lower right of the map is all hair; temple: how steeply
-# the hairline falls towards the ears (steep for fair hair, which is too like the skin to go by colour)
-HAIR = {'default': dict(line=.062, colour=17., behind=.075, light=12, tail=False, temple=.25, front=-.02, ear=(.022, .115), ear_hair=1),
+# the hairline falls towards the ears (steep for fair hair, which is too like the skin to go by colour);
+# beard: 0 keeps a beard in its own colour, whose shadow under the chin took the hair colour in patches
+HAIR = {'default': dict(line=.062, colour=17., behind=.075, light=12, tail=False, temple=.25, front=-.02, ear=(.022, .115), ear_hair=1, beard=1),
         'woman_ponytail': dict(colour=10., light=60, tail=True, line=.058, temple=1.3, ear=(.010, .115)), 'woman_short': dict(colour=9., light=60, tail=True, line=.046, behind=.060, temple=1.5, front=.0, ear=(.010, .092)),
-        'man_afro': dict(ear_hair=0), 'man_dreads': dict(temple=1.5, front=0., ear=(-.02, .092), ear_hair=0),              # dark ears are not hair
+        'man': dict(ear=(.008, .115), ear_hair=0, beard=0), 'man_afro': dict(ear_hair=0, beard=0), 'man_dreads': dict(temple=1.5, front=0., ear=(-.02, .092), ear_hair=0),              # dark ears are not hair
         'woman': dict(colour=12., light=40, tail=True)}
 
 
@@ -186,6 +187,7 @@ def hair_mask(P, col, uv, eyes_z, eye_x, cfg):
     low = (x > eye_x - .07) & (z < eyes_z + .035)
     m = np.where(low & ~ears, np.maximum(np.minimum(m, dark), crown), m)
     m = np.where(skin & (z < eyes_z + .008), 0, m)
+    m = np.where((x > eye_x - .10) & (z < eyes_z - .035) & ~ears, m * cfg['beard'], m)
     # every Rocketbox head has its map laid out alike: mouth, teeth and eyeballs at the lower left
     if cfg['tail']:
         m = np.where((uv[:, 0] > .47) & (uv[:, 1] > .72) & (z > eyes_z - .10), 1, m)
