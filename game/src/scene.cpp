@@ -397,7 +397,7 @@ void Renderer::buildEnvironment() {
         MeshBuilder b;
         const V3 c = srgb(0.90f, 0.91f, 0.93f), band = srgb(0.93f, 0.55f, 0.10f), cb = srgb(0.20f, 0.22f, 0.27f);
         constexpr int kArc = 10;
-        const float h = L.platform, out = 0.5f * h * 0.55f;
+        const float h = L.platform, out = 0.5f * h * 0.25f;
         auto side = [&](int k) { const float a = 3.14159265f * float(k) / kArc; return std::pair<float, float>(out * std::sin(a), -h / 2 + h / 2 * std::cos(a)); };   // out from the edge, height
         for (int k = 0; k < kArc; ++k) {
             const auto [o0, z0] = side(k); const auto [o1, z1] = side(k + 1);

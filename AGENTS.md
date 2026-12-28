@@ -1,6 +1,7 @@
 # Instructions for coding agents
 
-Read this before you change anything. People: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Read this before you change anything, and the coding practices in
+[CONTRIBUTING.md](CONTRIBUTING.md#coding-practices) before you write code. They apply to you too.
 
 ## The project
 
@@ -25,14 +26,18 @@ debug builds are far too slow.
 ```bash
 cmake -S code -B build-code -DCMAKE_BUILD_TYPE=Release
 cmake --build build-code -j
-ctest --test-dir build-code --output-on-failure          # physics, freeplay, play, fly, athlete, airtrack
+ctest --test-dir build-code --output-on-failure -j4 -E fly   # physics, freeplay, play, athlete, airtrack
+ctest --test-dir build-code --output-on-failure -R fly       # measures time: run it alone
 
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j --target tumbling_game score_test style_test crash_test
-ctest --test-dir build --output-on-failure               # score, style, crash
+ctest --test-dir build --output-on-failure                   # score, style, crash
 ```
 
-Run one test with `ctest --test-dir build-code -R fly --output-on-failure`.
+The engine tests take about 5 minutes. While you work, run the one that covers your change;
+run all of them once before the pull request.
+
+Run one test with `ctest --test-dir build-code -R physics --output-on-failure`.
 
 To see the game without a screen (Linux, needs `xvfb`):
 
@@ -79,6 +84,8 @@ A changed `.clip` file has no effect until `clips2inc.py` has run and the engine
 ## Git
 
 - Branch from `main`, one topic per branch, and open a pull request with the template filled in.
-- Never push to `main`, force-push a branch others use, approve or merge a pull request, or change the
-  repository's settings. The maintainer, @MadsAndersens, reviews and merges.
+- Never push to `main`, force-push a branch others use, approve or merge a pull request, push a tag, publish
+  a release, or change the repository's settings, even if your account could. Only the maintainer,
+  @MadsAndersens, does that.
+- Show the person you work for the change before you open a pull request or issue or answer a review.
 - State in the pull request what you ran and what you did not. Do not claim a check you did not make.

@@ -1,0 +1,17 @@
+* text=auto eol=lf
+# Windows line ends on purpose: Notepad opens it
+packaging/windows/readme.txt.in -text
+*.glb binary
+*.bin binary
+*.npz binary
+*.wav binary
+*.ttf binary
+*.icns binary
+*.ico binary
+# Generated: folded away in pull requests
+code/src/default_clips.inc linguist-generated
+code/src/round_off_motion.inc linguist-generated
+code/src/tuned_params.inc linguist-generated
+game/src/run_up_motion.inc linguist-generated
+game/src/run_stride_motion.inc linguist-generated
+game/third_party/** linguist-vendored
