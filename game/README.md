@@ -320,9 +320,8 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
   well off the floor, in handsprings and the round-off too.
 - **Tucks** are drawn with the knees a little apart in every style (about 38 cm; Mads finds the cowboy the most
   real), the cowboy widest at 58 cm. Going for a triple the engine opens them itself; the two don't add up.
-- **Full-in triffis**: tucked after a full twist, and high enough for a triple (top of the centre of mass above 3.1 m),
-  he does not get round his shins. He holds behind his knees, in a looser and rounder tuck (Mads; set by eye after a
-  broadcast). A full-in double from that height looks the same: until the key is let go it can still become a triple.
+- **Full-in**: in a tuck after a full twist he does not get round his shins. He holds behind his knees, in a looser and
+  rounder tuck, in a double as in a triple and from any height (Mads; set by eye after a full-in triffis in a broadcast).
   Only drawn: the moments to let go are the same.
 - **Straight with a twist** he is drawn without an arch in every style: the back flat from the first half turn
   until just before he lands, and while his arms are in the shoulders rounded forward by about 18 degrees and the

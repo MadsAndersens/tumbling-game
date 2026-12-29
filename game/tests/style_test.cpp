@@ -92,8 +92,10 @@ int main() {
                                           byKeys({{Key::Up, true, 0}, {Key::Shift, true, 0.5}, {Key::Shift, false, 0.6}, {Key::Up, false, 0.8}})};
     const Timeline layout = byKeys({});
     const Timeline fullIn = byKeys({{Key::Left, true, 0.01}, {Key::Shift, true, 0.01}, {Key::Shift, false, 0.30}, {Key::Left, false, 1.05}}, 6);   // a triple tuck, full twist
+    const Timeline lowFullIn = byKeys({{Key::Left, true, 0.01}, {Key::Shift, true, 0.01}, {Key::Shift, false, 0.25}, {Key::Left, false, 0.72}}, 1);   // a double, after a single whip
     tls.insert(tls.end(), twists.begin(), twists.end());
     tls.push_back(fullIn);
+    tls.push_back(lowFullIn);
     std::vector<std::pair<std::string, Style>> styles;
     for (const auto& p : tumbler::presets()) styles.emplace_back(p.name, p.style);
     for (int k = 0; k < 6; ++k)
@@ -224,16 +226,17 @@ int main() {
                 check(deep < 0.01, (std::string("hand inside a shin (m), ") + p.name).c_str(), deep, 0.01);   // (Cowboy 0.016 to 0.019 when the hands followed late)
             }
         }
-    // the full-in triffis: after the twist he holds behind his knees, whatever his style. Without a twist he gets round his shins
+    // a full-in: after the twist he holds behind his knees, in a triple and in a low double alike, whatever his style.
+    // Without a twist he gets round his shins
     {
         const Timeline triple = byKeys({{Key::Left, true, 0.01}, {Key::Left, false, 1.0}}, 6);
-        double ahead = 0, above = 0, deep = 0;   // most over the pass (m): a hand before its thigh and above the knee in the double tuck, a hand inside a shin
-        auto hold = [&](const Timeline& tl, const Style& st) {
+        double ahead = 0, above = 0, deep = 0;   // most over the pass (m): a hand before its thigh and above the knee in the tuck between those two somersaults, a hand inside a shin
+        auto hold = [&](const Timeline& tl, const Style& st, double from, double to) {
             ahead = above = deep = -9;
             for (double x = 0; x < tl.t1(); x += 1 / 120.0) {
                 const Sample p = tl.at(x), q = style::apply(p, st);
                 deep = std::max(deep, inShin(q));
-                if (p.airSom < 1.45 || p.airSom > 2.35) continue;
+                if (p.airSom < from || p.airSom > to) continue;
                 for (int side = 0; side < 2; ++side) {
                     const size_t hand = side ? HandR : HandL, thigh = side ? ThighR : ThighL;
                     const Vec3 at = q.R[thigh].transpose() * (q.o[hand] - q.o[thigh + 1]);
@@ -243,11 +246,13 @@ int main() {
             }
         };
         for (const auto& p : tumbler::presets()) {
-            hold(fullIn, p.style);
-            check(ahead < 0, (std::string("full-in triffis, hand before the thigh (m), ") + p.name).c_str(), ahead, 0);
-            check(above < 0.15, "... above the knee (m)", above, 0.15);
-            check(deep < 0.01, "... inside a shin on the way there and off (m)", deep, 0.01);
-            hold(triple, p.style);
+            for (const bool low : {false, true}) {
+                low ? hold(lowFullIn, p.style, 1.2, 1.4) : hold(fullIn, p.style, 1.45, 2.35);
+                check(ahead < 0, (std::string(low ? "low full-in double" : "full-in triffis") + ", hand before the thigh (m), " + p.name).c_str(), ahead, 0);
+                check(above < 0.15, "... above the knee (m)", above, 0.15);
+                check(deep < 0.01, "... inside a shin on the way there and off (m)", deep, 0.01);
+            }
+            hold(triple, p.style, 1.45, 2.35);
             check(ahead > 0.35, "plain triple, hand before the thigh (m)", ahead, 0.35);
         }
     }

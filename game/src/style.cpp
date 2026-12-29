@@ -98,15 +98,14 @@ Shape shapeOf(const Sample& s) {
     q.pike = ramp(45, 100, hip) * (1 - ramp(15, 55, knee));
     const double top = z + vz * vz / (2 * kG);                   // the top of this flight
     q.whip = 1 - ramp(1.62, 1.85, top);                          // whips stay low
-    // a tuck after a full twist, and so high that a triple is within reach
-    q.behind = ramp(25, 110, knee) * ramp(0.6, 0.95, s.twist) * ramp(3.05, 3.2, top);
+    q.behind = ramp(25, 110, knee) * ramp(0.6, 0.95, s.twist);   // a tuck after a full twist
     return q;
 }
 
 namespace {
-// The full-in triffis: with two more somersaults to go after the full twist he does not get round his shins any more.
+// A full-in: tucked again after the full twist he does not get round his shins any more, in a triple or in a double.
 // The hands go down the outside of the thighs and in behind the knees, and the tuck is looser and rounder [Mads,
-// 2026-12-29]. Set by eye after one seen from the side in the broadcast of the Face Off League final 2025; the way
+// 2026-12-29]. Set by eye after a triple seen from the side in the broadcast of the Face Off League final 2025; the way
 // there and off again, clear of the legs, is our own [GUESS].
 struct Hold { double tuck = 0, down = 0, knees = 0; };   // 0..1: this tuck, arms down beside the thighs, hands behind the knees
 Hold behindKnees(std::array<Vec3, kNumSeg>& a, const Shape& q) {
