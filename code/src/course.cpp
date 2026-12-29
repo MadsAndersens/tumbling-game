@@ -141,9 +141,13 @@ void PassController::frontStep(double dt) {
         r.came = front_.came();
         if (front_.backward() && !front_.falls() && r.came != 0 && !frontMat_) {   // as out of any double: a high whip, or forced into a handspring
             exitIdx_ = 0; exitKind_ = r.came;
+            if (pass_.size() == 2) {   // (a short track, and he was going to stand on it: he still ends with a landing)
+                pass_.push_back(SkillId::Landing); variant_.push_back(SkillId::Landing);
+                free_.push_back(0); params_.emplace_back(); overrides_.emplace_back();
+            }
             pass_[1] = variant_[1] = r.came > 0 ? SkillId::BackHandspring : SkillId::Whip;
             free_[1] = 0;
-            params_[1] = buildParams(1, overrides_[1]);
+            for (int i = 1; i < int(pass_.size()); ++i) params_[i] = buildParams(i, overrides_[i]);
         }
         if (!front_.backward() && !frontMat_) {   // he comes down running: nothing else but a round-off fits
             const auto put = [](auto& v, const auto& x) { v.insert(v.begin() + 1, x); };

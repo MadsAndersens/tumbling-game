@@ -382,6 +382,14 @@ Pose FrontSalto::aimed(double since, double air, double wrap, double* L) const {
         for (int j = 1; j < kNumSeg; ++j) q[j] = q[j] * (1 - late) + t[j] * late;
         return q;
     };
+    if (s == Shape::Open && floats_ > 0) {   // laid out wide: the arms straight out to the sides, his chest and hips open
+        const double k = floats_ * (1 - wrap);
+        const auto to = [&](int j, const Vec3& v) { p[j] = p[j] * (1 - k) + v * k; };
+        to(Lumbar, {-11 * kDeg, 0, 0}); to(Thoracic, {-9 * kDeg, 0, 0}); to(Neck, {-14 * kDeg, 0, 0});
+        for (int j : {HipL, HipR}) p[j].x -= 6 * kDeg * k;
+        both(p, ShoulderL, {p[ShoulderL].x + (12 * kDeg - p[ShoulderL].x) * k, (38 + 47 * k) * kDeg, 0});
+        both(p, ElbowL, {(16 - 12 * k) * kDeg, 0, kForearmNeutral});
+    }
     if (L) *L = shapeRate(s, since) * inertia(p);
     if (s == Shape::Pike || wrap <= 0) return after(p);
     if (s != Shape::Tuck) {
@@ -434,7 +442,12 @@ void FrontSalto::hold(Shape s) {
     held_ = s;
     since_ = 0; nextLook_ = 0; best_ = 9;
     three_ = !onBed() && highForThree();
-    if (s == Shape::Open && !onBed()) makeWaiting();
+    if (s == Shape::Open && !onBed()) {
+        makeWaiting();
+        // Let go early with a long way down he turns slowly from here: he makes himself long and wide for it.
+        const double turns = (landing(n_) - th_) / std::max(0.1, left()) / kDeg;   // deg/s [GUESS, both limits]
+        floats_ = smooth((300 - turns) / 120);
+    }
     if (s != Shape::Tuck && s != Shape::Pike && shift_) startTwist();
 }
 

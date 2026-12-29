@@ -21,6 +21,7 @@ struct Pass {
     double bed = 0;                  // height the last element took off from
     double deep = 0, rim = 9;        // onto a trampoline: how far his feet press it in, and how near they come to its far end (m)
     double sunk = 0, stays = 0;      // how deep he goes into the soft mat, and stands in it at the end (m)
+    double bent = 0;                 // how far his knees bend on the track right after the first salto (rad)
     double heave = 0;                // the fastest he is moved up or down onto the pieces' heights (m/s)
 };
 
@@ -41,7 +42,7 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
     pc.setCourse(s, x0);
     pc.setElement(0, SkillId::FrontSalto, p);
     pc.reset(kRoundOffRunSpeed);
-    if (k + 1 != m) pc.setElement(1, SkillId::Whip, p);
+    if (k + 1 != m && s.pieces[k + 1].length > 5) pc.setElement(1, SkillId::Whip, p);   // (on a shorter track he is to stand)
     pc.punch(1);
     Pass out;
     Kinematics was = sim.kinematics();
@@ -74,6 +75,7 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
             if (d > out.jump) { out.jump = d; out.jumpT = sim.time(); }
         }
         out.heave = std::max(out.heave, std::fabs(pc.lift() - lift) / std::max(1e-6, sim.time() - t));
+        if (pc.currentSkill() == 1 && pc.onFeet()) out.bent = std::max({out.bent, sim.jointAngle(KneeL, 0), sim.jointAngle(KneeR, 0)});
         out.sunk = std::max(out.sunk, out.stays = pc.matSunk());
         for (size_t i = 0; sim.inContact() && i < now.cp.size(); ++i) {
             const int seg = body.contacts()[i].seg, on = pc.trampolineAt(now.cp[i].x);
@@ -183,6 +185,8 @@ int main() {
                     CHECK(p.skills.back() == SkillId::Landing && p.end > s.start(m));   // (he gets to the mat)
                     // without the half he comes down facing forward, and a round-off follows
                     if (!mat) CHECK((p.skills[1] == SkillId::RoundOff) == !half);
+                    // with it he goes on at once, on nearly straight legs: no squat on the track (turned too far he sits back into a handspring)
+                    if (!mat && p.skills[1] == SkillId::Whip) CHECK(p.bent > 0.1 && p.bent < 0.7);
                     // off the double mini behind the plateau: 1.31 to 1.52 s on film, a little more here
                     if (std::string(name) == "Plateau") {
                         const SkillReport& last = p.reports[p.reports.size() - 2];
@@ -190,6 +194,16 @@ int main() {
                         CHECK(p.bed > 0.3);
                     }
                 }
+    // on a track too short to go on from he means to stand; turned too far or too little he has to go on all the same
+    int on = 0;
+    for (const double off : {0.3, 0.4, 0.5, 0.6}) {
+        const std::string what = "short track, let go at " + std::to_string(off) + " s";
+        const Pass p = fly({"", {{PieceKind::Run, 14, 0.3}, makePiece(PieceKind::MiniTramp), {PieceKind::AirTrack, 4, 0.3}, {PieceKind::Mat, 6, 0.3}}}, off, 1, 0);
+        CHECK(p.skills.back() == SkillId::Landing);
+        CHECK(p.jump < 0.005);
+        on += p.skills.size() == 3;
+    }
+    { const std::string what = "short track"; CHECK(on > 0); }
     // a trampoline in the middle of a pass, met at different places: his feet stay on the bed and don't go through it
     for (const PieceKind kind : {PieceKind::MiniTramp, PieceKind::DoubleMini})
         for (double length = 16; length < 19; length += 0.5)

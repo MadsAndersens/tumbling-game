@@ -66,6 +66,7 @@ float topDistance() {
         // leg opening of a leotard, low over the hip and full behind
         float back = smoothstep(0.03, -0.05, vP.x);
         float line = 0.797 + 0.55 * max(y - 0.035, 0.0) - back * 0.42 * max(y - 0.035, 0.0) * (1.0 - smoothstep(0.10, 0.17, y));
+        line -= back * 0.034 * (1.0 - smoothstep(0.010, 0.150, y));     // behind, down over the last of her own shorts
         d = max(d, (line - vP.z) * 0.85);
         d = max(d, along - 0.52);
     }

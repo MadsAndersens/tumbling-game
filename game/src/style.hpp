@@ -13,7 +13,11 @@
 namespace style {
 
 // How much of each shape he is in, 0..1 (for tests and the preview).
-struct Shape { double air = 0, open = 0, pike = 0, tuck = 0, whip = 0, left = 0; };   // (left: seconds until his feet are down)
+struct Shape {
+    double air = 0, open = 0, pike = 0, tuck = 0, whip = 0;
+    double left = 0;     // seconds until his feet are down
+    double behind = 0;   // a tuck he holds behind his knees
+};
 Shape shapeOf(const Sample& s);
 
 Sample apply(const Sample& s, const Style& st);
