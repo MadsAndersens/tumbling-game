@@ -224,7 +224,7 @@ Sample Walker::step(double dt) {
     ease(look_, std::clamp(0.45 * off, -0.6, 0.6), 7);
     ease(amp_, ramp(0.0, 1.1, s), still_ > 0 ? 18 : 8);
     ease(lean_, std::clamp(dot(v_ - v0, way(yaw_)) / std::max(dt, 1e-4), -4.0, 4.0), 5);
-    ease(slant_, std::clamp(s * turn_, -6.0, 6.0), 6);
+    ease(slant_, std::clamp(s * turn_, -3.5, 3.5), 6);
     // strides a second [walking: about 118 steps a minute at 1.4 m/s; jog and run from the tables; GUESS between them]
     const double beat = pace_ < 2.0 ? 0.70 + 0.21 * pace_ + 0.09 * std::min(std::abs(turn_), 4.0) * ramp(-2.0, -1.0, -pace_) : 1.17 + 0.25 * (pace_ - 2.0);
     const double duty = of(&Gait::duty), ahead = of(&Gait::ahead), wide = of(&Gait::wide);   // (duty: share of a stride a foot is down)
