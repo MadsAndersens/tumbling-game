@@ -38,7 +38,6 @@ bool Renderer::init(std::string* err) {
         return false;
     }
     if (!loadFigure(look_.body, err)) return false;
-    bind_ = tumble_figure::bindFrames(body_);
     makeShadowMaps();
     hallShadow_ = makeShadowTarget(4096);
     noise_ = makeNoise();
@@ -91,6 +90,8 @@ bool Renderer::loadFigure(int body, std::string* err) {
     const std::string fix = !glb && body ? looks + "/woman_shoulders.bin" : path.substr(0, path.find_last_of("/\\") + 1) + "shoulder_correction.bin";
     if (!shoulderFix_.load(fix, figure_, &why)) std::fprintf(stderr, "no shoulder correction: %s\n", why.c_str());
     loadedBody_ = body;
+    bind_ = tumble_figure::bindFrames(body_);
+    if (body) bind_ = tumble_figure::womanBind(bind_);
     return true;
 }
 
@@ -593,7 +594,8 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
 }
 
 void Renderer::draw(const Sample& shown, const Camera& c) {
-    const Sample s = style::apply(shown, tumblerStyle);
+    Sample s = style::apply(shown, tumblerStyle);
+    if (loadedBody_) s = style::womanArms(s);
     // ---- bones from the physics frames
     tumble::Kinematics k;
     k.R = s.R;

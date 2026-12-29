@@ -52,7 +52,20 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   makes both from a glb written by `make_figure.py`; see `tools/blender/README.md`.
   `make_all.sh` runs it (numpy only, no Blender).
 * **Trunk and legs** (2026-12-26, `tools/muscle_sculpt.py`): the man's waist is taken in and his back, stomach, thighs
-  and calves get more shape. Sizes are by eye [GUESS]. `TRUNK_SCULPT` scales it (1 man, 0 woman).
+  and calves get more shape. Sizes are by eye [GUESS]. `TRUNK_SCULPT` scales it.
+* **The woman's body** (2026-12-28): she shares the man's skeleton, so her shoulders are as far apart as his. She has her
+  own tables in `muscle_sculpt.py`: slimmer arms with a deltoid that ends, a wider ribcage and waist, fuller thighs. Arm
+  and waist girths follow measured female gymnasts (source in the file), the rest is by eye [GUESS]. The relief of the
+  avatar's own sports top is levelled (`level_own_top` in `make_figure.py`), so it does not show through a leotard.
+  Her arms are 7% shorter than the man's (`kWomanArm` in `bone_pose.hpp`, hands 5%, by eye [GUESS]): `make_looks.sh` builds
+  her on the skeleton `woman_skeleton.py` writes, and the game moves the drawn arms to fit (`style::womanArms`).
+  The women's avatars stand leaning back: their shoulder joints are 6 cm behind the hips (the men's 2.5 cm), while the
+  skeleton has them straight above. `upright` in `fit_rocketbox.py` lines her upper body up from the waist, or her arms
+  hang in front of her chest and shoulder blades. So her head is 6 cm further forward too: her neck cut in
+  `make_heads.py` (`CUT`) has to match the one in `game/src/wardrobe.cpp`.
+  The shoulder correction smooths her hanging arm far less than the man's (`RELAX_HANG` in
+  `blender/relax_shoulder.py`), or the shoulders come out rounded off. `patch_holes` closes a triangle missing under
+  each arm of the source avatar.
 * **Skin tone** (2026-12-26): slow differences in the photo texture are evened towards the neck's tone, so the body is not
   blotched under hall lights (`FIG_EVEN`, 0.8 man, 0 woman).
 * **Face shapes** (2026-12-26): `FACES` in `fit_rocketbox.py` turns the avatar's own face bones into closed eyes and

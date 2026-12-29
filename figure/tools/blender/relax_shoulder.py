@@ -12,6 +12,9 @@ on the relaxed skin. Written to pose_<set>.npz as bind-space offsets of position
 
 The normal offsets are smoothed over the skin (NORMAL_SMOOTH passes): raw, they are noisy where the skin
 folds (front armpit with the arm down) and the game drew a dark pinched pocket there.
+
+RELAX_HANG: passes for an arm that hangs, instead of RELAX_IT. The woman gets few: on her slim arms the full number
+rounded the shoulders off (5 cm lost across them). Raised arms need the full number, or a notch stays on top.
 """
 import os
 import sys
@@ -25,6 +28,15 @@ from game_skin import BIND_O, S, bind_angles, bones, clip_frames, pose, skin, un
 
 ARMS = [S['upperarm_l'], S['upperarm_r']]
 NORMAL_SMOOTH = int(os.environ.get("NORMAL_SMOOTH", 20))
+RELAX_HANG = int(os.environ.get("RELAX_HANG", 30 if "_female_" in os.environ.get("FIG_RB_MODEL", "") else 0))   # 0: as RELAX_IT
+
+
+def hanging(R, V):
+    """Per vertex 1 where the arm of its side hangs, 0 from 100 degrees up."""
+    up = [np.degrees(np.arccos(np.clip(-(R[2].T @ -R[a][:, 2])[2], -1, 1))) for a in ARMS]
+    k = [np.clip((100 - u) / 60, 0, 1) for u in up]
+    left = np.clip(.5 + V[:, 1] / .04, 0, 1)
+    return (left * k[0] + (1 - left) * k[1])[:, None]
 
 
 def smooth_field(P, X, passes):
@@ -54,12 +66,16 @@ def poses(which):
 def main(glb, work, which):
     d = Dressed(glb, work)
     g, relax = d.kit['singlet'], Relax(d.V, d.F, d.mask)
+    light = Relax(d.V, d.F, d.mask, iterations=RELAX_HANG) if RELAX_HANG else None
     body, cloth = (d.V, d.J, d.W), (g.V, g.J, g.W)
     cloth_n = vertex_normals(g.V, g.F)
     offsets, normals, arms = [], [], []
     for R, o in poses(which):
         b = bones(R, o)
-        Y = relax(skin(*body, b))
+        X = skin(*body, b)
+        Y = relax(X)
+        if light:
+            Y = Y + hanging(R, d.V) * (light(X) - Y)
         N = vertex_normals(Y, d.F)
         Yc = g.on(Y, N)
         offsets.append(np.r_[unskin(*body, b, Y)[d.sel], unskin(*cloth, b, Yc)[d.singlet_sel]])

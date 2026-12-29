@@ -443,7 +443,7 @@ bool Wardrobe::putHead(FigureMesh& fig, const Look& look, const std::string& loo
     three("hair", headHair_);
     fig.parts.insert(fig.parts.end(), next.parts.begin(), next.parts.end());
     // his own head goes above the sloping cut; make_heads.py has the same numbers (CUT)
-    const float z0 = look.body ? 1.464f : 1.480f, x0 = look.body ? -0.020f : 0.010f;
+    const float z0 = look.body ? 1.464f : 1.480f, x0 = look.body ? 0.040f : 0.010f;
     const SkinSurface& s = fig.skin;
     bare_.assign(s.faces.size() / 3, 1);
     for (size_t f = 0; f < bare_.size(); ++f)

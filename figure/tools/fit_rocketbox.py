@@ -279,6 +279,18 @@ def pronate(X, axis, length, R_arm, R_hand):
     along = (X @ axis)[:, None] * axis
     return along + (X - along) * np.cos(t) + np.cross(axis, X) * np.sin(t)
 
+def upright(glb, joints):
+    """How far forward (m) the trunk and head go at source height z. The women of the library stand leaning back: their
+    shoulder joints are 6 cm behind the hips, where the physics has them straight above. Left as it was, the arms
+    hung that far in front of the ribcage and the shoulder blades. The men's 2.5 cm are left alone."""
+    hip = joints["Bip01 L Thigh"]; sh = joints["Bip01 L UpperArm"]
+    name = os.path.basename(glb)
+    lean = hip[0] - sh[0] if "female" in name or name.startswith("woman") else 0.0
+    def shift(z):
+        t = np.clip((z - hip[2] - 0.17) / (sh[2] - hip[2] - 0.17), 0, 1)       # from the waist up, as the spine bends
+        return lean * t * t * (3 - 2 * t)
+    return shift
+
 def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head")):
     """Returns V (physics bind pose), tris, eye centres (l, r: (centre, radius)), segment weights W (n,16),
     per-corner atlas UVs FUV, face part index (0 body, 1 head)."""
@@ -325,12 +337,14 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     # hands: Finger22 is the middle finger's last joint; mh_bones lengthens by 1.08 as for MakeHuman
     Bp = fm.phys_bones(segs)
     out = np.zeros_like(V); maps = {}
+    shift = upright(glb, joints); fwd = np.array([1.0, 0, 0])
     for i, n in enumerate(seg_names):
         om, am, sm, Lm = Bm[n]; op, ap, spp, Lp = Bp[n]
         Fm, Fp = fm.frame(am, sm), fm.frame(ap, spp)
         M = Fp @ np.diag([Lp / Lm, girth[i], girth[i]]) @ Fm.T
         maps[n] = (M, om, op)
         X = V - om
+        if n in fm.TRUNK: X = X + shift(V[:, 2])[:, None] * fwd
         if n.startswith("forearm"):
             X = pronate(X, am, Lm, Fp @ Fm.T, _bind_turn(Bm, Bp, "hand" + n[7:]))
         out += W[:, i:i + 1] * (X @ M.T + op)
@@ -340,7 +354,7 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     M, om, op = maps["thorax"]
     for s, S in (("l", "L"), ("r", "R")):
         c = joints[f"Bip01 {S} Clavicle"].copy(); c[1] *= 0.5   # Biped's clavicle starts off the midline; the SC joint is ~3.5 cm out
-        LAST_TOE["sc"][s] = M @ (c - om) + op
+        LAST_TOE["sc"][s] = M @ (c + shift(c[2]) * fwd - om) + op
     for c, (s, S) in enumerate((("l", "L"), ("r", "R"))):
         M, om, op = maps["foot_" + s]
         LAST_TOE["mtp"][s] = M @ (joints[f"Bip01 {S} Toe0"] - om) + op
@@ -348,5 +362,5 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     for s, S in (("l", "L"), ("r", "R")):
         M, om, op = maps["head"]
         c = joints[f"Bip01 {S}Eye"]
-        eyes[s] = (M @ (c - om) + op, 0.012)
+        eyes[s] = (M @ (c + shift(c[2]) * fwd - om) + op, 0.012)
     return out, F, eyes, W, FUV, part

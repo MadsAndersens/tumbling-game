@@ -10,7 +10,7 @@ import struct
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SKELETON = os.path.join(HERE, '../../out/skeleton.json')
+SKELETON = os.environ.get('FIG_SKELETON', os.path.join(HERE, '../../out/skeleton.json'))
 CLIPS = os.environ.get('TUMBLE_CLIPS', os.path.join(HERE, 'clips'))
 
 # ---------------------------------------------------------------- body model (code/src/body.cpp)
