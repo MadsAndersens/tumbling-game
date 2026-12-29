@@ -102,6 +102,41 @@ def pose_fingers(prims, names, joints):
         p["P"] = out / np.maximum(p["W"].sum(1, keepdims=True), 1e-9)
     return prims
 
+# The face, in degrees about the axis from ear to ear unless said otherwise. The avatars stare wide-eyed with the
+# lips apart; "rest" lets the upper lids down a little and closes the mouth. "blink" and "effort" become morph
+# targets (make_figure.py): effort is the strained face of a jump, eyes narrowed, brows drawn down, jaw set.
+FACES = {
+    "rest": {"lid_top": 7, "lid_bottom": 2, "jaw": -2.0, "corner": (0.0, 0.0008), "brow": 0.0},
+    "blink": {"lid_top": 34, "lid_bottom": 5, "jaw": -2.0, "corner": (0.0, 0.0008), "brow": -0.0005},
+    "effort": {"lid_top": 14, "lid_bottom": 8, "jaw": -1.0, "corner": (0.003, -0.001), "brow": -0.0045},
+}
+FACE = dict(FACES["rest"])
+
+def pose_face(prims, names, joints):
+    """Moves the lids, jaw, corners of the mouth and brows with the avatar's own face bones (linear blend)."""
+    y = np.array([0, 1.0, 0]); T = {}
+    def turn(bone, about, deg):
+        if bone in joints and about in joints:
+            R = _axis_rot(y, deg); o = joints[about]; T[bone] = (R, o - R @ o)          # + = front goes down
+    for S in "LR":
+        turn(f"Bip01 {S}EyeBlinkTop", f"Bip01 {S}Eye", FACE["lid_top"])
+        turn(f"Bip01 {S}EyeBlinkBottom", f"Bip01 {S}Eye", -FACE["lid_bottom"])
+        sg = 1 if S == "L" else -1; out, up = FACE["corner"]
+        T[f"Bip01 {S}MouthCorner"] = (np.eye(3), np.array([-0.3 * out, sg * out, up]))
+        T[f"Bip01 {S}InnerEyebrow"] = (np.eye(3), np.array([0, 0.4 * sg * FACE["brow"], FACE["brow"]]))
+        T[f"Bip01 {S}OuterEyebrow"] = (np.eye(3), np.array([0, 0, 0.5 * FACE["brow"]]))
+    T["Bip01 MMiddleEyebrow"] = (np.eye(3), np.array([0, 0, FACE["brow"]]))
+    for b in ("MJaw", "MBottomLip", "LMouthBottom", "RMouthBottom", "MTongue"):
+        turn("Bip01 " + b, "Bip01 MJaw", FACE["jaw"])
+    for p in prims:
+        if "body" in p["name"]: continue
+        P = p["P"]; out = np.zeros_like(P); one = (np.eye(3), np.zeros(3))
+        for k in range(4):
+            Rk = np.stack([T.get(names[j], one)[0] for j in p["J"][:, k]]); tk = np.stack([T.get(names[j], one)[1] for j in p["J"][:, k]])
+            out += p["W"][:, k:k + 1] * (np.einsum("nij,nj->ni", Rk, P) + tk)
+        p["P"] = out / np.maximum(p["W"].sum(1, keepdims=True), 1e-9)
+    return prims
+
 # parts of an avatar's own clothes that lie on the skin as loose strips: (primitive, uv box) of the faces left out
 DROP = {"sports_female_01": [("body", (0.30, 0.785, 0.70, 0.826))]}
 
@@ -244,6 +279,18 @@ def pronate(X, axis, length, R_arm, R_hand):
     along = (X @ axis)[:, None] * axis
     return along + (X - along) * np.cos(t) + np.cross(axis, X) * np.sin(t)
 
+def upright(glb, joints):
+    """How far forward (m) the trunk and head go at source height z. The women of the library stand leaning back: their
+    shoulder joints are 6 cm behind the hips, where the physics has them straight above. Left as it was, the arms
+    hung that far in front of the ribcage and the shoulder blades. The men's 2.5 cm are left alone."""
+    hip = joints["Bip01 L Thigh"]; sh = joints["Bip01 L UpperArm"]
+    name = os.path.basename(glb)
+    lean = hip[0] - sh[0] if "female" in name or name.startswith("woman") else 0.0
+    def shift(z):
+        t = np.clip((z - hip[2] - 0.17) / (sh[2] - hip[2] - 0.17), 0, 1)       # from the waist up, as the spine bends
+        return lean * t * t * (3 - 2 * t)
+    return shift
+
 def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head")):
     """Returns V (physics bind pose), tris, eye centres (l, r: (centre, radius)), segment weights W (n,16),
     per-corner atlas UVs FUV, face part index (0 body, 1 head)."""
@@ -251,7 +298,7 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     prims = drop_strips(prims, os.path.basename(glb)[:-4])
     prims = sorted(prims, key=lambda p: [o in p["name"] for o in order].index(True) if any(o in p["name"] for o in order) else 9)
     for p in prims: p["P0"] = p["P"].copy()   # weld on the unposed positions: same vertex order for any hand pose
-    prims = pose_fingers(prims, names, joints)
+    prims = pose_face(pose_fingers(prims, names, joints), names, joints)
     V, F, FUV, part, first = weld(prims, atlas_u)
     seg_names = [s["name"] for s in segs]
     # artist weights summed per physics segment
@@ -290,12 +337,14 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     # hands: Finger22 is the middle finger's last joint; mh_bones lengthens by 1.08 as for MakeHuman
     Bp = fm.phys_bones(segs)
     out = np.zeros_like(V); maps = {}
+    shift = upright(glb, joints); fwd = np.array([1.0, 0, 0])
     for i, n in enumerate(seg_names):
         om, am, sm, Lm = Bm[n]; op, ap, spp, Lp = Bp[n]
         Fm, Fp = fm.frame(am, sm), fm.frame(ap, spp)
         M = Fp @ np.diag([Lp / Lm, girth[i], girth[i]]) @ Fm.T
         maps[n] = (M, om, op)
         X = V - om
+        if n in fm.TRUNK: X = X + shift(V[:, 2])[:, None] * fwd
         if n.startswith("forearm"):
             X = pronate(X, am, Lm, Fp @ Fm.T, _bind_turn(Bm, Bp, "hand" + n[7:]))
         out += W[:, i:i + 1] * (X @ M.T + op)
@@ -305,7 +354,7 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     M, om, op = maps["thorax"]
     for s, S in (("l", "L"), ("r", "R")):
         c = joints[f"Bip01 {S} Clavicle"].copy(); c[1] *= 0.5   # Biped's clavicle starts off the midline; the SC joint is ~3.5 cm out
-        LAST_TOE["sc"][s] = M @ (c - om) + op
+        LAST_TOE["sc"][s] = M @ (c + shift(c[2]) * fwd - om) + op
     for c, (s, S) in enumerate((("l", "L"), ("r", "R"))):
         M, om, op = maps["foot_" + s]
         LAST_TOE["mtp"][s] = M @ (joints[f"Bip01 {S} Toe0"] - om) + op
@@ -313,5 +362,5 @@ def fit(segs, girth, glb, atlas_u=((0.0, 0.5), (0.5, 0.5)), order=("body", "head
     for s, S in (("l", "L"), ("r", "R")):
         M, om, op = maps["head"]
         c = joints[f"Bip01 {S}Eye"]
-        eyes[s] = (M @ (c - om) + op, 0.012)
+        eyes[s] = (M @ (c + shift(c[2]) * fwd - om) + op, 0.012)
     return out, F, eyes, W, FUV, part

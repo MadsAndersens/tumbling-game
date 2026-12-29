@@ -27,7 +27,7 @@ elseif(WIN32)
   set(DATA data)
   install(TARGETS tumbling_game RUNTIME DESTINATION .)
   configure_file(${PACK}/windows/readme.txt.in ${CMAKE_BINARY_DIR}/readme.txt @ONLY)
-  install(FILES ${CMAKE_BINARY_DIR}/readme.txt DESTINATION . RENAME "Read me first.txt")
+  install(FILES ${CMAKE_BINARY_DIR}/readme.txt DESTINATION . RENAME "Read me.txt")
 else()
   set_target_properties(tumbling_game PROPERTIES OUTPUT_NAME power-tumbling)
   target_link_options(tumbling_game PRIVATE -static-libstdc++ -static-libgcc)
@@ -38,18 +38,18 @@ else()
   install(FILES ${PACK}/icon.png DESTINATION .)
 endif()
 
-# Everything the program reads (platform::gameFile and figureFile). Left out:
-# sounds/, cut from a broadcast that is not ours to pass on; the game makes its own.
+# Everything the program reads (platform::gameFile and figureFile).
 install(DIRECTORY fonts assets DESTINATION ${DATA})
+if(EXISTS ${ROOT}/game/sounds)   # cut from a broadcast: delete the folder and the game makes its own
+  install(DIRECTORY ${ROOT}/game/sounds DESTINATION ${DATA} FILES_MATCHING PATTERN "*.wav")
+endif()
 set(FIGURE ${TUMBLE_FIGURE_DIR}/out)
 install(FILES ${FIGURE}/gymnast.glb ${FIGURE}/shoulder_correction.bin DESTINATION ${DATA}/figure)
 install(DIRECTORY ${FIGURE}/looks DESTINATION ${DATA}/figure)
 install(FILES ${FIGURE}/props/people.bin DESTINATION ${DATA}/figure/props)
 set(LEGAL .)
-if(APPLE)   # inside the app too: it is often moved without its folder
-  list(APPEND LEGAL "Power Tumbling.app/Contents/Resources")
+if(APPLE)   # inside the app: only that is dragged to Applications
+  set(LEGAL "Power Tumbling.app/Contents/Resources")
 endif()
-foreach(to ${LEGAL})
-  install(FILES ${PACK}/THIRD_PARTY.txt DESTINATION ${to})
-  install(FILES ${ROOT}/LICENSE DESTINATION ${to} RENAME LICENSE.txt)
-endforeach()
+install(FILES ${PACK}/THIRD_PARTY.txt DESTINATION ${LEGAL})
+install(FILES ${ROOT}/LICENSE DESTINATION ${LEGAL} RENAME LICENSE.txt)

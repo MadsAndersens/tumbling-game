@@ -8,7 +8,7 @@ clips). Nothing in `code/` or `figure/` is modified: the game links them.
 ## Build and run
 
 Needs CMake 3.16+, a C++17 compiler and OpenGL 3.3. GLFW is used from the
-system if found, otherwise fetched from GitHub. GLAD, cgltf and stb are
+system if found, otherwise fetched from GitHub. GLAD, cgltf, stb, miniaudio and Monocypher are
 vendored in `third_party/`.
 
 ```bash
@@ -51,8 +51,11 @@ The player's keys are in [PLAY.md](../PLAY.md). How they reach the engine:
 
 - Space in the run-up asks for the round-off, which comes at the next left step that leads into it; without it
   he takes two more steps and goes. From the round-off's landing on everything is simulated live.
+- The keys are the player's own (`controls.*`, Settings > Controls, saved as `keys` lines in progress.txt).
+  `main.cpp` asks `controls::is` and `held(Act)`, never a GLFW key, for anything a player can change; texts
+  written with the default key names go through `controls::text`. A key the player gave away does nothing.
 - Whips fill in by themselves. Space takes off into a salto (`SkillId::Salto`) from the coming landing, with Down a
-  handspring (`chooseFly`).
+  handspring (`chooseFly`). The handspring key (minus) sends `Key::Handspring`: a handspring from the coming landing.
 - In the salto Left, Up and Left + Down are shapes (`PassController::hold`, sent on every change) and Shift is the
   twist (`Input::TwistHold`, `TwistRelease`). The engine decides what it becomes and names it (`air()`).
 - Key presses are applied at their exact time inside the 0.4 ms physics step, not at the next frame. After a pause
@@ -67,8 +70,8 @@ speed he comes down with). Kinds: step (run-up, louder with speed), hand
 track after a big salto), mat. The WAV files in `sounds/` are cut from the 2025
 World Championships men's team final by `tools/cut_hits.py`, which lists the
 video time of each hit; the hall noise and voices are filtered out. They come
-from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md)); the downloads
-leave them out, and `thud` in `audio.cpp` then makes the sounds. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
+from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md#impact-sounds)); for a kind
+without files `thud` in `audio.cpp` makes the sounds. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
 are picked up by themselves. M turns the sound off and on. Captures print each
 hit with its time and write it to audio.wav.
 
@@ -78,8 +81,8 @@ come down; Easy and Medium are wider (`LiveRun::tuning`). The kick-out windows a
 | Key | |
 |---|---|
 | A | difficulty: **Easy** / **Medium** (default) / **Hard** (tight timing, no KICK OUT bar outside the lessons, twists not rounded); `--level 0-2` or `TUMBLE_LEVEL` for one run |
-| F1-F8 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full}, handspring + layout, back tuck, double back |
-| T | slow motion 0.4x for live play |
+| F1-F5 | demo: round-off + handspring + {layout, tuck, full twist, double back, double full} |
+| T | slow motion 0.4x for live play (not in a competition) |
 | C | camera: side, follow from behind (angled), follow straight behind, follow from ahead (angled), low, judges (end-on from behind the landing mat) |
 | Z, mouse wheel | zoom: Z steps normal, wide, close |
 | R | back to the start (not in a competition pass), H help, F12 picture into the progress folder, Esc pause |
@@ -88,7 +91,12 @@ come down; Easy and Medium are wider (`LiveRun::tuning`). The kick-out windows a
 
 `frontend.*` holds every screen outside the pass and is told by `main.cpp` when
 a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
-`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files.
+`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files,
+`update.*` new versions (how: "Updates" in [packaging/README.md](../packaging/README.md)).
+Free play and every career have a `save::Book` (records, best passes, lessons) and a folder of their own, with
+`progress.txt`, `tumbler.txt` and the replays: free play and the settings in the save folder itself, the careers in
+`careers/1`, `careers/2`, ... `Frontend::career_` says which side the player is on. A `progress.txt` without a `career`
+line is from before there were several careers: `save::load` makes it the first career and keeps the old file as `progress_before_careers.txt`.
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:
@@ -96,7 +104,7 @@ Checks:
 ```bash
 cmake --build build --target score_test && build/score_test    # difficulty against the published table
 build/tumbling_game --bot 0.15       # plays all lessons by following their cues, 0.15 s late: each must read "done"
-build/tumbling_game --ui "0.5:down,0.7:enter,2:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.12:left:0,16:p" \
+build/tumbling_game --ui "0.3:down,0.4:down,0.6:enter,1:enter,2:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.12:left:0,16:p" \
     --ui-len 30 --fps 1 --shots out/ # the whole game by script, pictures into out/ (see runUi in main.cpp)
 ```
 
@@ -147,6 +155,15 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
   strength follows the body texture's alpha (thinness), plus light through
   ears and fingers from behind; kit has a fabric sheen.
   `TUMBLE_FIGURE_GLB=path` loads another figure (with the `shoulder_correction.bin` next to it, if any).
+  Lycra (kinds 1 and 2 in `kSkinFS`) lies smooth over the belly (no six-pack, Mads) and folds where the body folds: `scene.cpp` measures
+  how far the trunk and hips bend and twist each frame (`uFold`, `uHipFold`), the shader draws the ridges. Drawn only.
+* **Loose clothes** (`kDrape` in `shaders.cpp`, put in front of every shader that draws him): shorts and tops stand off
+  the body, most at the hem, and more on the side they fall or are blown to (`uHang`). How loose each piece is:
+  `setDrape` in `scene.cpp` [GUESS]. Leotards and tights stay tight.
+* **Face**: he blinks when he is calm and screws up his face with speed. The shapes are the hand's morph targets on
+  the head's vertices. `TUMBLE_FACE="blink,effort"` (0 to 1 each) holds one still.
+* **Hair** (`src/fur.cpp`): short hair is drawn in thin layers over the scalp, up to 12 on high, 7 on medium, none on low, fewer when he is far off.
+  The hair mask says where it grows. Heads with modelled strands and the woman's heads are left alone.
 * **Run-up** (`runup.cpp`): one recorded whole-body movement, like the
   round-off (see "The round-off" in `../code/README.md`): shake-out, lean, six
   accelerating steps (0.5 to 1.5 m, up to 6.4 m/s), then the traced last steps,
@@ -183,6 +200,11 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 * **Landing verdict**: besides the engine's crash checks, the game calls it a
   fall when the pass ends with the hips below 0.45 m or the trunk more than
   55 deg from vertical (the engine can report a landing that later tips over).
+* **Crashes**: from the touchdown of a fall on, the drawn body is a ragdoll
+  (`LiveRun::crash`, `Ragdoll` in `../code`), in replays too. The engine's own
+  fall runs on unseen for the report and the score. `TUMBLE_NO_RAGDOLL=1`
+  shows that one instead. `build/crash_test` flies 60 passes and 240
+  over freestyle setups, and checks the falls among them; with any argument it prints each one and its keys for `--script`.
 * **HUD**: pass, phase, difficulty and the element strip
   (done white, current yellow, chosen next cyan); after landing each element
   is named from the measured somersault and twist (e.g. 0.97 som, 0.00 twist,
@@ -198,6 +220,12 @@ join them: step lengths and rhythm follow end-on footage of World Championships
 run-ups, and the leg and arm movement follows the traced steps. The older run
 built from the CMU motion capture database is gone.
 
+To a trampoline (`makeRunToBed`) he runs as many steps as the run-up of the setup has room for: at one left
+toe-off, where the traced pieces have him in the same pose three times, pairs of steps are put in (`longRunUp`), at
+about 6.4 m/s. `runTall` then straightens his trunk once he is up to speed and swings both arms up in the last
+step, as in the broadcast of the Face Off League final 2025 (seen from the side, judged by eye). Hips, legs and the
+speed onto the bed stay as they were. How fast they run there was not measured.
+
 ## XP and upgrades
 
 `career.*` has the rules without any drawing: prices, what a pass, a place and a
@@ -206,7 +234,11 @@ lesson pay, and the five qualities. Their steps (0 to 10) become a
 starts; the engine decides what it does to the pass. 1 everywhere is the tumbler as
 he is without a career, and lessons, demos, scripts and the title pass use that. Only `style`
 never reaches the physics: `score.cpp` takes it off the execution, and `style.cpp` draws looser feet, knees and arms (`Sample::form`). The numbers are our
-own choices, not measurements. Kept in `progress.txt` with the rest.
+own choices, not measurements. Kept in the `progress.txt` of the career.
+
+The woman's arms are drawn shorter than the skeleton's (`style::womanArms`). Hands on the floor or on the legs
+stay where the engine has them and the shoulder gives; while she stands, the arms hang straighter with the
+palms to the thighs. The physics is the same for both bodies.
 
 The air track is a surface of the engine's (`LiveRun::freePlay(..., airTrack)`), five
 skills in `LiveRun::skills()` and for the judges (`PassOutcome::skills`), and `Layout::air` for the
@@ -227,14 +259,40 @@ src/runup.*          recorded run-up into the round-off (tables: run_up_motion.i
                      made with ../code/tools/clip2inc.py)
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
 src/venues.cpp       the halls he tumbles in (see Venues)
+src/builder.cpp      the Freestyle screens: the list of setups and the builder (part of Frontend)
+src/equipment.*      builds the pieces of a setup for the renderer (see Freestyle setups)
 src/creator.cpp      the screen "Your tumbler" (part of Frontend)
 src/tumbler.*        what the player chose: looks, colours, style, ready-made styles, the file tumbler.txt
 src/wardrobe.*       puts the looks on the figure: head, skin and hair colours, clothes
+src/fur.*            short hair as layers over the scalp
 src/style.*          bends the drawn body into the player's own tumbling style
 src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the physics Z-up frame
 src/hud.*            2D overlay (stb_easy_font)
 src/gfx.*            math and GL helpers
 ```
+
+## Freestyle setups
+
+A `tumble::Setup` (`code/include/tumble/setup.hpp`) is a row of pieces, each touching the next: run-up, tracks,
+mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`setupProblem`), the ready-made ones and
+`randomSetup`; here are the screens and the look.
+
+* `Frontend::setup()` is the one to show. `App::showSetup` puts it into `Layout::setup`, with its front edge at
+  `Layout::setupX`; the hall is moved so that the longest one fits between the people at both ends
+  (`hallOff` in `scene.cpp`); the renderer then draws `buildEquipment()` instead of track and mat. `Layout::ground(x)` is the
+  height under him, 0 on the competition track.
+* A bed or an inflated track sinks in by how deep his contact points are below `ground(x)` (`EnvPiece::bends`,
+  `uDeform` 4 in `shaders.cpp`).
+* The mat at the end is soft (`uDeform` 5, its sides 6; `softMat()` in `shaders.cpp`): a narrow hollow round each part of
+  him that is in it, in a wide bowl with folds, and the far ends curl up while he is deep in it. How deep comes from the
+  engine (`matSunk()`, kept in `Sample::sMat`).
+* Own setups are in `setups.txt` in the progress folder, one line each (`setupText`). A line that does not
+  read is left out; one that breaks a rule is listed, and can only be changed.
+* A freestyle pass has its setup in its `Recording`, so the replay shows it. It is not written to a file:
+  freestyle has no best list, no records and no XP. The world-class tumbler does it, in the looks of free play.
+* The CMake option `TUMBLE_FREESTYLE` puts it on the title screen. It is on in a normal build and off in the downloads
+  (`TUMBLE_PACKAGED`) until the maintainer releases it: then delete the lines that set the default to OFF in `CMakeLists.txt`,
+  and the sentence about it in `PLAY.md`.
 
 ## Your tumbler
 
@@ -271,7 +329,7 @@ src/gfx.*            math and GL helpers
 
 | | Venue | Used for |
 |---|---|---|
-| 0 | Local gym | free training, lessons, Gym open |
+| 0 | Local gym | training, free play, lessons, Gym open |
 | 1 | Town sports hall | Regional air track cup, Club cup |
 | 2 | National arena | National championship |
 | 3 | World championships | World final, title screen, replays from before there were venues |
@@ -297,4 +355,5 @@ src/gfx.*            math and GL helpers
 - Tests: `TUMBLE_QUALITY=0..2`, `NO_DOF=1`, `NO_BLUR=1`, `TUMBLE_EXPOSURE`, `TUMBLE_GLCHECK=1` (reports GL errors),
   `CROWD_QUICK=1` (faster start of captures), `CROWD_CHEER=0..1`.
 - Speed: `TUMBLE_BENCH=1 ./build/tumbling_game --demo "back_tuck" --size 2560x1600 --shots /tmp` prints the time per frame. `TUMBLE_BENCH=2` also prints the time per stage (hall, crowd, athlete, picture); it waits for the GPU between stages, so the total is a little higher.
+- Wear (creases in the mats, rubs and scuffs) is painted once at the start into one texture (`makeWearTexture`, `uWear`).
 - Hall textures: `tools/make_hall_textures.py`. People: `figure/tools/hall_people.py` (Microsoft Rocketbox, MIT).

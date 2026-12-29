@@ -20,6 +20,10 @@ Sample apply(const Sample& s, const Style& st);
 // How far the toes curl along with a pointed foot (radians; `foot` = FootL or FootR).
 double toeCurl(const Sample& s, int foot);
 
+// The woman's arms, drawn only: shorter than the engine's (kWomanArm), hands still on the floor and on the legs, and
+// hanging closer to the body. Put on after apply().
+Sample womanArms(const Sample& s);
+
 // `s.form` is put on as well: below 1 his feet, knees and arms are looser (upgrade "Style").
 // Every tuck, the plain style's too, is drawn with the knees a little apart, and every
 // straight salto with a twist without an arch, the shoulders forward and the chin down.

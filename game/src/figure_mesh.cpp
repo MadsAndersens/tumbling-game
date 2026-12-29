@@ -181,7 +181,12 @@ bool FigureMesh::load(const std::string& path, std::string* err) {
                         }
                     }
                 }
-                for (cgltf_size i = 0; i < pos->count; ++i) DF[i * 4 + 3] = P[i * 3 + 1] >= 0 ? 1.f : -1.f;
+                for (cgltf_size i = 0; i < pos->count; ++i) {
+                    // on the head the same targets hold the face: "flat" a blink, "fist" the effort (w = 2)
+                    float head = 0;
+                    for (int k = 0; k < 4; ++k) if (int(J[i * 4 + k]) == 3) head += W[i * 4 + k];
+                    DF[i * 4 + 3] = head > 0.5f ? 2.f : P[i * 3 + 1] >= 0 ? 1.f : -1.f;
+                }
                 part.hasHandMorphs = true;
             }
 

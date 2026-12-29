@@ -1,5 +1,7 @@
 #include "scene.hpp"
+#include "equipment.hpp"
 #include "hall.hpp"
+#include "hall_kit.hpp"
 #include "platform.hpp"
 #include "shaders.hpp"
 #include "style.hpp"
@@ -22,13 +24,14 @@ void setI(GLuint p, const char* n, int v) { glUniform1i(glGetUniformLocation(p, 
 namespace {
 V3 toV3(const tumble::Vec3& v) { return {float(v.x), float(v.y), float(v.z)}; }
 
+GLuint makeWearTexture(GLuint noise);
 }  // namespace
 
 bool Renderer::init(std::string* err) {
     try {
         litProg_ = compileProgram(kLitVS, std::string(kCommon) + kLitFS);
-        shadowSkinProg_ = compileProgram(kShadowSkinVS, kShadowFS);
-        velProg_ = compileProgram(kVelSkinVS, kVelFS);
+        shadowSkinProg_ = compileProgram(std::string(kDrape) + kShadowSkinVS, kShadowFS);
+        velProg_ = compileProgram(std::string(kDrape) + kVelSkinVS, kVelFS);
         hallDepthProg_ = compileProgram(kLitVS, kShadowFS);
         post_.init();
     } catch (const std::exception& e) {
@@ -36,10 +39,10 @@ bool Renderer::init(std::string* err) {
         return false;
     }
     if (!loadFigure(look_.body, err)) return false;
-    bind_ = tumble_figure::bindFrames(body_);
     makeShadowMaps();
     hallShadow_ = makeShadowTarget(4096);
     noise_ = makeNoise();
+    wear_ = makeWearTexture(noise_);
     glGenTextures(1, &white_);      // stands in where a piece has no picture (drivers complain about none)
     glBindTexture(GL_TEXTURE_2D, white_);
     const unsigned char one[4] = {255, 255, 255, 255};
@@ -88,6 +91,8 @@ bool Renderer::loadFigure(int body, std::string* err) {
     const std::string fix = !glb && body ? looks + "/woman_shoulders.bin" : path.substr(0, path.find_last_of("/\\") + 1) + "shoulder_correction.bin";
     if (!shoulderFix_.load(fix, figure_, &why)) std::fprintf(stderr, "no shoulder correction: %s\n", why.c_str());
     loadedBody_ = body;
+    bind_ = tumble_figure::bindFrames(body_);
+    if (body) bind_ = tumble_figure::womanBind(bind_);
     return true;
 }
 
@@ -104,10 +109,25 @@ bool Renderer::setLook(const Look& look, std::string* err) {
     bool cut = false;
     for (const auto& pt : figure_.parts) cut |= pt.alphaCutoff >= 0 && !pt.hidden;
     GLuint& prog = skinProgs_[cut];
-    try { if (!prog) prog = compileProgram(kSkinVS, std::string(kCommon) + kSkinFS, cut ? "#define CUTOUT\n" : ""); }
+    try { if (!prog) prog = compileProgram(std::string(kDrape) + kSkinVS, std::string(kCommon) + kDrape + kSkinFS, cut ? "#define CUTOUT\n" : ""); }
     catch (const std::exception& e) { if (err) *err = e.what(); return false; }
     skinProg_ = prog;
     look_ = l;
+    // painted hair gets depth; not a woman's, which is drawn back tight
+    fur_.shave();
+    const FigurePart *own = nullptr, *head = nullptr;
+    bool strands = false;
+    for (const auto& pt : figure_.parts) {
+        if (pt.name == "body") own = &pt;
+        if (pt.name == "head") head = &pt;
+        strands |= pt.name == "strands";
+    }
+    if (!l.body && !strands && own) {
+        if (head) fur_.grow(*head, head->texMask, false);
+        else fur_.grow(*own, wardrobe_.hairMask(l.body, platform::figureFile("looks")), true);
+        try { if (!furProg_) furProg_ = compileProgram(std::string(kDrape) + kSkinVS, std::string(kCommon) + kDrape + kSkinFS, "#define FUR\n"); }
+        catch (const std::exception& e) { if (err) *err = e.what(); return false; }
+    }
     return true;
 }
 
@@ -151,10 +171,51 @@ GLuint makeNoiseTexture() {
     while (glGetError() != GL_NO_ERROR) {}
     return t;
 }
+// What years of use do to mats and carpet, from the noise clouds, painted once because the shader would need some
+// ten looks at them: rg how the cover tips at its creases, b how deep they are, a rubbed patches and drawn-out scuffs.
+GLuint makeWearTexture(GLuint noise) {
+    const int N = 1024, M = 512;
+    std::vector<unsigned char> cloud(size_t(M) * M * 4), px(size_t(N) * N * 4);
+    glBindTexture(GL_TEXTURE_2D, noise);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, cloud.data());
+    auto at = [&](float u, float v, int k) {      // u, v in repeats of the cloud
+        const float x = u * M, y = v * M;
+        const int xi = int(std::floor(x)), yi = int(std::floor(y));
+        const float fx = x - xi, fy = y - yi;
+        auto c = [&](int a, int b) { return cloud[(size_t(b & (M - 1)) * M + size_t(a & (M - 1))) * 4 + k] / 255.f; };
+        return (c(xi, yi) * (1 - fx) + c(xi + 1, yi) * fx) * (1 - fy) + (c(xi, yi + 1) * (1 - fx) + c(xi + 1, yi + 1) * fx) * fy;
+    };
+    auto step = [](float a, float b, float x) { x = std::clamp((x - a) / (b - a), 0.f, 1.f); return x * x * (3 - 2 * x); };
+    std::vector<float> deep(size_t(N) * N);
+    for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+        const float u = float(x) / N, v = float(y) / N;      // whole repeats only, so that it tiles
+        const float cloudy = at(2 * u + 0.12f * at(u, v, 1), 2 * v + 0.12f * at(u, v, 3), 1);
+        deep[size_t(y) * N + x] = 1.f - step(0.f, 0.045f, std::fabs(cloudy - 0.5f));
+        const float rub = step(0.52f, 0.68f, at(3 * u + 0.21f, 19 * v + 0.21f, 1)) * step(0.44f, 0.66f, at(8 * u + 0.63f, 6 * v + 0.63f, 1));
+        px[(size_t(y) * N + x) * 4 + 3] = (unsigned char)(rub * 255.f + 0.5f);
+    }
+    for (int y = 0; y < N; ++y) for (int x = 0; x < N; ++x) {
+        auto d = [&](int a, int b) { return deep[size_t(b & (N - 1)) * N + size_t(a & (N - 1))]; };
+        unsigned char* o = &px[(size_t(y) * N + x) * 4];
+        o[0] = (unsigned char)(127.5f + 127.f * (d(x + 3, y) - d(x - 3, y)));
+        o[1] = (unsigned char)(127.5f + 127.f * (d(x, y + 3) - d(x, y - 3)));
+        o[2] = (unsigned char)(d(x, y) * 255.f + 0.5f);
+    }
+    GLuint t;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, N, N, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameterf(GL_TEXTURE_2D, 0x84FE /* anisotropy */, 8.f);
+    while (glGetError() != GL_NO_ERROR) {}
+    return t;
+}
 constexpr float kShadowSpan = 5.4f, kShadowRange = 15.f;
 // How far his fingers close round the leg he holds on to (0 relaxed, 1 the fist of the run-up).
 constexpr float kHoldLegs = 0.5f;
-constexpr int kShadowUnit = 0, kShadowCmpUnit = 1, kEnvUnit = 2, kNoiseUnit = 3, kTexUnit = 7, kHallShadowUnit = 8;
+constexpr int kShadowUnit = 0, kShadowCmpUnit = 1, kEnvUnit = 2, kNoiseUnit = 3, kTexUnit = 7, kHallShadowUnit = 8, kWearUnit = 9;
 }  // namespace
 
 GLuint Renderer::makeNoise() { return makeNoiseTexture(); }
@@ -261,6 +322,7 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
     for (const auto* list : {&track, &hall}) for (const auto& p : *list) {
         if (depthOnly && !p.castShadow) continue;
         setV3(prog, "uHallOff", list == &hall ? hallOff : V3{});
+        if (!depthOnly && list == &hall) setF(prog, "uGlow", 0.f);
         if (!depthOnly) {
             glActiveTexture(GL_TEXTURE0 + kTexUnit);
             glBindTexture(GL_TEXTURE_2D, p.tex ? p.tex : white_);
@@ -269,7 +331,15 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
             setI(prog, "uMaterial", p.material);
             setF(prog, "uRough", p.roughness);
         }
-        setI(prog, "uDeform", depthOnly ? 0 : p.gives ? 3 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
+        if (!depthOnly && list == &track) {
+            setF(prog, "uTrackLen", p.length > 0 ? p.length : layout.trackLen);
+            setF(prog, "uGlow", p.piece >= 0 && p.piece == marked ? 1.f : 0.f);
+        }
+        if ((p.bends || p.foam) && !depthOnly) {
+            glUniform4f(glGetUniformLocation(prog, "uGive"), p.x0, p.x1, p.half, p.spread);
+            setF(prog, "uRim", p.rim);
+        }
+        setI(prog, "uDeform", depthOnly ? 0 : p.bends ? (p.foam ? 5 : 4) : p.foam ? 6 : p.gives ? 3 : p.material == MatTrack ? 1 : (p.material == MatLanding ? 2 : 0));
         if (p.twoSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
         p.mesh.draw();
     }
@@ -380,6 +450,7 @@ void Renderer::buildEnvironment() {
     const VenueLook& look = venueLook(venue_);
     const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
     const float floorZ = -L.platform;
+    if (L.setup) { buildEquipment(*L.setup, L.setupX, env_); return; }
 
     // Track + run-up top surface: fine grid so it can dip under the feet. The
     // run-up strip is narrower than the track (it is only run on) and has its
@@ -397,7 +468,7 @@ void Renderer::buildEnvironment() {
         MeshBuilder b;
         const V3 c = srgb(0.90f, 0.91f, 0.93f), band = srgb(0.93f, 0.55f, 0.10f), cb = srgb(0.20f, 0.22f, 0.27f);
         constexpr int kArc = 10;
-        const float h = L.platform, out = 0.5f * h * 0.55f;
+        const float h = L.platform, out = 0.5f * h * 0.25f;
         auto side = [&](int k) { const float a = 3.14159265f * float(k) / kArc; return std::pair<float, float>(out * std::sin(a), -h / 2 + h / 2 * std::cos(a)); };   // out from the edge, height
         for (int k = 0; k < kArc; ++k) {
             const auto [o0, z0] = side(k); const auto [o1, z1] = side(k + 1);
@@ -449,18 +520,18 @@ void Renderer::buildEnvironment() {
     }
     // Safety mats beside the track (FIG safety zone), 5 cm on the floor.
     {
-        MeshBuilder b;
+        hallkit::Geo b;   // filled mats: rounded along the edges
         const V3 c = look.safetyMats;
         for (float side : {-1.f, 1.f}) {
             const float ya = side < 0 ? -3.0f : 1.0f, yb = side < 0 ? -1.0f : 3.0f;
             for (float x = x0 + 4; x < x1 - 0.1f; x += 2.0f)
-                b.box({x + 0.005f, ya + 0.005f, floorZ}, {std::min(x + 2.0f, x1) - 0.005f, yb - 0.005f, floorZ + 0.05f}, c);
+                b.padBox({x + 0.003f, ya + 0.003f, floorZ}, {std::min(x + 2.0f, x1) - 0.003f, yb - 0.003f, floorZ + 0.05f}, 0.022f, c);
         }
         env_.push_back({b.build(), MatSafety, 0.7f});
     }
     // Surround mats round the landing mat, in blocks.
     {
-        MeshBuilder b;
+        hallkit::Geo b;   // filled mats: rounded along the edges
         const float w = L.matWid / 2;
         int k = 0;
         for (float x = x1 - 2.0f; x < xm + 2.0f - 0.01f; x += 1.0f, ++k)
@@ -468,11 +539,11 @@ void Renderer::buildEnvironment() {
                 const V3 c = look.matBlocks * (k % 2 ? 0.945f : 1.055f);   // nearly one colour (QA v6)
                 const float h = x < x1 ? 0.12f : 0.22f;
                 const float ya = side < 0 ? -w - 1.0f : w, yb = side < 0 ? -w : w + 1.0f;
-                b.box({x + 0.01f, ya + 0.01f, floorZ}, {x + 0.99f, yb - 0.01f, floorZ + h}, c);
+                b.padBox({x + 0.004f, ya + 0.004f, floorZ}, {x + 0.996f, yb - 0.004f, floorZ + h}, 0.035f, c);
             }
         for (float y = -w - 1.0f; y < w + 1.0f - 0.01f; y += 1.0f, ++k) {
             const V3 c = look.matBlocks * (k % 2 ? 0.945f : 1.055f);   // nearly one colour (QA v6)
-            b.box({xm + 0.01f, y + 0.01f, floorZ}, {xm + 1.2f, y + 0.99f, floorZ + 0.22f}, c);
+            b.padBox({xm + 0.004f, y + 0.004f, floorZ}, {xm + 1.2f, y + 0.996f, floorZ + 0.22f}, 0.035f, c);
         }
         env_.push_back({b.build(), MatSafety, 0.7f});
     }
@@ -485,26 +556,28 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     // Arena light: a main group a little on the camera's side, two weaker ones
     // from behind, so that the body has form and soft shadows on several sides.
     const VenueLook& look = venueLook(venue_);
-    const float fig = p == skinProg_ ? 1.25f : 1.f;   // the camera is set for the athlete
+    const bool him = p == skinProg_ || p == furProg_;
+    const float fig = him ? 1.25f : 1.f;   // the camera is set for the athlete
     for (int k = 0; k < 3; ++k) {
         char n[24];
         std::snprintf(n, sizeof n, "uLDir[%d]", k); setV3(p, n, lightDir_[k]);
         std::snprintf(n, sizeof n, "uLCol[%d]", k); setV3(p, n, look.light[k] * fig);
         std::snprintf(n, sizeof n, "uLVP[%d]", k); setM4(p, n, lightVP_[k]);
         }
-    for (int k = 0; k < 9; ++k) { char n[24]; std::snprintf(n, sizeof n, "uSH[%d]", k); setV3(p, n, sh_[k] * (p == skinProg_ ? look.bodyLight : look.hallLight)); }
+    for (int k = 0; k < 9; ++k) { char n[24]; std::snprintf(n, sizeof n, "uSH[%d]", k); setV3(p, n, sh_[k] * (him ? look.bodyLight : look.hallLight)); }
     setV3(p, "uBody", toV3(s.com));
     setF(p, "uShadowSpan", kShadowSpan);
     setF(p, "uShadowRange", kShadowRange);
-    setI(p, "uShadowTaps", p == skinProg_ && quality_ > 0 ? 16 : quality_ == 0 ? 6 : quality_ == 1 ? 12 : 16);
+    setI(p, "uShadowTaps", him && quality_ > 0 ? 16 : quality_ == 0 ? 6 : quality_ == 1 ? 12 : 16);
     setM4(p, "uHallVP", hallVP_);
     setV3(p, "uFogCol", look.haze);
     setF(p, "uFog", look.hazePerMetre);
     setV3(p, "uPoolSide", {look.y0, look.y1, look.yMin});
     setV3(p, "uPoolUp", {look.z0, look.z1, look.zMin});
     setF(p, "uEnvMips", 6.f);
-    setF(p, "uSkinShade", p == skinProg_ ? 1.f : 0.f);
+    setF(p, "uSkinShade", him ? 1.f : 0.f);
     setF(p, "uTrackLen", layout.trackLen);
+    glUniform2f(glGetUniformLocation(p, "uMatSize"), layout.matLen, layout.matWid);
     setI(p, "uAir", layout.air);
     auto tex = [&](int unit, GLenum kind, GLuint t, const char* name, GLuint sampler) {
         glActiveTexture(GL_TEXTURE0 + unit);
@@ -516,6 +589,7 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     tex(kShadowCmpUnit, GL_TEXTURE_2D_ARRAY, shadowTex_, "uShadowCmp", samplers_[1]);
     tex(kEnvUnit, GL_TEXTURE_CUBE_MAP, envTex_, "uEnv", 0);
     tex(kNoiseUnit, GL_TEXTURE_2D, noise_, "uNoise", 0);
+    tex(kWearUnit, GL_TEXTURE_2D, wear_, "uWear", 0);
     tex(kHallShadowUnit, GL_TEXTURE_2D, hallShadow_.depth, "uHallShadow", 0);
     glActiveTexture(GL_TEXTURE0);
     // occluder spheres for contact AO: one per segment at its centre
@@ -530,8 +604,36 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setI(p, "uNumOcc", 16);
 }
 
+namespace {
+Sample lifted(Sample s, double by) {
+    if (by == 0) return s;
+    for (auto& o : s.o) o.z += by;
+    for (auto& c : s.cp) c.z += by;
+    s.com.z += by;
+    return s;
+}
+}  // namespace
+
+// Height of what is under him. Eased along the track, so that nothing drawn jumps as he
+// flies over the edge of a plateau.
+double Renderer::floorUnder(const Sample& s) const {
+    if (!layout.setup) return 0;
+    double lowest = 1e9, at = s.com.x;   // on the floor: exactly the height of the foot or hand that is on it
+    for (const auto& c : s.cp) if (c.z < lowest) { lowest = c.z; at = c.x; }
+    const double here = layout.ground(at);
+    double sum = 0;
+    constexpr int n = 8;
+    for (int k = 0; k <= n; ++k) sum += layout.ground(s.com.x + 0.6 * (2.0 * k / n - 1));
+    const double off = std::clamp((lowest - here - 0.05) / 0.30, 0.0, 1.0);
+    return here + (sum / (n + 1) - here) * off * off * (3 - 2 * off);
+}
+
 void Renderer::draw(const Sample& shown, const Camera& c) {
-    const Sample s = style::apply(shown, tumblerStyle);
+    // (style.cpp goes by the height above what is under him: 0 there)
+    const double under = floorUnder(shown);
+    Sample s = style::apply(lifted(shown, -under), tumblerStyle);
+    if (loadedBody_) s = style::womanArms(s);
+    if (under != 0) s = lifted(s, under);
     // ---- bones from the physics frames
     tumble::Kinematics k;
     k.R = s.R;
@@ -553,9 +655,9 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     }
     // A part of the upper arm's turn is given back the same way, from the shoulder to the elbow.
     tumble_figure::ArmTurn armTurn;
-    double toes[2] = {style::toeCurl(s, tumble::FootL), style::toeCurl(s, tumble::FootR)};
+    double toes[2] = {style::toeCurl(lifted(s, -under), tumble::FootL), style::toeCurl(lifted(s, -under), tumble::FootR)};
     for (double& t : toes) if (t <= 0) t = NAN;   // near the floor the toes follow it
-    const auto sk = tumble_figure::skinMatrices(k, bind_, 0.0, toes, &armTurn);
+    const auto sk = tumble_figure::skinMatrices(k, bind_, under, toes, &armTurn);
     turn[2] = float(armTurn.l);
     turn[3] = float(armTurn.r);
     // Skin matrices are rigid (rotation + translation): convert each to a unit
@@ -631,7 +733,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     float hand[4] = {0, 0, 0, 0};
     {
         auto sm = [](double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return float(t * t * (3 - 2 * t)); };
-        const float fl = 1 - sm(0.12, 0.40, s.o[tumble::HandL].z), fr = 1 - sm(0.12, 0.40, s.o[tumble::HandR].z);
+        const float fl = 1 - sm(0.12, 0.40, s.o[tumble::HandL].z - under), fr = 1 - sm(0.12, 0.40, s.o[tumble::HandR].z - under);
         // (and they close round the shin he holds on to in a tuck or a pike)
         auto grip = [&](int h, int knee, int ankle) {
             const tumble::Vec3 palm = s.o[h] + s.R[h] * tumble::Vec3{0, 0, -0.07} - s.o[knee], shin = s.o[ankle] - s.o[knee];
@@ -645,10 +747,23 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         if (std::getenv("TUMBLE_NO_HANDS")) hand[0] = hand[1] = hand[2] = hand[3] = 0;
     }
 
+    // The face: he blinks while he stands and runs, never in the air, and it is strained from the sprint to the landing.
+    float face[2] = {0, 0};
+    {
+        auto rise = [](double a, double b, double x) { const double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return float(t * t * (3 - 2 * t)); };
+        const double speed = std::hypot(s.vcom.x, s.vcom.z);
+        face[1] = rise(1.5, 5.0, speed);
+        const double at = s.t + 40.0, beat = std::floor(at / 3.1), late = 1.4 * std::abs(std::sin(beat * 12.9898)), in = at - beat * 3.1 - late;
+        face[0] = rise(0.0, 0.07, in) * (1 - rise(0.10, 0.22, in)) * (1 - face[1]);
+        static const char* test = std::getenv("TUMBLE_FACE");     // test: "blink,effort"
+        if (test) std::sscanf(test, "%f,%f", &face[0], &face[1]);
+    }
+
     shoulderFix_.apply(s.R[tumble::Thorax], s.R[tumble::UpperArmL], s.R[tumble::UpperArmR]);
 
     // the hall stands still relative to the start of the run-up
-    const V3 hallOff{layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
+    // (a setup ends where the hall has its mat; a very long one a little further on, so that he starts in front of the people at that end)
+    const V3 hallOff{layout.setup ? layout.setupX + std::min(float(layout.setup->length()) - kHallMatEnd, kLongestBack) : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
     if (hallDirty_) {
         drawHallShadow(hallOff);
         if (!envTex_) drawProbe(hallOff, s);
@@ -679,9 +794,34 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     glUniform4fv(glGetUniformLocation(shadowSkinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniformMatrix4fv(glGetUniformLocation(shadowSkinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
     setF(shadowSkinProg_, "uDQMix", 1.f);   // same shape as the body, arm turns included
-    auto drawFigure = [&] {
+    // How loose each piece of clothing is (kDrape), and which way it falls: down, and away from the wind of his flight.
+    float hang[9];
+    {
+        const tumble::Vec3 pull = tumble::Vec3{0, 0, -0.8} - s.vcom * 0.13;                    // [GUESS]
+        const tumble::Vec3 way = pull * (1.0 / std::max(1.0, tumble::norm(pull)));
+        const int seg[3] = {tumble::Abdomen, tumble::ThighL, tumble::ThighR};
+        for (int k = 0; k < 3; ++k) {
+            const tumble::Vec3 d = s.R[seg[k]].transpose() * way;
+            hang[k * 3] = float(d.x); hang[k * 3 + 1] = float(d.y); hang[k * 3 + 2] = float(d.z);
+        }
+    }
+    auto setDrape = [&](GLuint p, const FigurePart& part) {
+        float e[4] = {0, 0, 0, 0.13f};
+        if (part.name == "singlet") e[0] = 0.014f;
+        else if (part.name == "shorts") { e[1] = 0.022f; e[3] = 0.165f; }
+        else if (part.name == "outfit") {      // leotards and tights stay tight
+            const std::string top = tumbler::tops(look_.body)[look_.top], legs = tumbler::legs(look_.body)[look_.legs];
+            if (top.compare(0, 7, "Leotard") != 0) { e[0] = 0.018f; e[2] = top == "Short sleeves" ? 0.012f : 0.006f; }
+            if (legs == "Shorts") e[1] = 0.022f;
+            if (legs == "Long shorts") { e[1] = 0.022f; e[3] = 0.30f; }
+        }
+        glUniform4fv(glGetUniformLocation(p, "uEase"), 1, e);
+        glUniform3fv(glGetUniformLocation(p, "uHang"), 3, hang);
+    };
+    auto drawFigure = [&](GLuint p) {
         for (const auto& part : figure_.parts) {
             if (part.hidden) continue;
+            setDrape(p, part);
             glBindVertexArray(part.vao);
             glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
         }
@@ -691,7 +831,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_[k]);
         glClear(GL_DEPTH_BUFFER_BIT);
         setM4(shadowSkinProg_, "uLightVP", lightVP_[k]);
-        drawFigure();
+        drawFigure(shadowSkinProg_);
     }
 
     stage("shadows");
@@ -707,8 +847,18 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     setFrameUniforms(skinProg_, s, c, vp);
     glUniform4fv(glGetUniformLocation(skinProg_, "uDQ"), tumble_figure::kNumBones * 2, bones);
     glUniform4fv(glGetUniformLocation(skinProg_, "uHand"), 1, hand);
+    glUniform2fv(glGetUniformLocation(skinProg_, "uFace"), 1, face);
     setTurn(skinProg_);
     glUniformMatrix4fv(glGetUniformLocation(skinProg_, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
+    {   // where the body bends its clothes throw folds
+        const tumble::Mat3 P = s.R[tumble::Pelvis].transpose();
+        const tumble::Vec3 up = P * s.R[tumble::Thorax].col(2), fwd = P * s.R[tumble::Thorax].col(0);
+        auto part = [](double a, double from, double to) { const double t = std::clamp((a - from) / (to - from), 0.0, 1.0); return float(t * t * (3 - 2 * t)); };
+        const double bend = std::atan2(up.x, up.z);
+        glUniform4f(glGetUniformLocation(skinProg_, "uFold"), part(bend, 0.05, 0.8), part(-bend, 0.10, 0.7), float(std::clamp(up.y * 2.0, -1.0, 1.0)), part(std::abs(fwd.y), 0.05, 0.5));
+        auto hip = [&](int thigh) { const tumble::Vec3 a = P * s.R[thigh].col(2); return part(std::atan2(-a.x, std::max(a.z, 0.05)), 0.25, 1.4); };
+        glUniform2f(glGetUniformLocation(skinProg_, "uHipFold"), hip(tumble::ThighL), hip(tumble::ThighR));
+    }
     for (const auto& part : figure_.parts) {
         if (part.hidden) continue;
         int kind = 0;
@@ -720,6 +870,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         setV3(skinProg_, "uBase", part.base);
         setF(skinProg_, "uRough", part.roughness);
         setF(skinProg_, "uInflate", 0.f);
+        setDrape(skinProg_, part);
         {
             const GLuint tex[3] = {part.texBase, part.texNormal, part.texORM};
             const char* sam[3] = {"uTexBase", "uTexNormal", "uTexORM"};
@@ -747,31 +898,89 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
     }
 
+    if (fur_.count && quality_ > 0) {
+        const GLuint p = furProg_;
+        setFrameUniforms(p, s, c, vp);
+        glUniform4fv(glGetUniformLocation(p, "uDQ"), tumble_figure::kNumBones * 2, bones);
+        glUniformMatrix4fv(glGetUniformLocation(p, "uBones"), tumble_figure::kNumBones, GL_FALSE, mats);
+        setTurn(p);
+        glUniform2fv(glGetUniformLocation(p, "uFace"), 1, face);
+        setF(p, "uDQMix", 1.f);
+        setI(p, "uKind", 3);
+        setV3(p, "uBase", {1, 1, 1});
+        setF(p, "uRough", 1.f);
+        setI(p, "uHasBase", 1);
+        setI(p, "uHasNormal", 0);
+        setI(p, "uHasORM", 0);
+        setI(p, "uAtlas", fur_.atlas);
+        const GLuint tex[4] = {fur_.texBase, white_, white_, fur_.texMask};
+        const char* sam[4] = {"uTexBase", "uTexNormal", "uTexORM", "uTexMask"};
+        for (int u = 0; u < 4; ++u) {
+            const int unit = u < 3 ? 4 + u : kTexUnit;
+            glActiveTexture(GL_TEXTURE0 + unit);
+            glBindTexture(GL_TEXTURE_2D, tex[u]);
+            setI(p, sam[u], unit);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glEnable(GL_CULL_FACE);
+        glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        glBindVertexArray(fur_.vao);
+        // fewer when he is far off: enough for the height of his head in pixels
+        const float headPx = 0.25f / (2.f * std::tan(0.5f * c.fovy) * std::max(length(c.eye - toV3(s.o[tumble::Head])), 0.3f)) * float(h_);
+        const int most = quality_ > 1 ? 12 : 7, layers = std::clamp(int(float(most) * headPx / 110.f + 0.5f), 3, most);
+        for (int k = 1; k <= layers; ++k) {
+            setF(p, "uShell", float(k) / float(layers));
+            glDrawElements(GL_TRIANGLES, fur_.count, GL_UNSIGNED_INT, nullptr);
+        }
+        glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    }
+
     stage("athlete");
 
     // environment
     setFrameUniforms(litProg_, s, c, vp);
     {
         // contact points pressing into the track / mat
-        float press[16 * 4] = {};
+        constexpr int kPress = 32;   // (as in the shader; a body lying down touches at many)
+        float press[kPress * 4] = {};
         int n = 0;
-        for (size_t j = 0; j < s.cp.size() && n < 16; ++j) {
+        for (size_t j = 0; j < s.cp.size() && n < kPress; ++j) {
             // (on his toes the figure's toes bend and stay level with the ball of the foot, toeBend(),
             // the engine's stiff foot goes in with its tip: the floor gives as deep as the foot that is seen)
-            const bool toe = j > 0 && j % 4 == 3;   // palm, heel, ball, toe of each side
-            const float depth = float(-(toe ? std::max(s.cp[j].z, s.cp[j - 1].z) : s.cp[j].z));
+            const bool toe = j == 3 || j == 7;   // palm, heel, ball, toe of each side (after a fall the rest of him follows)
+            const float depth = layout.ground(s.cp[j].x) - float(toe ? std::max(s.cp[j].z, s.cp[j - 1].z) : s.cp[j].z);
             if (depth <= 0.f) continue;
             press[n * 4 + 0] = float(s.cp[j].x); press[n * 4 + 1] = float(s.cp[j].y); press[n * 4 + 2] = depth;
             ++n;
         }
-        glUniform4fv(glGetUniformLocation(litProg_, "uPress"), 16, press);
+        float dish[4] = {0, 0, 0, 0};
+        if (layout.setup) {
+            // The soft mat gives under all of him that is in it, not only under feet and hands.
+            const auto isMat = [&](double x) { const int p = layout.setup->at(x - layout.setupX); return p >= 0 && layout.setup->pieces[size_t(p)].kind == tumble::PieceKind::Mat; };
+            const std::pair<int, float> parts[] = {{tumble::Pelvis, 0.13f}, {tumble::Thorax, 0.14f}, {tumble::Head, 0.10f}, {tumble::ShankL, 0.06f}, {tumble::ShankR, 0.06f},
+                                                   {tumble::UpperArmL, 0.06f}, {tumble::UpperArmR, 0.06f}, {tumble::ForearmL, 0.05f}, {tumble::ForearmR, 0.05f}};   // m, how thick it is there
+            if (s.cp.size() <= 8) for (const auto& [seg, r] : parts) {   // (after a fall the points are those of all of him)
+                const auto& o = s.o[size_t(seg)];
+                const float depth = layout.ground(o.x) - float(o.z) + r;
+                if (depth <= 0.f || !isMat(o.x) || n >= kPress) continue;
+                press[n * 4 + 0] = float(o.x); press[n * 4 + 1] = float(o.y); press[n * 4 + 2] = depth;
+                ++n;
+            }
+            float sum = 0;
+            for (int i = 0; i < n; ++i) {
+                const float* p = press + i * 4;
+                if (!isMat(p[0])) continue;
+                sum += p[2]; dish[0] += p[0] * p[2]; dish[1] += p[1] * p[2]; dish[2] = std::max(dish[2], p[2]);
+            }
+            if (sum > 0) { dish[0] /= sum; dish[1] /= sum; }
+        }
+        glUniform4fv(glGetUniformLocation(litProg_, "uPress"), kPress, press);
         setI(litProg_, "uNumPress", n);
         // foam dish: centre between the feet, depth = engine mat depression
-        float dish[4] = {0, 0, 0, 0};
-        if (s.sMat > 1e-4f) {
+        if (!layout.setup && s.sMat > 1e-4f) {
             double sx = 0, sy = 0, ymin = 1e9, ymax = -1e9; int m = 0;
             for (size_t j = 0; j < s.cp.size(); ++j)
-                if (s.cp[j].z < 0.02) { sx += s.cp[j].x; sy += s.cp[j].y; ymin = std::min(ymin, s.cp[j].y); ymax = std::max(ymax, s.cp[j].y); ++m; }
+                if (s.cp[j].z < layout.ground(s.cp[j].x) + 0.02) { sx += s.cp[j].x; sy += s.cp[j].y; ymin = std::min(ymin, s.cp[j].y); ymax = std::max(ymax, s.cp[j].y); ++m; }
             if (m) { dish[0] = float(sx / m); dish[1] = float(sy / m); dish[2] = s.sMat; dish[3] = float(0.5 * (ymax - ymin)); }
         }
         glUniform4fv(glGetUniformLocation(litProg_, "uDish"), 1, dish);
@@ -818,7 +1027,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
             glUniform4fv(glGetUniformLocation(velProg_, "uHand"), 1, hand);
             glUniform4fv(glGetUniformLocation(velProg_, "uTurnFrom"), 4, turnFrom);
             glUniform3fv(glGetUniformLocation(velProg_, "uTurnAxis"), 4, turnAxis);
-            drawFigure();
+            drawFigure(velProg_);
         }
         // the shutter is open for 1/170 s, as on a sports camera
         ps.reproject = moving ? prevVP_ * inverse(vp) : M4::identity();

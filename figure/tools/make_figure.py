@@ -223,6 +223,21 @@ def polygonise(field, lo, h, tris, smooth=10, keep_largest=True):
     return m, len(comps)
 
 # ---------------------------------------------------------------- MakeHuman body
+def capped(mesh):
+    """The mesh with every open edge joined to the middle of its loop, for filling only. The avatar has a triangle missing
+    under each arm and open eye sockets: with bad luck in the grid the fill runs out there and the body counts as hollow,
+    which makes thick skin glow like an ear."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    m = trimesh.Trimesh(mesh.vertices, mesh.faces, process=True)
+    e, count = np.unique(np.sort(m.edges, axis=1), axis=0, return_counts=True)
+    e = e[count == 1]; n = len(m.vertices)
+    if not len(e): return m
+    loop = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)[1][e[:, 0]]
+    ids, loop = np.unique(loop, return_inverse=True)
+    mid = np.array([m.vertices[np.unique(e[loop == i])].mean(0) for i in range(len(ids))])
+    return trimesh.Trimesh(np.vstack([m.vertices, mid]), np.vstack([m.faces, np.c_[e, n + loop]]), process=False)
+
 class VoxGrid:
     """Signed distance (m, negative inside) of a closed mesh on a regular grid, plus per-voxel owner bone."""
     def __init__(self, mesh, W, h, pad=0.04):
@@ -232,7 +247,7 @@ class VoxGrid:
         self.h, self.lo = h, lo
         self.n = np.ceil((hi - lo) / h).astype(int) + 1
         self.axes = [lo[d] + h * np.arange(self.n[d]) for d in range(3)]
-        vg = mesh.voxelized(pitch=h).fill()
+        vg = capped(mesh).voxelized(pitch=h).fill()
         occ = np.zeros(self.n, bool)
         idx = np.round((vg.points - lo) / h).astype(int)
         ok = np.all((idx >= 0) & (idx < self.n), 1)
@@ -296,7 +311,7 @@ RB = {"model": os.environ.get("FIG_RB_MODEL", "sports_male_01"), "subdiv": 2, "n
       "girth": {"upperarm": 1.07, "forearm": 1.06, "thorax": 1.04, "thigh": 1.06, "shank": 1.08}}
 FEMALE = "_female_" in RB["model"]
 if FEMALE:   # a gymnast's shoulders and legs on a slim source woman
-    RB["girth"] = {"upperarm": 1.12, "forearm": 1.12, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
+    RB["girth"] = {"upperarm": 1.01, "forearm": 1.02, "hand": 0.95, "thorax": 1.03, "thigh": 1.05, "shank": 1.07}
 # toe joints and collarbones of the drawn bones: bone_pose.hpp has one table (kToes, kClavs), measured on
 # Sports_Male_01; any other body takes them from there instead of from its own mesh
 OWN_TABLES = RB["model"].startswith("sports_male_01")
@@ -312,6 +327,70 @@ def header_table(kind):
 # shoulders shrug the clavicle instead (no such bone in the physics), so that skin is
 # handed to the thorax, fading in from SETTLE["width"] inside the shoulder joint.
 SETTLE = {"inset": 0.035, "width": 0.045}
+
+# Her own sports top is part of the avatar's skin: its open edges stand a few millimetres proud, a line across
+# the chest and the back of every leotard. Between these heights (m, always under cloth) the skin is levelled
+# to the mean surface of its neighbourhood: a plane fit, so gaps stay closed and the chest does not shrink.
+OWN_TOP = {"z": (1.09, 1.13, 1.33, 1.38), "reach": 0.012}
+
+def patch_holes(V, F, FUV, part):
+    """The source woman has one triangle missing under each arm: a dark hole in the leotard with the arm up. Put it in."""
+    _, weld = np.unique(np.round(V * 1e6).astype(np.int64), axis=0, return_inverse=True); weld = weld.ravel()
+    corner = {}                                  # welded directed edge -> its face and first corner
+    for f, t in enumerate(weld[F]):
+        for k in range(3): corner[t[k], t[(k + 1) % 3]] = (f, k)
+    follow = {b: (a, *corner[a, b]) for a, b in corner if (b, a) not in corner}     # open edges, turned round
+    for a in list(follow):
+        if a not in follow: continue
+        b, f, k = follow[a]; c = follow.get(b, (None,))[0]
+        if c is None or follow.get(c, (None,))[0] != a: continue                    # only loops of three
+        # the edge a - b keeps the map of the face beside it; the third corner goes a little way off that face, as the
+        # corner's own place may lie on another piece of the map
+        ia, ib = (k + 1) % 3, k; third = 3 - ia - ib
+        mid = (FUV[f, ia] + FUV[f, ib]) / 2
+        ids = [F[f, ia], F[f, ib], int(np.nonzero(weld == c)[0][0])]
+        uv = [FUV[f, ia], FUV[f, ib], mid + 0.3 * (mid - FUV[f, third])]
+        F, FUV, part = np.vstack([F, [ids]]), np.concatenate([FUV, [uv]]), np.append(part, part[f])
+        for w in (a, b, c): del follow[w]
+    return F, FUV, part
+
+def level_own_top(V, F, W, segs):
+    """(positions, normals) without the relief of the avatar's own top."""
+    import uvmesh
+    from scipy.spatial import cKDTree
+    names = [s_["name"] for s_ in segs]
+    z0, z1, z2, z3 = OWN_TOP["z"]; r = OWN_TOP["reach"]
+    arm = W[:, [i for i, n_ in enumerate(names) if n_.startswith(("upperarm", "forearm", "hand"))]].sum(1)
+    k = np.clip((V[:, 2] - z0) / (z1 - z0), 0, 1) * np.clip((z3 - V[:, 2]) / (z3 - z2), 0, 1) * np.clip(1 - 3 * arm, 0, 1)
+    N = uvmesh.vertex_normals(V, F); on = np.where(k > 0)[0]
+    pool = np.where((V[:, 2] > z0 - 3 * r) & (V[:, 2] < z3 + 3 * r) & (arm < .6))[0]
+    P, Q = V.copy(), N.copy()
+    for _ in range(2):
+        tree = cKDTree(P[pool]); near = tree.query_ball_point(P[on], 2.5 * r)
+        Pn, Qn = P.copy(), Q.copy()
+        for i, nb in zip(on, near):
+            j = pool[nb]; d = P[j] - P[i]; c = Q[j] @ Q[i]
+            w = np.exp(-0.5 * (d ** 2).sum(1) / r ** 2) * np.clip(c, 0, 1)
+            q = w @ Q[j]; q /= np.linalg.norm(q)
+            Pn[i] = P[i] + q * (w @ (d @ q)) / w.sum(); Qn[i] = q
+        P, Q = Pn, Qn
+    # where the edge was undercut the levelled skin lies in a fold, a dark line across the back: slide it flat
+    from scipy import sparse
+    e = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); n = len(V)
+    A = sparse.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(n, n)).tocsr(); A.data[:] = 1
+    A = sparse.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+    def folded(X):
+        f = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
+        return ((f / np.maximum(np.linalg.norm(f, axis=1, keepdims=True), 1e-12)) * Q[F].mean(1)).sum(1) < 0.8
+    w = np.zeros(n); first = folded(P) & (k[F].min(1) > 0); w[np.unique(F[first])] = 1
+    for _ in range(10): w = np.maximum(w, 0.88 * (A @ w))
+    w = np.minimum(1, 2 * w) * k
+    for _ in range(400):
+        d = A @ P - P; P = P + 0.5 * w[:, None] * (d - (d * Q).sum(1, keepdims=True) * Q)
+    print(f"own top: {int(first.sum())} folded triangles, {int((folded(P) & (k[F].min(1) > 0)).sum())} left", flush=True)
+    out = V + k[:, None] * (P - V)
+    mix = k[:, None] * Q + (1 - k[:, None]) * uvmesh.vertex_normals(out, F)
+    return out, mix / np.maximum(np.linalg.norm(mix, axis=1, keepdims=True), 1e-9)
 
 def settle_shoulders(V, W, segs):
     names = [s_["name"] for s_ in segs]; th = names.index("thorax")
@@ -345,7 +424,10 @@ LOOK = {"cavity": float(os.environ.get("FIG_CAVITY", 0.5)), "bulge": float(os.en
         # than the cheeks under the 2026-12-23 lighting): lift and desaturate it a little
         "arm_lift": float(os.environ.get("FIG_ARM_LIFT", 1.3)), "arm_sat": float(os.environ.get("FIG_ARM_SAT", 0.88)),
         # the woman's legs are a darker, more orange photo than her arms: share of the difference taken out
-        "leg_match": float(os.environ.get("FIG_LEG_MATCH", 0.8 if FEMALE else 0.0))}
+        "leg_match": float(os.environ.get("FIG_LEG_MATCH", 0.8 if FEMALE else 0.0)),
+        # the man's shins, forearms and shoulders are photos of clearly different tone (brown legs under pale
+        # shoulders): share of the slow colour differences over the body that is taken out
+        "even": float(os.environ.get("FIG_EVEN", 0.0 if FEMALE else 0.8))}
 
 CURV_REF = float(os.environ.get("FIG_CURV_REF", 40.0))   # 1/m: curvature counted as a full groove/belly
 
@@ -449,10 +531,25 @@ def rocketbox_maps(bk, ao, thick, size, curv=None, arm=None, z=None, seams=None,
         c *= 1 + (LOOK["leg_match"] * (gain - 1)) * lw[..., None]
         col = np.clip(c, 0, 255).astype(np.uint8)
         print(f"leg tone: full match would be x{np.round(gain, 2)}", file=sys.stderr)
+    if LOOK["even"]:
+        # only the slow part (about 6 cm and wider): muscles, veins and knees keep their own light and dark
+        from scipy import ndimage as ndi
+        c = col[:, :2048].astype(float); on = ((c.mean(2) > 60) & (fw[:, :2048] < .5)).astype(float)
+        w = np.maximum(ndi.gaussian_filter(on, 90), 1e-3)[..., None]
+        slow = ndi.gaussian_filter(c * on[..., None], (90, 90, 0)) / w
+        aim = np.median(col.astype(float)[(fw > .15) & (fw < .7) & (col.mean(2) > 60)], 0)      # the neck: the body goes with the face
+        gain = np.clip(aim / np.maximum(slow, 1), 0.75, 1.6) ** LOOK["even"]
+        c *= 1 + (gain - 1) * (1 - fw[:, :2048, None])
+        col = col.copy(); col[:, :2048] = np.clip(c, 0, 255).astype(np.uint8)
     if LOOK["tan"]:
         c = col.astype(float); c *= 1 - LOOK["tan"] * np.array([0.04, 0.10, 0.18]); col = np.clip(c, 0, 255).astype(np.uint8)
     rough = np.clip(rough * LOOK["rough"], 0.3, 1.0)
     n = nrm.astype(float).copy()
+    if FEMALE and z is not None:   # the photo's relief of her own top would show through a leotard
+        under = np.minimum(_m(1.10, 1.14), 1 - _m(1.33, 1.36))
+        if arm is not None:
+            under = under * (1 - np.asarray(Image.fromarray((np.clip(bk.image(np.clip(bk.interp(arm)[:, 0] * 3, 0, 1))[..., 0], 0, 1) * 255).astype(np.uint8)).resize((4096, 2048), Image.BILINEAR)).astype(float) / 255)
+        n[..., :2] = 128 + (n[..., :2] - 128) * (1 - under[..., None])
     n[..., :2] = 128 + (n[..., :2] - 128) * (LOOK["nrm"] + (1 - LOOK["nrm"]) * fw[..., None])
     nrm = np.clip(n, 0, 255).astype(np.uint8)
     base = np.dstack([col, a_img])
@@ -846,7 +943,8 @@ class GLB:
         self.views.append({"buffer": 0, "byteOffset": len(self.bin), "byteLength": len(data)})
         self.bin += data; return len(self.views) - 1
 
-# Hand morph targets (glTF, on the body primitive; weights set by the game): straight spread
+# Hand morph targets (glTF, on the body primitive; weights set by the game; on the head the same targets hold
+# the face: "flat" is a blink, "fist" the effort, see fit_rocketbox.FACES): straight spread
 # fingers for hands on the floor, and a loose sprinter's fist. Weight 0 = the relaxed fit.
 HAND_TARGETS = {"flat": {"curl": (0, 0, 0), "thumb_curl": (0, 0, 0), "close": 0.15},
                 "fist": {"curl": (50, 75, 50), "thumb_curl": (10, 35, 30), "close": 0.85}}
@@ -1227,7 +1325,13 @@ def main():
         fr.HAND_POSE.update(HAND_TARGETS["flat"]); Vflat = fr.fit(segs, scales, glb_src)[0]
         fr.HAND_POSE.update(HAND_TARGETS["fist"]); Vfist = fr.fit(segs, scales, glb_src)[0]
         fr.HAND_POSE.clear(); fr.HAND_POSE.update(hp0)
+        # the face's two shapes ride in the same morph targets: no vertex is both hand and head
+        rest = fr.fit(segs, scales, glb_src)[0]
+        fr.FACE.update(fr.FACES["blink"]); Vflat += fr.fit(segs, scales, glb_src)[0] - rest
+        fr.FACE.update(fr.FACES["effort"]); Vfist += fr.fit(segs, scales, glb_src)[0] - rest
+        fr.FACE.update(fr.FACES["rest"])
         Vf, Tf, eyes_w, Wa, FUV, partf = fr.fit(segs, scales, glb_src)
+        if FEMALE: Tf, FUV, partf = patch_holes(Vf, Tf, FUV, partf)
         # rounder deltoids and fuller upper arms (muscle_sculpt.py); the hand morph shapes get the same offsets
         import muscle_sculpt
         dV = muscle_sculpt.sculpt(Vf, uvmesh.vertex_normals(Vf, Tf), Wa, segs, Tf) - Vf
@@ -1256,6 +1360,7 @@ def main():
         m = trimesh.Trimesh(V, Fc, process=False)
         ncomp = len(m.split(only_watertight=False)); comps = [None] * ncomp
         N = uvmesh.vertex_normals(V, Fc)
+        if FEMALE: V, N = level_own_top(V, Fc, Wsub, segs)
         Wsub, settled = settle_shoulders(V, Wsub, segs)
         J, W, own, w_arm0, (J_kit, W_kit) = game_weights(V, Fc, segs, W0=Wsub)
         world_eyes = None

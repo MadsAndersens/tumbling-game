@@ -2,18 +2,71 @@
 
 A power tumbling game in C++. You control a tumbler through a whole pass: run-up,
 round-off, whips, and the saltos you choose and shape in the air, from a simple
-layout to a triple back or a Miller. Realism comes first: the movements follow
+layout to a triple back or a Miller. We try to make it somewhat realistic, the movements follow
 real tumbling, and speed, height and timing decide what he can do.
 
 ![A back layout in the World final hall](docs/screenshot.jpg)
 
-## Play
+## Download
 
-You need CMake 3.16 or newer, a C++17 compiler and OpenGL 3.3.
+One file, installed like any other program. You need no account and no other software.
+
+### [Windows: download the setup](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling-Setup.exe)
+
+For Windows 10 (version 1903) or newer, 64-bit.
+
+1. Your browser may say that the file isn't commonly downloaded. In Edge: click **...** next to the file,
+   **Keep**, **Show more**, **Keep anyway**. In other browsers, choose to keep the file.
+2. Open `Power-Tumbling-Setup.exe` from your downloads.
+3. Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**.
+4. Click **Install**. The game is then in the Start menu and on the desktop.
+
+Does the message say **Smart App Control**, with no way to run it anyway? That Windows 11 setting blocks every
+program without a certificate, and has no exception for a single one. The game can't run while it is on.
+
+To remove it: Settings > Apps > Installed apps > Power Tumbling > Uninstall.
+
+### [Mac: download the disk image](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling.dmg)
+
+For macOS 11 or newer, on Apple and Intel Macs.
+
+1. Open `Power-Tumbling.dmg` and drag **Power Tumbling** onto **Applications**.
+2. Open the game from Applications. The Mac stops it the first time: click **Done**, not Move to Trash.
+3. Within an hour, open System Settings > **Privacy & Security** and scroll down to Power Tumbling. Click
+   **Open Anyway**, confirm, and enter your password. From then on it opens normally.
+
+To remove it, move it from Applications to the Trash.
+
+### [Linux: download the package](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling.deb)
+
+For 64-bit Ubuntu 22.04, Debian 12, Linux Mint 21 or newer. Open a terminal and run:
+
+```bash
+sudo apt install ~/Downloads/Power-Tumbling.deb
+```
+
+The game is then among your apps. On many systems you can also open the file and click **Install**.
+To remove it: `sudo apt remove power-tumbling`.
+
+Another Linux? Unpack [Power-Tumbling-linux.tar.gz](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling-linux.tar.gz)
+and start `power-tumbling` in the folder (glibc 2.35 or newer).
+
+### Why the warning?
+
+Windows and macOS warn about every program whose maker has not paid for a certificate. This game is
+free and has none. Download it only from this page. All of its source code is here to read.
+
+Installing a newer version replaces the old one. Your progress is kept, also when you remove the game.
+
+## Build it yourself
+
+You need Git, CMake 3.16 or newer, a C++17 compiler and OpenGL 3.3.
 
 ```bash
 # macOS:   xcode-select --install && brew install cmake
-# Ubuntu:  sudo apt install cmake g++ libglfw3-dev libgl1-mesa-dev
+# Ubuntu:  sudo apt install git cmake g++ libglfw3-dev libgl1-mesa-dev
+git clone --filter=blob:none https://github.com/MadsAndersens/tumbling-game.git   # skips old versions of big files
+cd tumbling-game
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/tumbling_game
@@ -35,15 +88,15 @@ does not work yet, are in [PLAY.md](PLAY.md).
 | `clips/` | The skill clips those scripts make, one JSON file per skill, before they become the engine's tables |
 | `tumbling_reference_data.json` | Published measurements of the sport that the engine is compared with |
 
-How well the physics matches published measurements, including where it does
-not, is in [code/VALIDATION.md](code/VALIDATION.md).
+The physics is checked against exact laws and published measurements in
+[code/VALIDATION.md](code/VALIDATION.md), which also says where it does not match.
 
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome. Read
 [CONTRIBUTING.md](CONTRIBUTING.md) first; coding agents also follow
 [AGENTS.md](AGENTS.md). Every change to `main` goes through a pull request that
-the maintainer reviews.
+the maintainer reviews and merges. Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ## License
 
@@ -53,5 +106,9 @@ change and share it, but if you share a changed version you have to share its so
 under the same license. Models, fonts, libraries and movement data have their own
 origins and terms: see [ASSETS.md](ASSETS.md).
 
-This is a hobby project. It is not connected to or endorsed by the FIG, any
-federation, or any athlete.
+**Is something of yours in here against your will?** If I used your video, files or anything else by
+accident, contact me, Mads, and I will remove it immediately:
+[open an issue](https://github.com/MadsAndersens/tumbling-game/issues/new) or reach me through
+[my GitHub profile](https://github.com/MadsAndersens).
+
+This is just a hobby project.

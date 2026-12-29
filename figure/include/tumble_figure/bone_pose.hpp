@@ -59,6 +59,19 @@ inline BindFrames bindFrames(const tumble::Body& body) {
     return b;
 }
 
+// ---- the woman's arms ------------------------------------------------------
+// The physics has one skeleton, with a man's arms. On her that is a reach of 1.06 body heights; women's is 1.026
+// (Gordon et al. 1989, ANSUR: span 167.2 cm, stature 162.9 cm), and at that length hers still looked long.
+// Her upper arm and forearm are this share of the engine's [GUESS, by eye, between the avatar's own 0.90 and 1].
+// tools/woman_skeleton.py builds her figure with the same number.
+constexpr double kWomanArm = 0.93;
+
+inline BindFrames womanBind(BindFrames b) {
+    for (int u : {int(tumble::UpperArmL), int(tumble::UpperArmR)})
+        for (int i : {u + 1, u + 2}) b.o[i] = b.o[u] + (b.o[i] - b.o[u]) * kWomanArm;
+    return b;
+}
+
 // ---- helper bones -------------------------------------------------------
 // A helper is the child segment with half of its swing (the turn of its long
 // axis since the bind pose) taken away; it keeps the child's full axial twist.

@@ -36,7 +36,7 @@ float y, along, leg;        // |y|; metres down the arm from the shoulder; down 
 
 // hole for the neck: an ellipse seen from the front, lower in front than behind
 float neckHole(float front, float wide, float up) {
-    float fr = smoothstep(-0.035, 0.045, vP.x + (uWoman == 1 ? 0.020 : -0.010));
+    float fr = smoothstep(-0.035, 0.045, vP.x - (uWoman == 1 ? 0.040 : 0.010));
     vec2 r = vec2(wide, 0.045 + fr * front);
     vec2 q = vec2(y, vP.z - (1.462 + up - fr * 0.036));
     float d = -(length(q / r) - 1.0) * min(r.x, r.y);
@@ -119,6 +119,7 @@ float crystals(out float glint) {
     vec2 c = floor(q), j = vec2(hash(c), hash(c + 17.0)) * 0.5 + 0.25;
     float want = vLimb.x > 0.5 ? smoothstep(0.46, 0.02, along) * 0.7 : smoothstep(1.02, 1.42, vP.z);
     if (vLimb.x <= 0.5) want *= 1.0 - smoothstep(0.45, 0.65, abs(vN.z));   // on top of the shoulder they would be drawn out into streaks
+    if (vLimb.x <= 0.5 && uWoman == 1) want *= 1.0 - smoothstep(1.360, 1.385, vP.z) * step(0.05, y) * step(0.0, vP.x - 0.03);   // nor on her narrow straps
     if (hash(c + 5.0) > want * 0.9) return 0.0;
     float d = length(fract(q) - j) * 0.0125;
     glint = 0.4 + 0.6 * hash(c + 9.0);
@@ -128,6 +129,7 @@ float crystals(out float glint) {
 void main() {
     y = abs(vP.y);
     along = dot(vec3(vP.x, y, vP.z) - vec3(0.0, 0.169, 1.372), vec3(0.0, 0.866, -0.5));
+    if (uWoman == 1) along /= 0.93;              // her arms are shorter (kWomanArm): sleeves and bands sit as on his
     if (vLimb.x < 0.02) along = -1.0;
     leg = dot(vec3(vP.x, y, vP.z) - vec3(0.0, 0.082, 0.887), vec3(0.0, 0.120, -0.993));
     float texel = max(length(dFdx(vP)), length(dFdy(vP)));
@@ -154,8 +156,8 @@ void main() {
         rough = 0.60;
         own = dLegs;
         float waist = vP.z - 0.970;                    // the elastic
-        height += 0.0006 * smoothstep(-0.001, 0.001, waist) - 0.0005 * exp(-pow(waist / 0.0014, 2.0));
-        col *= 1.0 - 0.25 * exp(-pow(waist / 0.0012, 2.0));
+        height += 0.0006 * smoothstep(-0.001, 0.001, waist) - 0.0005 * exp(-pow(waist / (uWoman == 1 ? 0.0028 : 0.0014), 2.0));
+        col *= 1.0 - 0.25 * exp(-pow(waist / (uWoman == 1 ? 0.0026 : 0.0012), 2.0));   // hers is stretched wider in the sheet: a finer line came out in dashes
         if (uPattern != 0 && uPattern != 8 && uLegs > 1) {   // a stripe down the outside of the leg
             float s = abs(vP.x - 0.005 + 0.02 * (0.9 - vP.z)) - 0.011;
             col = mix(uSecond, col, max(smoothstep(-w, w, s), step(vN.y * sign(vP.y), 0.2)));

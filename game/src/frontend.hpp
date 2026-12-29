@@ -9,12 +9,14 @@
 #include <string>
 #include <vector>
 #include "compete.hpp"
+#include "controls.hpp"
 #include "hud.hpp"
 #include "lessons.hpp"
 #include "replay.hpp"
 #include "save.hpp"
 #include "score.hpp"
 #include "tumbler.hpp"
+#include "update.hpp"
 
 class Frontend {
 public:
@@ -30,27 +32,38 @@ public:
         std::function<void()> nextCamera;
         std::function<std::string()> cameraName;
         std::function<void(const Tumbler&)> tumbler;     // his looks and style (creator.cpp)
+        std::function<void(const tumble::Setup&, double)> lay;   // this setup in the hall, front edge at x
+        std::function<double()> setupStart;              // where the front edge of the setup on show is (x)
         std::function<bool()> running;                   // a pass is going on
     };
     void init(Host h);
 
+    void lookForUpdates() { if (data_.updates) up_.look(); }
+
     // Each frame, in this order.
     void update(double dt, const LiveRun* live);
     bool showing() const { return show_.running() || previewing(); }     // the picture is a replay: use step() and camera()
+    bool showsFall() const { return show_.fell(); }                       // ... of a fall
     Sample step(double dt) { return previewing() ? stepTumbler(dt) : show_.step(dt); }
     Camera camera(const Sample& s, double dt) { return previewing() ? cameraTumbler(s) : show_.camera(s, dt); }
+    // Freestyle: the equipment that stands there instead of track and mat (nullptr: those),
+    // and the piece the player is changing (-1: none).
+    const tumble::Setup* setup() const;
+    bool onSetup() const { return screen_ == Screen::None && mode_ == Mode::Freestyle; }   // about to tumble on it, or doing so
+    int markedPiece() const { return screen_ == Screen::Builder ? pieceAt_ : -1; }
     int venue() const;                                   // where he is now (venue.hpp)
     bool frozen() const { return screen_ == Screen::Pause; }
     bool gameHud() const { return screen_ == Screen::None && host_.running(); }   // the screen of the pass is wanted
     double pace(const LiveRun* live) const;              // lessons run slowly from the round-off on
     bool quiet() const { return screen_ != Screen::None && screen_ != Screen::Replay && screen_ != Screen::Result; }
-    Camera framed(Camera c, const Sample& shown) const;                       // moves the picture so that he stands clear of the text
+    Camera framed(Camera c, const Sample& shown);                       // moves the picture so that he stands clear of the text
     void draw(Hud& h, const LiveRun* live, const Sample& shown);
 
     // GLFW key; true if it was for a menu and must not reach the pass.
     bool key(int key, bool down);
     void mouseMove(float x, float y);                    // framebuffer pixels
     void mouseClick();
+    void text(unsigned int letter);                      // typed (Unicode): the name of a career
 
     void passOver(Recording r, bool counts);             // counts: played by hand (not a demo)
     // For a scripted player: the cue of the lesson going on, and how it ended.
@@ -68,39 +81,59 @@ public:
     void keepCamera(int mode, double zoom, bool write = true) { data_.camera = mode; data_.zoom = zoom; if (write) keep(); }   // (the wheel turns too often to write each time)
     const save::Data& data() const { return data_; }
     // Who does the next pass: his own tumbler as far as he has trained him. The
-    // lessons are made for the world-class one, and free training can have him too.
-    tumble::Athlete athlete() const { return ownTumbler() ? career::athlete(data_.career) : career::worldClass(); }
-    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Contest ? Competition::events()[contest_.event()].airTrack : data_.career.airTrack || !mayLeaveAirTrack(); }
-    // Only his own tumbler has to earn the eight-skill track; the borrowed one is free play.
-    bool mayLeaveAirTrack() const { return data_.career.trackOpen || data_.career.guest; }
+    // lessons are made for the world-class one, and free play has him too.
+    tumble::Athlete athlete() const { return ownTumbler() ? career::athlete(his().state) : career::worldClass(); }
+    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Contest ? Competition::events()[contest_.event()].airTrack : mode_ == Mode::Freestyle ? false : career_ ? his().state.airTrack || !his().state.trackOpen : data_.freeAir; }
 
 private:
-    enum class Screen { None, Title, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler };
-    enum class Mode { Training, Lesson, Contest };
-    struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false; };
+    enum class Screen { None, Title, Career, Careers, Name, Forget, Free, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls, Setups, Builder };
+    enum class Mode { Training, Lesson, Contest, Freestyle };
+    struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false, apart = false; };   // apart: list() leaves it to others to draw
     struct Rect { float x, y, w, h; };
 
     void open(Screen s);
+    void openAt(Screen s, const std::string& label);     // with that line chosen
+    bool overHall() const;                               // a menu with the title pass behind it
+    // Free play and each career have their own tumbler, records and files.
+    void enterFree() { enter(false); }
+    void enterCareer(int id) { data_.current = id; enter(true); keep(); }
+    void enter(bool career) { career_ = career; mine_ = tumbler::load(folder()); dress(career_); }
+    save::Career& his() { for (auto& c : data_.careers) if (c.id == data_.current) return c; return data_.careers.at(0); }   // the career played (there is one while career_)
+    const save::Career& his() const { return const_cast<Frontend*>(this)->his(); }
+    save::Book& book() { return career_ ? his() : data_.free; }
+    std::string folder() const { return save::directory(career_ ? data_.current : 0); }
+    Screen hub() const { return career_ ? Screen::Career : Screen::Free; }
+    void nameDone();
+    std::string careerName(int id) const { for (const auto& c : data_.careers) if (c.id == id) return c.name; return {}; }
     void back();
     void ready(Mode m);
     void startAgain() { startAgainAs(mode_); }
     void startAgainAs(Mode m) { ready(m); host_.run(); }
-    int home() const { return mode_ == Mode::Contest ? Competition::events()[contest_.event()].venue : int(kGym); }   // where this pass is done
+    int home() const { return mode_ == Mode::Freestyle ? int(kWorlds) : mode_ == Mode::Contest ? Competition::events()[contest_.event()].venue : int(kGym); }   // where this pass is done
+    void lay(const Recording& r);
     void watch(const Recording* r, Screen from);
-    bool ownTumbler() const { return mode_ == Mode::Contest || (mode_ == Mode::Training && !data_.career.guest); }
+    bool ownTumbler() const { return career_ && mode_ != Mode::Lesson; }
     void takeRecords(const Recording& r);
     // His style goes as far as his levels do (career::within). The world-class tumbler of
     // the lessons and of free play has all of it.
-    Style styleFor(bool own) const { return own ? career::within(data_.career, mine_.style) : mine_.style; }
+    Style styleFor(bool own) const { return own ? career::within(his().state, mine_.style) : mine_.style; }
     void dress(bool own) { host_.tumbler({mine_.look, styleFor(own)}); }
-    void keep() { save::store(data_); }
+    void keep() { save::store(data_); if (career_) save::store(his()); }
 
     void shade(Hud& h) const;                            // darkens the hall behind a menu
     void list(Hud& h, float x, float y, float size, float gap, float width);
     void hints(Hud& h, const std::vector<std::pair<std::string, std::string>>& keys) const;
     void note(Hud& h, float x, float y) const;
     void drawTitle(Hud& h);
+    void drawCareer(Hud& h);                             // the menu of one career
+    void drawCareers(Hud& h);                            // the list of them
+    void drawName(Hud& h);
+    void updateButton();                                 // on the title screen, when there is a new version
+    void drawUpdate(Hud& h);
     void drawMenu(Hud& h, const std::string& title);
+    void drawControls(Hud& h);                           // Settings > Controls (controls.hpp)
+    bool keyControls(int key);
+    void keepKeys() { data_.keys = controls::save(); keep(); }
     void drawLessons(Hud& h);
     void drawUpgrades(Hud& h);
     void drawGain(Hud& h, float x, float y, const career::Gain& g);
@@ -129,8 +162,25 @@ private:
     void clickTumbler();
     void drawTumbler(Hud& h);
 
+    // Freestyle setups (builder.cpp)
+    void openSetups();
+    void lookAtSetup();
+    void editSetup(bool copy);
+    void changePiece(int line, int by);
+    bool keySetups(int key);
+    bool keyBuilder(int key);
+    void clickBuilder();
+    Camera cameraSetup();
+    void drawSide(Hud& h, float x, float y, float w, float ht, bool pick);
+    void drawSetups(Hud& h);
+    void drawBuilder(Hud& h);
+
     Host host_;
+    update::Updater up_;
     save::Data data_;
+    bool career_ = false;                                // in the career data_.current, else free play and the title's lessons
+    std::string name_;                                   // being typed
+    int renaming_ = 0;                                   // the career that gets it; 0: a new one
     Screen screen_ = Screen::Title, replayFrom_ = Screen::Title;
     Mode mode_ = Mode::Training;
     std::vector<Item> items_;
@@ -139,6 +189,9 @@ private:
     double clock_ = 0, since_ = 0;                       // s; since the screen was opened
     KeysHeld held_;
     float mx_ = -1, my_ = -1;
+
+    int capture_ = -1;                                   // Controls: the action waiting for its new key
+    std::string said_;                                   // Controls: what the last change did
 
     int lesson_ = 0;
     bool lessonOk_ = false;
@@ -169,4 +222,12 @@ private:
     float styleFlown_ = 0;                               // whip height stylePass_ was flown with
     Recording stylePass_;
     std::future<Recording> styleSoon_;
+
+    tumble::Setup setup_ = tumble::readySetups().front();   // the one on show, being built, or tumbled on
+    std::vector<tumble::Setup> own_;                     // his own ones, as they are saved
+    int setupAt_ = 0, ownAt_ = 0, pieceAt_ = 0;          // line of the list; the one being built; its piece
+    int sure_ = -1;                                      // line of the list that Backspace was pressed on once
+    bool setupCam_ = false;                              // the camera of these screens has a place to glide from
+    double setupSeen_ = 0;                               // clock_ when it last moved
+    gfx::V3 setupAtNow_, setupEye_;
 };

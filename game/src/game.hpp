@@ -14,6 +14,8 @@
 #include <thread>
 #include <vector>
 #include "tumble/motion.hpp"
+#include "tumble/ragdoll.hpp"
+#include "tumble/setup.hpp"
 #include "tumble/skills.hpp"
 
 // One recorded moment: enough to skin the figure and deform the floor.
@@ -37,6 +39,10 @@ struct Sample {
     int airLands = -1;                 // SkillId it lands as if let go now (-2 = he would fall)
     int airCame = 0;                   // ... and how: -1 short, 0 clean, +1 over
     std::string airName;               // its name (engine saltoName), when the engine gives one
+    // On a freestyle setup (all heights above are those in the hall already, 0 = the track):
+    int piece = -1;                    // the piece his feet or hands press, -1 = none
+    float press = 0;                   // how far they push it in (m) ...
+    float pressX = 0;                  // ... and where (x in the hall)
 };
 
 struct Timeline {
@@ -48,7 +54,7 @@ struct Timeline {
     Sample at(double t) const;
 };
 
-enum class Key { Space, Up, Down, Left, Right, Shift };
+enum class Key { Space, Up, Down, Left, Right, Shift, Handspring };   // Handspring: its own key (minus), press only
 
 struct KeyEvent { Key key; bool down; double t; int arg = -1; };   // t in simulation seconds; Space: arg = chosen SkillId
 
@@ -108,7 +114,7 @@ std::string passLabel(const std::vector<tumble::SkillId>& pass);
 // ~10-15 s of CPU per pass. The adapted technique (Params) of each pass is
 // computed once here; a live run then replays it with adaptive off, which is
 // deterministic and real-time. Drop this when the engine's non-adaptive
-// transitions land (physics thread is tuning them).
+// transitions land.
 class PassPlanner {
 public:
     explicit PassPlanner(std::vector<std::vector<tumble::SkillId>> passes);
@@ -158,6 +164,15 @@ public:
     // element after the round-off). Without a press it starts by itself after
     // two extra steps.
     static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist, const tumble::Athlete& who = {}, bool airTrack = false);
+    // A pass over a freestyle setup (tumble/setup.hpp). Over a mini-tramp or a double mini
+    // that comes right after the run-up (or after a few metres of track) he jumps off it into
+    // a front salto: Space as his feet touch the bed, the shapes and Shift as in any salto, a
+    // tap on Shift is a half twist. With a half he goes on backwards from it, without one into
+    // a round-off. Any other setup begins with a round-off on its first track.
+    static std::unique_ptr<LiveRun> freestyle(const tumble::Setup& setup, bool assist, const tumble::Athlete& who = {});
+    const tumble::Setup* setup() const { return setup_ ? setup_.get() : nullptr; }
+    double setupX0() const { return setupX0_; }   // where the setup's front edge is in the hall
+    bool frontFirst() const { return !pass_.empty() && pass_[0] == tumble::SkillId::FrontSalto; }
     // Test driver: choose these elements one by one, each at the touchdown
     // before it (a Perfect press), after the element given to freePlay().
     void setAutoSequence(std::vector<tumble::SkillId> seq) { autoSeq_ = std::move(seq); autoSeqAt_ = 0; }
@@ -173,11 +188,11 @@ public:
     // before 0 are the (recorded) run-up. If the run gets two extra steps, times
     // before 0 move back by what they take: go by time() afterwards.
     void advance(double tEnd, std::vector<KeyEvent>& events, double maxCpuSeconds);
-    double time() const { return clock_ < 0 ? clock_ : sim_.time(); }
+    double time() const { return clock_ < 0 ? clock_ : now(); }
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
     static bool flyControls();
-    // Difficulty (controls thread, Mads 2026-12-23): 0 Easy, 1 Medium, 2 Hard.
+    // Difficulty (Mads 2026-12-23): 0 Easy, 1 Medium, 2 Hard.
     // Hard = the timing as it was before levels (Elite). Sets the Space grade
     // windows, the punch a miss still gets, the kick-out tolerances passed to
     // the engine per salto (Params "level" too, for the engine's own help),
@@ -190,7 +205,8 @@ public:
     struct AirView { bool valid = false; double som = 0, toBest = 0; std::string landsAs; int lands = -1, came = 0; bool falls = false, out = false, twisting = false; double twist = 0, twistTo = 0, twistMost = 0; };
     AirView air() const;
     bool passOver() const { return pc_.finished() || pc_.falling(); }   // landed or fell (a fall may still be playing out)
-    bool done() const { return pc_.finished() && !pc_.settling(); }   // a fall plays out first
+    bool fell() const { return pc_.crashed() || pc_.falling(); }      // ... and it was a fall
+    bool done() const { return pc_.finished() && (crash_ ? crash_->done() : !pc_.settling()); }   // a fall plays out first
     PassOutcome outcome() const;
     std::string phaseLabel() const;
     bool tucked() const { return tuckHeld_; }
@@ -203,6 +219,7 @@ public:
     // before it (whips build speed, big skills spend it). at = takeoff time, -1 none.
     double speedChange(double* at) const;
     bool landsOnMat() const;      // airborne and the next touchdown is on the end mat
+    bool landsOnBed() const;      // ... or on a trampoline of the setup that he can take off from
     bool inContactNow() const { return pc_.onFeet(); }   // on his feet (not the hands of a handspring)
     // the last Space press: predicted grade and when (sim time)
     const std::string& lastGrade() const { return lastGrade_; }
@@ -211,15 +228,23 @@ public:
     tumble::SkillId takeoff() const { return pass_.back(); }
     const std::vector<tumble::SkillId>& pass() const { return pass_; }
     double trackEnd() const { return trackEnd_ + handX_; }   // the mat moves along when the run takes extra steps
+    static int setupTramp(const tumble::Setup& s);           // the piece he jumps off out of the run, -1 = none
     double extraRun() const { return handX_; }               // how much further down the hall those steps take him (m)
     bool planned() const { return planned_; }
 
 private:
+    std::shared_ptr<const tumble::Setup> setup_;
+    double setupX0_ = 0;
+    bool bedPressed_ = false;
+    void pressBed(double beat);             // Space for the takeoff from the trampoline
     void releaseTwist();
     void autoFillAfter(int cur);   // weak whip after a whip / handspring / round-off with nothing chosen
     void apply(const KeyEvent& e);
     double addRunSteps();        // two more steps before the round-off; returns the time they take
     void record();
+    double now() const { return crash_ ? crashAt_ + crash_->time() : sim_.time(); }
+    void crash(const tumble::Kinematics& before, double rising);   // from here on the ragdoll has his body
+    int pressed(Sample& s) const;
     bool chooseNext(tumble::SkillId next);   // free play; false if not accepted
     double predictedLead() const;            // seconds until his feet come down (1 while he is on them)
     bool playerElement(int i) const;         // flight keys act on element i
@@ -230,6 +255,10 @@ private:
     std::vector<tumble::SkillId> pass_;
     int last_ = 0;               // index of the player's element
     tumble::PassController pc_;
+    // A fall: the engine still plays its own to the end, for the report, but what is
+    // recorded and shown is the ragdoll (TUMBLE_NO_RAGDOLL=1: the engine's fall as before).
+    std::unique_ptr<tumble::Ragdoll> crash_;
+    double crashAt_ = 0, crashX_ = 0;
     Timeline tl_;
     double nextRecord_ = 0;
     double clock_ = 0;           // display clock during the run-up (< 0)
@@ -274,7 +303,7 @@ bool freePlayAvailable();
 // The element picked by the keys held at Space in free play: Up = back
 // handspring, Down = whip, otherwise the salto from chooseTakeoff.
 tumble::SkillId chooseElement(bool up, bool down, bool left, bool shift, int saltos);
-// Fly controls: Space + Up = handspring, Space + Down = whip, else a salto whose
+// Fly controls: Space + Down = handspring (its own key too: Key::Handspring), else a salto whose
 // shape and count are decided in the air (falls back to chooseElement)
 tumble::SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos);
 std::string displayName(tumble::SkillId id);   // "Double layout", "Miller", ...
@@ -314,7 +343,7 @@ private:
 tumble::SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, int saltos);   // saltos: 1, 2 or 3
 // The live pass for the keys held at Space: round-off, back handspring, then
 // the salto from chooseTakeoff (Up / Down are not used until the engine can
-// link handsprings and whips; physics thread).
+// link handsprings and whips).
 std::vector<tumble::SkillId> livePass(bool left, bool shift, int saltos);
 // First sample of a pass (standing at the start of the run-up).
 Sample passStartSample(const std::vector<tumble::SkillId>& pass);
