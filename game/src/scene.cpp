@@ -321,7 +321,7 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
     const std::vector<EnvPiece>&track = env_, &hall = rooms_[venue_].pieces;
     for (const auto* list : {&track, &hall}) for (const auto& p : *list) {
         if (depthOnly && !p.castShadow) continue;
-        setV3(prog, "uHallOff", list == &hall ? hallOff : V3{});
+        setV3(prog, "uHallOff", list == &hall ? hallOff : pieceShift(p));
         if (!depthOnly && list == &hall) setF(prog, "uGlow", 0.f);
         if (!depthOnly) {
             glActiveTexture(GL_TEXTURE0 + kTexUnit);
@@ -450,7 +450,14 @@ void Renderer::buildEnvironment() {
     const VenueLook& look = venueLook(venue_);
     const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
     const float floorZ = -L.platform;
-    if (L.setup) { buildEquipment(*L.setup, L.setupX, env_); return; }
+    if (L.setup) {
+        buildEquipment(*L.setup, L.setupX, env_);
+        if (!L.loose) return;
+        const size_t before = env_.size();
+        buildEquipment(tumble::Setup{"", {*L.loose}}, L.setupX, env_);
+        for (size_t i = before; i < env_.size(); ++i) env_[i].piece = int(L.setup->pieces.size());
+        return;
+    }
 
     // Track + run-up top surface: fine grid so it can dip under the feet. The
     // run-up strip is narrower than the track (it is only run on) and has its
@@ -763,8 +770,10 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
 
     // the hall stands still relative to the start of the run-up
     // (a setup ends where the hall has its mat; a very long one a little further on, so that he starts in front of the people at that end)
-    const V3 hallOff{layout.setup ? layout.setupX + std::min(float(layout.setup->length()) - kHallMatEnd, kLongestBack) : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
+    const V3 hallOff{layout.building ? layout.setupX + kLongestBack : layout.setup ? layout.setupX + std::min(float(layout.setup->length()) - kHallMatEnd, kLongestBack) : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
+    if (layout.building && !std::equal(shift.begin(), shift.end(), shiftSeen_.begin(), shiftSeen_.end(), [](const V3& a, const V3& b) { return length(a - b) < 1e-4f; })) hallDirty_ = true;
     if (hallDirty_) {
+        shiftSeen_ = shift;
         drawHallShadow(hallOff);
         if (!envTex_) drawProbe(hallOff, s);
         hallDirty_ = false;

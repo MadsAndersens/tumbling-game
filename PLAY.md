@@ -100,14 +100,18 @@ Enter = tumble on it, E = change it (a ready-made one is copied first), Backspac
 one of your own away. You can keep eight. "Surprise me" puts one together by chance: Enter =
 another one, T = tumble on it, E = keep it and change it.
 
-In the builder you drag with the mouse. Below the hall your setup lies on the floor, seen from the side:
+In the builder you put the pieces straight onto the floor of the hall:
 
-- Drag a track, an air track or a trampoline from the cards down to where you want it. The others make room.
-- Drag a piece along the floor to move it, or off the floor to take it away.
-- Pull the arrows at its end to make it longer or shorter, the arrows on top to raise or lower it.
-- "Undo" takes back the last change, "Tumble on it" starts. Esc puts back a piece you still hold.
+- Click a card below: the piece follows your mouse over the floor. Click where you want it, and the others make room.
+  Esc lets go of it. He tumbles straight ahead, so the pieces always snap into one row.
+- Click a piece that lies there to change it. Pull the arrows at its end to make it longer or shorter, the arrows
+  above it to raise or lower it.
+- Drag a piece along the row to move it, or away from the row to take it out.
+- To look round: drag the bare floor, turn with the right mouse button, and come closer with the wheel. Or hold W, A, S
+  and D to move and Q and E to turn.
+- "Undo" takes back the last change, "Tumble on it" starts.
 
-It works without a mouse too: Tab goes to the next piece, 1 to 4 put a card's piece behind it, Left / Right
+The pieces have keys too: Tab goes to the next one, 1 to 4 put a card's piece behind it, Left / Right
 change its length, Up / Down its height, Backspace takes it away, Z is undo and Space tumbles.
 
 A setup starts with a run-up and ends with a landing mat, at most 54 m in all.
@@ -124,7 +128,7 @@ In between goes what you like. Straight into a mini-tramp he runs on the hall fl
 He needs a trampoline to get up onto something higher.
 To a trampoline he runs as far as the run-up is long. A shorter one gets him there sooner; the speed on the bed is the same.
 The landing mat is soft: he sinks into it, deeper the harder he lands, and deeper into the 0.6 m one.
-If something does not fit, the builder says what. Setups are kept with your progress. In freestyle
+If something does not fit, the builder says what. A setup of yours that is too long (the first builder let you make those) opens in the builder when you choose it. Setups are kept with your progress. In freestyle
 the world-class tumbler does the pass, in your looks; it gets marks and a replay, but no XP and no place among
 your best passes, because everything is higher off a trampoline.
 

@@ -52,7 +52,12 @@ public:
     // and the piece the player is changing (-1: none).
     const tumble::Setup* setup() const;
     bool onSetup() const { return screen_ == Screen::None && mode_ == Mode::Freestyle; }   // about to tumble on it, or doing so
-    int markedPiece() const { return screen_ == Screen::Builder ? bench_.chosen() : -1; }
+    int markedPiece() const;
+    // In the builder: the piece in his hand while it is away from the row (else nullptr), and how far each piece,
+    // that one last, is drawn from where it belongs (this one: from the front of the setup).
+    bool building() const { return screen_ == Screen::Builder; }
+    const tumble::Piece* loosePiece() const { return building() && bench_.carrying() && !bench_.inRow() ? &bench_.carried() : nullptr; }
+    const std::vector<gfx::V3>& pieceShifts() const { return shifts_; }
     int venue() const;                                   // where he is now (venue.hpp)
     bool frozen() const { return screen_ == Screen::Pause; }
     bool gameHud() const { return screen_ == Screen::None && host_.running(); }   // the screen of the pass is wanted
@@ -66,6 +71,8 @@ public:
     void mouseMove(float x, float y);                    // framebuffer pixels
     void mouseClick();
     void mouseRelease();
+    void mouseTurn(bool down);                           // the right button
+    bool scroll(double by);                              // true if it was for a screen of its own
     enum class Pointer { Arrow, Hand, Sideways, UpDown };
     Pointer pointer() const;                             // what the mouse pointer should look like
     void text(unsigned int letter);                      // typed (Unicode): the name of a career
@@ -174,8 +181,17 @@ private:
     void rebuilt(bool changed);
     void builderButton(int i);
     bool keySetups(int key);
-    bool keyBuilder(int key);
+    bool keyBuilder(int key, bool down);
     void clickBuilder();
+    void releaseBuilder();
+    void moveBuilder(float x, float y);
+    void updateBuilder(double dt);
+    void placeBuilder();
+    void aim();
+    void holdSpot();
+    gfx::V3 gripAt(int i, bool top) const;
+    gfx::V3 builderEye() const;
+    Camera cameraBuilder() const;
     Camera cameraSetup();
     void drawSide(Hud& h, float x, float y, float w, float ht);
     void drawSetups(Hud& h);
@@ -235,9 +251,13 @@ private:
     int setupAt_ = 0, ownAt_ = 0;                        // line of the list; the one being built
     bool newSetup_ = false;                              // ... was begun with "Build your own" on this visit
     Bench bench_;                                        // ... and the pieces under his mouse
-    std::map<int, float> slid_;                          // where the builder has drawn each piece (by Bench::id)
-    double slidSeen_ = 0;                                // clock_ then
-    int lookAt_ = 0;                                     // the piece the builder's camera is on
+    std::map<int, gfx::V3> slid_;                        // where each piece is drawn (by Bench::id): they slide to their places
+    std::vector<gfx::V3> shifts_;                        // the same for the renderer: pieceShifts()
+    struct Spot { gfx::V3 at; float far = 15, yaw = 0, pitch = 0.4f; } spot_, spotNow_;   // the builder's camera goes round this place on the floor; eased
+    struct Moving { bool ahead = false, back = false, left = false, right = false, turnLeft = false, turnRight = false; } moving_;   // keys held
+    bool grabbing_ = false, turning_ = false;            // the mouse has hold of the floor; turns the view
+    gfx::V3 grabbed_;                                    // where on the floor
+    float viewW_ = 0, viewH_ = 0;                        // size of the picture
     int sure_ = -1;                                      // line of the list that Backspace was pressed on once
     bool setupCam_ = false;                              // the camera of these screens has a place to glide from
     double setupSeen_ = 0;                               // clock_ when it last moved
