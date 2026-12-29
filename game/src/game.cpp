@@ -908,7 +908,7 @@ LiveRun::LevelTuning LiveRun::tuning(int lv) {
     // the engine sets them itself from Params "level" (one table, there).
     switch (std::clamp(lv, 0, 2)) {
         case 0: return {0.30, 0.50, 1.0, 1.0, 0.90, 0.60, 0.14, 0.16, 0.30, 0.32, 1.2, 0.35};
-        case 1: return {0.15, 0.40, 0.6, 0.85, 0.75, 0.40, 0.10, 0.12, 0.23, 0.25, 0.9, 0.27};
+        case 1: return {0.20, 0.45, 0.8, 0.90, 0.80, 0.50, 0.11, 0.13, 0.26, 0.28, 1.05, 0.30};
         default: return {0.10, 0.35, 0.4, 0.7, 0.60, 0.20, 0.07, 0.09, 0.17, 0.19, 0.7, 0.20};
     }
 }

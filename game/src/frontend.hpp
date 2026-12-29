@@ -64,8 +64,11 @@ public:
     Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_, 0.21 * pace(&live)); }   // 0.21 s = a normal reaction
     // Lessons explain the kick-out by its bar, so they show it on Hard too (not in the last one: no help there).
     bool showsBar() const { return inLesson() && !lessons()[lesson_].whole; }
-    void passStarts() { easiest_ = LiveRun::level(); }
-    void keepLevel(int l) { data_.level = l; data_.elite = l == 2; easiest_ = std::min(easiest_, l); keep(); }
+    void passStarts() {
+        easiest_ = LiveRun::level();
+        if (inContest() && (contest_.round() == 0 || easiest_ < contestLevel_)) contestLevel_ = easiest_;
+    }
+    void keepLevel(int l) { data_.level = l; data_.elite = l == 2; easiest_ = std::min(easiest_, l); contestLevel_ = std::min(contestLevel_, easiest_); keep(); }
     bool inLesson() const { return mode_ == Mode::Lesson; }
     bool inContest() const { return mode_ == Mode::Contest && contest_.active(); }
     // Not in the lessons where Shift is let go by the twists, not by the bar.
@@ -184,6 +187,7 @@ private:
     std::vector<std::string> news_;                      // records of this pass
     career::Gain gain_;                                  // XP of this pass, on the table of this place
     int easiest_ = 2;                                    // difficulty the pass counts as: the easiest it had on the way
+    int contestLevel_ = 2;                               // ... and the competition: the easiest in both finals
     bool opened_ = false;                                // the eight-skill track has just been opened
     double bought_ = -9;                                 // clock_ of the last upgrade
     Recording stored_;

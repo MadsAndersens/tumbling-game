@@ -35,8 +35,10 @@ gives it a better name.
 it and starts the game again; your progress stays. Settings > Look for updates turns it off.
 
 **XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in
-training or a competition earns XP: more for a higher score and harder skills, 30 %
-extra on Hard, half after a fall, and a bonus the first time you land a skill. A last salto that
+training or a competition earns XP: more for a higher score and harder skills, half
+after a fall, and a bonus the first time you land a skill. The harder the difficulty, the more of it: 30 % less on
+Easy, 40 % more on Hard, for passes, new skills and places in a competition. The score itself is the same on every
+difficulty. If you change it on the way, the easiest one counts. A last salto that
 ends with the hands on the mat pays nothing for its difficulty: he has not landed it yet. A
 competition pays for your place at the end, a lesson the first time you do it in the career. Under
 Upgrades (or U after a training pass) you spend it on five qualities, ten steps each:

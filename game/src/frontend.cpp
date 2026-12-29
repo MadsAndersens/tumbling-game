@@ -179,7 +179,7 @@ void Frontend::open(Screen s) {
                 items_.back().locked = true;
                 continue;
             }
-            add(ev[i].name, std::string(venueLook(ev[i].venue).name) + ". " + ev[i].about + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
+            add(ev[i].name, std::string(venueLook(ev[i].venue).name) + ". " + ev[i].about + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + (LiveRun::level() == 0 ? ", which pays less XP" : LiveRun::level() == 2 ? ", which pays more XP" : "") + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
         }
     } else if (s == Screen::Best) {
         for (const auto& b : book().best) {
@@ -194,9 +194,9 @@ void Frontend::open(Screen s) {
         set("Camera: " + host_.cameraName(), controls::name(controls::Act::Camera) + " changes it during a pass, " + controls::name(controls::Act::Zoom) + " and the mouse wheel zoom.", [this] { host_.nextCamera(); });
         {
             static const char* names[] = {"Easy", "Medium", "Hard"};
-            static const char* what[] = {"Wide timing windows: a press near the landing still gives a high takeoff, and a kick-out a bit off still lands. Kick-out cue, twists rounded.",
-                                         "Medium windows. Kick-out cue, twists rounded to the whole turn.",
-                                         "Tight windows as at the Worlds. No kick-out cue: time it from his body. Twists are not rounded."};
+            static const char* what[] = {"Wide timing windows: a press near the landing still gives a high takeoff, and a kick-out a bit off still lands. Kick-out cue, twists rounded. 30 % less XP in a career.",
+                                         "A little tighter than Easy. Kick-out cue, twists rounded to the whole turn.",
+                                         "Tight windows as at the Worlds. No kick-out cue: time it from his body. Twists are not rounded. 40 % more XP in a career."};
             const int lv = std::clamp(data_.level, 0, 2);
             set(std::string("Difficulty: ") + names[lv], what[lv], [this] {
                 data_.level = (std::clamp(data_.level, 0, 2) + 1) % 3; data_.elite = data_.level == 2;
@@ -493,6 +493,7 @@ bool Frontend::key(int k, bool down) {
                     if (his().place[ev] == 0 || place < his().place[ev]) his().place[ev] = place;
                     opened_ = career::opensTrack(his().state, his().place);
                     gain_ = career::forPlace(ev, place, contest_.round() == 1);
+                    career::byLevel(gain_, contestLevel_);
                     career::earn(his().state, gain_);
                     keep();
                 }
