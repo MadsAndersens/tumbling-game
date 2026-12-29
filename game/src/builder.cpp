@@ -205,7 +205,15 @@ gfx::V3 Frontend::builderEye() const {
     if (out.x > 1e-3f) far_ = std::min(far_, (hi - s.at.x) / out.x);
     if (out.x < -1e-3f) far_ = std::min(far_, (lo - s.at.x) / out.x);
     if (std::fabs(out.y) > 1e-3f) far_ = std::min(far_, ((out.y > 0 ? side : -side) - s.at.y) / out.y);
-    return s.at + out * std::max(far_, 1.f);
+    gfx::V3 eye = s.at + out * std::max(far_, 1.f);
+    // over the pieces, not inside them: it climbs over the last metre and a half up to one
+    for (int i = 0; i < int(setup_.pieces.size()); ++i) {
+        const Piece& p = setup_.pieces[size_t(i)];
+        const float x0 = float(setup_.start(i)), x1 = x0 + float(p.length), half = float(tumble::pieceSpec(p.kind).width) / 2;
+        const float beside = std::hypot(std::max({x0 - eye.x, eye.x - x1, 0.f}), std::max(std::fabs(eye.y) - half, 0.f));
+        eye.z = std::max(eye.z, (float(bench_.topOf(i)) + 0.4f) * (1 - beside / 1.5f));
+    }
+    return eye;
 }
 
 Camera Frontend::cameraBuilder() const {
@@ -383,8 +391,9 @@ bool Frontend::keyBuilder(int k, bool down) {
 void Frontend::clickBuilder() {
     for (int i = 0; i < kButtons && i < int(rects_.size()); ++i)
         if (inside(rects_[size_t(i)])) {
+            const bool held = bench_.holding();
             rebuilt(bench_.cancel());
-            builderButton(i);
+            if (!held || i != kUndo) builderButton(i);   // (with a piece in his hand, Undo only lets go of it)
             return;
         }
     aim();
@@ -561,10 +570,10 @@ void Frontend::drawBuilder(Hud& h) {
         drawPiece(h, p, c.x + c.w / 2 - half, c.x + c.w / 2 + half, c.y + 64 * u, float(p.height) * (p.length < 4 ? 62 : 90) * u, false, u, can ? 1.f : 0.35f);
         h.type(c.x + c.w / 2, c.y + c.h - 15 * u, tumble::pieceSpec(kind).name, 26 * k, Face::Body, kChalk.alpha(can ? 1.f : 0.4f), Align::Center);
     }
-    const struct { int i; const char* label; bool can; } buttons[] = {{kTry, "Tumble on it", why.empty()}, {kDone, "Done", true}, {kUndo, "Undo", bench_.canUndo()}};
+    const struct { int i; const char* label; bool can; } buttons[] = {{kTry, "Tumble on it", why.empty()}, {kDone, "Done", true}, {kUndo, "Undo", bench_.canUndo() || bench_.holding()}};
     for (const auto& b : buttons) {
         const Rect& r = rects_[size_t(b.i)];
-        const bool lit = b.can && !bench_.holding() && inside(r), go = b.i == kTry && b.can;
+        const bool lit = b.can && inside(r), go = b.i == kTry && b.can;
         h.box(r.x, r.y, r.w, r.h, 8 * u, lit ? kChalk : go ? kSun : kChalk.alpha(0.12f));
         h.type(r.x + r.w / 2, r.y + 42 * u, b.label, 29 * k, Face::Body, lit || go ? kNight : kChalk.alpha(b.can ? 1.f : 0.35f), Align::Center);
     }
