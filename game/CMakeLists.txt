@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(tumbling_game VERSION 0.3.1 LANGUAGES CXX C)
+project(tumbling_game VERSION 0.4.0 LANGUAGES CXX C)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -34,7 +34,7 @@ find_package(Threads REQUIRED)
 add_executable(tumbling_game
   src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/wardrobe.cpp src/fur.cpp src/tumbler.cpp src/style.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/equipment.cpp src/venues.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
   third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp
-  src/score.cpp src/frontend.cpp src/creator.cpp src/builder.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/career.cpp src/platform.cpp
+  src/score.cpp src/frontend.cpp src/controls.cpp src/creator.cpp src/builder.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/career.cpp src/platform.cpp
   src/update.cpp third_party/monocypher/monocypher.c)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})

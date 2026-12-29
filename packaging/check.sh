@@ -59,7 +59,7 @@ case $pack in
 esac
 cd "$work/elsewhere"
 # nothing of this machine's settings but the screen
-clean=(env -i HOME="$work/home" PATH="$PATH" DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" CROWD_QUICK=1 WINEPREFIX="$work/wine" WINEDEBUG=-all)
+clean=(env -i ${CHECK_INSERT:+"DYLD_INSERT_LIBRARIES=$CHECK_INSERT"} HOME="$work/home" PATH="$PATH" DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" CROWD_QUICK=1 WINEPREFIX="$work/wine" WINEDEBUG=-all)
 [ "${OS:-}" != Windows_NT ] || clean=(env APPDATA="$(cygpath -w "$work/home")" CROWD_QUICK=1)
 game() { "${clean[@]}" "${run[@]}" "$@" > "$work/out.txt" 2>&1 || { tail -20 "$work/out.txt"; fail "$*"; }; }
 rel() {   # the folder as the program names it
@@ -71,7 +71,8 @@ if [ "${run[0]}" = wine ]; then
   "${clean[@]}" wineboot -i > /dev/null 2>&1
   "${clean[@]}" wine "$pack" /S > /dev/null 2>&1 || fail "setup"
 fi
-[ -z "$(find "$data" -name '*.wav')" ] || fail "contains the broadcast sounds"
+if [ -d "$root/game/sounds" ]; then diff -r "$root/game/sounds" "$data/sounds" || fail "recorded sounds"
+else [ ! -e "$data/sounds" ] || fail "contains recorded sounds the source no longer has"; fi
 [ -z "$(find "$data/.." -name '.DS_Store' -o -name '._*')" ] || fail "contains Finder files"
 ! grep -aqF "$root" "$prog" || fail "the program names the folder it was built in"
 [ "$(tr -d '\r' < "$data/package.txt")" = $kind ] || fail "package.txt"
@@ -86,7 +87,17 @@ for look in "head 1" "body 1,head 2"; do   # another tumbler: the files in figur
   ! grep -iE 'cannot|error|no shoulder|glfw' "$work/out.txt" || fail "tumbler $look"
 done
 ls "$shots"/*.png > /dev/null || fail "no pictures"
+if [ -d "$data/sounds" ]; then   # it plays the recordings, and its own sounds once they are gone
+  sound() { game --live --free --seq "whip,db" --cam 0 --size 320x180 --fps 1 --from 0 --to 6 --shots "$(rel "$work/look")"; mv "$work/look/audio.wav" "$work/$1.wav"; }
+  sound recorded
+  mv "$data/sounds" "$work/sounds"
+  sound own
+  mv "$work/sounds" "$data/sounds"
+  [ "$(wc -c < "$work/own.wav")" -gt 1000 ] || fail "no sounds without the recordings"
+  ! cmp -s "$work/recorded.wav" "$work/own.wav" || fail "the recordings are not played"
+fi
 if [ -n "${folder:-}" ]; then   # the uninstaller works on from a copy of itself after it returns
+  [ -z "${MESA_DIR:-}" ] || rm "$folder/opengl32.dll"   # put there above
   if [ "${run[0]}" = wine ]; then run=(wine "$folder/Uninstall.exe"); else run=("$folder/Uninstall.exe"); fi
   MSYS2_ARG_CONV_EXCL='*' "${clean[@]}" "${run[@]}" /S > /dev/null 2>&1 || fail "uninstall"
   for _ in $(seq 30); do [ -e "$folder" ] || break; sleep 1; done

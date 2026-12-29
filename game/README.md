@@ -51,8 +51,11 @@ The player's keys are in [PLAY.md](../PLAY.md). How they reach the engine:
 
 - Space in the run-up asks for the round-off, which comes at the next left step that leads into it; without it
   he takes two more steps and goes. From the round-off's landing on everything is simulated live.
+- The keys are the player's own (`controls.*`, Settings > Controls, saved as `keys` lines in progress.txt).
+  `main.cpp` asks `controls::is` and `held(Act)`, never a GLFW key, for anything a player can change; texts
+  written with the default key names go through `controls::text`. A key the player gave away does nothing.
 - Whips fill in by themselves. Space takes off into a salto (`SkillId::Salto`) from the coming landing, with Down a
-  handspring (`chooseFly`).
+  handspring (`chooseFly`). The handspring key (minus) sends `Key::Handspring`: a handspring from the coming landing.
 - In the salto Left, Up and Left + Down are shapes (`PassController::hold`, sent on every change) and Shift is the
   twist (`Input::TwistHold`, `TwistRelease`). The engine decides what it becomes and names it (`air()`).
 - Key presses are applied at their exact time inside the 0.4 ms physics step, not at the next frame. After a pause
@@ -67,8 +70,8 @@ speed he comes down with). Kinds: step (run-up, louder with speed), hand
 track after a big salto), mat. The WAV files in `sounds/` are cut from the 2025
 World Championships men's team final by `tools/cut_hits.py`, which lists the
 video time of each hit; the hall noise and voices are filtered out. They come
-from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md)); the downloads
-leave them out, and `thud` in `audio.cpp` then makes the sounds. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
+from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md#impact-sounds)); for a kind
+without files `thud` in `audio.cpp` makes the sounds. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
 are picked up by themselves. M turns the sound off and on. Captures print each
 hit with its time and write it to audio.wav.
 

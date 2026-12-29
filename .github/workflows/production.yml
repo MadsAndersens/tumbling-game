@@ -1,0 +1,27 @@
+# What may be merged into production, the branch the releases are made from (docs/MAINTAINING.md):
+# main, or an urgent fix from a branch hotfix/... of this repository, with a version that is not out yet.
+name: production
+on:
+  pull_request:
+    branches: [production]
+    types: [opened, synchronize, reopened, edited]   # edited: somebody changed the target branch
+permissions:
+  contents: read
+jobs:
+  source:
+    name: into production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          FROM: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+        run: |
+          case "$FROM" in
+            "$GITHUB_REPOSITORY:main" | "$GITHUB_REPOSITORY:hotfix/"*) ;;
+            *) echo "::error::Only main or a hotfix/ branch goes into production. Aim this pull request at main."; exit 1 ;;
+          esac
+          version=$(sed -n 's/^project(tumbling_game VERSION \([0-9.]*\).*/\1/p' game/CMakeLists.txt)
+          [ -n "$version" ] || { echo "::error::No VERSION found in game/CMakeLists.txt"; exit 1; }
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          [ -z "$tag" ] || { echo "::error::v$version is out already. Raise VERSION in game/CMakeLists.txt."; exit 1; }
+          echo "Version $version from $FROM"

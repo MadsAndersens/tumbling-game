@@ -3,6 +3,8 @@
 name: package
 on:
   workflow_dispatch:
+  push:   # the files of a release
+    branches: [production]
   pull_request:
     paths: ['packaging/**', '.github/workflows/package.yml', 'game/src/platform.*']
 permissions:
@@ -18,10 +20,23 @@ jobs:
       - run: packaging/pack.sh macos
       - uses: actions/upload-artifact@v4
         with: {name: macos, path: dist/*, retention-days: 14, compression-level: 0}
-      - run: packaging/check.sh dist/*.dmg shots
+
+  macos-check:
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]   # Apple and Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: macos, path: dist}
+      - run: clang -dynamiclib -framework AppKit packaging/macos/software_gl.m -o "$RUNNER_TEMP/software_gl.dylib"
+      - run: CHECK_INSERT="$RUNNER_TEMP/software_gl.dylib" packaging/check.sh dist/*.dmg shots
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: pictures-macos, path: shots/*.png, retention-days: 14}
+        with: {name: 'pictures-${{ matrix.os }}', path: shots/*.png, retention-days: 14}
 
   linux:
     runs-on: ubuntu-22.04   # the oldest system the game should run on

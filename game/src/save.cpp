@@ -116,6 +116,7 @@ Data load() {
         else if (k == "xp") is >> d.career.xp >> d.career.earned;
         else if (k == "guest") is >> d.career.guest;
         else if (k == "air_track") is >> d.career.airTrack >> d.career.trackOpen;
+        else if (k == "keys") { std::string s; is >> std::ws; std::getline(is, s); if (!s.empty()) d.keys.push_back(s); }
         else if (k == "landed") { std::string s; is >> std::ws; std::getline(is, s); if (!s.empty()) d.career.landed.insert(s); }
         else if (k == "quality") {
             std::string q;
@@ -158,6 +159,7 @@ bool store(const Data& d) {
     o << "xp " << d.career.xp << ' ' << d.career.earned << "\nair_track " << d.career.airTrack << ' ' << d.career.trackOpen << "\nguest " << d.career.guest << '\n';
     for (int i = 0; i < career::kQualities; ++i) o << "quality " << career::qualities()[i].key << ' ' << d.career.steps[i] << '\n';
     for (const auto& s : d.career.landed) o << "landed " << s << '\n';
+    for (const auto& s : d.keys) o << "keys " << s << '\n';
     return replaceFile(fs::path(directory()) / "progress.txt", o.str());
 }
 

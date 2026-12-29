@@ -838,23 +838,17 @@ void LiveRun::apply(const KeyEvent& e) {
     // Free play: the arrows only say which skill Space picks. They go down while
     // he is still in the salto before, and must not bend him there.
     if (free_ && flyControls() && (e.key == Key::Left || e.key == Key::Down || e.key == Key::Up)) {
-        if (e.key == Key::Up && handspringOnUp()) {
-            // Up alone after a whip, handspring or round-off picks the back
-            // handspring (Mads 2026-12-26; Space + Down still does too). Up stays
-            // the straight position of a salto: all through a salto, and once
-            // Space has picked a salto for the coming takeoff. Space after Up takes the salto instead, with
-            // Up held = tight straight. Up still held from a salto as he lands
-            // is no press: nothing happens.
-            if (e.down && upPicksHandspring()) {
-                chooseNext(SkillId::BackHandspring);
-            }
-        }
         (e.key == Key::Left ? flyLeft_ : e.key == Key::Down ? flyDown_ : flyUp_) = e.down;
         flyShapeChanged();
         return;
     }
     if (free_ && (e.key == Key::Left || e.key == Key::Down)) return;
     switch (e.key) {
+        case Key::Handspring:
+            // its own key (Mads 2026-12-28: the minus key, Up stays the straight
+            // position): a back handspring from the coming landing, like Space + Down
+            if (e.down && free_) chooseNext(SkillId::BackHandspring);
+            break;
         case Key::Space:
             if (!e.down || e.arg < 0) break;
             if (frontFirst() && pc_.currentSkill() == 0 && (clock_ < 0 || !tookOff())) { pressBed(e.t); break; }
@@ -983,28 +977,6 @@ bool LiveRun::flyControls() {
 #ifdef TUMBLE_HAS_FLY
     static const bool on = std::getenv("TUMBLE_PICK_AT_SPACE") == nullptr;
     return on;
-#else
-    return false;
-#endif
-}
-
-bool LiveRun::handspringOnUp() {
-    static const bool on = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr && std::getenv("TUMBLE_NO_UP_HANDSPRING") == nullptr;
-    return on;
-}
-
-bool LiveRun::upPicksHandspring() const {
-#ifdef TUMBLE_HAS_FLY
-    if (!free_ || !flyControls() || pc_.finished()) return false;
-    const int cur = pc_.currentSkill();
-    // in a salto, from its takeoff contact on, Up is always the straight position (Mads 2026-12-26); a
-    // handspring out of a salto is Space + Down
-    if (playerElement(pc_.currentSkill())) return false;   // (not inFlight(): it turns true some ms after the feet leave)
-    // a salto Space picked for the coming takeoff stays: Up is its tight straight
-    const int idx = clock_ < 0 ? 1 : pc_.onFeet() && pc_.canChoose(cur) ? cur : cur + 1;
-    if (idx < int(pass_.size()) && pass_[idx] != SkillId::Landing && isSaltoId(pass_[idx]) && !(idx < int(autoFill_.size()) && autoFill_[idx]))
-        return false;
-    return true;
 #else
     return false;
 #endif

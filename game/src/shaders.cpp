@@ -112,6 +112,8 @@ vec3 hallDiffuse(vec3 n) {
         + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * (n.x * n.z) + uSH[8] * (n.x * n.x - n.y * n.y), vec3(0.0));
 }
 
+float gMirror = 1.0;       // share of the mirrored hall that reaches this point
+
 // wrap > 0 softens the terminator (skin, cloth); sss tints the wrapped part.
 // sh: how much of each light group arrives.
 vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 sss, vec3 sh, float ao, float sheen) {
@@ -144,7 +146,7 @@ vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 
     vec3 env = textureLod(uEnv, R, sqrt(rough) * uEnvMips).rgb;
     vec4 kr = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
     vec2 ab = vec2(-1.04, 1.04) * (min(kr.x * kr.x, exp2(-9.28 * NoV)) * kr.x + kr.y) + kr.zw;
-    col += env * max(f0 * ab.x + ab.y, 0.0) * aoS;
+    col += env * max(f0 * ab.x + ab.y, 0.0) * aoS * gMirror;
     return col;
 }
 
@@ -704,6 +706,8 @@ void main() {
     vec3 sh = vec3(bodyShadow(0, vPos, Ng), bodyShadow(1, vPos, Ng), bodyShadow(2, vPos, Ng));
     if (uKind == 0 || uKind == 4) sh = mix(vec3(0.22), vec3(1.0), sh);   // skin passes light on into its shadows
     ao *= 0.85 + 0.15 * clamp(N.z * 0.5 + 0.5, 0.0, 1.0);   // a little sky occlusion under the body
+    // his own body hides the floor from the underside of the jaw and hair: dark skin mirrored its blue there [GUESS: 0.9]
+    if (uKind == 0 || uKind == 3) gMirror = 1.0 - 0.9 * smoothstep(1.42, 1.48, vBind.z) * smoothstep(0.0, 0.6, -normalize(vBindN).z);
     vec3 col = shade(vPos, N, albedo, rough, f0, wrap, sss, sh, ao, sheen);
     if (uKind == 0 && thin > 0.0) {
         // light through thin parts (ears, fingers) when lit from behind

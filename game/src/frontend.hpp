@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "compete.hpp"
+#include "controls.hpp"
 #include "hud.hpp"
 #include "lessons.hpp"
 #include "replay.hpp"
@@ -86,7 +87,7 @@ public:
     bool mayLeaveAirTrack() const { return data_.career.trackOpen || data_.career.guest; }
 
 private:
-    enum class Screen { None, Title, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Setups, Builder };
+    enum class Screen { None, Title, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls, Setups, Builder };
     enum class Mode { Training, Lesson, Contest, Freestyle };
     struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false, apart = false; };   // apart: list() leaves it to others to draw
     struct Rect { float x, y, w, h; };
@@ -115,6 +116,9 @@ private:
     void updateButton();                                 // on the title screen, when there is a new version
     void drawUpdate(Hud& h);
     void drawMenu(Hud& h, const std::string& title);
+    void drawControls(Hud& h);                           // Settings > Controls (controls.hpp)
+    bool keyControls(int key);
+    void keepKeys() { data_.keys = controls::save(); keep(); }
     void drawLessons(Hud& h);
     void drawUpgrades(Hud& h);
     void drawGain(Hud& h, float x, float y, const career::Gain& g);
@@ -167,6 +171,9 @@ private:
     double clock_ = 0, since_ = 0;                       // s; since the screen was opened
     KeysHeld held_;
     float mx_ = -1, my_ = -1;
+
+    int capture_ = -1;                                   // Controls: the action waiting for its new key
+    std::string said_;                                   // Controls: what the last change did
 
     int lesson_ = 0;
     bool lessonOk_ = false;
