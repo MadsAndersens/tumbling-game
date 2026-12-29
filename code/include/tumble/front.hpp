@@ -137,6 +137,7 @@ private:
     double L_ = 0;                       // momentum about the cross axis
     Shape held_ = Shape::Open, used_ = Shape::Open;
     double since_ = 0, heldFor_[4] = {};
+    double heldFrom_ = 0;                // when he went into it (s since he left the bed)
     double off_ = 0;                                    // how much further round than that he is as he comes down (rad)
     int n_ = 1, came_ = 0;
     bool fall_ = false, locked_ = false;

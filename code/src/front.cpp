@@ -111,12 +111,12 @@ constexpr double kPitch0 = -5 * kDeg, kTurn0 = 1.5;   // how he comes down on it
 
 // How fast he turns in a shape at his best (rad/s). [GUESS: on film 2.1 to 2.5 a second
 // tucked for a triple; the maintainer wants more, enough for four off a mini-tramp]
-constexpr double kCatchUp = 0.38;   // somersaults a second more, in the first 0.3 s [GUESS]
-double shapeSpin(Shape s, double since) {
+constexpr double kCatchUp = 0.38;   // somersaults a second more, in the first 0.3 s off the bed [GUESS]
+double shapeSpin(Shape s, double since, double air) {
     switch (s) {
         // (a little faster at first: he goes into it taller than he used to, and is as far round soon after)
-        case Shape::Tuck: return 2 * kPi * (2.56 + 0.16 * smooth((since - 0.1) / 0.6) + kCatchUp * (1 - smooth((since - 0.12) / 0.23)));
-        case Shape::Pike: return 2 * kPi * (1.96 + 0.5 * kCatchUp * (1 - smooth((since - 0.12) / 0.25)));
+        case Shape::Tuck: return 2 * kPi * (2.56 + 0.16 * smooth((since - 0.1) / 0.6) + kCatchUp * (1 - smooth((air - 0.12) / 0.23)));
+        case Shape::Pike: return 2 * kPi * (1.96 + 0.5 * kCatchUp * (1 - smooth((air - 0.12) / 0.25)));
         case Shape::Tight: return 2 * kPi * 1.62;
         default: return 0;
     }
@@ -353,7 +353,7 @@ bool FrontSalto::highForThree() const {
     return (landing(3) - th_) / std::max(0.1, left() - 0.04) < 2 * kPi * kStraightMost * s_.spin;
 }
 double FrontSalto::shapeRate(Shape s, double since) const {
-    const double most = shapeSpin(s, since) * s_.spin;
+    const double most = shapeSpin(s, since, heldFrom_ + since) * s_.spin;
     if (s != Shape::Tight || onBed() || left() <= kLock) return most;
     if (three_) return std::min((landing(3) - th_) / left(), 2 * kPi * kStraightMost * s_.spin);
     return std::clamp(1.05 * (landing(2) - th_) / left(), 0.75 * most, most);
@@ -443,6 +443,7 @@ void FrontSalto::hold(Shape s) {
     if (!onBed() && s == Shape::Open) judge(fromHere(), n_, came_, fall_);
     held_ = s;
     since_ = 0; nextLook_ = 0; best_ = 9;
+    heldFrom_ = onBed() ? 0 : t_ - kOnBed;
     three_ = !onBed() && highForThree();
     if (s == Shape::Open && !onBed()) {
         makeWaiting();
@@ -583,7 +584,7 @@ void FrontSalto::step(double dt) {
         setGoal();
         if (held_ == Shape::Open) makeWaiting();
         if (shift_ && held_ != Shape::Tuck && held_ != Shape::Pike) startTwist();
-        since_ = 0; nextLook_ = 0;
+        since_ = heldFrom_ = 0; nextLook_ = 0;
         three_ = highForThree();
     }
     c_ = c_ + v_ * dt; c_.z -= 0.5 * kG * dt * dt; v_.z -= kG * dt;
@@ -701,6 +702,7 @@ RefMotion runOntoBed(const Body& body, const RefMotion& run, double leave, const
         {0.82, 16, -6, 56, 22, 84, 70, 88, 49}, {0.94, 15, -7, 76, 26, 85, 45, 86, 40}, {1.00, 14, -6, 82, 32, 82, 38, 82, 38}};
     const auto bump = [](double v) { return 16 * std::pow(v * (1 - v), 2); };
     const double high = s.bed.slope == 0 ? 1.0 : 0.0;   // (over the front of a double mini he has to pull his legs up more [GUESS])
+    const auto bent = [](double k) { const double a = 115 * kDeg, b = 22 * kDeg; return k < a ? k : a + b * (1 - std::exp((a - k) / b)); };   // a knee comes to its end softly
     auto poseIn = [&](double u) {
         Pose p;
         for (int j = 1; j < kNumSeg; ++j) p[j] = way(off.a[j], off.ad[j], end.a[j], end.ad[j], T, u);
@@ -716,7 +718,7 @@ RefMotion runOntoBed(const Body& body, const RefMotion& run, double leave, const
         go(Lumbar, 0.6 * val(&Hurdle::spine)); go(Thoracic, 0.4 * val(&Hurdle::spine)); go(Neck, val(&Hurdle::neck));
         for (int side = 0; side < 2; ++side) {
             go(side ? ShoulderR : ShoulderL, val(&Hurdle::shoulder)); go(side ? ElbowR : ElbowL, val(&Hurdle::elbow));
-            go(side ? HipR : HipL, val(side ? &Hurdle::hipF : &Hurdle::hipB) + 28 * kDeg * up); go(side ? KneeR : KneeL, std::min(135 * kDeg, val(side ? &Hurdle::kneeF : &Hurdle::kneeB) + 34 * kDeg * up));
+            go(side ? HipR : HipL, val(side ? &Hurdle::hipF : &Hurdle::hipB) + 28 * kDeg * up); go(side ? KneeR : KneeL, bent(val(side ? &Hurdle::kneeF : &Hurdle::kneeB) + 34 * kDeg * up));
         }
         return p;
     };
