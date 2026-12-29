@@ -48,26 +48,40 @@ LEG = {
 # waist wide enough for the shoulders of the shared skeleton. Aimed at the female gymnasts of Zaccagni et al. 2014
 # (J Transl Med 12:120, table 6; 161 cm: tensed arm 26.9 cm round, waist 67.1), scaled to 1.67 m: about 28 and 69.5.
 # Everything else about the shapes is by eye [GUESS].
+# 2026-12-29: at those sizes she looked like a stick beside real tumblers. Those gymnasts were students, not elite
+# power tumblers, so she now has more than they: relaxed upper arm about 26 cm round, forearm 24, mid-thigh 56,
+# calf 37, with a wider back (lats), trapezius and seat; waist as before. All of it by eye [GUESS].
+FOREARM = {}          # the same about elbow -> wrist; the man's forearms are the avatar's own
 if "_female_" in os.environ.get("FIG_RB_MODEL", ""):
     BUMPS = {
-        "deltoid": (0.0170, 0.11, 0.11, (0.0, 1.0), 1.10),
-        "deltoid_front": (0.0035, 0.14, 0.09, (1.0, 0.45), 0.7),
-        "deltoid_back": (0.0035, 0.14, 0.09, (-1.0, 0.45), 0.7),
-        "biceps": (0.0040, 0.58, 0.13, (1.0, 0.1), 0.70),
-        "triceps": (0.0045, 0.42, 0.14, (-1.0, -0.1), 0.80),
+        "deltoid": (0.0210, 0.11, 0.12, (0.0, 1.0), 1.15),
+        "deltoid_front": (0.0060, 0.14, 0.10, (1.0, 0.45), 0.7),
+        "deltoid_back": (0.0060, 0.14, 0.10, (-1.0, 0.45), 0.7),
+        "biceps": (0.0140, 0.56, 0.15, (1.0, 0.1), 0.80),
+        "triceps": (0.0140, 0.42, 0.16, (-1.0, -0.1), 0.90),
+    }
+    FOREARM = {
+        "brachioradialis": (0.0110, 0.20, 0.16, (0.6, 1.0), 0.90),
+        "flexors": (0.0100, 0.24, 0.17, (0.3, -1.0), 0.90),
     }
     TRUNK = {
         "ribs": (0.0170, 1.190, 0.060, (-0.25, 1.0), 0.95),
         "ribs_front": (0.0080, 1.175, 0.045, (1.0, 0.0), 0.70),
         "waist": (0.0110, 1.080, 0.060, (0.0, 1.0), 1.00),
         "chest": (0.0080, 1.270, 0.035, (0.6, 1.0), 0.70),
+        "lats": (0.0240, 1.265, 0.055, (-0.55, 1.0), 0.60),
+        "upper_back": (0.0080, 1.330, 0.045, (-1.0, 0.45), 0.60),
+        "traps": (0.0100, 1.425, 0.022, (-0.35, 1.0), 0.80),
+        "seat": (0.0190, 0.905, 0.050, (-1.0, 0.40), 0.60),
     }
     LEG = {
-        "quads": (0.0100, 0.690, 0.085, (1.0, 0.35), 0.85),
-        "vastus": (0.0050, 0.560, 0.040, (0.8, -1.0), 0.60),
-        "hamstrings": (0.0080, 0.660, 0.080, (-1.0, 0.0), 0.80),
-        "calf_in": (0.0050, 0.365, 0.050, (-0.8, -0.8), 0.65),
-        "calf_out": (0.0040, 0.385, 0.050, (-0.8, 0.8), 0.60),
+        "quads": (0.0310, 0.700, 0.090, (1.0, 0.35), 0.90),
+        "vastus": (0.0120, 0.565, 0.045, (0.8, -1.0), 0.60),
+        "sweep": (0.0150, 0.720, 0.080, (0.0, 1.0), 0.70),
+        "adductors": (0.0120, 0.760, 0.070, (0.2, -1.0), 0.70),
+        "hamstrings": (0.0240, 0.680, 0.085, (-1.0, 0.0), 0.85),
+        "calf_in": (0.0250, 0.365, 0.050, (-0.8, -0.8), 0.65),
+        "calf_out": (0.0200, 0.385, 0.050, (-0.8, 0.8), 0.60),
     }
 
 
@@ -100,7 +114,7 @@ def trunk_and_legs(V, N, W, segs):
     return TRUNK_SCALE * d
 
 
-def displacement(V, N, w_arm, shoulder, elbow, side):
+def displacement(V, N, w_arm, shoulder, elbow, side, bumps=None):
     """Per-vertex outward offset (m) for one arm. w_arm: the vertex's upper-arm skin weight (0..1)."""
     a = elbow - shoulder
     L = np.linalg.norm(a); a = a / L
@@ -111,7 +125,7 @@ def displacement(V, N, w_arm, shoulder, elbow, side):
     up = np.array([0, 0, 1.0]) - a[2] * a; up /= np.linalg.norm(up)          # outer side of an A-pose arm
     fwd = np.array([1.0, 0, 0]) - a[0] * a; fwd /= np.linalg.norm(fwd)
     d = np.zeros(len(V))
-    for h, tc, ts, (cf, co), width in BUMPS.values():
+    for h, tc, ts, (cf, co), width in (BUMPS if bumps is None else bumps).values():
         u = cf * fwd + co * up; u /= np.linalg.norm(u)
         ang = np.arccos(np.clip(rn @ u, -1, 1))
         d += h * np.exp(-0.5 * ((t - tc) / ts) ** 2) * np.exp(-0.5 * (ang / width) ** 2)
@@ -133,9 +147,13 @@ def _smooth(d, F, passes):
     return d
 
 
-def sculpt(V, N, W, segs, F=None, passes=12):
+def sculpt(V, N, W, segs, F=None, passes=12, calm=0):
     """V (n,3) bind-pose vertices, N normals, W (n,16) per-segment weights, segs with 'name' and 'o'.
-    F (faces) smooths the offsets over the surface."""
+    F (faces) smooths the offsets over the surface. calm: passes that even the normals out first, so that a step
+    in the surface (the edge of the woman's own top) is not pushed apart."""
+    if calm and F is not None:
+        N = np.c_[tuple(_smooth(N[:, k], F, calm) for k in range(3))]
+        N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
     names = [s["name"] for s in segs]
     d = np.zeros(len(V))
     for side in "lr":
@@ -143,6 +161,9 @@ def sculpt(V, N, W, segs, F=None, passes=12):
         wu = W[:, iu]
         w = wu + 0.6 * W[:, names.index("thorax")] * np.clip(wu / 0.3, 0, 1)   # top of the shoulder cap
         d += displacement(V, N, w, np.asarray(segs[iu]["o"]), np.asarray(segs[ie]["o"]), side)
+        if FOREARM:
+            ih = names.index("hand_" + side)
+            d += displacement(V, N, W[:, ie], np.asarray(segs[ie]["o"]), np.asarray(segs[ih]["o"]), side, FOREARM)
     if TRUNK_SCALE != 0:
         d += trunk_and_legs(V, N, W, segs)
     if F is not None:
