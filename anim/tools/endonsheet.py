@@ -18,7 +18,7 @@ The game is filmed by a camera of its own (--cam-file) that stays 12 m ahead of 
 above him, and looks back along the track, as the broadcast's camera at the end of the track does: he is seen from
 behind while he stands and from the front while he is upside down. He is kept in the middle at one scale, and the
 film's pictures are cut to the same scale around the middle of the trunk."""
-import sys, os, json, argparse, shutil
+import sys, os, json, argparse
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -53,7 +53,7 @@ def camera_file(game_root, seq, script, shots, path):
 
 
 def game_pictures(game_root, seq, script, shots, cam, t0, t1):
-    shutil.rmtree(shots, ignore_errors=True)
+    R.clear_pictures(shots)
     text = R.play(game_root, seq, shots, 75, ['--fps', '50', '--from', '%.2f' % t0, '--to', '%.2f' % t1, '--size', '%dx%d' % (SHOT, SHOT), '--cam', '0', '--no-hud',
                                               '--cam-file', cam] + (['--script', script] if script else []))
     if game_count(shots) < 5:

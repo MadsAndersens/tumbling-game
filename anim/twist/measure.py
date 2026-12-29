@@ -1,5 +1,5 @@
-"""Twist and somersault angles per frame of the four twisting layouts (video f3951872, 'twm' cut) and the plain
-layout (video f29b0cd5, 'laym' cut), from SAM 3D Body skeletons and the RTMPose track.
+"""Twist and somersault angles per frame of the four twisting layouts ('twm' cut) and the plain
+layout ('laym' cut), from SAM 3D Body skeletons and the RTMPose track.
 Angles: som = pitch of the hip->shoulder axis in the image (unwrapped, deg, falls in a backward somersault);
 tw_h / tw_s = angle of the hip / shoulder left-right axis around the long axis, against the camera's depth axis
 (undirected, unwrapped, deg); w2 = shoulder width seen across the trunk axis in the image / torso length (2D check).

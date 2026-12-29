@@ -1,5 +1,5 @@
-"""Straight back saltos from Mads's own videos: the plain layout (video f29b0cd5, 'laym' cut) and the layouts with
-1/2, 1/1, 1 1/2 and 2/1 twist (video f3951872, 'twm' cut), same athlete, 25 fps real time.
+"""Straight back saltos from two side-on videos: the plain layout ('laym' cut) and the layouts with 1/2, 1/1, 1 1/2
+and 2/1 twist ('twm' cut), same athlete, 25 fps real time.
 
 Per video frame the 3D skeleton of the video-to-3D model gives the body's own shape (hips, knees, spine, each arm)
 in the body frame, so it does not matter how far the athlete has turned. The twist angle per frame is the measured one

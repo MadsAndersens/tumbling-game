@@ -12,13 +12,16 @@ GAME_ROOT   a built copy of the game, with GAME_ROOT/build/tumbling_game (needs 
 OUT_DIR     gets real_vs_game_<skill>_<tag>.jpg and real_vs_game_<tag>.mp4
 --tag       goes into the file names, e.g. the game's commit
 --frames    where the videos' frames are, as f_001.png, f_002.png ... (frame n is file n + 1). Default
-            /tmp/tumble_frames, filled when empty: laym/, twm/ and tuckm/ are Mads's three videos cut whole from
+            /tmp/tumble_frames, filled when empty: laym/, twm/ and tuckm/ are the three side-on videos cut whole from
             --uploads with ffmpeg (about 1 GB); whip/ and dbt/ are the two cuts of the Worlds broadcast the tracks
             were made from, copied from anim/ref_frames (here or under TUMBLE_SHARED); dl/, tb/, ff/ and mi/ (the
             big skills) are cut from the broadcast file among --uploads.
---uploads   the folder with the source videos, under the names in UPLOADS and BROADCAST below (default: the
-            environment's TUMBLE_UPLOADS). The videos are not in the repository.
---work      scratch folder for the game's pictures and the film's frames (default /tmp/realvsgame)
+--uploads   the folder with the source videos (default: the environment's TUMBLE_UPLOADS), which are not in the
+            repository. Name them layout.mp4 (round-off, whip, handspring, back layout), twists.mp4 (round-off,
+            handspring, straight salto with 1/2, 1/1, 1 1/2 and 2/1 twist), standing.mp4 (standing back tuck and
+            back pike) and worlds_final.mp4 (the broadcast of the 2026 Worlds final, 25 frames a second).
+--work      scratch folder for the game's pictures (default /tmp/realvsgame). Of what is in it already, only
+            pictures an earlier run of the game wrote are taken away.
 --whips     how many whips come before the skill (default 6: round-off, six whips and the skill are the eight
             elements of a pass, and the skill lands on the end mat. With 5 the skill is the seventh element: it
             still lands on the mat, but from a lower takeoff, the game counts seven elements, and since the mat
@@ -56,7 +59,7 @@ speed, then four times slower.
 
 Takes about eight minutes on four cores, most of it the film (--no-film: about three). What differs from the
 videos on purpose: README, "Checking a clip"."""
-import sys, os, re, json, time, argparse, shutil, subprocess
+import sys, os, re, json, time, argparse, shutil, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw
@@ -129,8 +132,8 @@ SKILLS = [
                                  ['up:0-0.20,shift:0-0.90', 'up:0-0.25,shift:0-0.90', 'up:0-0.30,shift:0-0.90'],
                                  ['up:0-0.50,shift:0-1.30', 'up:0-0.55,shift:0-1.30', 'up:0-0.60,shift:0-1.30', 'up:0-0.65,shift:0-1.30', 'up:0-0.70,shift:0-1.30']])),
 ]
-UPLOADS = dict(laym='f29b0cd5-0d95-43be-a49c-2a43b3a90629', twm='f3951872-8462-40e2-8721-47a869f27255', tuckm='0a23d8ba-949d-424c-92a5-f10329eeb1a6')
-BROADCAST = 'e8a6bcfb-3cee-4da4-ae77-48b2ac35a61b'             # the 2026 Worlds final among the uploads, 25 frames a second
+UPLOADS = dict(laym='layout.mp4', twm='twists.mp4', tuckm='standing.mp4')      # what each shows: --uploads above
+BROADCAST = 'worlds_final.mp4'
 CUTS = dict(dl=(2680, 36), tb=(161, 40), ff=(2625, 36), mi=(1525, 38))      # the cut's first frame in that file and its number of frames (frame n of the track = file f_(n+1).png)
 ELEMENT = re.compile(r'^\s+(\S.*?)\s+som\s+[-\d.]+\s+tw\s+[-\d.]+\s+peakCOM\s+[-\d.]+\s+takeoff\s+([\d.]+)\s+flight\s+([\d.]+)[^\n]*?(Missed|Auto)?[ \t]*$', re.M)      # the last word marks a whip the game filled in by itself
 GCROP = (330, 0, 1050, 720)             # the square cut out of the game's own side camera (builds without --cam-file)
@@ -176,6 +179,13 @@ def real_frames(s):
     fl = (s['land'] - s['takeoff']) / 25.0
     n0, n1 = int(np.ceil(s['takeoff'] - 4)), int(np.floor(s['land'] + 14))
     return [(n, (n - s['takeoff']) / 25.0) for n in range(n0, n1 + 1)], 'takeoff', fl
+
+
+def clear_pictures(shots):
+    """Takes the pictures the game wrote in an earlier run out of a folder. Whatever else is in it stays."""
+    for f in os.listdir(shots) if os.path.isdir(shots) else []:
+        if re.fullmatch(r'frame_\d+\.png', f):
+            os.remove(os.path.join(shots, f))
 
 
 def play(game_root, seq, shots, num, more=(), env=None):
@@ -288,7 +298,7 @@ def find_pass(s, game_root, shots, num, before='whip', fly=False, n=5):
 def capture(job):
     """Plays the skill's pass; returns what the sheet and the film need to find the game's picture for a real time."""
     s, game_root, work, num, before, fly, n = job; at = n + 1
-    real, zero, fl = real_frames(s); shots = os.path.join(work, 'shots_' + s['key']); shutil.rmtree(shots, ignore_errors=True)
+    real, zero, fl = real_frames(s); shots = os.path.join(work, 'shots_' + s['key']); clear_pictures(shots)
     seq, text, el = find_pass(s, game_root, shots, num, before, fly, n)
     script, held = '', None; out = re.search(r'Free play: (\w+)', text); how = (out.group(1) if out else '?') if n >= 5 else 'the pass goes on'
     if fly:
@@ -442,11 +452,11 @@ def main():
         for out in ex.map(make_sheet, [(s, c, a.frames, os.path.join(a.out_dir, 'real_vs_game_%s_%s.jpg' % (s['key'], a.tag))) for s, c in zip(skills, caps)]):
             print(out)
         if not a.no_film:
-            folder = os.path.join(a.work, 'film'); shutil.rmtree(folder, ignore_errors=True); os.makedirs(folder)
-            n = sum(ex.map(film_frames, [(s, c, a.frames, folder, i) for i, (s, c) in enumerate(zip(skills, caps))]))
             mp4 = os.path.join(a.out_dir, 'real_vs_game_%s.mp4' % a.tag)
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', '25', '-pattern_type', 'glob', '-i', os.path.join(folder, '*.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-                            '-crf', '22', '-movflags', '+faststart', mp4], check=True)
+            with tempfile.TemporaryDirectory(prefix='film_', dir=a.work) as folder:
+                n = sum(ex.map(film_frames, [(s, c, a.frames, folder, i) for i, (s, c) in enumerate(zip(skills, caps))]))
+                subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', '25', '-pattern_type', 'glob', '-i', os.path.join(folder, '*.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+                                '-crf', '22', '-movflags', '+faststart', mp4], check=True)
             print('%s  (%d frames, %.0f s)' % (mp4, n, n / 25.0))
 
 

@@ -4,6 +4,10 @@ One animation clip per tumbling skill, traced from video of real athletes, in th
 game and the pose tool share. This folder holds the code that builds the clips, the measured tracks and 3D
 results the clips are built from, and the tools the clips are checked with. The clips are in `../clips/`.
 
+"Mads's video" in this folder means one of three side-on videos that Mads supplied. Mads did not make them, their
+owner is not known, and the rights to them and to the World Championships broadcasts are not cleared: see
+[Movement data](../ASSETS.md#movement-data). No video and no frame of one is in the repository.
+
     anim/                 builders (*.py), rebuild.py, paths.py
     anim/data/            what the builders read: 2D tracks, 3D results and camera motion per video (see below)
     anim/tools/           checks: still sheets, films, hand-overs between clips, landings, engine tables
