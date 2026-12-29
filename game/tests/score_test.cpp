@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include "career.hpp"
 #include "save.hpp"
 #include "score.hpp"
@@ -166,11 +167,55 @@ int main() {
 #else
     setenv("TUMBLE_SAVE_DIR", dir.string().c_str(), 1);
 #endif
+    yes("nothing there, no career", save::load().careers.empty());
     save::Data d;
-    d.career.xp = 77; d.career.earned = 500; d.career.steps = {1, 2, 3, 4, 10}; d.career.guest = true; d.career.airTrack = false; d.career.trackOpen = true; d.place = {1, 2, 3, 4, 5}; d.career.landed = {"Double back tuck", "Miller"};
-    yes("stored", save::store(d));
-    const save::Data g = save::load();
-    yes("career comes back", g.career.xp == 77 && g.career.earned == 500 && g.career.steps == d.career.steps && g.career.guest && !g.career.airTrack && g.career.trackOpen && g.place == d.place && g.career.landed == d.career.landed);
+    save::newCareer(d, "  Mette Øst ");
+    save::newCareer(d, "");
+    {
+        save::Career& k = d.careers[0];
+        k.state.xp = 77; k.state.earned = 500; k.state.steps = {1, 2, 3, 4, 10}; k.state.airTrack = false; k.state.trackOpen = true; k.place = {1, 2, 3, 4, 5}; k.state.landed = {"Double back tuck", "Miller"};
+        k.lessonsDone = 5; k.passes = 9;
+        d.free.passes = 3; d.freeAir = true; d.current = 1;
+        yes("stored", save::store(k) && save::store(d));
+    }
+    save::Data g = save::load();
+    yes("two careers", g.careers.size() == 2 && g.careers[0].id == 1 && g.careers[1].id == 2 && g.current == 1);
+    if (g.careers.size() == 2) {
+        const save::Career &k = d.careers[0], &q = g.careers[0], &other = g.careers[1];
+        yes("a career comes back", q.name == "Mette Øst" && q.state.xp == 77 && q.state.earned == 500 && q.state.steps == k.state.steps && !q.state.airTrack && q.state.trackOpen && q.place == k.place && q.state.landed == k.state.landed && q.lessonsDone == 5 && q.passes == 9);
+        yes("the other one is untouched", other.name == "Career 2" && other.state.earned == 0 && other.passes == 0 && !other.state.trackOpen && other.state.landed.empty());
+        yes("free play is apart", g.free.passes == 3 && g.freeAir);
+    }
+    yes("names", save::cleanName("a\nb\x01\xE2\x82\xAC c ") == "ab c" && save::cleanName("123456789012345678901234") == "12345678901234567890" && save::cleanName(" \xC3") == "");
+    save::forget(g, 1);
+    g = save::load();
+    yes("one deleted, the other stays", g.careers.size() == 1 && g.careers[0].id == 2 && g.current == 2 && g.free.passes == 3);
+
+    // ---- a folder from before there were several careers (0.4.0)
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    auto put = [&](const char* name, const char* text) { std::ofstream(dir / name, std::ios::binary) << text; };
+    put("progress.txt", "muted 1\nelite 0\nlevel 0\ncamera 2 1.5\nlessons 7\npasses 12\nstuck 4\nplaces 3 0 0\nair_places 1 2\nhighest 3.1 Miller\n"
+                        "best 20.5 5 15.5 1700000000 4 2 whips, Miller\nbest_level 4 2\nxp 77 500\nair_track 0 1\nguest 1\nquality speed 4\nlanded Miller\nkeys twist F\n");
+    put("tumbler.txt", "body 1\nhead 2\n");
+    put("pass_4.replay", "replay");
+    for (int turn = 0; turn < 2; ++turn) {   // the second time it is moved already
+        g = save::load();
+        const std::string at = save::directory(1);
+        yes(turn ? "still one career" : "the old progress is a career", g.careers.size() == 1 && g.current == 1);
+        if (g.careers.size() != 1) break;
+        const save::Career& q = g.careers[0];
+        yes("with all of it", q.state.xp == 77 && q.state.earned == 500 && q.state.steps[0] == 4 && q.state.trackOpen && !q.state.airTrack && q.place == career::Places{1, 2, 3, 0, 0} && q.passes == 12 && q.stuck == 4
+                              && q.lessonsDone == 7 && q.highest.skill == "Miller" && q.best.size() == 1 && q.best[0].level == 2 && q.state.landed.count("Miller"));
+        yes("replay and tumbler too", std::filesystem::exists(at + "/pass_4.replay") && !std::filesystem::exists(dir / "pass_4.replay") && tumbler::load(at).look.body == 1 && tumbler::load(save::directory()).look.body == 1);
+        yes("settings stay", g.muted && g.level == 0 && g.camera == 2 && g.keys.size() == 1 && g.free.lessonsDone == 7 && g.free.passes == 0 && g.free.best.empty());
+    }
+    yes("the old file is kept", std::filesystem::exists(dir / "progress_before_careers.txt"));
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    put("progress.txt", "muted 1\npasses 0\nxp 0 0\n");
+    g = save::load();
+    yes("only settings: no career", g.careers.empty() && g.muted);
     std::filesystem::remove_all(dir);
     std::printf("clean pass: D %.1f E %.1f\n%s\n", c.D, c.E, fails ? "FAILED" : "score: all ok");
     return fails != 0;

@@ -56,6 +56,7 @@ public:
     bool key(int key, bool down);
     void mouseMove(float x, float y);                    // framebuffer pixels
     void mouseClick();
+    void text(unsigned int letter);                      // typed (Unicode): the name of a career
 
     void passOver(Recording r, bool counts);             // counts: played by hand (not a demo)
     // For a scripted player: the cue of the lesson going on, and how it ended.
@@ -73,38 +74,52 @@ public:
     void keepCamera(int mode, double zoom, bool write = true) { data_.camera = mode; data_.zoom = zoom; if (write) keep(); }   // (the wheel turns too often to write each time)
     const save::Data& data() const { return data_; }
     // Who does the next pass: his own tumbler as far as he has trained him. The
-    // lessons are made for the world-class one, and free training can have him too.
-    tumble::Athlete athlete() const { return ownTumbler() ? career::athlete(data_.career) : career::worldClass(); }
-    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Contest ? Competition::events()[contest_.event()].airTrack : data_.career.airTrack || !mayLeaveAirTrack(); }
-    // Only his own tumbler has to earn the eight-skill track; the borrowed one is free play.
-    bool mayLeaveAirTrack() const { return data_.career.trackOpen || data_.career.guest; }
+    // lessons are made for the world-class one, and free play has him too.
+    tumble::Athlete athlete() const { return ownTumbler() ? career::athlete(his().state) : career::worldClass(); }
+    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Contest ? Competition::events()[contest_.event()].airTrack : career_ ? his().state.airTrack || !his().state.trackOpen : data_.freeAir; }
 
 private:
-    enum class Screen { None, Title, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls };
+    enum class Screen { None, Title, Career, Careers, Name, Forget, Free, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls };
     enum class Mode { Training, Lesson, Contest };
     struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false, apart = false; };   // apart: list() leaves it to others to draw
     struct Rect { float x, y, w, h; };
 
     void open(Screen s);
+    void openAt(Screen s, const std::string& label);     // with that line chosen
+    bool overHall() const;                               // a menu with the title pass behind it
+    // Free play and each career have their own tumbler, records and files.
+    void enterFree() { enter(false); }
+    void enterCareer(int id) { data_.current = id; enter(true); keep(); }
+    void enter(bool career) { career_ = career; mine_ = tumbler::load(folder()); dress(career_); }
+    save::Career& his() { for (auto& c : data_.careers) if (c.id == data_.current) return c; return data_.careers.at(0); }   // the career played (there is one while career_)
+    const save::Career& his() const { return const_cast<Frontend*>(this)->his(); }
+    save::Book& book() { return career_ ? his() : data_.free; }
+    std::string folder() const { return save::directory(career_ ? data_.current : 0); }
+    Screen hub() const { return career_ ? Screen::Career : Screen::Free; }
+    void nameDone();
+    std::string careerName(int id) const { for (const auto& c : data_.careers) if (c.id == id) return c.name; return {}; }
     void back();
     void ready(Mode m);
     void startAgain() { startAgainAs(mode_); }
     void startAgainAs(Mode m) { ready(m); host_.run(); }
     int home() const { return mode_ == Mode::Contest ? Competition::events()[contest_.event()].venue : int(kGym); }   // where this pass is done
     void watch(const Recording* r, Screen from);
-    bool ownTumbler() const { return mode_ == Mode::Contest || (mode_ == Mode::Training && !data_.career.guest); }
+    bool ownTumbler() const { return career_ && mode_ != Mode::Lesson; }
     void takeRecords(const Recording& r);
     // His style goes as far as his levels do (career::within). The world-class tumbler of
     // the lessons and of free play has all of it.
-    Style styleFor(bool own) const { return own ? career::within(data_.career, mine_.style) : mine_.style; }
+    Style styleFor(bool own) const { return own ? career::within(his().state, mine_.style) : mine_.style; }
     void dress(bool own) { host_.tumbler({mine_.look, styleFor(own)}); }
-    void keep() { save::store(data_); }
+    void keep() { save::store(data_); if (career_) save::store(his()); }
 
     void shade(Hud& h) const;                            // darkens the hall behind a menu
     void list(Hud& h, float x, float y, float size, float gap, float width);
     void hints(Hud& h, const std::vector<std::pair<std::string, std::string>>& keys) const;
     void note(Hud& h, float x, float y) const;
     void drawTitle(Hud& h);
+    void drawCareer(Hud& h);                             // the menu of one career
+    void drawCareers(Hud& h);                            // the list of them
+    void drawName(Hud& h);
     void updateButton();                                 // on the title screen, when there is a new version
     void drawUpdate(Hud& h);
     void drawMenu(Hud& h, const std::string& title);
@@ -142,6 +157,9 @@ private:
     Host host_;
     update::Updater up_;
     save::Data data_;
+    bool career_ = false;                                // in the career data_.current, else free play and the title's lessons
+    std::string name_;                                   // being typed
+    int renaming_ = 0;                                   // the career that gets it; 0: a new one
     Screen screen_ = Screen::Title, replayFrom_ = Screen::Title;
     Mode mode_ = Mode::Training;
     std::vector<Item> items_;

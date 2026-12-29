@@ -63,7 +63,8 @@ std::string words(const char* low, const char* high, float v);
 
 Look standard(int body);                              // the look a body starts with
 void repair(Look& l);                                 // brings numbers from a file back into the lists
-Tumbler load();
-bool store(const Tumbler& t);
+// dir: free play's folder or a career's (save::directory), each has its own tumbler.
+Tumbler load(const std::string& dir);
+bool store(const Tumbler& t, const std::string& dir);
 
 }  // namespace tumbler

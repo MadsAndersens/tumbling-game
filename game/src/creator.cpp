@@ -98,7 +98,7 @@ std::vector<Frontend::Choice> Frontend::choices() {
         return c;
     }
     Style& s = mine_.style;
-    const bool own = !data_.career.guest;
+    const bool own = career_;
     const Style can = styleFor(own);
     {
         Choice q;
@@ -123,11 +123,11 @@ std::vector<Frontend::Choice> Frontend::choices() {
         q.label = label; q.value = tumbler::words(low, high, v); q.note = note; q.slider = &(s.*part); q.first = first; q.last = last;
         q.wish = s.*part;
         if (own) {
-            q.from = -career::reach(data_.career, part, -1);
-            q.to = career::reach(data_.career, part, 1);
+            q.from = -career::reach(his().state, part, -1);
+            q.to = career::reach(his().state, part, 1);
             std::string need;
             for (int end : {-1, 1}) {
-                const std::string n = career::reachNeeds(data_.career, part, end);
+                const std::string n = career::reachNeeds(his().state, part, end);
                 if (n.empty()) continue;
                 need += std::string(" Next for ") + (end < 0 ? low : high) + ": " + n + ".";
             }
@@ -151,12 +151,12 @@ std::vector<Frontend::Choice> Frontend::choices() {
 }
 
 void Frontend::openTumbler() {
-    mine_ = tumbler::load();
+    mine_ = tumbler::load(folder());
     otherLook_ = tumbler::standard(1 - mine_.look.body);
     styleTab_ = false;
     turned_ = 0;
     near_ = 0;
-    dress(!data_.career.guest);
+    dress(career_);
     showChoice();
 }
 
@@ -168,7 +168,7 @@ void Frontend::showChoice() {
 }
 
 void Frontend::flyStyle() {
-    const Style s = styleFor(!data_.career.guest);
+    const Style s = styleFor(career_);
     styleFlown_ = s.whipHeight;
     styleSoon_ = std::async(std::launch::async, stylePass, style::whipHeight(s));
 }
@@ -177,8 +177,8 @@ void Frontend::changeTumbler(int by) {
     auto c = choices();
     c[size_t(sel_)].step(by);
     tumbler::repair(mine_.look);
-    dress(!data_.career.guest);
-    tumbler::store(mine_);
+    dress(career_);
+    tumbler::store(mine_, folder());
 }
 
 void Frontend::updateTumbler(double dt) {
@@ -186,7 +186,7 @@ void Frontend::updateTumbler(double dt) {
         stylePass_ = styleSoon_.get();
         if (styleTab_ && screen_ == Screen::Tumbler) host_.track(stylePass_.trackEnd, stylePass_.extraRun, false);
     }
-    if (styleTab_ && !styleSoon_.valid() && styleFlown_ != styleFor(!data_.career.guest).whipHeight) flyStyle();
+    if (styleTab_ && !styleSoon_.valid() && styleFlown_ != styleFor(career_).whipHeight) flyStyle();
     const auto c = choices();
     const double k = 1 - std::exp(-dt * 6);
     near_ += ((!styleTab_ && c[size_t(sel_)].face ? 1.0 : 0.0) - near_) * k;
@@ -237,8 +237,8 @@ bool Frontend::keyTumbler(int k) {
     else if (k == GLFW_KEY_BACKSPACE || k == GLFW_KEY_DELETE) {   // as he came
         if (styleTab_) mine_.style = Style{};
         else mine_.look = tumbler::standard(mine_.look.body);
-        dress(!data_.career.guest);
-        tumbler::store(mine_);
+        dress(career_);
+        tumbler::store(mine_, folder());
     }
     return true;
 }

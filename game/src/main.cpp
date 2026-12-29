@@ -953,6 +953,7 @@ int printedKey(int key, int scancode) {
     return c >= 'A' && c <= 'Z' ? GLFW_KEY_A + (c - 'A') : key;
 }
 void keyCb(GLFWwindow*, int key, int scancode, int action, int mods) { if (gApp) gApp->onKey(printedKey(key, scancode), action, mods); }
+void charCb(GLFWwindow*, unsigned int c) { if (gApp) gApp->front.text(c); }
 void mouseCb(GLFWwindow* w, double x, double y) {
     if (!gApp) return;
     int ww, wh, fw, fh;
@@ -1241,8 +1242,9 @@ int runUi(App& app) {
         if (e.pass) w = w.substr(1);
         char k[32] = "";
         e.act = 2;
-        if (std::sscanf(w.c_str(), "%lf:%31[^:]:%d", &e.t, k, &e.act) < 2 || !names.count(k)) { std::fprintf(stderr, "--ui: cannot read %s\n", w.c_str()); return 1; }
-        e.key = names.at(k);
+        const bool read = std::sscanf(w.c_str(), "%lf:%31[^:]:%d", &e.t, k, &e.act) >= 2, letter = k[0] >= 'a' && k[0] <= 'z' && !k[1];
+        if (!read || (!letter && !names.count(k))) { std::fprintf(stderr, "--ui: cannot read %s\n", w.c_str()); return 1; }
+        e.key = letter ? GLFW_KEY_A + (k[0] - 'a') : names.at(k);
         ev.push_back(e);
     }
     app.cpuPerFrame = 1e9;
@@ -1256,7 +1258,7 @@ int runUi(App& app) {
             const bool inPass = app.state == State::Live && app.live;
             if (e.done || (e.pass ? !inPass || app.t < e.t : i * dt < e.t)) continue;
             e.done = true;
-            if (e.act != 0) { app.scripted.insert(e.key); app.onKey(e.key, GLFW_PRESS, 0); }
+            if (e.act != 0) { app.scripted.insert(e.key); app.onKey(e.key, GLFW_PRESS, 0); if (e.key >= GLFW_KEY_A && e.key <= GLFW_KEY_Z) app.front.text(unsigned(e.key - GLFW_KEY_A + 'a')); if (e.key == GLFW_KEY_SPACE) app.front.text(' '); }
             if (e.act != 1) { app.scripted.erase(e.key); app.onKey(e.key, GLFW_RELEASE, 0); }
         }
         const Camera c = app.frame(dt);
@@ -1391,7 +1393,7 @@ int main(int argc, char** argv) {
     if (!app.renderer.init(&err) || !app.hud.init()) return fail("The game's files could not be read, or the graphics could not be set up. Unpack the whole download, and keep the program together with its files.\n\n" + err);
     int fbw, fbh;
     glfwGetFramebufferSize(app.win, &fbw, &fbh);
-    app.wear(tumbler::load());
+    app.wear(tumbler::load(save::directory()));
     app.renderer.resize(fbw, fbh);
     app.renderer.setVenue(o.venue >= 0 ? o.venue : int(kWorlds));
     // the camera asked for, over the one used last (startFront brings that back)
@@ -1430,6 +1432,7 @@ int main(int argc, char** argv) {
     app.front.lookForUpdates();
     askedCamera();
     glfwSetKeyCallback(app.win, keyCb);
+    glfwSetCharCallback(app.win, charCb);
     glfwSetScrollCallback(app.win, scrollCb);
     glfwSetCursorPosCallback(app.win, mouseCb);
     glfwSetMouseButtonCallback(app.win, clickCb);
