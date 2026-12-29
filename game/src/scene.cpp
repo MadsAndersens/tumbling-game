@@ -319,6 +319,7 @@ void Renderer::watchSpeed() {
 // with another one).
 void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
     glCullFace(GL_BACK);
+    if (!depthOnly) for (int i = 0; i < 2; ++i) glUniform4f(glGetUniformLocation(prog, i ? "uRings[1]" : "uRings[0]"), rings[i].at.x, rings[i].at.y, rings[i].at.z, rings[i].bright);
     const std::vector<EnvPiece>&track = env_, &hall = rooms_[venue_].pieces;
     for (const auto* list : {&track, &hall}) for (const auto& p : *list) {
         if (depthOnly && !p.castShadow) continue;

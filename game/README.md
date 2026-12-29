@@ -309,10 +309,14 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 A first try, on the title screen as "Walk around" (with `TUMBLE_FREESTYLE` only). In the gym he walks where the player
 likes and runs from where he stands: at the track, or beside it at a mini-tramp (`roam::lanes()`).
 
-* Keys: arrows or W A S D walk, seen from the camera; the twist key held jogs; Q and E, or the right mouse button held, look
-  round; Space sends him to where a run from there begins, and he goes. Any walking key calls it off. R starts over.
-* `roam::Walker` makes the steps, nothing is recorded: a foot stays where it is put down until it leaves the floor, comes
-  down where the hips will be, and the legs follow by geometry. How far trunk and arms move is set by eye (`[GUESS]`).
+* Keys: arrows or W A S D walk, seen from the camera; the twist key held runs; Q and E, or the right mouse button held, look
+  round; Space on the strip of a lane runs from there, and from anywhere else sends him to that lane's lit circle first. Any
+  walking key calls it off. R starts over.
+* How trunk, arms and feet move is recorded: `src/gait_motion.inc` has a stride of walk, jog and run, and `roam::Walker` blends
+  them by his speed. `tools/make_gait.py` makes the table: walk and jog from the 100STYLE motion capture (see
+  [ASSETS.md](../ASSETS.md)), run from our own run-up. Where the feet come down is worked out: a foot stays where it is put
+  until it leaves the floor, comes down where the hips will be, and the legs follow by geometry.
+* The lit circles (`Renderer::rings`, drawn in the hall's shader) are where the longest run of each lane begins.
 * The run is a freestyle pass (`LiveRun::freestyle` with `from`), always straight along the lane. The pass is in its own
   frame and `App::inHall` moves it onto the lane. After it he walks on from how he landed; after a fall the picture fades and
   he stands again.

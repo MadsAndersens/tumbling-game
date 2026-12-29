@@ -1,14 +1,16 @@
-// Walking freely about the gym (a test, on its own branch): the tumbler walks and jogs where the player steers him,
-// and goes up to one of the places there to run at. Steps are made as he goes, not recorded: a foot on the floor
-// stays where it is, the legs follow from where hips and feet are. The pass itself is a LiveRun as always.
+// Walking freely about the gym (a test, on its own branch): the tumbler walks and runs where the player steers him,
+// and goes up to one of the places there to run at. How trunk, arms and feet move is recorded (gait_motion.inc); where the
+// feet come down is worked out as he goes: a foot on the floor stays there, the legs follow from where hips and feet are. The pass itself is a LiveRun as always.
 //
 // Everything here is in the hall frame (env.hpp): x along the tracks, y across, z = 0 the top of the track.
 #pragma once
+#include <array>
 #include <memory>
 #include <vector>
 #include "game.hpp"
 #include "scene.hpp"
 
+struct Gait;
 namespace roam {
 
 // The places to run at, side by side in the gym, all in the direction of x.
@@ -36,7 +38,7 @@ public:
     double y() const { return p_.y; }
     double yaw() const { return yaw_; }
     double speed() const { return tumble::norm(v_); }
-    static constexpr double kWalk = 1.45, kJog = 3.3;    // m/s [GUESS: an easy walk and an easy jog]
+    static constexpr double kWalk = 1.4, kRun = 4.6;    // m/s [GUESS: an easy walk, a run with something left]
 
 private:
     struct Foot {
@@ -52,6 +54,10 @@ private:
     tumble::Vec3 home(int side, double yaw) const;       // from below the hips to the ball of the foot, standing
     Sample pose() const;
     double roll(int k) const;
+    using Mix = std::array<double, 3>;                   // walk, jog, run
+    Mix gait() const;
+    double of(double Gait::*m) const;
+    double swing(int c, double u) const;
     tumble::Body body_;
     tumble::Vec3 p_, v_;             // on the floor below the hips; speed
     double yaw_ = 0, turn_ = 0;      // where he faces; how fast he turns
@@ -61,7 +67,8 @@ private:
     bool rounds_ = false;
     double goalYaw_ = 0;
     double phase_ = 0;               // of the left foot: 0 = it comes down
-    double jog_ = 0, amp_ = 0;       // 0 walking .. 1 jogging; 0 standing .. 1 full steps
+    double pace_ = 0, amp_ = 0;      // speed the steps go by (m/s); 0 standing .. 1 full steps
+    double look_ = 0;                // head and shoulders turned ahead of the rest
     double floor_ = 0, floorV_ = 0, sink_ = 0, sinkV_ = 0;    // height he goes by, eased; how far the hips are down for the legs to reach
     double lean_ = 0, slant_ = 0;    // forward as he speeds up; into a turn
     double stand_ = 0, wide_ = 0.09, ahead_ = 0.11;   // height of the hips, stance

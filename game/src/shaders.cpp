@@ -269,6 +269,7 @@ uniform float uTrackLen;
 uniform vec2 uMatSize;       // landing mat: length, width
 uniform int uAir;
 uniform float uGlow;         // the piece the player is changing
+uniform vec4 uRings[2];      // walking about: lit circles where a run-up starts: middle, how bright (0: none)
 uniform int uProbe;          // taking the picture of the hall for its own light: no shadows, no mirror
 out vec4 fragColor;
 // line of half-width w at distance d, antialiased at any size
@@ -451,6 +452,10 @@ void main() {
     }
     vec3 col = shade(vPos, N, albedo, rough, f0, 0.0, vec3(0.0), sh, ao * (0.35 + 0.65 * dim), sheen) + emit;
     col += uGlow * (0.10 + 0.5 * albedo) * vec3(0.9, 0.62, 0.16);
+    for (int i = 0; i < 2; ++i) if (uRings[i].w > 0.0 && vNrm.z > 0.7 && abs(vPos.z - uRings[i].z) < 0.04) {
+        float d = length(vPos.xy - uRings[i].xy);
+        col += uRings[i].w * (line(d - 0.42, 0.022) * 1.5 + 0.30 * exp(-abs(d - 0.42) * 14.0) + 0.10 * smoothstep(0.42, 0.0, d)) * vec3(1.0, 0.72, 0.22);
+    }
     fragColor = vec4(uProbe == 0 ? haze(col, vPos) : col, 1.0);
 }
 )GLSL";

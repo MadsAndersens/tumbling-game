@@ -82,24 +82,40 @@ int main() {
         Watch see;
         double far = 0, lx = w.x(), ly = w.y();
         for (int k = 0; k < 400; ++k) {
-            const double v = rng() % 4 == 0 ? 0 : rng() % 2 ? roam::Walker::kWalk : roam::Walker::kJog, a = pick(-kPi, kPi);
+            const double v = rng() % 4 == 0 ? 0 : rng() % 2 ? roam::Walker::kWalk : roam::Walker::kRun, a = pick(-kPi, kPi);
             w.steer(v * std::cos(a), v * std::sin(a));
             for (double t = pick(0.1, 2.5); t > 0; t -= kDt) see.look(w.step(kDt));
             far += std::hypot(w.x() - lx, w.y() - ly);
             lx = w.x(); ly = w.y();
         }
         check(far > 250, "gets about: " + num(far) + " m");
-        // where he turns back half-way up or down a step he may still be a little clumsy: wider limits there [GUESS]
+        // He runs at up to 4.6 m/s here and is turned round in the middle of a step every second or so. What our recorded run-up
+        // itself reaches is 18.3 rad/s and 0.34 m/s; steady walking and running, below, has to stay near that.
+        // Where he turns back half-way up or down a step he may still be a little clumsy: wider limits there [GUESS]
         for (const bool edge : {false, true}) {
             const Seen& s = edge ? see.edge : see.level;
             const std::string where = edge ? "at a step: " : "on the flat: ";
-            check(s.joint < (edge ? 45 : 22), where + "fastest joint " + segName(s.jointAt) + " " + num(s.joint) + " rad/s at " + num(s.when, "%.2f") + " s");
-            check(s.hips < 0.4, where + "hips change speed by at most " + num(s.hips) + " m/s from one picture to the next, at " + num(s.hipsWhen, "%.2f") + " s");
+            check(s.joint < (edge ? 45 : 25), where + "fastest joint " + segName(s.jointAt) + " " + num(s.joint) + " rad/s at " + num(s.when, "%.2f") + " s");
+            check(s.hips < 0.45, where + "hips change speed by at most " + num(s.hips) + " m/s from one picture to the next, at " + num(s.hipsWhen, "%.2f") + " s");
             check(s.slip < (edge ? 0.7 : 0.25), where + "a foot on the floor slides at most " + num(s.slip) + " m/s, at " + num(s.slipWhen, "%.2f") + " s");
             check(s.under < (edge ? 0.12 : 0.03), where + "feet at most " + num(s.under) + " m in the floor, at " + num(s.underWhen, "%.2f") + " s");
             check(s.apart < 0.005, where + "joints hold together: " + num(s.apart) + " m");
         }
         check(see.slid / see.downs / kDt < 0.03, "a foot on the floor slides " + num(see.slid / see.downs / kDt) + " m/s on average");
+    }
+    for (const double v : {roam::Walker::kWalk, 2.6, roam::Walker::kRun}) {
+        roam::Walker w;
+        w.place(-40, 2.6, 0);
+        Watch see;
+        w.steer(v, 0);
+        for (double t = 0; t < 6; t += kDt) see.look(w.step(kDt));
+        w.steer(0, 0);
+        for (double t = 0; t < 2; t += kDt) see.look(w.step(kDt));
+        const Seen& s = see.level;
+        const std::string how = "starts, goes straight at " + num(v) + " m/s and stops: ";
+        check(s.joint < 22, how + "fastest joint " + segName(s.jointAt) + " " + num(s.joint) + " rad/s at " + num(s.when, "%.2f") + " s");
+        check(s.hips < 0.4, how + "hips change speed by at most " + num(s.hips) + " m/s, at " + num(s.hipsWhen, "%.2f") + " s");
+        check(s.slip < 0.25, how + "feet slide at most " + num(s.slip) + " m/s");
     }
     int came = 0, tries = 0;
     double off = 0, wait = 0;

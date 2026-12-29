@@ -1,4 +1,5 @@
 #include "roam.hpp"
+#include "gait_motion.inc"
 #include <algorithm>
 #include <cmath>
 
@@ -131,7 +132,7 @@ Vec3 Walker::home(int side, double yaw) const { return yawed(yaw) * Vec3{ahead_,
 
 void Walker::place(double x, double y, double yaw) {
     p_ = {x, y, 0}; v_ = {}; yaw_ = yaw; turn_ = 0; wx_ = wy_ = 0; auto_ = false;
-    phase_ = 0.60; amp_ = jog_ = sink_ = floorV_ = sinkV_ = lean_ = slant_ = 0; still_ = 0; wasOver_ = 0;
+    phase_ = 0.60; amp_ = pace_ = look_ = sink_ = floorV_ = sinkV_ = lean_ = slant_ = 0; still_ = 0; wasOver_ = 0;
     for (int k = 0; k < 2; ++k) {
         foot_[k] = {};
         foot_[k].ball = p_ + home(k, yaw);
@@ -182,7 +183,7 @@ Sample Walker::step(double dt) {
         if (rounds_ && norm(Vec3{round_.x - p_.x, round_.y - p_.y, 0}) < 0.4) rounds_ = false;
         const Vec3 mark = rounds_ ? round_ : goal_, to{mark.x - p_.x, mark.y - p_.y, 0};
         const double far = norm(to) + (rounds_ ? 2 : 0);
-        want = far > 0.02 ? to * (std::min(far > 3.5 ? kJog : kWalk, 3.2 * far) / far) : Vec3{};
+        want = far > 0.02 ? to * (std::min(far > 3.5 ? kRun : kWalk, (far > 3.5 ? 1.6 : 3.2) * far) / far) : Vec3{};
         if (far < 0.35) face = goalYaw_;
     }
     const double wish = norm(want);
@@ -190,7 +191,7 @@ Sample Walker::step(double dt) {
     if (steers) face = std::atan2(want.y, want.x);
     const double off = around(face - yaw_);
     // turns first when it is behind him, on the spot or nearly
-    const double most = mixed(5.5, 3.2, jog_);
+    const double most = std::min(5.5, 8.0 / std::max(0.5, norm(v_)));   // (as fast as the floor holds him) [GUESS]
     const double turn = std::clamp(off * 7, -most, most);
     turn_ += (turn - turn_) * (1 - std::exp(-dt * 14));
     yaw_ += turn_ * dt;                                       // (never wrapped: the feet follow it the way he turns)
@@ -219,12 +220,14 @@ Sample Walker::step(double dt) {
 
     const double s = norm(v_);
     const auto ease = [&](double& a, double b, double rate) { a += (b - a) * (1 - std::exp(-dt * rate)); };
-    ease(jog_, ramp(1.7, 2.6, s), 7);
+    ease(pace_, s, 9);
+    ease(look_, std::clamp(0.45 * off, -0.6, 0.6), 7);
     ease(amp_, ramp(0.0, 1.1, s), still_ > 0 ? 18 : 8);
     ease(lean_, std::clamp(dot(v_ - v0, way(yaw_)) / std::max(dt, 1e-4), -4.0, 4.0), 5);
     ease(slant_, std::clamp(s * turn_, -6.0, 6.0), 6);
-    const double beat = mixed(0.70 + 0.21 * std::min(s, 1.7) + 0.09 * std::min(std::abs(turn_), 4.0), 1.12 + 0.09 * s, jog_);   // strides a second [walking: about 118 steps a minute at 1.4 m/s; GUESS otherwise]
-    const double duty = mixed(0.62, 0.38, jog_);              // share of a stride a foot is down (walking 0.6; jogging [GUESS])
+    // strides a second [walking: about 118 steps a minute at 1.4 m/s; jog and run from the tables; GUESS between them]
+    const double beat = pace_ < 2.0 ? 0.70 + 0.21 * pace_ + 0.09 * std::min(std::abs(turn_), 4.0) * ramp(-2.0, -1.0, -pace_) : 1.17 + 0.25 * (pace_ - 2.0);
+    const double duty = of(&Gait::duty), ahead = of(&Gait::ahead), wide = of(&Gait::wide);   // (duty: share of a stride a foot is down)
     const bool moves = s > 0.12 || wish > 0.12;
     const auto astray = [&](int k) {
         const Vec3 d = foot_[k].ball - p_ - home(k, yaw_);
@@ -252,13 +255,14 @@ Sample Walker::step(double dt) {
         f.u = std::max(f.u, (ph - f.since) / std::max(0.05, 1 - f.since));
         const double left = (1 - f.u) * (1 - f.since) / beat, stance = duty / beat;
         const double yawThen = yaw_ + turn_ * (left + 0.35 * stance);
-        // comes down as far in front of the hips as it will be behind them when it goes
-        Vec3 land = p_ + v_ * (left + mixed(0.37, 0.31, jog_) * stance) + home(k, yawThen);
+        // comes down so far in front of the hips that they are over it in time, as recorded (the jog was slower: no further than in the run)
+        const Vec3 walks = v_ * std::min(ahead * stance, mixed(0.60, 0.32, ramp(1.6, 2.6, pace_)) / std::max(0.1, s)) + yawed(yawThen) * Vec3{0, k ? -wide : wide, 0};
+        Vec3 land = p_ + v_ * left + home(k, yawThen) * (1 - amp_) + walks * amp_;
         if (f.u > 0.9 && ground(land.x, land.y) != f.next) land = f.ball;     // too late to choose the other side of an edge
         land.z = 0;
-        const double w = ramp(0.02, 0.98, f.u);
-        f.yaw = yaw_ + std::clamp(f.fromYaw + (yawThen + (k ? -5 : 5) * kDeg * (1 - jog_) - f.fromYaw) * w - yaw_, -0.75, 0.75);
-        f.ball = f.from + (land - Vec3{f.from.x, f.from.y, 0}) * w;
+        const double w = ramp(0.02, 0.98, f.u), gone = mixed(w, swing(1, f.u), amp_);
+        f.yaw = yaw_ + std::clamp(f.fromYaw + (yawThen + (k ? -5 : 5) * kDeg - f.fromYaw) * w - yaw_, -0.75, 0.75);
+        f.ball = f.from + (land - Vec3{f.from.x, f.from.y, 0}) * gone;
         // up a step early, down it late: never through its edge
         const double next = ground(land.x, land.y);
         double z = f.from.z + (next - f.from.z) * (next > f.from.z ? ramp(0.0, 0.22, f.u) : ramp(0.45, 1.0, f.u));
@@ -270,24 +274,24 @@ Sample Walker::step(double dt) {
     }
     follow(floor_, floorV_, std::min(foot_[0].next, foot_[1].next), 14, 18);
 
-    for (int k = 0; k < 2; ++k) foot_[k].pitch += std::clamp(roll(k) - foot_[k].pitch, -13 * dt, 13 * dt);
+    for (int k = 0; k < 2; ++k) foot_[k].pitch += std::clamp(roll(k) - foot_[k].pitch, -18 * dt, 18 * dt);
     // so low that both feet on the floor are in reach
     Sample r = pose();
     double low = 0;
     for (int k = 0; k < 2; ++k) {
         const int th = k ? ThighR : ThighL;
         const double reach = 0.982 * (norm(figure().segments()[th + 1].jointPos) + norm(figure().segments()[th + 2].jointPos));
-        const Vec3 d = r.cp[size_t(k)] - (r.o[th] + Vec3{0, 0, sink_} + v_ * 0.04);   // (pose() leaves the ankles it wants there)
+        const Vec3 d = r.cp[size_t(k)] - (r.o[th] + Vec3{0, 0, sink_} + v_ * std::min(0.04, 0.05 / std::max(0.1, norm(v_))));   // (pose() leaves the ankles it wants there)
         const double flat = std::hypot(d.x, d.y), up = std::sqrt(std::max(0.0, reach * reach - flat * flat));
         foot_[k].strain = foot_[k].down ? std::max(0.0, -d.z - up) : 0;
         low = std::max(low, foot_[k].strain);
     }
-    follow(sink_, sinkV_, std::clamp(low, 0.0, 0.25), 44, 30);
+    follow(sink_, sinkV_, std::clamp(low, 0.0, 0.25), 44, 22);
     r = pose();
     touchPoints(r);
     r.t = clock_ - 1000;                                      // (before 0, as in a run-up: his steps sound like steps)
     r.vcom = v_;
-    r.fist = float(jog_);
+    r.fist = float(0.5 * ramp(1.7, 3.0, pace_));
     r.cpForce.assign(r.cp.size(), 0.f);
     for (size_t j = 0; j < r.cp.size(); ++j) {
         const int seg = figure().contacts()[j].seg;
@@ -303,54 +307,91 @@ Sample Walker::step(double dt) {
     return r;
 }
 
+// How much of walk, jog and run is in it at this speed. [GUESS: where one goes over into the next]
+Walker::Mix Walker::gait() const {
+    const double a = ramp(1.5, 2.6, pace_), b = ramp(2.9, 4.5, pace_);
+    return {{1 - a, a * (1 - b), a * b}};
+}
+double Walker::of(double Gait::*m) const {
+    const Mix g = gait();
+    return g[0] * kGaits[0].*m + g[1] * kGaits[1].*m + g[2] * kGaits[2].*m;
+}
+// column c of a gait table at u (0..1): the swing and stance tables end at 1, the body's goes round
+template <size_t N, size_t M> static double read(const double (&t)[N][M], int c, double u) {
+    const double x = std::clamp(u, 0.0, 1.0) * double(N - 1);
+    const size_t i = std::min(size_t(x), N - 2);
+    return mixed(t[i][c], t[i + 1][c], x - double(i));
+}
+double Walker::swing(int c, double u) const {
+    const Mix g = gait();
+    return g[0] * read(kGaits[0].swing, c, u) + g[1] * read(kGaits[1].swing, c, u) + g[2] * read(kGaits[2].swing, c, u);
+}
+
 // The foot rolls over the floor: heel first, flat, up on its ball; comes back for the next step.
 double Walker::roll(int k) const {
     const Foot& q = foot_[k];
-    const double duty = mixed(0.62, 0.38, jog_), w = amp_ * (1 - jog_), j = amp_ * jog_;
-    const double goes = (60 * w + 50 * j) * kDeg, comes = -(17 * w - 2 * j) * kDeg;
-    if (!q.down) return goes * (1 - ramp(0.0, 0.62, q.u)) + comes * ramp(0.45, 1.0, q.u) + 24 * j * std::sin(kPi * std::min(1.0, q.u * 1.3)) * kDeg;
-    const double ph = std::fmod(phase_ + 0.5 * k, 1.0), along = std::clamp(ph / duty, 0.0, 1.0);
-    const double up0 = mixed(0.48, 0.35, jog_), up1 = mixed(1.10, 1.25, jog_), late = ramp(up0, up1, along) / ramp(up0, up1, 1.0);
+    if (!q.down) return amp_ * swing(0, q.u);
+    const double duty = of(&Gait::duty), ph = std::fmod(phase_ + 0.5 * k, 1.0);
+    const Mix g = gait();
+    double pitch = 0;
+    const double x = std::clamp(ph / duty, 0.0, 1.0) * 15;
+    const int i = std::min(int(x), 14);
+    for (int n = 0; n < 3; ++n) pitch += g[size_t(n)] * mixed(kGaits[n].stance[i], kGaits[n].stance[i + 1], x - i);
     const double over = ph > duty ? (ph - duty) / (1 - duty) : 0;   // stays down for once: back to where a step begins
-    return comes * (1 - ramp(0, 0.20, along)) + goes * late * (1 - over) + comes * over;
+    return amp_ * mixed(pitch, swing(0, 1), over);
 }
 
-// Body and legs from where hips, feet and the beat are. Angles of trunk and arms [GUESS], set by eye.
+// Body and legs from where hips, feet and the beat are.
 Sample Walker::pose() const {
-    const double duty = mixed(0.62, 0.38, jog_), w = amp_ * (1 - jog_), j = amp_ * jog_;
-    const double left = 2 * kPi * (phase_ - duty / 2);        // 0: over the left foot
-    const double reach = std::cos(2 * kPi * phase_);          // 1: left foot forward, right arm forward
-    Pose a = standingPose();
-    a[Lumbar] = {(1.5 * w + 4 * j) * kDeg, 0, -reach * (3 * w + 6 * j) * kDeg};
-    a[Thoracic] = {(1.5 * w + 3 * j) * kDeg, 0, -reach * (4 * w + 7 * j) * kDeg};
-    a[Neck] = {-(1 * w + 7 * j) * kDeg, 0, reach * (3 * w + 6 * j) * kDeg};
-    for (int k = 0; k < 2; ++k) {
-        const double fwd = k ? reach : -reach;                // this arm forward
-        a[k ? ShoulderR : ShoulderL] = {((19 * w + 34 * j) * fwd - 2 * w - 8 * j) * kDeg, (5 + 2 * w + 5 * j) * kDeg, 10 * j * kDeg};
-        a[k ? ElbowR : ElbowL] = {(6 + (13 + 9 * fwd) * w + (80 + 10 * fwd) * j) * kDeg, 0, kForearmNeutral};
+    // trunk and arms as recorded, a little more of it the faster he goes than the one recorded [GUESS]
+    const Mix g = gait();
+    double q[23];
+    for (int c = 0; c < 23; ++c) {
+        const bool arm = c >= 15;
+        double v = 0;
+        for (int n = 0; n < 3; ++n) {
+            const auto& t = kGaits[n];
+            const double x = phase_ * 32, more = n == 2 || c < 3 ? 1 : std::clamp(std::sqrt(pace_ / t.speed), 1.0, 1.35);
+            const int i = int(x) % 32;
+            double mean = 0;
+            for (const auto& r : t.body) mean += r[c] / 32;
+            v += g[size_t(n)] * (mean + more * (mixed(t.body[i][c], t.body[(i + 1) % 32][c], x - int(x)) - mean));
+        }
+        const double stands = arm ? (c == 15 ? 0.09 : c == 19 ? -0.09 : c == 18 || c == 22 ? 0.12 : 0) : 0;
+        q[c] = mixed(stands, v, amp_);
     }
-    const Body::Frame f = figure().fk(a);
-    const double hipTurn = -reach * (4 * w + 7 * j) * kDeg;   // the side of the leg in front goes with it
-    const double bob = 0.007 * w * std::cos(2 * left) - 0.034 * j * std::cos(2 * left);
-    const double lean = (1.5 * w + 6 * j + 1.6 * lean_) * kDeg, slant = -std::atan(slant_ / 9.81) * 0.8;
-    const Mat3 P = yawed(yaw_) * rotAbout({1, 0, 0}, slant) * yawed(hipTurn) * pitched(lean) * rotAbout({1, 0, 0}, 0.03 * w * std::cos(left));
+    const auto turn = [&](int c) { const Vec3 v{q[c], q[c + 1], q[c + 2]}; const double a = norm(v); return a > 1e-9 ? rotAbout(v * (1 / a), a) : Mat3::identity(); };
+    Body::Frame f = figure().fk(standingPose());
+    const auto& seg = figure().segments();
+    const auto put = [&](int i, const Mat3& R) { const int p = seg[size_t(i)].parent; f.o[size_t(i)] = f.o[size_t(p)] + f.R[size_t(p)] * seg[size_t(i)].jointPos; f.R[size_t(i)] = f.R[size_t(p)] * R; };
+    put(Abdomen, turn(6));
+    put(Thorax, yawed(0.35 * look_) * turn(9));
+    put(Head, yawed(0.65 * look_) * turn(12));               // he looks where he is about to go
+    for (const int k : {0, 1}) {
+        const int up = k ? UpperArmR : UpperArmL;
+        put(up, turn(15 + 4 * k));
+        put(up + 1, Body::jointRotation(up + 1, {q[18 + 4 * k], 0, kForearmNeutral}));
+        put(up + 2, Mat3::identity());
+    }
+    const double slant = -std::atan(slant_ / 9.81) * 0.8;
+    const Mat3 P = yawed(yaw_) * rotAbout({1, 0, 0}, slant) * pitched(1.6 * lean_ * kDeg) * turn(3);
     Sample s;
     const Vec3 side = yawed(yaw_) * Vec3{0, 1, 0};
-    const Vec3 hips = Vec3{p_.x, p_.y, floor_ + stand_ - 0.006 * w - 0.045 * j + bob - sink_} + side * (0.018 * w * std::cos(left) - 0.35 * slant) ;
+    const Vec3 hips = Vec3{p_.x, p_.y, floor_ + stand_ + q[2] - sink_} + way(yaw_) * q[0] + side * (q[1] - 0.35 * slant);
     for (int i = 0; i < kNumSeg; ++i) { s.R[i] = P * f.R[i]; s.o[i] = hips + P * f.o[i]; }
     s.cp.resize(2);
     for (int k = 0; k < 2; ++k) {
-        const Foot& q = foot_[k];
+        const Foot& foot = foot_[k];
         const int th = k ? ThighR : ThighL, sh = th + 1, ft = th + 2;
         const Vec3 heel = figure().contacts()[size_t(k ? 5 : 1)].local, ball = figure().contacts()[size_t(k ? 6 : 2)].local;
         double up = 0;
-        if (!q.down) {
-            const double b = std::sin(kPi * std::pow(q.u, 0.85));
-            up = b * b * (0.035 + 0.02 * w + 0.20 * j + 0.2 * std::max(0.0, q.ball.z - q.from.z));
+        if (!foot.down) {
+            const double b = std::sin(kPi * std::pow(foot.u, 0.85));
+            up = std::max(amp_ * swing(2, foot.u), 0.015 * b * b) + b * b * (0.02 * (1 - amp_) + 0.2 * std::max(0.0, foot.ball.z - foot.from.z));
         }
-        const Mat3 level = yawed(q.yaw), R = level * pitched(q.pitch);
-        const Vec3 on = q.ball + Vec3{0, 0, up};
-        const Vec3 ankle = q.pitch >= 0 ? on - R * ball : on + level * (heel - ball) - R * heel;
+        const Mat3 level = yawed(foot.yaw), R = level * pitched(foot.pitch);
+        const Vec3 on = foot.ball + Vec3{0, 0, up};
+        const Vec3 ankle = foot.pitch >= 0 ? on - R * ball : on + level * (heel - ball) - R * heel;
         s.cp[size_t(k)] = ankle;
         const Vec3 hip = s.o[th];
         const double la = norm(figure().segments()[sh].jointPos), lb = norm(figure().segments()[ft].jointPos);
@@ -360,8 +401,8 @@ Sample Walker::pose() const {
         far *= la + lb;
         const Vec3 down = unit(d);
         // the knee points where foot and hips do
-        const Vec3 fwd = way(yaw_ + 0.5 * (q.yaw - yaw_));
-        const Vec3 across = unit(cross(down, fwd)) * -1.0;    // to his left
+        const Vec3 fwd = way(yaw_ + 0.5 * (foot.yaw - yaw_));
+        const Vec3 left{-fwd.y, fwd.x, 0}, across = unit(left - down * dot(left, down));   // (from his left, not from ahead: the heel may come up behind him)
         const Vec3 ahead = cross(across, down) * -1.0;
         const double open = std::acos(std::clamp((la * la + far * far - lb * lb) / (2 * la * far), -1.0, 1.0));
         const Vec3 thigh = down * std::cos(open) + ahead * std::sin(open);

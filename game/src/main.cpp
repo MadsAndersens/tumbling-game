@@ -395,6 +395,31 @@ struct App {
         y.matLen = float(l.setup->pieces[size_t(mat)].length);
         cam.matEnd = y.trackEnd + y.matLen;
     }
+    // Where he stands as a run at lane i begins, when he comes from x (in the hall): the pass itself says.
+    std::unique_ptr<LiveRun> runFrom(int i, double x, double* shift) {
+        const auto& l = roam::lanes()[size_t(i)];
+        auto r = LiveRun::freestyle(*l.setup, !opt.elite, front.athlete(), x - l.x);
+        *shift = l.x - r->setupX0();
+        return r;
+    }
+    void placeRings() {
+        for (int i = 0; i < 2; ++i) {
+            const auto& l = roam::lanes()[size_t(i)];
+            double shift = 0;
+            const auto r = runFrom(i, l.x + 0.9, &shift);     // the longest run there, not right on the edge of the strip
+            const float x = float(r->timeline().s.front().o[tumble::Pelvis].x + shift);
+            renderer.rings[i] = {{x, l.y, float(roam::ground(x, l.y))}, 0};
+        }
+    }
+    void lightRings(double dt) {
+        const float most = state == State::Walk ? 1.f : 0.f, breath = 0.10f * float(std::sin(walkClock * 2.4));
+        for (int i = 0; i < 2; ++i) {
+            const auto& at = renderer.rings[i].at;
+            const bool in = std::hypot(walker.x() - at.x, walker.y() - at.y) < 0.6;
+            const float want = most * (in ? 1.5f : 0.75f + breath);
+            renderer.rings[i].bright += (want - renderer.rings[i].bright) * float(1 - std::exp(-dt * 6));
+        }
+    }
     void startWalk() {
         if (!strolling) cameraKept = cam.mode;
         strolling = true;
@@ -406,17 +431,18 @@ struct App {
         onLane(0);
         state = State::Walk;
         live.reset(); pending.clear(); keysOfPass.clear();
-        walker.place(-36.0, 2.2, -0.12);
-        walkCam = {}; walkCam.yaw = -0.12;
+        walker.place(-42.2, 2.4, 0);                          // (both lit circles in front of him)
+        walkCam = {}; walkCam.yaw = 0;
         chase = 0; fade = 1.0; didAt = -99;
         renderer.setVenue(kGym);
+        placeRings();
     }
-    // Space: he goes to where this run begins, turns to the track and runs.
+    // Space: on the strip he runs from where he is; from elsewhere he goes to the lit circle first.
     void runFromHere() {
         onLane(roam::nearest(walker.x(), walker.y()));
-        const Layout& l = renderer.layout;
-        live = LiveRun::freestyle(*l.setup, !opt.elite, front.athlete(), walker.x() - l.setupX);
-        laneShift = l.setupX - live->setupX0();
+        const auto& ring = renderer.rings[laneOn].at;
+        const bool here = std::abs(walker.y() - ring.y) < 1.0 && walker.x() > ring.x;
+        live = runFrom(laneOn, here ? walker.x() : renderer.layout.setupX + 0.9, &laneShift);
         walker.goTo(inHall(live->timeline().s.front()));
         goingFor = 0;
     }
@@ -433,6 +459,7 @@ struct App {
     Sample walk(double dt) {
         fade = std::max(0.0, fade - dt * 2.0);
         walkClock += dt;
+        lightRings(dt);
         if (state == State::Live) {
             const double target = t + dt * timeScale;
             std::sort(pending.begin(), pending.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
@@ -468,7 +495,7 @@ struct App {
         const double left = double(held(GLFW_KEY_LEFT) || held(GLFW_KEY_A)) - double(held(GLFW_KEY_RIGHT) || held(GLFW_KEY_D));
         if (dt > 0 && (ahead != 0 || left != 0 || !walker.going())) {
             if (walker.going()) live.reset();                 // he has thought better of it
-            const double n = std::hypot(ahead, left), v = held(controls::Act::Twist) ? roam::Walker::kJog : roam::Walker::kWalk;
+            const double n = std::hypot(ahead, left), v = held(controls::Act::Twist) ? roam::Walker::kRun : roam::Walker::kWalk;
             const double c = std::cos(walkCam.yaw), s = std::sin(walkCam.yaw);
             walker.steer(n > 0 ? v * (ahead * c - left * s) / n : 0, n > 0 ? v * (ahead * s + left * c) / n : 0);
         }
@@ -528,8 +555,8 @@ struct App {
         x += 26 * u;
         if (kw > 0) hud.keycap(x, y + 11 * u, kh, key, false);
         hud.type(x + kw, y + 54 * u, what, 38 * u, Face::Body, light);
-        const char* const help[] = {"Arrows or W A S D: walk", "+ Shift: jog", "Q and E, or right mouse button: look round", "R: back to the start    Esc: menu"};
-        if (showHelp) for (int i = 0; i < 4; ++i) hud.type(40 * u, 60 * u + 34 * u * float(i), i == 1 ? "  " + controls::name(controls::Act::Twist) + " held: jog" : help[i], 26 * u, Face::Body, dim);
+        const char* const help[] = {"Arrows or W A S D: walk", "+ Shift: run", "Q and E, or right mouse button: look round", "R: back to the start    Esc: menu"};
+        if (showHelp) for (int i = 0; i < 4; ++i) hud.type(40 * u, 60 * u + 34 * u * float(i), i == 1 ? "  " + controls::name(controls::Act::Twist) + " held: run" : help[i], 26 * u, Face::Body, dim);
         if (walkClock - didAt < 4) hud.type(W / 2, 110 * u, lastDid, 64 * u, Face::Display, sun, Hud::Align::Center);
         if (!toast.empty() && glfwGetTime() < toastUntil) hud.type(W / 2, 170 * u, toast, 32 * u, Face::Body, light, Hud::Align::Center);
         hud.end();
@@ -593,6 +620,7 @@ struct App {
         front.update(dt, live.get());
         if (strolling && !front.walking()) {   // left it: track and mat are back
             strolling = false;
+            for (auto& r : renderer.rings) r.bright = 0;
             if (!renderer.layout.lanes.empty()) renderer.setLayout(Layout{});
             if (state == State::Walk || live) stand();
             cam.mode = cameraKept; cam.init = false;

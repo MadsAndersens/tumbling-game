@@ -58,6 +58,7 @@ that a movement looks right.
 |---|---|
 | `code/src/default_clips.inc` | `python3 tools/clips2inc.py` in `code/`, from `clips/*.clip` |
 | `code/src/round_off_motion.inc`, `game/src/run_up_motion.inc`, `game/src/run_stride_motion.inc` | `code/tools/clip2inc.py`, from a clip in JSON |
+| `game/src/gait_motion.inc` | `game/tools/make_gait.py`, from motion capture that is downloaded first |
 | `code/src/tuned_params.inc` | `code/tools/apply_tuned.py` |
 | `figure/out/gymnast.glb` and `figure/out/shoulder_correction.bin` | `figure/tools/make_all.sh`. The two belong together: always commit both |
 | `figure/out/looks/*` | `figure/tools/make_looks.sh` |

@@ -75,6 +75,7 @@ public:
     Layout layout;
     std::vector<gfx::V3> shift;   // builder: how far each piece of the setup, the loose one last, is drawn from its place
     int marked = -1;              // the piece of the setup that is lit up (the player is changing it)
+    struct Ring { gfx::V3 at; float bright = 0; } rings[2];   // walking about: lit circles on the floor where a run-up starts
     gfx::V3 keyDir = gfx::normalize(gfx::V3{0.20f, 0.80f, 1.0f});   // towards the overhead arena lights, a little on the camera side
     void setLayout(const Layout& l) { layout = l; buildEnvironment(); }
     // Read the default framebuffer (RGB, bottom-up).
