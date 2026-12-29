@@ -1232,7 +1232,7 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
         const double vz = std::clamp((t - kinTs_) / kinTrZ_, 0.0, 1.0);   // (onto the mat his legs stop him sooner the faster his hips come down)
         p += kinDp0_ * h00 + Vec3{kinA_.x, kinA_.y, 0} * (((v - 2) * v + 1) * v * Tr) + kinB_ * (h11 * Tr);
         p.z += kinA_.z * (((vz - 2) * vz + 1) * vz * kinTrZ_);
-        if (firm_ > 0) p.z += firm_ * pd("firmUp", 0.06) * 16 * v * v * (1 - v) * (1 - v);   // (legs that hold don't let him down as far)
+        if (firm_ > 0) p.z += firm_ * pd("firmUp", 0.06) * std::pow(std::min(1.0, Tr / kinTc_), 2) * 16 * v * v * (1 - v) * (1 - v);   // (legs that hold don't let him down as far)
         // over his feet at an even speed (see kinEvenPath)
         if (kinEven_) {
             Pose pose = ph.at(tau);
@@ -1993,7 +1993,8 @@ void PassController::kinStart(double since) {
     landStep_ = landDeep_ = landSoft_ = landSave_ = landWide_ = 0;
     landHands_ = false;
     landSlow_ = 1;
-    firm_ = onCourse_ && bed_ < 0 && !mat && !falling_ && ph.kind == "feet" && id() != SkillId::BackHandspring ? std::clamp((-sim_->state().vcom.z - pd("firmVz", 5.0)) / 1.2, 0.0, 1.0) : 0.0;
+    firmV_ = std::max(since > 2e-3 ? firmV_ : 0.0, -sim_->state().vcom.z);   // (chosen anew on the floor: as fast as he came down)
+    firm_ = onCourse_ && bed_ < 0 && !mat && !falling_ && ph.kind == "feet" && id() != SkillId::BackHandspring ? std::clamp((firmV_ - pd("firmVz", 5.0)) / 1.2, 0.0, 1.0) : 0.0;
     firmFrom_[0] = std::max({0.2, sim_->jointAngle(KneeL, 0), sim_->jointAngle(KneeR, 0)});
     firmFrom_[1] = std::max({0.2, sim_->jointAngle(ElbowL, 0), sim_->jointAngle(ElbowR, 0)});
     rebound_ = {};
@@ -2337,6 +2338,7 @@ void PassController::kinStep(double dt) {
 
 void PassController::kinFinish() {
     kin_ = false;
+    firmV_ = 0;
     // Missed exit of a big skill into a whip (Mads 2026-12-22): a badly timed
     // takeoff comes down short (a higher, wobblier whip follows) or, pressed
     // late, over-rotated (forced into a back handspring that costs speed).

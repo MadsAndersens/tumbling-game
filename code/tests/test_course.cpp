@@ -42,7 +42,7 @@ static Pass fly(const Setup& s, double off, int twist, int level, Shape shape = 
     pc.setCourse(s, x0);
     pc.setElement(0, SkillId::FrontSalto, p);
     pc.reset(kRoundOffRunSpeed);
-    if (k + 1 != m) pc.setElement(1, SkillId::Whip, p);
+    if (k + 1 != m && s.pieces[k + 1].length > 5) pc.setElement(1, SkillId::Whip, p);   // (on a shorter track he is to stand)
     pc.punch(1);
     Pass out;
     Kinematics was = sim.kinematics();
@@ -194,6 +194,16 @@ int main() {
                         CHECK(p.bed > 0.3);
                     }
                 }
+    // on a track too short to go on from he means to stand; turned too far or too little he has to go on all the same
+    int on = 0;
+    for (const double off : {0.3, 0.4, 0.5, 0.6}) {
+        const std::string what = "short track, let go at " + std::to_string(off) + " s";
+        const Pass p = fly({"", {{PieceKind::Run, 14, 0.3}, makePiece(PieceKind::MiniTramp), {PieceKind::AirTrack, 4, 0.3}, {PieceKind::Mat, 6, 0.3}}}, off, 1, 0);
+        CHECK(p.skills.back() == SkillId::Landing);
+        CHECK(p.jump < 0.005);
+        on += p.skills.size() == 3;
+    }
+    { const std::string what = "short track"; CHECK(on > 0); }
     // a trampoline in the middle of a pass, met at different places: his feet stay on the bed and don't go through it
     for (const PieceKind kind : {PieceKind::MiniTramp, PieceKind::DoubleMini})
         for (double length = 16; length < 19; length += 0.5)

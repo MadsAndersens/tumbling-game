@@ -680,6 +680,7 @@ private:
     double landSoft_ = 0;            // ... and how much less on a setup's soft mat (m)
     double landSlow_ = 1;            // ... and how much longer he takes to stand up
     double firm_ = 0, firmFrom_[2] = {0, 0};   // from high up onto a track of a setup: how nearly straight he keeps his legs (0 to 1), and the knee and elbow he comes down with (rad)
+    double firmV_ = 0;               // ... and the speed he came down with (m/s)
     void firmLegs(Pose& pose) const;
     Vec3 landFront_{-1, 0, 0};       // ... the way he faces
     // Out of a whip or a handspring he doesn't stop dead on the mat: that
