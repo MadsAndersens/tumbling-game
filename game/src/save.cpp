@@ -144,7 +144,7 @@ int freeId(const Data& d) {
     return id;
 }
 
-// One career and the free play of the same tumbler were in one file until 0.4.0.
+// One career and the free play of the same tumbler used to be in one file.
 // All of it goes to the first career; the old file is kept beside the new one.
 void moveOldProgress(Data& d, Career old) {
     const fs::path from = directory();

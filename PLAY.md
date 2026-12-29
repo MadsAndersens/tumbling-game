@@ -39,7 +39,7 @@ After a pass: Space = go again, P = replay, Left / Right = the marks for each sk
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
 Esc in a pass = pause. F11 = full screen.
 
-Progress from version 0.4.0 or older becomes a career called "My career", with everything in it. R under All careers
+Progress from before there were several careers becomes a career called "My career", with everything in it. R under All careers
 gives it a better name.
 
 **Update game**: in a downloaded game this button appears at the top right when a new version is out. It downloads

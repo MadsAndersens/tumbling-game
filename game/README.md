@@ -96,7 +96,7 @@ a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
 Free play and every career have a `save::Book` (records, best passes, lessons) and a folder of their own, with
 `progress.txt`, `tumbler.txt` and the replays: free play and the settings in the save folder itself, the careers in
 `careers/1`, `careers/2`, ... `Frontend::career_` says which side the player is on. A `progress.txt` without a `career`
-line is from 0.4.0 or older: `save::load` makes it the first career and keeps the old file as `progress_before_careers.txt`.
+line is from before there were several careers: `save::load` makes it the first career and keeps the old file as `progress_before_careers.txt`.
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:

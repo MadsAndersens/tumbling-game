@@ -191,7 +191,7 @@ int main() {
     g = save::load();
     yes("one deleted, the other stays", g.careers.size() == 1 && g.careers[0].id == 2 && g.current == 2 && g.free.passes == 3);
 
-    // ---- a folder from before there were several careers (0.4.0)
+    // ---- a folder from before there were several careers
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
     auto put = [&](const char* name, const char* text) { std::ofstream(dir / name, std::ios::binary) << text; };
