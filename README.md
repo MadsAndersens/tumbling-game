@@ -84,6 +84,8 @@ does not work yet, are in [PLAY.md](PLAY.md).
 | [`game/`](game/README.md) | The game: window, input, camera, hall, sound, menus, lessons, scoring, replays |
 | [`figure/`](figure/README.md) | The 3D gymnast, and the scripts that build him |
 | [`packaging/`](packaging/README.md) | Makes the downloads for macOS, Windows and Linux |
+| [`anim/`](anim/README.md) | Builds the skill clips from what was measured in video of real tumblers, and checks them in the engine and the game |
+| `clips/` | The skill clips those scripts make, one JSON file per skill, before they become the engine's tables |
 | `tumbling_reference_data.json` | Published measurements of the sport that the engine is compared with |
 
 The physics is checked against exact laws and published measurements in
