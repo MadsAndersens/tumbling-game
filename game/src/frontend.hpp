@@ -211,6 +211,7 @@ private:
     std::vector<std::string> news_;                      // records of this pass
     career::Gain gain_;                                  // XP of this pass, on the table of this place
     int easiest_ = 2;                                    // difficulty the pass counts as: the easiest it had on the way
+    int contestLevel_ = 2;                               // ... and the competition: the easiest in both finals
     bool opened_ = false;                                // the eight-skill track has just been opened
     double bought_ = -9;                                 // clock_ of the last upgrade
     Recording stored_;

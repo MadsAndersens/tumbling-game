@@ -55,7 +55,10 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   and calves get more shape. Sizes are by eye [GUESS]. `TRUNK_SCULPT` scales it.
 * **The woman's body** (2026-12-28): she shares the man's skeleton, so her shoulders are as far apart as his. She has her
   own tables in `muscle_sculpt.py`: slimmer arms with a deltoid that ends, a wider ribcage and waist, fuller thighs. Arm
-  and waist girths follow measured female gymnasts (source in the file), the rest is by eye [GUESS]. The relief of the
+  and waist girths follow measured female gymnasts (source in the file), the rest is by eye [GUESS]. Since 2026-12-29 she
+  has a tumbler's muscle on top of that: fuller thighs, calves, seat, back, shoulders, upper arms and forearms
+  (`FOREARM`), all by eye [GUESS]. `sculpt` evens her normals out first (`calm`), or the edge of the avatar's own
+  top is pushed apart into a crease. The relief of the
   avatar's own sports top is levelled (`level_own_top` in `make_figure.py`), so it does not show through a leotard.
   Her arms are 7% shorter than the man's (`kWomanArm` in `bone_pose.hpp`, hands 5%, by eye [GUESS]): `make_looks.sh` builds
   her on the skeleton `woman_skeleton.py` writes, and the game moves the drawn arms to fit (`style::womanArms`).
