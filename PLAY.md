@@ -107,12 +107,14 @@ In between goes what you like. Straight into a mini-tramp he runs on the hall fl
 
 | Piece | Length | Height |
 |---|---|---|
+| Run-up | 12 to 28 m; 25 m to a trampoline, 14 m to a track, if you don't change it | |
 | Track (sprung) or air track | 4 to 26 m | 0.3 m on the floor, piled up to 0.6, 0.9 or 1.2 m |
 | Mini-tramp | 1.25 m | up to 0.75 m at the far edge |
 | Double mini | 3.5 m | up to 0.7 m, flat from there |
 | Landing mat | 6 to 10 m | 0.3 or 0.6 m |
 
 He needs a trampoline to get up onto something higher.
+To a trampoline he runs as far as the run-up is long. A shorter one gets him there sooner; the speed on the bed is the same.
 The landing mat is soft: he sinks into it, deeper the harder he lands, and deeper into the 0.6 m one.
 If something does not fit, the builder says what. Setups are kept with your progress. In freestyle
 the world-class tumbler does the pass, in your looks; it gets marks and a replay, but no XP and no place among

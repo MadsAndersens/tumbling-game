@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 #include "game.hpp"
+#include "runup.hpp"
 
 using namespace tumble;
 
@@ -192,6 +193,27 @@ int main(int argc, char**) {
         check(deep > 0.18, "a limp fall goes deep into the soft mat (m)", deep, 0.18);
         check(deep < set.pieces[m].height - 0.05, "... but not to the floor (m)", deep, set.pieces[m].height - 0.05);
         check(back < 0.3, "... and it doesn't throw him back (centre of mass, m)", back, 0.3);
+    }
+    // The run to a trampoline, for every length of run-up: as long as the strip lets him, never from
+    // before it, and no part of him turns or moves on suddenly where the steps are put together.
+    {
+        double early = 0, unused = 0, turn = 0, kick = 0;
+        for (const PieceKind bed : {PieceKind::MiniTramp, PieceKind::DoubleMini})
+            for (double len = pieceSpec(PieceKind::Run).minLength; len <= pieceSpec(PieceKind::Run).maxLength; ++len) {
+                const auto run = LiveRun::freestyle({"", {{PieceKind::Run, len, 0.3}, makePiece(bed), makePiece(PieceKind::Mat)}}, true);
+                const auto& s = run->timeline().s;
+                const double from = s.front().com.x - run->setupX0();
+                early = std::max(early, -from);
+                if (len > 13) unused = std::max(unused, from);
+                for (size_t i = 2; i < s.size() && s[i].t < 0; ++i) {
+                    for (int j = 0; j < kNumSeg; ++j) turn = std::max(turn, angle(s[i - 1].R[j], s[i].R[j]));
+                    kick = std::max(kick, norm(s[i].com - s[i - 1].com * 2.0 + s[i - 2].com) / (s[i].t - s[i - 1].t));
+                }
+            }
+        check(early <= 0, "a run to a trampoline begins on its strip (m before it)", early, 0);
+        check(unused < 3.2, "... and uses it (m left behind him)", unused, 3.2);
+        check(turn < 0.2, "... no part of him jumps on the way (rad in 1/240 s)", turn, 0.2);
+        check(kick < 0.7, "... nor does he (m/s in 1/240 s)", kick, 0.7);   // (the most is where the leg he jumps off comes straight)
     }
     std::printf(bad ? "%d checks failed\n" : "all checks passed\n", bad);
     return bad ? 1 : 0;

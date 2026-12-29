@@ -19,6 +19,7 @@ int main() {
     for (const Setup& s : readySetups()) {
         if (!setupProblem(s).empty()) std::printf("%s: %s\n", s.name.c_str(), setupProblem(s).c_str());
         CHECK(setupProblem(s).empty());
+        if (s.pieces[1].kind == PieceKind::MiniTramp || s.pieces[1].kind == PieceKind::DoubleMini) CHECK(s.pieces[0].length == runFor(s.pieces[1].kind));   // 25 m
         Setup back;
         CHECK(setupFromText(setupText(s), back) && same(s, back));
     }

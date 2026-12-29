@@ -27,7 +27,7 @@ std::string metres(double v) {   // 12 m, 0.9 m, 1.25 m
 
 const char* about(PieceKind k) {
     switch (k) {
-        case PieceKind::Run: return "Where he picks up speed.";
+        case PieceKind::Run: return "Where he picks up speed. About 25 m to a trampoline.";
         case PieceKind::Track: return "The sprung track of the competitions: fast and firm.";
         case PieceKind::AirTrack: return "Softer than the sprung track. Pile them up for a plateau.";
         case PieceKind::MiniTramp: return "One bounce off a tilted bed: up onto a plateau, or a big salto onto the mat.";
@@ -130,6 +130,8 @@ void Frontend::changePiece(int line, int by) {
     const int n = int(ps.size());
     Piece& p = ps[size_t(pieceAt_)];
     const PieceSpec& spec = tumble::pieceSpec(p.kind);
+    const auto usualRun = [&] { return tumble::runFor(ps[ps.size() > 1 ? 1 : 0].kind); };
+    const double runBefore = usualRun();
     switch (line) {
         case kPiece: pieceAt_ = std::clamp(pieceAt_ + by, 0, n - 1); return;
         case kWhat: {   // run-up and mat have their places at the ends
@@ -163,6 +165,7 @@ void Frontend::changePiece(int line, int by) {
         case kTry: if (tumble::setupProblem(setup_).empty()) { setupAt_ = int(tumble::readySetups().size()) + ownAt_; ready(Mode::Freestyle); } return;
         default: return;
     }
+    if (const double run = usualRun(); run != runBefore) ps[0].length = run;   // (a trampoline now comes first, or no longer)
     own_[size_t(ownAt_)] = setup_;
     save::storeSetups(own_);
     host_.stand();
@@ -208,7 +211,7 @@ Camera Frontend::cameraSetup() {
         eye = {mid + (hidden ? -0.5f : 0.62f) * far_, 0.80f * std::min(far_, 9.f), 1.2f + 0.30f * far_};
     } else {                            // all of it, from beside the mat back up the track
         at = {x0 + len - 9.f, 0, 0.f};
-        eye = {x0 + len + 6.f, 7.4f, 5.4f};
+        eye = {x0 + std::min(len + 6.f, 55.f), 7.4f, 5.4f};   // (the hall ends behind the longest)
     }
     const float k = setupCam_ ? 1 - std::exp(-float(std::min(0.1, clock_ - setupSeen_)) * 6) : 1.f;
     setupAtNow_ += (at - setupAtNow_) * k;

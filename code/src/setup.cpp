@@ -15,7 +15,7 @@ namespace {
 // All limits for the player: [GUESS].
 const PieceSpec kSpecs[int(PieceKind::Count)] = {
     // key           name             width  length  min   max  step   height  min   max  step   front
-    {"run",        "Run-up",          1.5,   14.0, 12.0, 22.0, 1.0,   0.30,  0.30, 0.30, 0.0,   0.0},
+    {"run",        "Run-up",          1.5,   14.0, 12.0, 28.0, 1.0,   0.30,  0.30, 0.30, 0.0,   0.0},
     {"track",      "Track",           2.0,   12.0,  4.0, 26.0, 1.0,   0.30,  0.30, 1.20, 0.30,  0.0},
     {"airtrack",   "Air track",       3.0,   12.0,  4.0, 26.0, 1.0,   0.30,  0.30, 1.20, 0.30,  0.0},
     {"minitramp",  "Mini-tramp",      1.3,   1.25, 1.25, 1.25, 0.0,   0.75,  0.75, 0.75, 0.0,   0.22},
@@ -35,6 +35,9 @@ double fit(double v, double lo, double hi, double step) {
 }  // namespace
 
 const PieceSpec& pieceSpec(PieceKind k) { return kSpecs[int(k)]; }
+
+// About 25 m to a trampoline: the maintainer, from the sport.
+double runFor(PieceKind next) { return bouncy(next) ? 25.0 : pieceSpec(PieceKind::Run).length; }
 
 Piece makePiece(PieceKind k) { return {k, pieceSpec(k).length, pieceSpec(k).height}; }
 
@@ -94,11 +97,11 @@ const std::vector<Setup>& readySetups() {
     // The first two and "Plateau" after the disciplines of the Face Off League final 2025; the others are our own.
     static const std::vector<Setup> v = {
         {"Long track", {{K::Run, 14, 0.3}, {K::AirTrack, 25, 0.3}, {K::Mat, 6, 0.3}}},
-        {"Stick it", {{K::Run, 18, 0.3}, makePiece(K::MiniTramp), {K::Mat, 7, 0.6}}},
-        {"Plateau", {{K::Run, 17, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 6, 0.9}, {K::AirTrack, 12, 0.3}, makePiece(K::DoubleMini), {K::Mat, 6, 0.6}}},
-        {"Double mini", {{K::Run, 18, 0.3}, makePiece(K::DoubleMini), {K::Mat, 6, 0.6}}},
-        {"Over and on", {{K::Run, 16, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 18, 0.3}, {K::Mat, 6, 0.3}}},
-        {"Steps", {{K::Run, 16, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 8, 1.2}, {K::AirTrack, 8, 0.6}, {K::AirTrack, 9, 0.3}, {K::Mat, 6, 0.3}}},
+        {"Stick it", {{K::Run, 25, 0.3}, makePiece(K::MiniTramp), {K::Mat, 7, 0.6}}},
+        {"Plateau", {{K::Run, 25, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 6, 0.9}, {K::AirTrack, 12, 0.3}, makePiece(K::DoubleMini), {K::Mat, 6, 0.6}}},
+        {"Double mini", {{K::Run, 25, 0.3}, makePiece(K::DoubleMini), {K::Mat, 6, 0.6}}},
+        {"Over and on", {{K::Run, 25, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 18, 0.3}, {K::Mat, 6, 0.3}}},
+        {"Steps", {{K::Run, 25, 0.3}, makePiece(K::MiniTramp), {K::AirTrack, 7, 1.2}, {K::AirTrack, 7, 0.6}, {K::AirTrack, 7, 0.3}, {K::Mat, 6, 0.3}}},
     };
     return v;
 }
@@ -122,6 +125,7 @@ Setup randomSetup(unsigned seed) {
         const K last = s.pieces.back().kind;
         if (last != K::MiniTramp && s.pieces.back().height < 0.31 && pick(2)) s.pieces.push_back(makePiece(pick(2) ? K::DoubleMini : K::MiniTramp));
         s.pieces.push_back({K::Mat, 6.0 + pick(2), bouncy(s.pieces.back().kind) ? 0.6 : 0.3});
+        if (bouncy(s.pieces[1].kind)) s.pieces[0].length = runFor(s.pieces[1].kind);
         if (setupProblem(s).empty()) return s;
     }
 }

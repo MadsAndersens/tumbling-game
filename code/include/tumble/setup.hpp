@@ -45,6 +45,7 @@ const PieceSpec& pieceSpec(PieceKind k);
 // How deep (m) he may go into a soft landing mat [GUESS: to the knees and over; not down to the floor].
 inline double matMost(const Piece& p) { return std::min(0.44, p.height - 0.12); }
 Piece makePiece(PieceKind k);                       // of the usual size
+double runFor(PieceKind next);                      // the usual run-up to that piece: 25 m to a trampoline
 
 struct Setup {
     std::string name;

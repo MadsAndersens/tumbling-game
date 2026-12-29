@@ -216,6 +216,12 @@ join them: step lengths and rhythm follow end-on footage of World Championships
 run-ups, and the leg and arm movement follows the traced steps. The older run
 built from the CMU motion capture database is gone.
 
+To a trampoline (`makeRunToBed`) he runs as many steps as the run-up of the setup has room for: at one left
+toe-off, where the traced pieces have him in the same pose three times, pairs of steps are put in (`longRunUp`), at
+about 6.4 m/s. `runTall` then straightens his trunk once he is up to speed and swings both arms up in the last
+step, as in the broadcast of the Face Off League final 2025 (seen from the side, judged by eye). Hips, legs and the
+speed onto the bed stay as they were. How fast they run there was not measured.
+
 ## XP and upgrades
 
 `career.*` has the rules without any drawing: prices, what a pass, a place and a
@@ -264,7 +270,8 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 `randomSetup`; here are the screens and the look.
 
 * `Frontend::setup()` is the one to show. `App::showSetup` puts it into `Layout::setup`, with its front edge at
-  `Layout::setupX`; the renderer then draws `buildEquipment()` instead of track and mat. `Layout::ground(x)` is the
+  `Layout::setupX`; the hall is moved so that the longest one fits between the people at both ends
+  (`hallOff` in `scene.cpp`); the renderer then draws `buildEquipment()` instead of track and mat. `Layout::ground(x)` is the
   height under him, 0 on the competition track.
 * A bed or an inflated track sinks in by how deep his contact points are below `ground(x)` (`EnvPiece::bends`,
   `uDeform` 4 in `shaders.cpp`).

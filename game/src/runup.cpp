@@ -27,6 +27,72 @@ double smooth(double a, double b, double x) {
     return u * u * (3 - 2 * u);
 }
 
+constexpr double kFrom = -1.344, kPairFrom = -1.820, kStrideTo = 0.483;   // left toe-offs, he looks the same in all three
+
+// The run-up with more running in it, for a run onto a trampoline: his third left toe-off (kFrom) comes round
+// again in the traced pieces, so whole steps can be put in there. `fours`: times four steps (the last two of the
+// run-up and two of the extra pair, 6.2 m), and `pairs` times the two steps before (2.6 m, played
+// faster so that they fit his speed by then). From kFrom on it ends as runUpMotion() does, at the same times.
+RefMotion longRunUp(int fours, int pairs) {
+    constexpr double kDt = 1.0 / 240, kFade = 0.20;
+    const RefMotion &run = runUpMotion(), &stride = runStrideMotion();
+    const double leave = runUpLeaveTime();
+    std::vector<MotionFrame> f;
+    MotionState at = run.at(run.t0());                               // where the piece before left him
+    Vec3 dp, dv, da[kNumSeg], dad[kNumSeg], dr, drd;                 // what the next piece starts off from it, faded out
+    double x = 0, over = 0;                                          // over: time into the next piece the last sample is short of
+    const auto turned = [](const Quat& a, const Quat& b) {           // from b to a, as a small turn
+        const Quat d = a * Quat{b.w, -b.x, -b.y, -b.z};
+        return Vec3{d.x, d.y, d.z} * (d.w < 0 ? -2.0 : 2.0);
+    };
+    const auto play = [&](const RefMotion& m, double t0, double t1, double r0, double r1, bool joins) {   // r0, r1: how fast, at its ends
+        const double T = 2 * (t1 - t0) / (r0 + r1);
+        const auto state = [&](double u) {
+            MotionState k = m.at(t0 + r0 * u + (r1 - r0) * u * u / (2 * T));
+            const double r = r0 + (r1 - r0) * u / T;
+            k.v = k.v * r; k.w = k.w * r;
+            for (int j = 0; j < kNumSeg; ++j) k.ad[j] = k.ad[j] * r;
+            return k;
+        };
+        const MotionState b = state(0);
+        if (joins) {
+            x = at.p.x - b.p.x;
+            dp = {0, at.p.y - b.p.y, at.p.z - b.p.z}; dv = at.v - b.v;
+            dr = turned(at.q, b.q); drd = at.w - b.w;
+            for (int j = 0; j < kNumSeg; ++j) { da[j] = at.a[j] - b.a[j]; dad[j] = at.ad[j] - b.ad[j]; }
+        }
+        const auto shown = [&](double u) {
+            MotionState k = state(u);
+            k.p.x += x;
+            if (joins) {
+                const double s = std::min(u / kFade, 1.0), p = (1 + 2 * s) * (1 - s) * (1 - s), v = kFade * s * (1 - s) * (1 - s);
+                k.p = k.p + dp * p + dv * v;
+                const Vec3 w = dr * p + drd * v;
+                k.q = (Quat{1, w.x / 2, w.y / 2, w.z / 2}.normalized() * k.q).normalized();
+                for (int j = 0; j < kNumSeg; ++j) k.a[j] = k.a[j] + da[j] * p + dad[j] * v;
+            }
+            return k;
+        };
+        double u = over;
+        for (; u < T - 1e-9; u += kDt) { const MotionState k = shown(u); f.push_back({k.p, k.q, k.a}); }
+        over = u - T;
+        at = state(T);
+        at.p.x += x;
+    };
+    play(run, run.t0(), kFrom, 1, 1, false);
+    const size_t toSpeed = f.size();                                 // the run-up as traced ends here
+    for (int i = 0; i < pairs; ++i) play(run, kPairFrom, kFrom, 1.18, 1, true);
+    for (int i = 0; i < fours; ++i) {
+        play(run, kFrom, leave, 1, 1, true);
+        play(stride, 0, kStrideTo, 1, 1, true);
+    }
+    play(run, kFrom, run.t1(), 1, 1, true);
+    const double t0 = run.t1() + over - double(f.size()) * kDt;   // (the last sample is kDt - over short of the end)
+    const double up = t0 + double(toSpeed) * kDt - 0.5;
+    return RefMotion("run_up_long", t0, kDt, std::move(f), {{"leave", leave}, {"up", up}});
+}
+
+
 Vec3 unit(const Vec3& v) { const double n = norm(v); return n > 1e-9 ? v * (1 / n) : Vec3{0, 0, 1}; }
 Mat3 about(const Vec3& w, double a) {   // turn by a about the unit axis w
     const double c = std::cos(a), s = std::sin(a), k = 1 - c, v[3] = {w.x, w.y, w.z};
@@ -113,6 +179,29 @@ void plantFeet(const Body& body, std::vector<Sample>& v, double end) {
         }
     }
 }
+// The run-up to a trampoline as filmed from the side (Face Off League final 2025, at 24 pictures a second): once
+// he is up to speed his trunk leans about 10 degrees forward, not the 33 of the run into a round-off, and in the
+// last step both arms swing up over his head. Where his hips and legs are does not change.
+RefMotion runTall(const Body& body, const RefMotion& m) {
+    constexpr double kDeg = kPi / 180, kPelvis = 13 * kDeg, kSpine = 5 * kDeg;   // by how much he straightens up (the spine twice)
+    const double leave = runUpLeaveTime(), up = m.event("up");
+    std::vector<MotionFrame> f = m.frames();
+    const double dt = (m.t1() - m.t0()) / double(f.size() - 1);
+    for (size_t i = 0; i < f.size(); ++i) {
+        const double t = m.t0() + double(i) * dt, w = smooth(up, up + 0.9, t), arms = smooth(leave - 0.32, leave - 0.04, t);
+        MotionFrame& k = f[i];
+        const auto o = body.fk(k.a).o;
+        const Vec3 hips = (o[ThighL] + o[ThighR]) * 0.5;
+        const Mat3 before = k.q.toMat();
+        k.q = (k.q * Quat::fromAxisAngle({0, 1, 0}, -kPelvis * w)).normalized();
+        k.p = k.p + before * hips - k.q.toMat() * hips;
+        k.a[HipL].x -= kPelvis * w; k.a[HipR].x -= kPelvis * w;
+        k.a[Lumbar].x -= kSpine * w; k.a[Thoracic].x -= kSpine * w;
+        for (int j : {ShoulderL, ShoulderR}) k.a[j] = k.a[j] + (Vec3{165, 12, 0} * kDeg - k.a[j]) * arms;
+        for (int j : {ElbowL, ElbowR}) k.a[j].x += (20 * kDeg - k.a[j].x) * arms;
+    }
+    return RefMotion("run_tall", m.t0(), dt, std::move(f), {{"leave", leave}});
+}
 }  // namespace
 
 double runUpLeaveTime() { return runUpMotion().event("leave"); }
@@ -158,8 +247,13 @@ RunUp makeRunUp(const Body& body, bool extraSteps, double pace) {
     return r;
 }
 
-std::vector<Sample> makeRunToBed(const Body& body, const FrontSalto::Setting& s, double floor, double pace) {
-    const RefMotion m = runOntoBed(body, runUpMotion(), runUpLeaveTime(), s, floor, pace);
+std::vector<Sample> makeRunToBed(const Body& body, const FrontSalto::Setting& s, double floor, double room, double pace) {
+    // as many steps as there is room for, half a metre from where the strip starts
+    const double shortest = -runOntoBed(body, runTall(body, longRunUp(0, 0)), runUpLeaveTime(), s, floor, pace).frames().front().p.x;
+    const double four = runUpMotion().at(runUpLeaveTime()).p.x - runUpMotion().at(kFrom).p.x + runStrideMotion().at(kStrideTo).p.x, two = runUpMotion().at(kFrom).p.x - runUpMotion().at(kPairFrom).p.x;
+    const double left = std::max(0.0, room - 0.5 - shortest);
+    const int fours = int(left / four), pairs = int((left - fours * four) / two);
+    const RefMotion m = runOntoBed(body, runTall(body, longRunUp(fours, pairs)), runUpLeaveTime(), s, floor, pace);
     std::vector<Sample> v = motionSamples(body, m, m.t0(), m.t1());
     v.pop_back();
     const double leave = m.event("leave"), start = v.front().t;
