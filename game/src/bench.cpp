@@ -188,7 +188,7 @@ bool Bench::cancel() {
 bool Bench::settle() {
     if (same(setup_, before_)) return false;
     Piece& run = setup_.pieces[0];
-    if (usualRun(setup_) != usualRun(before_)) {
+    if (run.kind == PieceKind::Run && usualRun(setup_) != usualRun(before_)) {
         const double others = setup_.length() - run.length;
         run.length = std::max(tumble::pieceSpec(run.kind).minLength, std::min(usualRun(setup_), std::floor(tumble::kMostLength - others)));
     }

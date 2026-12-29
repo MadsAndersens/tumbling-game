@@ -232,6 +232,7 @@ private:
     tumble::Setup setup_ = tumble::readySetups().front();   // the one on show, being built, or tumbled on
     std::vector<tumble::Setup> own_;                     // his own ones, as they are saved
     int setupAt_ = 0, ownAt_ = 0;                        // line of the list; the one being built
+    bool newSetup_ = false;                              // ... was begun with "Build your own" on this visit
     Bench bench_;                                        // ... and the pieces under his mouse
     std::map<int, float> slid_;                          // where the builder has drawn each piece (by Bench::id)
     double slidSeen_ = 0;                                // clock_ then

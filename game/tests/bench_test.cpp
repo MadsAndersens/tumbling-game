@@ -110,6 +110,9 @@ int main() {
         Mouse m("A: run 14");   // (a file changed by hand)
         m.b.add(PieceKind::Track, 0);
         m.expect("run 14 0.3; track 12 0.3", "a setup of one piece can be added to");
+        Mouse odd("A: mat 6 0.6");
+        odd.b.add(PieceKind::MiniTramp, 1);
+        odd.expect("mat 6 0.6; minitramp 1.25 0.75", "a mat at the front does not become a run-up");
     }
     // A mouse that does anything: the setup stays one that begins with the run-up, ends on the mat and fits the hall.
     Mouse m(kPlain);

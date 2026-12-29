@@ -77,6 +77,7 @@ void Frontend::openSetups() {
             setup_.pieces = {tumble::makePiece(PieceKind::Run), {PieceKind::Mat, tumble::pieceSpec(PieceKind::Mat).length, tumble::kTrackTop}};   // (a mat he can also get onto from a track)
             host_.stand();
             editSetup(true);
+            newSetup_ = true;
         });
     add("Surprise me", "A new setup every time.", [this] { setup_ = tumble::randomSetup(seed_++); host_.stand(); });
     sel_ = std::clamp(setupAt_, 0, int(items_.size()) - 1);
@@ -107,6 +108,7 @@ void Frontend::editSetup(bool copy) {
         own_.push_back(setup_);
         save::storeSetups(own_);
     }
+    newSetup_ = false;
     bench_.open(setup_);
     slid_.clear();
     open(Screen::Builder);
@@ -149,7 +151,7 @@ void Frontend::builderButton(int i) {
     if (i == kUndo) rebuilt(bench_.undo());
     else if (i == kRandom) rebuilt(bench_.replace(tumble::randomSetup(seed_++)));
     else if (i == kDone) {
-        if (setup_.pieces.size() < 3) {   // nothing was built
+        if (newSetup_ && setup_.pieces.size() < 3) {   // nothing was built (one he had before stays: only the list throws those away)
             own_.erase(own_.begin() + ownAt_);
             save::storeSetups(own_);
         }
