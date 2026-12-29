@@ -159,3 +159,13 @@ target_include_directories(roam_test PRIVATE third_party/glad/include src ${TUMB
 target_link_libraries(roam_test PRIVATE tumble_engine Threads::Threads)
 target_compile_definitions(roam_test PRIVATE ${TUMBLE_GAME_DEFS})
 add_test(NAME roam COMMAND roam_test)
+
+# Deleting in the menus: ctest, or run build/menu_test. All of the game but its window
+get_target_property(TUMBLE_GAME_SOURCES tumbling_game SOURCES)
+get_target_property(TUMBLE_GAME_LIBS tumbling_game LINK_LIBRARIES)
+list(REMOVE_ITEM TUMBLE_GAME_SOURCES src/main.cpp)
+add_executable(menu_test EXCLUDE_FROM_ALL tests/menu_test.cpp ${TUMBLE_GAME_SOURCES})
+target_include_directories(menu_test PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
+target_link_libraries(menu_test PRIVATE ${TUMBLE_GAME_LIBS})
+target_compile_definitions(menu_test PRIVATE ${TUMBLE_GAME_DEFS})
+add_test(NAME menu COMMAND menu_test)
