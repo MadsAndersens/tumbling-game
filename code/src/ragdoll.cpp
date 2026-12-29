@@ -7,6 +7,7 @@ namespace {
 constexpr double kStep = 2.5e-4;      // s
 constexpr double kG = 9.81;
 constexpr double kAirTrack = 22000;    // N/m at each point: an air track pumped hard gives about 12 cm, as under his feet
+constexpr double kBottom = 300000;     // N/m at each point: a track or a landing mat pressed in further than 0.08 m is nearly through [GUESS]
 constexpr double kFoam = 1100;         // N/m at each point: he lies about 0.08 m deep in it [GUESS]
 constexpr double kFastest = 28;       // rad/s, a joint: 1600 degrees a second [GUESS: no arm is flung about faster]
 
@@ -247,7 +248,11 @@ void Ragdoll::floorForces() {
             const double w = std::min(1.0, 0.12 + p.m / 6);
             F = std::max(0.0, stiff * deep * (1 + deep / 0.25) - vn * w * (vn > 0 ? 400 : 150)) + 40000 * w * std::max(0.0, deep - thick);
         }
-        F = std::min(F, 9000.0);
+        else if (top && k > 8000) {   // (from above only; not the bed of a trampoline; on his knees a shin has the whole of him behind it)
+            const double w = b.seg == ShankL || b.seg == ShankR ? 1.0 : std::min(1.0, 0.12 + p.m / 6);
+            F += kBottom * w * std::max(0.0, deep - 0.08) * gain;
+        }
+        F = std::min(F, top ? 14000.0 : 9000.0);
         b.f = F * n.z;
         if (n.z < 0.7 && at.z - b.r < floor_.ground) push(p, at - Vec3{0, 0, b.r}, Vec3{0, 0, stiff * (floor_.ground - at.z + b.r)});   // (against the side of a block, but on the floor as well)
         // friction: a spring to where he touched it, that slips
