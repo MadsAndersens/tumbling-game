@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <functional>
 #include <future>
+#include <map>
 #include <string>
 #include <vector>
+#include "bench.hpp"
 #include "compete.hpp"
 #include "controls.hpp"
 #include "hud.hpp"
@@ -50,7 +52,7 @@ public:
     // and the piece the player is changing (-1: none).
     const tumble::Setup* setup() const;
     bool onSetup() const { return screen_ == Screen::None && mode_ == Mode::Freestyle; }   // about to tumble on it, or doing so
-    int markedPiece() const { return screen_ == Screen::Builder ? pieceAt_ : -1; }
+    int markedPiece() const { return screen_ == Screen::Builder ? bench_.chosen() : -1; }
     int venue() const;                                   // where he is now (venue.hpp)
     bool frozen() const { return screen_ == Screen::Pause; }
     bool gameHud() const { return screen_ == Screen::None && host_.running(); }   // the screen of the pass is wanted
@@ -63,6 +65,9 @@ public:
     bool key(int key, bool down);
     void mouseMove(float x, float y);                    // framebuffer pixels
     void mouseClick();
+    void mouseRelease();
+    enum class Pointer { Arrow, Hand, Sideways, UpDown };
+    Pointer pointer() const;                             // what the mouse pointer should look like
     void text(unsigned int letter);                      // typed (Unicode): the name of a career
 
     void passOver(Recording r, bool counts);             // counts: played by hand (not a demo)
@@ -166,12 +171,13 @@ private:
     void openSetups();
     void lookAtSetup();
     void editSetup(bool copy);
-    void changePiece(int line, int by);
+    void rebuilt(bool changed);
+    void builderButton(int i);
     bool keySetups(int key);
     bool keyBuilder(int key);
     void clickBuilder();
     Camera cameraSetup();
-    void drawSide(Hud& h, float x, float y, float w, float ht, bool pick);
+    void drawSide(Hud& h, float x, float y, float w, float ht);
     void drawSetups(Hud& h);
     void drawBuilder(Hud& h);
 
@@ -226,7 +232,12 @@ private:
 
     tumble::Setup setup_ = tumble::readySetups().front();   // the one on show, being built, or tumbled on
     std::vector<tumble::Setup> own_;                     // his own ones, as they are saved
-    int setupAt_ = 0, ownAt_ = 0, pieceAt_ = 0;          // line of the list; the one being built; its piece
+    int setupAt_ = 0, ownAt_ = 0;                        // line of the list; the one being built
+    bool newSetup_ = false;                              // ... was begun with "Build your own" on this visit
+    Bench bench_;                                        // ... and the pieces under his mouse
+    std::map<int, float> slid_;                          // where the builder has drawn each piece (by Bench::id)
+    double slidSeen_ = 0;                                // clock_ then
+    int lookAt_ = 0;                                     // the piece the builder's camera is on
     int sure_ = -1;                                      // line of the list that Backspace was pressed on once
     bool setupCam_ = false;                              // the camera of these screens has a place to glide from
     double setupSeen_ = 0;                               // clock_ when it last moved
