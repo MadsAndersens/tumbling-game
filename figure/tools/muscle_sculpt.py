@@ -16,7 +16,7 @@ import os
 
 import numpy as np
 
-SCALE = float(os.environ.get("MUSCLE_SCULPT", 1.4))
+SCALE = float(os.environ.get("MUSCLE_SCULPT", 0.8 if "_female_" in os.environ.get("FIG_RB_MODEL", "") else 1.4))
 # name: (height m, centre t along shoulder->elbow, length sigma in t, direction (front, outer), angular width)
 BUMPS = {
     "deltoid": (0.0075, 0.10, 0.17, (0.0, 1.0), 1.55),
@@ -43,6 +43,32 @@ LEG = {
     "calf_in": (0.0090, 0.365, 0.050, (-0.8, -0.8), 0.65),
     "calf_out": (0.0075, 0.385, 0.050, (-0.8, 0.8), 0.60),
 }
+
+# The woman has her own tables: a round deltoid that ends, a biceps and a triceps on a slimmer arm, and a ribcage and
+# waist wide enough for the shoulders of the shared skeleton. Aimed at the female gymnasts of Zaccagni et al. 2014
+# (J Transl Med 12:120, table 6; 161 cm: tensed arm 26.9 cm round, waist 67.1), scaled to 1.67 m: about 28 and 69.5.
+# Everything else about the shapes is by eye [GUESS].
+if "_female_" in os.environ.get("FIG_RB_MODEL", ""):
+    BUMPS = {
+        "deltoid": (0.0170, 0.11, 0.11, (0.0, 1.0), 1.10),
+        "deltoid_front": (0.0035, 0.14, 0.09, (1.0, 0.45), 0.7),
+        "deltoid_back": (0.0035, 0.14, 0.09, (-1.0, 0.45), 0.7),
+        "biceps": (0.0040, 0.58, 0.13, (1.0, 0.1), 0.70),
+        "triceps": (0.0045, 0.42, 0.14, (-1.0, -0.1), 0.80),
+    }
+    TRUNK = {
+        "ribs": (0.0170, 1.190, 0.060, (-0.25, 1.0), 0.95),
+        "ribs_front": (0.0080, 1.175, 0.045, (1.0, 0.0), 0.70),
+        "waist": (0.0110, 1.080, 0.060, (0.0, 1.0), 1.00),
+        "chest": (0.0080, 1.270, 0.035, (0.6, 1.0), 0.70),
+    }
+    LEG = {
+        "quads": (0.0100, 0.690, 0.085, (1.0, 0.35), 0.85),
+        "vastus": (0.0050, 0.560, 0.040, (0.8, -1.0), 0.60),
+        "hamstrings": (0.0080, 0.660, 0.080, (-1.0, 0.0), 0.80),
+        "calf_in": (0.0050, 0.365, 0.050, (-0.8, -0.8), 0.65),
+        "calf_out": (0.0040, 0.385, 0.050, (-0.8, 0.8), 0.60),
+    }
 
 
 def _round(P, N, centre, table):

@@ -1,32 +1,27 @@
 # Play the tumbling game
 
-Without developer tools: use a packaged download for Mac, Windows or Linux
-(how they are made: [packaging/README.md](packaging/README.md)). To build it yourself:
+## Start it
 
-## Start it on a Mac
+Download it for Windows, Mac or Linux: [README](README.md#download). Or [build it yourself](README.md#build-it-yourself).
 
-Once (if not done before): `xcode-select --install` and `brew install cmake`.
-
-```bash
-git clone https://github.com/MadsAndersens/tumbling-game.git
-cd tumbling-game
-cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-./build/tumbling_game
-```
-
-After a later `git pull` the last two build lines are enough. If CMake
-complains after a pull, delete `build/` and run the three lines again.
+After a later `git pull`, `cmake --build build -j` and `./build/tumbling_game` are enough. If CMake
+complains, delete `build/` and run all the lines again.
 
 ## The menus
 
 The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
 
-- **Upgrades**: spend the XP you earn on your tumbler (see below).
+- **Career**: your own tumbler, from the air track up to the World final. You give it a name and choose how it looks; then
+  its menu has everything that belongs to it:
+  - **Training** in your local gym, for XP.
+  - **Competition**: five of them, and a medal in one opens the next. The Gym open and the Regional air track cup are on the air track with five skills; the Club cup, the National championship and the World final are on the eight-skill track. Each is in its own hall, from your gym to the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+  - **Upgrades**: spend the XP on your tumbler (see below).
+  - **Lessons**: the same as under Learn the controls, but each pays XP the first time.
+  - **Your tumbler** and **Best passes** of this career.
+  - **All careers**: up to eight, each with its own tumbler, XP, upgrades, medals and best passes. Start a new one, R renames, Backspace deletes (it asks first).
+- **Free play**: tumble as you like in your local gym with the world-class tumbler, on either track. Every pass gets a score, nothing here counts for a career, and it has its own tumbler and best passes.
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
-- **Free training**: tumble as you like in your local gym, every pass gets a score.
-- **Freestyle**: tumble over a setup of air tracks, mini-tramps, a double mini and mats. Pick a ready-made one, build your own or let the game surprise you (see below).
-- **Competition**: five of them, and a medal in one opens the next. The Gym open and the Regional air track cup are on the air track with five skills; the Club cup, the National championship and the World final are on the eight-skill track. Each is in its own hall, from your gym to the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+- **Freestyle**: tumble over a setup of air tracks, mini-tramps, a double mini and mats. Pick a ready-made one, build your own or let the game surprise you (see below). Only in a game you build yourself for now, not in the downloads.
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 - **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly). How far each style slider goes for your own tumbler depends on his upgrades, see below.
 
@@ -34,14 +29,17 @@ After a pass: Space = go again, P = replay, Left / Right = the marks for each sk
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
 Esc in a pass = pause. F11 = full screen.
 
+Progress from before there were several careers becomes a career called "My career", with everything in it. R under All careers
+gives it a better name.
+
 **Update game**: in a downloaded game this button appears at the top right when a new version is out. It downloads
 it and starts the game again; your progress stays. Settings > Look for updates turns it off.
 
-**XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in free
+**XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in
 training or a competition earns XP: more for a higher score and harder skills, 30 %
 extra on Hard, half after a fall, and a bonus the first time you land a skill. A last salto that
 ends with the hands on the mat pays nothing for its difficulty: he has not landed it yet. A
-competition pays for your place at the end, a lesson the first time you do it. Under
+competition pays for your place at the end, a lesson the first time you do it in the career. Under
 Upgrades (or U after a training pass) you spend it on five qualities, ten steps each:
 
 | Quality | What it does |
@@ -74,12 +72,11 @@ sends him higher and slower than the real track, so there is more time for every
 and a pass is five skills. You open the eight-skill track with a medal in the
 Regional air track cup and enough upgrades: Run-up speed 3, Strength 3, Technique 3
 and Rotation 2. The Upgrades screen shows what is missing. After that you choose the
-track for free training there.
+track for training there.
 
 With all steps he is the world-class tumbler. No skill is locked: a beginner may
-try a Miller, and comes up short. For free play outside the career, switch free
-training to the world-class tumbler under Upgrades: both tracks are open to him, and
-he earns no XP. The lessons always use him; the first five are on the air track.
+try a Miller, and comes up short. Free play has the world-class tumbler from the start, on
+both tracks. The lessons always use him too; the first five are on the air track.
 
 How a pass is scored (FIG Code of Points 2025-2028): difficulty adds up what he
 lands, with +1 for each skill worth 4.4 or more after the first. Execution starts from
@@ -188,7 +185,14 @@ a fall.
 In a competition pass R, P and the demo keys do nothing: the pass counts as it is. There is no slow motion (T) either. If you change the
 difficulty during a pass, it counts as the easiest one it had.
 
-F12 saves a picture in the folder with your progress.
+F12 saves a picture in the folder with your progress. A downloaded game writes `log.txt` there too, which helps when
+you report a bug:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\Power Tumbling` |
+| Mac | `Library/Application Support/Power Tumbling` in your home folder |
+| Linux | `~/.local/share/power-tumbling` |
 
 ## Known limits
 

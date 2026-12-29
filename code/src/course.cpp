@@ -421,7 +421,7 @@ void PassController::liftStep(double dt) {
             driftV_ += dt * (6 * std::clamp(edgeAt_ - feet, -0.6, 0.6) / (left * left) - 4 * driftV_ / left);
             sim_->shift({driftV_ * dt, 0, 0});
         }
-    } else edgeAt_ = driftV_ = 0;
+    } else { edgeAt_ = driftV_ = 0; feetTo_ = kNowhere; }
     if (air) {
         const double u = std::clamp((t - liftT0_) / liftT_, 0.0, 1.0), d = liftTo_ - liftFrom_;
         lift_ = liftFrom_ + d * (d < 0 ? u * u : 1 - (1 - u) * (1 - u));
