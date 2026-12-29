@@ -197,15 +197,22 @@ int main(int argc, char**) {
     // The run to a trampoline, for every length of run-up: as long as the strip lets him, never from
     // before it, and no part of him turns or moves on suddenly where the steps are put together.
     {
-        double early = 0, unused = 0, turn = 0, kick = 0;
+        static const Body body;
+        double early = 0, unused = 0, turn = 0, kick = 0, under = 0;
         for (const PieceKind bed : {PieceKind::MiniTramp, PieceKind::DoubleMini})
             for (double len = pieceSpec(PieceKind::Run).minLength; len <= pieceSpec(PieceKind::Run).maxLength; ++len) {
-                const auto run = LiveRun::freestyle({"", {{PieceKind::Run, len, 0.3}, makePiece(bed), makePiece(PieceKind::Mat)}}, true);
+                const Setup set{"", {{PieceKind::Run, len, 0.3}, makePiece(bed), makePiece(PieceKind::Mat)}};
+                const auto run = LiveRun::freestyle(set, true);
                 const auto& s = run->timeline().s;
                 const double from = s.front().com.x - run->setupX0();
                 early = std::max(early, -from);
                 if (len > 13) unused = std::max(unused, from);
                 for (size_t i = 2; i < s.size() && s[i].t < 0; ++i) {
+                    for (const auto& c : body.contacts())
+                        if (s[i].t > -0.25 && (c.seg == FootL || c.seg == FootR)) {
+                            const Vec3 at = s[i].o[c.seg] + s[i].R[c.seg] * c.local;
+                            under = std::max(under, set.zAt(at.x - run->setupX0()) - at.z);
+                        }
                     for (int j = 0; j < kNumSeg; ++j) turn = std::max(turn, angle(s[i - 1].R[j], s[i].R[j]));
                     kick = std::max(kick, norm(s[i].com - s[i - 1].com * 2.0 + s[i - 2].com) / (s[i].t - s[i - 1].t));
                 }
@@ -213,6 +220,7 @@ int main(int argc, char**) {
         check(early <= 0, "a run to a trampoline begins on its strip (m before it)", early, 0);
         check(unused < 3.2, "... and uses it (m left behind him)", unused, 3.2);
         check(turn < 0.2, "... no part of him jumps on the way (rad in 1/240 s)", turn, 0.2);
+        check(under < 0.03, "... and his feet go over the trampoline, not through it (m)", under, 0.03);
         check(kick < 0.7, "... nor does he (m/s in 1/240 s)", kick, 0.7);   // (the most is where the leg he jumps off comes straight)
     }
     std::printf(bad ? "%d checks failed\n" : "all checks passed\n", bad);

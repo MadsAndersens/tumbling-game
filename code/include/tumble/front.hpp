@@ -28,7 +28,7 @@ struct Bed {
 class FrontSalto {
 public:
     static constexpr double kOnBed = 0.17;      // s his feet are on the bed (film: 0.14 to 0.19)
-    static constexpr double kHurdle = 0.34;     // s in the air before it (film: 0.35 to 0.4)
+    static constexpr double kHurdle = 0.38;     // s in the air before it (film: 0.35 to 0.4)
     static constexpr double kLatePress = 0.07;  // s after the touchdown up to which Space still counts
 
     // Where he is to come down: facing along the pass, or back down it (after an odd
