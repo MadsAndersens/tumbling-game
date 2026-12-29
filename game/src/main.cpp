@@ -738,7 +738,7 @@ struct App {
         if (state == State::Live && live && live->isFreePlay() && !live->frontFirst() && t < 0) {
             // run-up: Space asks for the round-off
             const bool asked = live->roundOffAsked();
-            const std::string cue = asked ? "ROUND-OFF" : "SPACE: ROUND-OFF";
+            const std::string cue = asked ? "ROUND-OFF" : (controls::changed() ? controls::name(controls::Act::TakeOff) : "SPACE") + ": ROUND-OFF";
             const float cs = 1.2f * s, cw = hud.textWidth(cue, cs), cx = (W - cw) / 2, cy = low - 24 * s;
             hud.panel(cx - 6 * s, cy - 5 * s, cw + 12 * s, 19 * s, 0.02f, 0.03f, 0.06f, 0.55f);
             hud.text(cx, cy, cue, cs, asked ? 0.4f : 1.0f, asked ? 1.0f : 1.0f, asked ? 0.5f : 1.0f);
