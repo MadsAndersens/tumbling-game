@@ -291,7 +291,7 @@ Camera Frontend::framed(Camera c, const Sample& shown) {
         case Screen::Controls: right = 0.10f; break;
         case Screen::Lessons: right = 0.02f; break;
         case Screen::Tumbler: right = 0.40f; break;
-        case Screen::Setups: case Screen::Builder: right = 0.32f; up = 0.16f; break;
+        case Screen::Setups: right = 0.32f; up = 0.16f; break;
         case Screen::Result: right = 0.10f; up = 0.20f; break;
         case Screen::Table: right = 0.55f; break;
         case Screen::Replay: up = 0.05f; break;
@@ -578,6 +578,7 @@ void Frontend::text(unsigned int c) {
 void Frontend::mouseMove(float x, float y) {
     mx_ = x; my_ = y;
     if (screen_ == Screen::Tumbler) { hoverTumbler(); return; }
+    if (screen_ == Screen::Builder) { rebuilt(bench_.move(x, y)); return; }
     if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
     for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
         const Rect& r = rects_[i];
@@ -593,6 +594,10 @@ void Frontend::mouseClick() {
         const Rect& r = rects_[i];
         if (mx_ >= r.x && mx_ < r.x + r.w && my_ >= r.y && my_ < r.y + r.h) { const auto go = items_[i].go; go(); return; }
     }
+}
+
+void Frontend::mouseRelease() {
+    if (screen_ == Screen::Builder) rebuilt(bench_.release());
 }
 
 // ---------------------------------------------------------------- drawing
