@@ -214,6 +214,40 @@ int main() {
                 CHECK(p.deep < 0.36 && p.rim > 0.25);
                 CHECK(p.jump < 0.005 && p.heave < 4);
             }
+    // a single half twist off a mini-tramp: the quarter turn as he goes through head down, in the last
+    // somersault if Shift was tapped in the tuck, in the first if it was tapped before it
+    for (const Shape shape : {Shape::Tuck, Shape::Pike, Shape::Tight})
+        for (const bool in : {false, true})
+            for (double hold = 0.45; hold < 1.2; hold += 0.05) {
+                const std::string what = std::string(shape == Shape::Tuck ? "tuck" : shape == Shape::Pike ? "pike" : "straight") + (in ? ", half in, held " : ", half out, held ") + std::to_string(hold);
+                const Body body;
+                FrontSalto f;
+                FrontSalto::Setting s;
+                s.press = 2.4;
+                FrontSalto::Goals g;
+                g.back.q = Quat::fromAxisAngle({0, 0, 1}, kPi);
+                f.begin(body, s, g);
+                f.press(1);
+                double up = 9, round = 0, opened = 0, was = 0, fast = 0;
+                const double tapped = in ? 0.18 : shape == Shape::Tight ? 0.6 : 0.25, held = in ? 0.26 : 0.17;
+                for (int i = 1; !f.done() && i < 1000; ++i) {
+                    const double t = i / 240.0, dt = 1 / 240.0;
+                    const auto now = [&](double at) { return t - dt < at && t >= at; };
+                    f.step(dt);
+                    if (now(tapped)) f.twist(true);
+                    if (now(tapped + 0.07)) f.twist(false);
+                    if (now(held)) f.hold(shape);
+                    if (now(held + hold)) { f.hold(Shape::Open); opened = f.turned(); }
+                    const double tw = std::fabs(f.twisted());
+                    if (was < 0.25 && tw >= 0.25) { up = f.state().q.toMat().col(2).z; round = f.turned(); }
+                    fast = std::max(fast, (tw - was) / dt);
+                    was = tw;
+                }
+                CHECK(f.halves() == 1 && std::fabs(was - 0.5) < 0.03);
+                CHECK(fast < 3.2);   // (turns a second; on film about 1.5 to 2)
+                if (in) CHECK(up < -0.7 && round < 0.7);
+                else if (shape == Shape::Tight || opened < 1.2) CHECK(up < -0.7 && (round > 1 || shape == Shape::Tight));   // (within an eighth of a somersault; opened later he makes it at once)
+            }
     // off the mini-tramp held on he goes for one more: a quad tuck, a triple straight
     for (int level = 0; level < 3; ++level)
         for (const Shape shape : {Shape::Tuck, Shape::Tight}) {

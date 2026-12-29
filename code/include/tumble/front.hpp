@@ -81,7 +81,7 @@ public:
     double turned() const;                                       // somersaults since the bed
     double twisted() const { return tw_ / (2 * 3.14159265358979323846); }
     double spin() const { return thd_ / (2 * 3.14159265358979323846); }
-    bool twisting() const { return !onBed() && (shift_ || twEnd_ > t_); }
+    bool twisting() const { return !onBed() && (shift_ || baraniAt_ || twEnd_ > t_); }
     Shape shape() const { return held_; }
     Shape used() const { return used_; }                         // the shape he was in longest
     // Seconds to the best moment to let go (negative: past it); 9: nothing to time.
@@ -99,6 +99,10 @@ private:
     Pose shapePose(Shape s, double since) const;
     double shapeRate(Shape s, double since) const;
     double wrap() const;
+    Pose baraniArms(Pose p) const;
+    double folded() const;
+    void makeBarani();
+    void startBarani();
     double opening(double l, double wrap) const;
     Pose aimed(double since, double air, double wrap, double* L) const;   // (since: in the shape, air: off the bed, s)
     double inertia(const Pose& a) const;
@@ -150,6 +154,8 @@ private:
     double shiftAt_ = 0;
     int halves_ = 0, waiting_ = 0;       // ... and taps that wait until he opens
     bool holdTwist_ = false, decided_ = false;
+    bool barani_ = false;                // the single half twist, made with the arms at his sides ...
+    int baraniAt_ = 0;                   // ... and the somersault he waits for to make it (0: he doesn't)
     double tw0_ = 0, twC_[6] = {}, twStart_ = 0, twEnd_ = -1;
     // the last moments before he is down
     Goal goal_;
