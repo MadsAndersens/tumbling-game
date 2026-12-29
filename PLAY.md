@@ -167,7 +167,7 @@ arrows, Enter and Esc. The lessons and the hints on screen show your own keys.
 | Before a landing | Space | take off into a salto from that landing |
 | | - (minus, or Keypad -) | back handspring instead, off the coming landing (Space + Down does it too). Press it on a whip, in the run-up or in the round-off; Up is always the straight position |
 | In the salto | nothing | layout: he opens and kills the rotation (a single) |
-| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
+| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double). On Easy a triple also works on the way, after two whips or more: hold it until he lands, he comes in a little short and goes on |
 | | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips). At full speed with Space on the beat: double layout at about 0.6 s, triple layout at about 1.2 s |
 | | hold Left + Down | pike (held long: double back pike) |
 | | hold Shift | twist, on its own key: Shift alone = a single that keeps twisting (2 twists out of the round-off, 3 after 2-3 whips, 4 after 4); a tap = a full (a half onto the mat) |

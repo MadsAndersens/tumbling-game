@@ -101,7 +101,7 @@ int main(int argc, char**) {
     // on the hardest level: held too long by a good one, and let go early, or too much tried, by a weaker one
     for (int w : {1, 2, 3, 4, 5}) {
         for (double h : {0.62, 1.1}) plans.push_back({w, {Key::Left}, h, false, 1});
-        plans.push_back({w, {Key::Left}, 1.1, true, 1});
+        for (double h : {1.1, 1.25}) plans.push_back({w, {Key::Left}, h, true, 1});   // (the longer one comes down on his knees out of a triple)
         for (double h : {0.3, 0.5, 0.75}) {
             plans.push_back({w, {Key::Up}, h, false, 0.3});
             plans.push_back({w, {Key::Up, Key::Shift}, h, false, 0.3});
@@ -120,13 +120,13 @@ int main(int argc, char**) {
     for (auto& j : jobs) j.get();
     const auto judge = [&, verbose = argc > 1](size_t from, size_t to) {
         Fall w; int n = 0, over = 0, onAir = 0;
-        double airDeep = 0;
+        double airDeep = 0, hardDeep = 0;
         double least = 99;
         for (size_t i = from; i < to; ++i) {
             const Fall& f = falls[i];
             if (verbose && f.fell) std::printf("%-36s fell %d over %d: %.2f s, %5.2f m on, %.2f m aside, %.2f m high, fastest turn %.0f deg/s (%s, %.2f s), start %.3f m, under %.3f m, last %.2f m/s (%s), ends %.2f\n", f.what.c_str(), f.fell, f.over, f.lasts, f.far, f.side, f.top, f.jump, segName(f.part), f.when, f.start, f.under, f.last, segName(f.lastPart), f.end.z), std::printf("     %s\n", f.script.c_str());
             if (!f.fell) continue;
-            if (plans[i].air) { ++onAir; airDeep = std::max(airDeep, f.deep); }
+            if (plans[i].air) { ++onAir; airDeep = std::max(airDeep, f.deep); } else hardDeep = std::max(hardDeep, f.deep);
             ++n; over += f.over; least = std::min(least, f.lasts);
             w.lasts = std::max(w.lasts, f.lasts); w.far = std::max(w.far, std::fabs(f.far)); w.side = std::max(w.side, f.side); w.top = std::max(w.top, f.top);
             w.jump = std::max(w.jump, f.jump); w.start = std::max(w.start, f.start); w.under = std::max(w.under, f.under); w.last = std::max(w.last, f.last); w.end.z = std::max(w.end.z, f.end.z);
@@ -139,6 +139,7 @@ int main(int argc, char**) {
         check(w.jump < 5000, "no part is whipped round (deg/s)", w.jump, 5000);
         check(w.under < 0.04, "nothing goes through the hall floor (m)", w.under, 0.04);
         if (from == 0) check(onAir > 0 && airDeep > 0.05 && airDeep < 0.14, "a hard pumped air track gives no deeper under him (m)", airDeep, 0.14);
+        if (from == 0) check(hardDeep < 0.14, "... nor do the track and the landing mat (m)", hardDeep, 0.14);
         check(w.top < 0.5, "he stays down (centre of mass from 0.4 s on, m)", w.top, 0.5);
         check(w.far < 3, "... near the place (m along)", w.far, 3);
         check(w.side < 1, "... and on the track (m aside)", w.side, 1);
