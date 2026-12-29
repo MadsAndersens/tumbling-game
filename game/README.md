@@ -203,8 +203,8 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 * **Crashes**: from the touchdown of a fall on, the drawn body is a ragdoll
   (`LiveRun::crash`, `Ragdoll` in `../code`), in replays too. The engine's own
   fall runs on unseen for the report and the score. `TUMBLE_NO_RAGDOLL=1`
-  shows that one instead. `build/crash_test` flies 60 passes and checks the
-  falls among them; with any argument it prints each one and its keys for `--script`.
+  shows that one instead. `build/crash_test` flies 60 passes and 240
+  over freestyle setups, and checks the falls among them; with any argument it prints each one and its keys for `--script`.
 * **HUD**: pass, phase, difficulty and the element strip
   (done white, current yellow, chosen next cyan); after landing each element
   is named from the measured somersault and twist (e.g. 0.97 som, 0.00 twist,
@@ -219,6 +219,12 @@ rights (see `../code/README.md`). The start and the steps before were solved to
 join them: step lengths and rhythm follow end-on footage of World Championships
 run-ups, and the leg and arm movement follows the traced steps. The older run
 built from the CMU motion capture database is gone.
+
+To a trampoline (`makeRunToBed`) he runs as many steps as the run-up of the setup has room for: at one left
+toe-off, where the traced pieces have him in the same pose three times, pairs of steps are put in (`longRunUp`), at
+about 6.4 m/s. `runTall` then straightens his trunk once he is up to speed and swings both arms up in the last
+step, as in the broadcast of the Face Off League final 2025 (seen from the side, judged by eye). Hips, legs and the
+speed onto the bed stay as they were. How fast they run there was not measured.
 
 ## XP and upgrades
 
@@ -253,6 +259,8 @@ src/runup.*          recorded run-up into the round-off (tables: run_up_motion.i
                      made with ../code/tools/clip2inc.py)
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
 src/venues.cpp       the halls he tumbles in (see Venues)
+src/builder.cpp      the Freestyle screens: the list of setups and the builder (part of Frontend)
+src/equipment.*      builds the pieces of a setup for the renderer (see Freestyle setups)
 src/creator.cpp      the screen "Your tumbler" (part of Frontend)
 src/tumbler.*        what the player chose: looks, colours, style, ready-made styles, the file tumbler.txt
 src/wardrobe.*       puts the looks on the figure: head, skin and hair colours, clothes
@@ -262,6 +270,29 @@ src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the phy
 src/hud.*            2D overlay (stb_easy_font)
 src/gfx.*            math and GL helpers
 ```
+
+## Freestyle setups
+
+A `tumble::Setup` (`code/include/tumble/setup.hpp`) is a row of pieces, each touching the next: run-up, tracks,
+mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`setupProblem`), the ready-made ones and
+`randomSetup`; here are the screens and the look.
+
+* `Frontend::setup()` is the one to show. `App::showSetup` puts it into `Layout::setup`, with its front edge at
+  `Layout::setupX`; the hall is moved so that the longest one fits between the people at both ends
+  (`hallOff` in `scene.cpp`); the renderer then draws `buildEquipment()` instead of track and mat. `Layout::ground(x)` is the
+  height under him, 0 on the competition track.
+* A bed or an inflated track sinks in by how deep his contact points are below `ground(x)` (`EnvPiece::bends`,
+  `uDeform` 4 in `shaders.cpp`).
+* The mat at the end is soft (`uDeform` 5, its sides 6; `softMat()` in `shaders.cpp`): a narrow hollow round each part of
+  him that is in it, in a wide bowl with folds, and the far ends curl up while he is deep in it. How deep comes from the
+  engine (`matSunk()`, kept in `Sample::sMat`).
+* Own setups are in `setups.txt` in the progress folder, one line each (`setupText`). A line that does not
+  read is left out; one that breaks a rule is listed, and can only be changed.
+* A freestyle pass has its setup in its `Recording`, so the replay shows it. It is not written to a file:
+  freestyle has no best list, no records and no XP. The world-class tumbler does it, in the looks of free play.
+* The CMake option `TUMBLE_FREESTYLE` puts it on the title screen. It is on in a normal build and off in the downloads
+  (`TUMBLE_PACKAGED`) until the maintainer releases it: then delete the lines that set the default to OFF in `CMakeLists.txt`,
+  and the sentence about it in `PLAY.md`.
 
 ## Your tumbler
 

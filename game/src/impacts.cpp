@@ -14,7 +14,7 @@ constexpr double kTogether = 0.045;   // s: two feet this close are one sound
 constexpr double kBigFall = 3.3;      // m/s: down from a big salto, not from a whip
 }
 
-std::vector<audio::Hit> ImpactDetector::step(const Sample& s, double trackEnd, bool airTrack) {
+std::vector<audio::Hit> ImpactDetector::step(const Sample& s, const Layout& on) {
     static const Body body;
     const auto& cps = body.contacts();
     std::array<double, kLimbs> load{};
@@ -26,7 +26,7 @@ std::vector<audio::Hit> ImpactDetector::step(const Sample& s, double trackEnd, b
         x[limb] = s.cp[j].x;
     }
     // the trunk has no contact points: a fall is heard when hips or chest get down to the floor
-    load[Trunk] = std::min(s.o[Pelvis].z, s.o[Thorax].z) < 0.22 ? 1e3 : 0;
+    load[Trunk] = std::min(s.o[Pelvis].z, s.o[Thorax].z) - on.ground(float(s.o[Pelvis].x)) + (on.setup ? s.sMat : 0.f) < 0.22 ? 1e3 : 0;
     x[Trunk] = s.o[Pelvis].x;
 
     std::vector<audio::Hit> hits;
@@ -42,7 +42,13 @@ std::vector<audio::Hit> ImpactDetector::step(const Sample& s, double trackEnd, b
         const bool foot = i == FootLeft || i == FootRight;
         const int other = i ^ 1;
         if (i != Trunk && s.t - lastHit_[other] < kTogether) continue;
-        const bool mat = x[i] > trackEnd;
+        bool mat = x[i] > on.trackEnd, air = on.air;
+        if (on.setup) {
+            const int p = on.setup->at(x[i] - on.setupX);
+            const PieceKind k = p < 0 ? PieceKind::Mat : on.setup->pieces[size_t(p)].kind;
+            mat = k == PieceKind::Mat;
+            air = k == PieceKind::AirTrack || k == PieceKind::MiniTramp || k == PieceKind::DoubleMini;   // (a bed: no recording of one, the dull thump comes nearest)
+        }
         const double fall = std::max(0.0, fall_);
         audio::Hit h;
         if (i == Trunk) {
@@ -58,7 +64,7 @@ std::vector<audio::Hit> ImpactDetector::step(const Sample& s, double trackEnd, b
         } else {
             h = {audio::Impact::Feet, float(std::clamp(0.5 + 0.15 * fall, 0.5, 0.95))};
         }
-        if (airTrack && !mat && s.t >= 0 && i != Trunk) {   // air, no rods: a dull, deep thump
+        if (air && !mat && s.t >= 0 && i != Trunk) {   // air, no rods: a dull, deep thump
             h.kind = audio::Impact::Mat;
             h.gain *= 0.75f;
             h.rate = 0.8f;
