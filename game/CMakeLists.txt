@@ -15,6 +15,12 @@ target_include_directories(tumble_engine PUBLIC ${TUMBLE_CODE_DIR}/include)
 
 # GLFW: system package if present, otherwise fetched from GitHub.
 option(TUMBLE_PACKAGED "build for a package: files next to the program, GLFW built in (see ../packaging)" OFF)
+# Freestyle stays out of the downloads until the maintainer releases it: then make this default ON for them too.
+set(TUMBLE_FREESTYLE_DEFAULT ON)
+if(TUMBLE_PACKAGED)
+  set(TUMBLE_FREESTYLE_DEFAULT OFF)
+endif()
+option(TUMBLE_FREESTYLE "Freestyle on the title screen" ${TUMBLE_FREESTYLE_DEFAULT})
 if(NOT TUMBLE_PACKAGED)
   find_package(glfw3 3.3 QUIET)
 endif()
@@ -32,12 +38,15 @@ find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
 
 add_executable(tumbling_game
-  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/wardrobe.cpp src/fur.cpp src/tumbler.cpp src/style.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/venues.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
+  src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/wardrobe.cpp src/fur.cpp src/tumbler.cpp src/style.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/equipment.cpp src/venues.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
   third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp
-  src/score.cpp src/frontend.cpp src/controls.cpp src/creator.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/career.cpp src/platform.cpp
+  src/score.cpp src/frontend.cpp src/controls.cpp src/creator.cpp src/builder.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/career.cpp src/platform.cpp
   src/update.cpp third_party/monocypher/monocypher.c)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
+if(TUMBLE_FREESTYLE)
+  target_compile_definitions(tumbling_game PRIVATE TUMBLE_FREESTYLE=1)
+endif()
 # Free play (runtime choice of the next element) switches on by itself once the
 # engine has PassController::chooseNext(SkillId) (physics work in progress).
 include(CheckCXXSourceCompiles)

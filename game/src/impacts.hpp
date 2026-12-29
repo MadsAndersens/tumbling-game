@@ -3,12 +3,13 @@
 // foot, hand or body touchdown with the recorded hit that fits and its level.
 #include "audio.hpp"
 #include "game.hpp"
+#include "scene.hpp"
 
 class ImpactDetector {
 public:
-    // s: the next sample shown; trackEnd: x where the landing mat starts.
+    // s: the next sample shown; on: the track and mat, or the setup, he is on.
     // A jump in time (new pass, replay) starts over without a sound.
-    std::vector<audio::Hit> step(const Sample& s, double trackEnd, bool airTrack = false);
+    std::vector<audio::Hit> step(const Sample& s, const Layout& on);
 
 private:
     enum Limb { FootLeft, FootRight, HandLeft, HandRight, Trunk, kLimbs };

@@ -79,6 +79,21 @@ std::string base() {
 
 std::string directory(int career) { return career > 0 ? base() + "/careers/" + std::to_string(career) : base(); }
 
+std::vector<tumble::Setup> loadSetups(size_t most) {
+    std::vector<tumble::Setup> v;
+    std::ifstream f(fs::path(directory()) / "setups.txt");
+    tumble::Setup s;
+    for (std::string line; v.size() < most && std::getline(f, line);)
+        if (tumble::setupFromText(line, s)) v.push_back(s);
+    return v;
+}
+
+bool storeSetups(const std::vector<tumble::Setup>& s) {
+    std::string all;
+    for (const auto& one : s) all += tumble::setupText(one) + "\n";
+    return replaceFile(fs::path(directory()) / "setups.txt", all);
+}
+
 namespace {
 // One line of a file (its first word k is read already). False: not a line of a Book.
 bool readBook(Book& b, const std::string& k, std::istream& is) {
