@@ -90,6 +90,19 @@ int main() {
     yes("nothing without XP", !career::train(s, 0) && s.steps[0] == 0);
     const career::Gain first = career::forPass(s, c, 1), again = career::forPass(s, c, 1), hard = career::forPass(s, c, 2), fall = career::forPass(s, fc, 1);
     yes("a new skill pays once", first.total > again.total && again.parts.size() == 1);
+    const career::Gain easy = career::forPass(s, c, 0);
+    near("Easy pays 0.7 of Medium", easy.total, std::lround(0.7 * again.total));
+    near("Hard pays 1.4 of Medium", hard.total, std::lround(1.4 * again.total));
+    {
+        career::State a, b;
+        yes("... of a new skill too", career::forPass(a, c, 0).total < first.total && career::forPass(b, c, 2).total > first.total);
+        career::Gain g = career::forPlace(4, 1, true);
+        const int gold = g.total;
+        career::byLevel(g, 0);
+        int sum = 0;
+        for (const auto& p : g.parts) sum += p.second;
+        yes("... and of a place, and the parts add up", g.total == std::lround(0.7 * gold) && sum == g.total);
+    }
     yes("Hard pays more, a fall less", hard.total > again.total && fall.total < again.total && fall.total > 0);
     {
         PassOutcome h = o;

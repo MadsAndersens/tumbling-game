@@ -70,11 +70,20 @@ Gain forPass(State& s, const score::Card& c, int level) {
     double v = c.total - tooHard + 8 * (c.D - tooHard);
     if (c.fell) v *= 0.5;
     g.add(c.hands ? "Pass, hands on the mat" : "Pass", std::max(5, int(std::lround(v))));
-    if (level >= 2) g.add("Hard", int(std::lround(0.3 * v)));
     for (const auto& e : c.elements)
         if (e.somersaults > 0 && e.notCounted.empty() && !(c.hands && &e == &last) && s.landed.insert(e.name).second)
             g.add("First " + e.name, int(std::lround(20 + 20 * e.worth)));
+    byLevel(g, level);
     return g;
+}
+
+double levelPays(int level) { return level <= 0 ? 0.7 : level == 1 ? 1.0 : 1.4; }
+
+void byLevel(Gain& g, int level) {
+    const int more = int(std::lround((levelPays(level) - 1) * g.total));
+    if (more == 0) return;
+    g.parts.push_back({level <= 0 ? "Easy" : "Hard", more});
+    g.total += more;
 }
 
 Gain forPlace(int event, int place, bool medalFinal) {

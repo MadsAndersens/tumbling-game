@@ -45,6 +45,9 @@ struct Gain {
 // A pass in free training or a competition (level: 0 Easy, 1 Medium, 2 Hard).
 // Marks what he landed for the first time. A last salto onto his hands pays nothing for its difficulty.
 Gain forPass(State& s, const score::Card& c, int level);
+// Mads 2026-12-29: the harder the difficulty, the more XP; the judges' score stays the same.
+double levelPays(int level);          // what a pass, a new skill and a place are multiplied by
+void byLevel(Gain& g, int level);     // adds that as a part of its own: "Easy -14", "Hard 23"
 // The end of a competition: his place in the last final he was in.
 Gain forPlace(int event, int place, bool medalFinal);
 // Mads 2026-12-24: the eight-skill track has to be opened in the career, by
