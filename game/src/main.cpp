@@ -841,7 +841,7 @@ struct App {
                 // sides and closes exactly at the best moment. Green = the
                 // clean window (engine: 0.07 s early to 0.09 s late), with the
                 // middle tick on the best moment. Measured by scripted play
-                // (controls thread, 2026-12-23): the old cue emptied its bar
+                // (2026-12-23): the old cue emptied its bar
                 // 0.09 s early and turned green then, so aiming at the empty
                 // bar came down short and reacting to green (~0.2 s) came over;
                 // both landed clean only a fifth to a third of the time, against

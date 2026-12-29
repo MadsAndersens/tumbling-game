@@ -60,9 +60,10 @@ if you think a test is wrong, say why in the pull request.
 | You want to change | Start in |
 |---|---|
 | How a pass is played, flights, twists, landings | `code/src/skills.cpp`, explained in [code/README.md](code/README.md) |
-| A movement | `code/clips/`, one file per skill and per join |
+| A movement | `code/clips/`, one file per skill and per join; most are built by the scripts in [`anim/`](anim/README.md) |
+| Freestyle: trampolines, setups, the builder | `code/src/front.cpp`, `course.cpp`, `setup.cpp`; `game/src/builder.cpp`, `bench.cpp`, `equipment.cpp` |
 | Keys, timing, what the player sees in a pass | `game/src/controls.cpp`, `game.cpp`, `main.cpp`, `hud.cpp` |
-| Menus, lessons, competitions, upgrades | `game/src/frontend.cpp`, `lessons.cpp`, `compete.cpp`, `career.cpp` |
+| Menus, lessons, competitions, careers and upgrades, saved progress | `game/src/frontend.cpp`, `lessons.cpp`, `compete.cpp`, `career.cpp`, `save.cpp` |
 | Judging | `game/src/score.cpp` |
 | Falls | `code/src/ragdoll.cpp` |
 | Sounds | `game/src/audio.cpp`, `impacts.cpp`; [recording new ones](#record-track-sounds) |

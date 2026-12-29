@@ -93,7 +93,7 @@ SKILLS = [
          fly=('left+down', 'Back pike', [0.15, 0.20, 0.25, 0.30, 0.35, 0.40])),
     dict(key='double_back_tuck', title='Double back tuck', seq='db', dir='dbt', track='dbt.json', worlds=('dbt', 50), takeoff_t=0.333, land_t=1.608, half=100, mirror=True, src=WORLDS,
          note=MIRROR, fly=('left', 'Double back tuck', [0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75])),
-    # the big skills, traced by the thread "Animate straight doubles and triple back" (anim/big in the shared folder)
+    # the big skills, traced from the Worlds broadcast; their builders are not in this repository
     dict(key='double_layout', title='Double layout', seq='dlayout', dir='dl', track='big_dl.json', worlds=('dl', 36), takeoff_t=0.20, land_t=1.145, half=90, mirror=True, src=WORLDS,
          # Up goes down before the feet land: held at the touchdown he takes off as the filmed double layout (engine
          # 9a86f49; pressed after the takeoff he starts 21 degrees behind it). Older engines only start it at the takeoff.

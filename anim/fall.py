@@ -23,7 +23,7 @@ from clip import Builder, pelvis_quat, quat_pitch, write_clip, flat_hand
 from surface import Surface
 
 D2R = np.pi / 180
-FIRST = DATA + 'ref/double_layout__landing.json'      # the engine's landing after a double layout (round-off thread)
+FIRST = DATA + 'ref/double_layout__landing.json'      # the engine's landing after a double layout
 OVER = 25.0                                        # deg further over than that clip's first pose
 DT, T_END = 1 / 120, 2.0
 T_SEAT = 0.15                                      # the seat reaches the mat
