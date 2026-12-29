@@ -524,6 +524,7 @@ private:
         bool fromBed = false;            // he left a trampoline in it: all his momentum is there from the start
         double folded = 0, before = 0;   // when he first went into a tuck or a pike; and how much of the time he has been in one counts for what he needs now
         double makesUp = 0;              // the momentum he has got on top for what he has lost in between
+        double spares = 0;               // what a plain tuck pulls in to turn as quickly as one with a twist, when he is up long enough for three
         double blend = 0;                // ... and what is missing to the momentum he had just before he went into it (it fades in 0.1 s)
         double straight = 9;             // Up held from the floor on and let go with Shift still down: how much further round (rad) than to land a double straight would have come at best (short of it: negative)
         LandTarget goal;                 // where he comes down as long as nothing is decided, and when
@@ -602,7 +603,7 @@ private:
     struct Lands { double by[4]; };      // how far round he comes down (rad) with each of four such
     Lands comesRound(Simulator& s2, const LandTarget& goal, double t1, double T1, double pitch, double opened, const AirTwist& w, double L, const Law (&to)[4]) const;
     void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
-    double momentumIn(Shape s, double before = 0) const;
+    double momentumIn(Shape s, double before = 0, bool twists = false) const;
     double momentumAt(double since) const;
     double helpAt(double since) const;
     double momentumOut(double L, int k, double since) const;
