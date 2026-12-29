@@ -1,22 +1,11 @@
 # Play the tumbling game
 
-Without developer tools: use a packaged download for Mac, Windows or Linux
-(how they are made: [packaging/README.md](packaging/README.md)). To build it yourself:
+## Start it
 
-## Start it on a Mac
+Download it for Windows, Mac or Linux: [README](README.md#download). Or [build it yourself](README.md#build-it-yourself).
 
-Once (if not done before): `xcode-select --install` and `brew install cmake`.
-
-```bash
-git clone https://github.com/MadsAndersens/tumbling-game.git
-cd tumbling-game
-cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-./build/tumbling_game
-```
-
-After a later `git pull` the last two build lines are enough. If CMake
-complains after a pull, delete `build/` and run the three lines again.
+After a later `git pull`, `cmake --build build -j` and `./build/tumbling_game` are enough. If CMake
+complains, delete `build/` and run all the lines again.
 
 ## The menus
 
@@ -146,7 +135,14 @@ a fall.
 In a competition pass R, P and the demo keys do nothing: the pass counts as it is. There is no slow motion (T) either. If you change the
 difficulty during a pass, it counts as the easiest one it had.
 
-F12 saves a picture in the folder with your progress.
+F12 saves a picture in the folder with your progress. A downloaded game writes `log.txt` there too, which helps when
+you report a bug:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\Power Tumbling` |
+| Mac | `Library/Application Support/Power Tumbling` in your home folder |
+| Linux | `~/.local/share/power-tumbling` |
 
 ## Known limits
 

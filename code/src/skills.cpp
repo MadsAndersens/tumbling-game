@@ -26,8 +26,8 @@ void setBoth(Pose& p, int jl, int jr, const Vec3& v) { p[jl] = v; p[jr] = v; }
 // Helper building poses from a few numbers (radians).
 // Hip adduction that brings the feet together (hip joint centres are ~0.17 m
 // apart, so zero adduction leaves the feet a hip-width apart). Tumblers keep
-// the legs squeezed together in flight and through the snap-downs (QA A8,
-// figure thread measurement: ~0.08-0.10 rad per side). Applied from each feet
+// the legs squeezed together in flight and through the snap-downs
+// (measured on the figure: ~0.08-0.10 rad per side). Applied from each feet
 // takeoff until the feet are back on the floor (legsTogether()); in foot
 // contact the feet stay about hip-width apart (stance).
 constexpr double kLegsTogether = 0.0;
@@ -288,6 +288,7 @@ Params defaultTechnique(SkillId id) {
                     // assist itself <= asMax body weights
                     {"asMu", 0.7}, {"asMax", 1.5},
                     {"tdHip", 0.6}, {"tdKnee", 0.7}};  // touchdown posture, only for landing-only tests
+        default: break;   // the others come from clips
     }
     return {};
 }
@@ -4676,7 +4677,7 @@ void PassController::reset(double approachSpeed) {
         // swinging up behind, right hand still coming down. The front foot
         // leaves ~0.08 s later; the half turn is made on the hands (~0.3 s
         // support); legs pass in a wide split and join before the push-off.
-        // Hand-over state for the game's run-up/lunge (game thread, 2026-12-22).
+        // Hand-over state for the game's run-up/lunge (2026-12-22).
         Pose entry;
         entry[Lumbar] = {0.1, 0, 0};
         entry[Thoracic] = {0.1, 0, 0};
@@ -5022,6 +5023,7 @@ void PassController::onFeetTouchdown() {
             for (int j : {AnkleL, AnkleR}) sim_->muscles().kdScale[j] = p("landAnkleDamp");
             break;
         }
+        default: break;   // the others come from clips
     }
 }
 
@@ -5514,7 +5516,7 @@ bool PassController::tooLateToChoose() const {
     // (its "prev." keys and the guided contact). Once its feet have left the
     // track that can no longer be carried out: a later choice gave a double
     // back without rotation, or a salto out of a handspring landing on the
-    // hands (game thread, 2026-12-22). Refuse it; the pass goes on as chosen.
+    // hands (2026-12-22). Refuse it; the pass goes on as chosen.
     // The round-off's reference motion lands the same whatever follows, so
     // there the choice stays open until the feet are down.
     // An element played from its clip can take any end: its flight is aimed at

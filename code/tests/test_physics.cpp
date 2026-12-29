@@ -36,7 +36,7 @@ static void testAnthropometrics() {
     // Standing COM height is ~55-57% of stature in adult males (e.g. Winter 2009).
     check(sim.state().com.z / 1.68 > 0.54 && sim.state().com.z / 1.68 < 0.585, "standing COM height / stature in [0.54,0.585]",
           sim.state().com.z / 1.68, 0.56);
-    // Whole-body transverse moments of inertia vs the research thread's values for
+    // Whole-body transverse moments of inertia vs the reference values for
     // a 1.65 m 60 kg tumbler (de Leva based), scaled by m*h^2 to 62 kg 1.68 m.
     const double sc = (62.0 * 1.68 * 1.68) / (60.0 * 1.65 * 1.65);
     struct { const char* n; Pose p; double ref; } cases[] = {

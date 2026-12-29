@@ -250,27 +250,14 @@ minutes, see its first lines), into `out/looks/`.
 
 ## Known gaps and next steps
 
-1. Tuck/pike volume loss (12% / 8%): add dual-quaternion skinning in the
-   game's vertex shader (about 30 lines of GLSL) or corrective blend shapes.
+1. Tuck/pike volume loss (12% / 8% with linear blend skinning, measured on v4). The game skins with
+   dual quaternions; corrective blend shapes would be the next step.
 2. Twist-axis inertia of the mesh is 21% under de Leva (see above). If it
    matters visually, widen the trunk and narrow its depth in the fit.
-3. Arms overhead: the armpit skin folds (QA v4). Kit edges are still a bit
-   uneven at voxel scale (3 mm).
-4. The face is MakeHuman's default with procedural texture: fine at the game
-   cameras, clearly CG in close-up.
-5. Twisting clips are our own motor program, not the physics' skills. When the
+3. Twisting clips are our own motor program, not the physics' skills. When the
    physics' FullTwist/DoubleFull change to a chest wrap, drop `twist_clips`.
-6. No self-collision.
+4. No self-collision.
 
 ## People of the hall
 
-`out/props/people.bin` holds everybody the game shows in the hall (45 Rocketbox avatars with two levels of detail, clothing masks and motion clips), made by `tools/hall_people.py` from the files named in `assets/rocketbox/README.md`; `tools/hall_people.txt` lists them. The static glbs below were used before it.
-
-## Hall props (static people)
-
-`out/props/*.glb` are six static Microsoft Rocketbox people (MIT, see `assets/rocketbox/LICENSE.md`) for the hall, made by `tools/props.py` from the Rocketbox FBX (assimp → glb). The bind mesh is posed with the avatar's own skin weights and baked, so they have no skin. Each is one primitive: POSITION, NORMAL, TEXCOORD_0, one baseColor texture (1024 atlas; PNG with alpha MASK where there are hair cards, otherwise JPEG). Y-up, feet at y = 0, facing +Z, centred on x/z. 6.7–9k triangles, 2.2 MB total.
-
-- Standing, arms down: `coach_m_blue`, `coach_m_red`, `coach_f_hoodie`, `official_m_suit`.
-- Seated judges: `judge_f_seated`, `judge_m_seated`. Seat at about y = 0.41, wrists at about y = 0.73–0.78 and z = 0.3, so a table top at about 0.70 m with its near edge at z ≈ 0.15 fits. No chair or table is included.
-
-Rebuild one: `python3 tools/props.py <Avatar>.glb <Avatar>/Textures <tag> out/props/<name>.glb standing|seated`.
+`out/props/people.bin` holds everybody the game shows in the hall (45 Rocketbox avatars with two levels of detail, clothing masks and motion clips), made by `tools/hall_people.py` from the files named in `assets/rocketbox/README.md`; `tools/hall_people.txt` lists them.
