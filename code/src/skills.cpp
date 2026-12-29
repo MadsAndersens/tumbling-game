@@ -1232,10 +1232,12 @@ bool PassController::kinRoot(double t, Vec3& p, Quat& q, bool corr) const {
         const double vz = std::clamp((t - kinTs_) / kinTrZ_, 0.0, 1.0);   // (onto the mat his legs stop him sooner the faster his hips come down)
         p += kinDp0_ * h00 + Vec3{kinA_.x, kinA_.y, 0} * (((v - 2) * v + 1) * v * Tr) + kinB_ * (h11 * Tr);
         p.z += kinA_.z * (((vz - 2) * vz + 1) * vz * kinTrZ_);
+        if (firm_ > 0) p.z += firm_ * pd("firmUp", 0.06) * 16 * v * v * (1 - v) * (1 - v);   // (legs that hold don't let him down as far)
         // over his feet at an even speed (see kinEvenPath)
         if (kinEven_) {
             Pose pose = ph.at(tau);
             addFading(pose, kinPose0_, kinRate0_, t - kinTs_, kinFade_);
+            firmLegs(pose);
             const Body& body = sim_->body();
             p.x = kinX0_ * h00 + kinX1_ * (1 - h00) + (kinXv0_ * ((v - 2) * v + 1) * v + kinXv1_ * h11) * Tr - (q.toMat() * body.aggregate(body.fk(pose)).com).x;
         }
@@ -1846,6 +1848,7 @@ void PassController::kinEvenPath() {
         kinRoot(t, p, q);
         Pose pose = kinClip_->phases[clipPhase_].at(std::clamp(kinTau(t), 0.0, 1.0));
         addFading(pose, kinPose0_, kinRate0_, t - kinTs_, kinFade_);
+        firmLegs(pose);
         const Body& body = sim_->body();
         return p.x + (q.toMat() * body.aggregate(body.fk(pose)).com).x;
     };
@@ -1854,6 +1857,19 @@ void PassController::kinEvenPath() {
     kinXv0_ = (x(t0 + h) - kinX0_) / h;
     kinXv1_ = (kinX1_ - x(t1 - h)) / h;
     kinEven_ = true;
+}
+
+// From as high as a trampoline throws him he doesn't go down in his knees on the
+// next track: on film they hardly bend at all, and the track gives instead.
+void PassController::firmLegs(Pose& pose) const {
+    if (firm_ <= 0) return;
+    const double more = pd("firmKnee", 0.16);   // rad
+    const auto stay = [&](int j, double from) {
+        const double over = pose[j].x - from;
+        if (over > 0) pose[j].x -= firm_ * (over - more * (1 - std::exp(-over / more)));
+    };
+    stay(KneeL, firmFrom_[0]); stay(KneeR, firmFrom_[0]);
+    stay(ElbowL, firmFrom_[1]); stay(ElbowR, firmFrom_[1]);   // (the arms swing up long as well)
 }
 
 void PassController::kinStart(double since) {
@@ -1977,6 +1993,9 @@ void PassController::kinStart(double since) {
     landStep_ = landDeep_ = landSoft_ = landSave_ = landWide_ = 0;
     landHands_ = false;
     landSlow_ = 1;
+    firm_ = onCourse_ && bed_ < 0 && !mat && !falling_ && ph.kind == "feet" && id() != SkillId::BackHandspring ? std::clamp((-sim_->state().vcom.z - pd("firmVz", 5.0)) / 1.2, 0.0, 1.0) : 0.0;
+    firmFrom_[0] = std::max({0.2, sim_->jointAngle(KneeL, 0), sim_->jointAngle(KneeR, 0)});
+    firmFrom_[1] = std::max({0.2, sim_->jointAngle(ElbowL, 0), sim_->jointAngle(ElbowR, 0)});
     rebound_ = {};
     if (mat && !falling_) rebound_ = reboundIn(sim_->body(), ph);
     if (rebound_.on) {
@@ -2214,7 +2233,7 @@ void PassController::kinStart(double since) {
         kinB_.x += kinVt_.x - ve.x;
         kinB_.z += kinVt_.z - ve.z;
         kinEvenPath();
-        if (it == 0) landDeep_ = lessDeep(sim_->body(), legs, from, on("sinkSome", 0.14, 0.08), on("sinkMost", 0.155, 0.12), on("sinkPace", 1.5, 1.8));
+        if (it == 0) landDeep_ = lessDeep(sim_->body(), legs, from, on("sinkSome", 0.14, 0.08) + firm_ * pd("firmSink", 0.10), on("sinkMost", 0.155, 0.12) + firm_ * pd("firmSink", 0.10), on("sinkPace", 1.5, 1.8));
     }
 }
 
@@ -2240,6 +2259,7 @@ void PassController::kinStep(double dt) {
             }
             addFading(qa, kinPose0_, kinRate0_, t - kinTs_, T);
         }
+        firmLegs(qa);
     }
     Vec3 p1, p2, pa; Quat q1, q2, qa2;
     kinRoot(t, p1, q1);
