@@ -1,0 +1,5 @@
+blank_issues_enabled: true   # README and ASSETS link to one, for whoever wants something of theirs removed
+contact_links:
+  - name: Security problem
+    url: https://github.com/MadsAndersens/tumbling-game/security/policy
+    about: Please do not open an issue. This page says how to report it.

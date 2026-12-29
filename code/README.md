@@ -1,18 +1,17 @@
 # Power tumbling simulation core (C++17)
 
 A physics core for a power tumbling game in which you control a tumbler doing
-8 skills: round-off, back handspring (flic-flac), whip, back tuck, back
-layout, full twist, double full and double back tuck. Realism comes first, so
-the skills are driven by physics, not animation. The athlete moves their
-joints, and the somersaults, twists, heights and landings follow from
-momentum, gravity and the track.
+a pass: round-off, whips and back handsprings, and saltos up to a triple back, a
+Miller or a full-full-full. The movements on the floor come from clips, most of them traced from
+film. Speed, height, somersaults and twists follow from momentum, gravity and timing
+([How a pass is played](#how-a-pass-is-played)).
 
 No dependencies beyond a C++17 compiler and CMake. Python 3 with matplotlib
 is only needed for the optional plotting tools.
 
 ```bash
 cmake -S . -B build && cmake --build build -j
-ctest --test-dir build --output-on-failure        # physics unit tests
+ctest --test-dir build --output-on-failure        # all tests, about 5 minutes
 ./build/validate                                  # comparison with published data (Markdown)
 ./build/tumble_cli round_off back_handspring back_layout --frames pass.json
 python3 tools/make_viewer.py pass.json pass.html  # 3D replay in a browser
@@ -39,7 +38,7 @@ python3 tools/render.py pass.json pass.png        # side-view strip per skill
 See [VALIDATION.md](VALIDATION.md). In short:
 
 - **Unit tests (`tests/test_physics.cpp`):** angular and linear momentum are conserved in flight to machine precision with arbitrary 3D joint motion, and the COM follows the exact parabola. Energy is conserved for a torque-free rigid body, and the series-spring track conserves energy when undamped. Tucking speeds up rotation by exactly the inertia ratio. Standing ground reaction equals body weight. Inverse-dynamics shoulder moment matches the static hand calculation, and the motor program is C1-continuous and respects its speed cap. The whole-body moments of inertia match the research reference (de Leva based) within 15%.
-- **Published data:** layout and double back takeoffs start from the touchdown states measured by Yeadon & King (2002), and their takeoff velocity, angular momentum, contact time and peak force are compared with Yeadon & King (2002), Geiblinger et al. and Mkaouer et al. (2013).
+- **Published data:** the older simulated technique, not the clips the game plays: layout and double back takeoffs start from the touchdown states measured by Yeadon & King (2002), and their takeoff velocity, angular momentum, contact time and peak force are compared with Yeadon & King (2002), Geiblinger et al. and Mkaouer et al. (2013).
 
 ## The round-off
 
@@ -89,7 +88,7 @@ The game plays every element from a clip and works out the flight between two co
 - **The feet as they are drawn (`shown()`):** whoever draws him takes `PassController::shown()` instead of the simulator's `kinematics()`. The clips take off and land with the sole flat: he left the floor for a tuck with flat feet, and before every landing he pulled his toes up 20 to 35 degrees while he was still in the air. On film he goes off over his toes, the feet are pointed a picture (0.04 s) later, they hang until the toes touch (the sole 65 to 80 degrees to the floor) and are flat a picture after that. So does `shown()` (`feetDown`, `soleDown`): pointed 0.04 s after the takeoff, over the hands of a handspring as well, the toes down 0.014 s before the flat foot would be and the heels 0.04 s after it. In a deep squat the heels come up a little, because an ankle bends no further than about 40 degrees with his weight on it (the clips ask for up to 60). Nothing but the feet is turned, about the ankles, and nothing in the round-off; heights, times and marks go by the simulator as before.
 - **A landing that is off (`saving`, `balance`):** more than 7 degrees from where he should come down (`landStick`) he takes a step, more than 20 (`landMost`) he falls. The step is the one of eight last landings of the 2025 team final, filmed from behind: one foot goes after him and out to the side at once (15 to 55 cm along the track, 10 to 32 cm to the side, more the worse it is), he catches himself there, wide on both legs, the arms out and the chest a little to that side, and only when he has his balance the other foot comes next to it. Turned too far he steps 0.10 to 0.17 s after the touchdown; too short he goes down first and steps at 0.18 to 0.22 s. Which foot it is comes from where he lands, so the same pass always looks the same. More than 16 degrees short (`handsFrom`) he goes down onto his hands (`onHands`), as in the short triple of that film (17.80 s): hands on the mat in front of his feet and wide from 0.11 to 0.43 s after the touchdown, up on his toes with the heels in and the knees out beside his chest, the hips up first with the hands still down, one foot after them, between his hands, upright after 1.4 s. `SkillReport` says what it was: `stuck`, `step` (m), `hands`.
 - **What he shows afterwards (`showLanding`):** the arms say how it went, as in the same film. As he straightens up they open out to the sides, level 0.5 s after the feet and then a little over his shoulders. When he stands it without a step, he throws one of them on up, leans away under it, and comes back a little (99.7 s); after a step they stay out level (36.3, 81.4, 141.4 s); after hands on the mat they stay down and he looks at the floor (19.6 s). It lies over the arms of the landing clips, which still go up over his head. The game lets them come down later (`secondaryMotion`).
-- **Turned too far to stand (`clips/exit_over__landing.clip`, made by `fall.py` of the animation tools):** timed after a filmed one (2025 team final, 8.40 s): his seat is on the mat 0.15 s after his feet, he rolls back onto his shoulders with the legs up, rocks forward again and stays sitting there. What he has turned too far he takes along into the roll (`backTurn`, `backRoll`) and his feet leave the floor when the clip's do (`fallLift_`).
+- **Turned too far to stand (`clips/exit_over__landing.clip`, made by `fall.py` of the animation tools, which are not in this repository):** timed after a filmed one (2025 team final, 8.40 s): his seat is on the mat 0.15 s after his feet, he rolls back onto his shoulders with the legs up, rocks forward again and stays sitting there. What he has turned too far he takes along into the roll (`backTurn`, `backRoll`) and his feet leave the floor when the clip's do (`fallLift_`).
 - **Too short to land (`clips/exit_short__landing.clip`):** he comes down on feet, hands and knees, whichever is down first; the flight ends there (`fallTime`). As much further down as his head is, as much further his arms reach (`flyShape`): the hands come down flat under his shoulders and stay about where they are, the elbows give and the fingers bend back on the floor (`armsOffFloor`). The feet give along the track only, not to the side, or his legs would cross as they fold (`kinFootIK`).
 - **A crash as the game shows it (`ragdoll.hpp`):** the two falls above always look the same. `Ragdoll` takes over the body where he touches down (pose and speed of every segment) and lets physics do the rest: 16 rigid segments on joints with a gymnast's range, a floor that gives, and his own body in the way of his arms and legs. For a moment he holds the shape he came down in, then he goes limp and stays where he comes to lie. It changes nothing in `PassController`: whether he falls, the reports and the clips stay as they are, and the game steps both side by side. The same fall always looks the same. `Ragdoll::Floor` is a list of blocks, so other equipment can be added to it. The joint ranges, muscles and springs are guesses.
 - **A pass that ends without a salto (`rebound_`):** out of a whip or a handspring he can't stand still on the mat from 5 to 7 m/s. He blocks as for a salto, jumps straight up and lands that on two feet (`clips/whip__landing.clip`, one contact with a jump in it, found by `reboundIn`). The faster he comes in, the higher and further he jumps (`reboundWay`); after a whip that went wrong he goes less high and takes a step. Drawn from key poses, not traced.
@@ -99,7 +98,7 @@ The game plays every element from a clip and works out the flight between two co
 
 ## Known limitations
 
-1. **Takeoffs of the simulated technique are about 8% short of the best measured values.** Layout takeoff is 4.69 m/s vertical against 5.06 m/s measured, and peak track force is about 5 kN against 6.9–8.4 kN. This matches Yeadon & King's own torque-driven model of the same layout, which also got 4.69 m/s. Contact time matches (0.13 s against 0.12 s).
+1. **The older simulated technique no longer matches the measurements.** On 22 December 2026 its layout took off at 4.69 m/s upwards against 5.06 m/s measured, with the contact time right; since the clips took over it has not been tuned again and fails most rows of [VALIDATION.md](VALIDATION.md). The game does not play it.
 2. **Contacts are played, not simulated.** The joint loads and ground forces of a played contact are not limited by strength.
 3. **Some help in the air.** The spin may change by up to 1.5 rad/s when another element is picked in flight, and up to 2.7 rad/s when a twist is. A salto decided in the air gets its momentum from the shape that is held (see above).
 4. **No video example** for the full-ins and full-outs, the tucked full-full, and the falls: those clips were made by hand (the fall onto his back with the times of a filmed one).

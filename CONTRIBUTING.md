@@ -33,6 +33,9 @@ You need CMake 3.16, a C++17 compiler (GCC and Clang are used) and Git. macOS an
 are set up in the [README](README.md#build-it-yourself). On Windows, work in WSL2 with
 the Linux steps; building with Visual Studio has not been tried.
 
+Clone your fork with `git clone --filter=blob:none <address>`: about 170 MB instead of 700, because Git then fetches
+old versions of the big files only when you ask for them. The checked-out files take about 200 MB more.
+
 ```bash
 # Engine and its tests. "fly" measures time, so it runs by itself. About 5 minutes on 4 cores.
 cmake -S code -B build-code -DCMAKE_BUILD_TYPE=Release
@@ -58,14 +61,16 @@ if you think a test is wrong, say why in the pull request.
 |---|---|
 | How a pass is played, flights, twists, landings | `code/src/skills.cpp`, explained in [code/README.md](code/README.md) |
 | A movement | `code/clips/`, one file per skill and per join |
-| Keys, timing, what the player sees in a pass | `game/src/game.cpp`, `main.cpp`, `hud.cpp` |
+| Keys, timing, what the player sees in a pass | `game/src/controls.cpp`, `game.cpp`, `main.cpp`, `hud.cpp` |
 | Menus, lessons, competitions, upgrades | `game/src/frontend.cpp`, `lessons.cpp`, `compete.cpp`, `career.cpp` |
 | Judging | `game/src/score.cpp` |
+| Falls | `code/src/ragdoll.cpp` |
+| Sounds | `game/src/audio.cpp`, `impacts.cpp`; [recording new ones](#record-track-sounds) |
 | Halls, people, light | `game/src/venues.cpp`, `hall.cpp`, `crowd.cpp`, `scene.cpp`, `shaders.cpp` |
 | The gymnast's body, hair, clothes | `figure/`, explained in [figure/README.md](figure/README.md); in the game `game/src/wardrobe.cpp` |
-| The downloads | [packaging/README.md](packaging/README.md) |
+| The downloads and the update button | [packaging/README.md](packaging/README.md), `game/src/update.cpp` |
 
-Known gaps are listed at the end of [PLAY.md](PLAY.md) and in
+New here? Look for issues marked `good first issue`. Known gaps are listed at the end of [PLAY.md](PLAY.md) and in
 [code/README.md](code/README.md#known-limitations).
 
 ## Coding practices

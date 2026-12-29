@@ -60,11 +60,13 @@ Installing a newer version replaces the old one. Your progress is kept, also whe
 
 ## Build it yourself
 
-You need CMake 3.16 or newer, a C++17 compiler and OpenGL 3.3.
+You need Git, CMake 3.16 or newer, a C++17 compiler and OpenGL 3.3.
 
 ```bash
 # macOS:   xcode-select --install && brew install cmake
-# Ubuntu:  sudo apt install cmake g++ libglfw3-dev libgl1-mesa-dev
+# Ubuntu:  sudo apt install git cmake g++ libglfw3-dev libgl1-mesa-dev
+git clone --filter=blob:none https://github.com/MadsAndersens/tumbling-game.git   # skips old versions of big files
+cd tumbling-game
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/tumbling_game
@@ -84,8 +86,8 @@ does not work yet, are in [PLAY.md](PLAY.md).
 | [`packaging/`](packaging/README.md) | Makes the downloads for macOS, Windows and Linux |
 | `tumbling_reference_data.json` | Published measurements of the sport that the engine is compared with |
 
-How well the physics matches published measurements, including where it does
-not, is in [code/VALIDATION.md](code/VALIDATION.md).
+The physics is checked against exact laws and published measurements in
+[code/VALIDATION.md](code/VALIDATION.md), which also says where it does not match.
 
 ## Contributing
 
