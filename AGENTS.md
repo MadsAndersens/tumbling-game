@@ -15,6 +15,8 @@ ask; do not decide it yourself.
 | `code/clips/` | The movements, one text file per skill and per join |
 | `game/` | The app: OpenGL 3.3 and GLFW. `src/main.cpp` window and input, `src/game.*` the live pass, `src/scene.*` rendering |
 | `figure/` | The 3D gymnast; Python scripts build `out/gymnast.glb` |
+| `packaging/` | Makes the downloads for Windows, Mac and Linux |
+| `docs/` | `MAINTAINING.md`: releases and settings, for the maintainer |
 
 Each folder's `README.md` explains it in depth. Read the one for the folder you work in.
 

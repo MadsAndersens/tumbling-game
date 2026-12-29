@@ -250,17 +250,13 @@ minutes, see its first lines), into `out/looks/`.
 
 ## Known gaps and next steps
 
-1. Tuck/pike volume loss (12% / 8%): add dual-quaternion skinning in the
-   game's vertex shader (about 30 lines of GLSL) or corrective blend shapes.
+1. Tuck/pike volume loss (12% / 8% with linear blend skinning, measured on v4). The game skins with
+   dual quaternions; corrective blend shapes would be the next step.
 2. Twist-axis inertia of the mesh is 21% under de Leva (see above). If it
    matters visually, widen the trunk and narrow its depth in the fit.
-3. Arms overhead: the armpit skin folds (QA v4). Kit edges are still a bit
-   uneven at voxel scale (3 mm).
-4. The face is MakeHuman's default with procedural texture: fine at the game
-   cameras, clearly CG in close-up.
-5. Twisting clips are our own motor program, not the physics' skills. When the
+3. Twisting clips are our own motor program, not the physics' skills. When the
    physics' FullTwist/DoubleFull change to a chest wrap, drop `twist_clips`.
-6. No self-collision.
+4. No self-collision.
 
 ## People of the hall
 

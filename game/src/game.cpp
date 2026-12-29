@@ -365,8 +365,8 @@ SkillId chooseFly(bool up, bool down, bool left, bool shift, int saltos) {
         // Space + Down = handspring (hands go down to the track), Space + Up
         // = a salto, so Up held before the takeoff (as players hold Left for a
         // tuck) starts the tight straight instead of a handspring. Whips need
-        // no key: they run by themselves. Default since 2026-12-23 (controls
-        // thread, coordinator's pick); TUMBLE_HANDSPRING_UP=1 = the old keys
+        // no key: they run by themselves. Default since
+        // 2026-12-23; TUMBLE_HANDSPRING_UP=1 = the old keys
         // (Space + Up = handspring, Space + Down = whip).
         static const bool hsDown = std::getenv("TUMBLE_HANDSPRING_UP") == nullptr;
         if (hsDown) return down && !left ? SkillId::BackHandspring : SkillId::Salto;
@@ -733,7 +733,7 @@ bool LiveRun::chooseNext(SkillId next) {
     if (idx == 1 && !noPunch && !ov.count("punch")) ov["punch"] = 1.0;
     // the difficulty, on every element: the engine scales the takeoff (how much
     // an off-beat press costs, height for the speed, speed kept after a big
-    // skill) and the kick-out tolerances from it (engine thread, 2026-12-23)
+    // skill) and the kick-out tolerances from it (2026-12-23)
     ov["level"] = level();
     ov["pass"] = passNo_;
     if (next == SkillId::Whip) ov["whipHeight"] = whipHeight();

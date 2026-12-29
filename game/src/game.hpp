@@ -109,7 +109,7 @@ std::string passLabel(const std::vector<tumble::SkillId>& pass);
 // ~10-15 s of CPU per pass. The adapted technique (Params) of each pass is
 // computed once here; a live run then replays it with adaptive off, which is
 // deterministic and real-time. Drop this when the engine's non-adaptive
-// transitions land (physics thread is tuning them).
+// transitions land.
 class PassPlanner {
 public:
     explicit PassPlanner(std::vector<std::vector<tumble::SkillId>> passes);
@@ -178,7 +178,7 @@ public:
     double startTime() const { return tl_.t0(); }
     const Timeline& timeline() const { return tl_; }
     static bool flyControls();
-    // Difficulty (controls thread, Mads 2026-12-23): 0 Easy, 1 Medium, 2 Hard.
+    // Difficulty (Mads 2026-12-23): 0 Easy, 1 Medium, 2 Hard.
     // Hard = the timing as it was before levels (Elite). Sets the Space grade
     // windows, the punch a miss still gets, the kick-out tolerances passed to
     // the engine per salto (Params "level" too, for the engine's own help),
@@ -322,7 +322,7 @@ private:
 tumble::SkillId chooseTakeoff(bool up, bool down, bool left, bool shift, int saltos);   // saltos: 1, 2 or 3
 // The live pass for the keys held at Space: round-off, back handspring, then
 // the salto from chooseTakeoff (Up / Down are not used until the engine can
-// link handsprings and whips; physics thread).
+// link handsprings and whips).
 std::vector<tumble::SkillId> livePass(bool left, bool shift, int saltos);
 // First sample of a pass (standing at the start of the run-up).
 Sample passStartSample(const std::vector<tumble::SkillId>& pass);
