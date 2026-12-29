@@ -141,6 +141,7 @@ private:
     int n_ = 1, came_ = 0;
     bool fall_ = false, locked_ = false;
     bool three_ = false;                 // straight he goes for three
+    double floats_ = 0;   // how slowly he turns once he has let go: laid out wide (0 to 1)
     double best_ = 9, nextLook_ = 0, most_ = 0;
     std::vector<double> open_[5];        // turns (rad per unit of momentum) made so long after letting go of each shape, and of the tuck he twists in
     // the twist
