@@ -1334,7 +1334,7 @@ def main():
         if FEMALE: Tf, FUV, partf = patch_holes(Vf, Tf, FUV, partf)
         # rounder deltoids and fuller upper arms (muscle_sculpt.py); the hand morph shapes get the same offsets
         import muscle_sculpt
-        dV = muscle_sculpt.sculpt(Vf, uvmesh.vertex_normals(Vf, Tf), Wa, segs, Tf) - Vf
+        dV = muscle_sculpt.sculpt(Vf, uvmesh.vertex_normals(Vf, Tf), Wa, segs, Tf, calm=8 if FEMALE else 0) - Vf
         Vf, Vflat, Vfist = Vf + dV, Vflat + dV, Vfist + dV
         base = trimesh.Trimesh(Vf, Tf, process=False)
         G = VoxGrid(base, Wa, a.voxel)
