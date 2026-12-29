@@ -248,11 +248,11 @@ void Ragdoll::floorForces() {
             const double w = std::min(1.0, 0.12 + p.m / 6);
             F = std::max(0.0, stiff * deep * (1 + deep / 0.25) - vn * w * (vn > 0 ? 400 : 150)) + 40000 * w * std::max(0.0, deep - thick);
         }
-        else if (gives && k > 8000) {   // (not the bed of a trampoline; on his knees a shin has the whole of him behind it)
+        else if (top && k > 8000) {   // (from above only; not the bed of a trampoline; on his knees a shin has the whole of him behind it)
             const double w = b.seg == ShankL || b.seg == ShankR ? 1.0 : std::min(1.0, 0.12 + p.m / 6);
             F += kBottom * w * std::max(0.0, deep - 0.08) * gain;
         }
-        F = std::min(F, 14000.0);
+        F = std::min(F, top ? 14000.0 : 9000.0);
         b.f = F * n.z;
         if (n.z < 0.7 && at.z - b.r < floor_.ground) push(p, at - Vec3{0, 0, b.r}, Vec3{0, 0, stiff * (floor_.ground - at.z + b.r)});   // (against the side of a block, but on the floor as well)
         // friction: a spring to where he touched it, that slips
