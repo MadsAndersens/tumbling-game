@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include "frontend.hpp"
+#include "env.hpp"
 
 using tumble::Piece;
 using tumble::PieceKind;
@@ -211,15 +212,18 @@ Camera Frontend::cameraSetup() {
         eye = {mid + (hidden ? -0.5f : 0.62f) * far_, 0.80f * std::min(far_, 9.f), 1.2f + 0.30f * far_};
     } else {                            // all of it, from beside the mat back up the track
         at = {x0 + len - 9.f, 0, 0.f};
-        eye = {x0 + std::min(len + 6.f, 55.f), 7.4f, 5.4f};   // (the hall ends behind the longest)
+        eye = {x0 + std::min(len + 6.f, kLongestBack + 14.f), 7.4f, 5.4f};   // (the hall ends behind the longest)
     }
+    // (kept in the hall's own place, which moves with the setup's length: he would glide through its walls)
+    const gfx::V3 hall{x0 + std::min(len - kHallMatEnd, kLongestBack), 0, 0};
+    at = at - hall; eye = eye - hall;
     const float k = setupCam_ ? 1 - std::exp(-float(std::min(0.1, clock_ - setupSeen_)) * 6) : 1.f;
     setupAtNow_ += (at - setupAtNow_) * k;
     setupEye_ += (eye - setupEye_) * k;
     setupCam_ = true;
     setupSeen_ = clock_;
-    c.at = setupAtNow_;
-    c.eye = setupEye_;
+    c.at = setupAtNow_ + hall;
+    c.eye = setupEye_ + hall;
     c.fovy = 0.62f;
     c.dof = 0;
     return c;

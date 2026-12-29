@@ -13,6 +13,7 @@ enum Material { MatPlain = 0, MatTrack = 1, MatLanding = 2, MatFloor = 3, MatWal
 constexpr float kFloorZ = -0.3f;      // hall floor under the 0.3 m track platform
 constexpr float kHallStart = -40.f;   // start of the run-up strip
 constexpr float kHallMatEnd = 6.f;    // far end of the landing mat
+constexpr float kLongestBack = 41.f;  // how far back from x = 0 a freestyle setup may start: people stand behind
 
 struct EnvPiece {
     gfx::Mesh mesh;

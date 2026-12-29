@@ -761,7 +761,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
 
     // the hall stands still relative to the start of the run-up
     // (a setup ends where the hall has its mat; a very long one a little further on, so that he starts in front of the people at that end)
-    const V3 hallOff{layout.setup ? layout.setupX + std::min(float(layout.setup->length()) - kHallMatEnd, 41.f) : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
+    const V3 hallOff{layout.setup ? layout.setupX + std::min(float(layout.setup->length()) - kHallMatEnd, kLongestBack) : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
     if (hallDirty_) {
         drawHallShadow(hallOff);
         if (!envTex_) drawProbe(hallOff, s);
