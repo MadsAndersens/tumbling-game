@@ -39,7 +39,12 @@ struct Layout {
     float setupX = 0;
     bool building = false;        // in the builder: the setup begins where the longest would, so that the hall stands still while it grows
     std::shared_ptr<const tumble::Piece> loose;   // ... and a piece that is not in the row, lying at setupX
-    float ground(double x) const { return setup ? float(setup->zAt(x - setupX)) : 0.f; }   // height of what is under him
+    // Walking about (roam.hpp): several setups side by side, each in the middle of its own y. The hall then stands
+    // still at 0, and setup and setupX are those of the lane he is on (laneY: where that is).
+    struct Lane { std::shared_ptr<const tumble::Setup> setup; float x = 0, y = 0; };
+    std::vector<Lane> lanes;
+    float laneY = 0;
+    float ground(double x, double y = 0) const;   // height of what is under him
     float platform = 0.3f;        // height of the track above the hall floor [FIG max 0.3]
 };
 
@@ -86,7 +91,8 @@ private:
     void makeShadowMaps();
     static GLuint makeNoise();
     void drawEnv(GLuint prog, const gfx::V3& hallOff, bool depthOnly);
-    gfx::V3 pieceShift(const EnvPiece& p) const { return layout.building && p.piece >= 0 && size_t(p.piece) < shift.size() ? shift[size_t(p.piece)] : gfx::V3{}; }
+    int pressed_ = 0;             // contact points of this frame that press into the floor
+    gfx::V3 pieceShift(const EnvPiece& p) const { return p.lane >= 0 ? gfx::V3{0, layout.lanes[size_t(p.lane)].y, 0} : layout.building && p.piece >= 0 && size_t(p.piece) < shift.size() ? shift[size_t(p.piece)] : gfx::V3{}; }
     void drawHallShadow(const gfx::V3& hallOff);
     void drawProbe(const gfx::V3& hallOff, const Sample& s);
     tumble::Body body_;

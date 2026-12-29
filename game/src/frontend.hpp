@@ -86,6 +86,7 @@ public:
     void passStarts() { easiest_ = LiveRun::level(); }
     void keepLevel(int l) { data_.level = l; data_.elite = l == 2; easiest_ = std::min(easiest_, l); keep(); }
     bool inLesson() const { return mode_ == Mode::Lesson; }
+    bool walking() const { return mode_ == Mode::Walk && (screen_ == Screen::None || screen_ == Screen::Pause); }   // about the gym (roam.hpp)
     bool inContest() const { return mode_ == Mode::Contest && contest_.active(); }
     // Not in the lessons where Shift is let go by the twists, not by the bar.
     bool kickOutBar() const { return !inLesson() || lessons()[lesson_].twists == 0 || (*lessons()[lesson_].hold && !lessons()[lesson_].letGoEarly); }
@@ -99,7 +100,7 @@ public:
 
 private:
     enum class Screen { None, Title, Career, Careers, Name, Forget, Free, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls, Setups, Builder };
-    enum class Mode { Training, Lesson, Contest, Freestyle };
+    enum class Mode { Training, Lesson, Contest, Freestyle, Walk };
     struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false, apart = false; };   // apart: list() leaves it to others to draw
     struct Rect { float x, y, w, h; };
 

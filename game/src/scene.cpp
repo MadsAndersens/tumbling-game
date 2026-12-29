@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "roam.hpp"
 #include "equipment.hpp"
 #include "hall.hpp"
 #include "hall_kit.hpp"
@@ -332,6 +333,7 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
             setF(prog, "uRough", p.roughness);
         }
         if (!depthOnly && list == &track) {
+            if (p.lane >= 0) setI(prog, "uNumPress", layout.lanes[size_t(p.lane)].y == layout.laneY ? pressed_ : 0);
             setF(prog, "uTrackLen", p.length > 0 ? p.length : layout.trackLen);
             setF(prog, "uGlow", p.piece >= 0 && p.piece == marked ? 1.f : 0.f);
         }
@@ -442,6 +444,11 @@ void Renderer::drawProbe(const V3& off, const Sample& s) {
     for (int k = 0; k < 9; ++k) sh_[k] = L[k] * (4 * 3.14159265f / total * K[k] * (k == 0 ? 1.f : k < 4 ? 2.f / 3 : 0.25f));
 }
 
+float Layout::ground(double x, double y) const {
+    if (!lanes.empty()) return float(roam::ground(x, y));
+    return setup ? float(setup->zAt(x - setupX)) : 0.f;
+}
+
 void Renderer::buildEnvironment() {
     for (auto& p : env_) { glDeleteVertexArrays(1, &p.mesh.vao); glDeleteBuffers(1, &p.mesh.vbo); glDeleteBuffers(1, &p.mesh.ebo); }
     env_.clear();
@@ -450,6 +457,14 @@ void Renderer::buildEnvironment() {
     const VenueLook& look = venueLook(venue_);
     const float x0 = L.trackEnd - L.trackLen - L.runUp, x1 = L.trackEnd, xm = L.trackEnd + L.matLen;
     const float floorZ = -L.platform;
+    if (!L.lanes.empty()) {
+        for (size_t k = 0; k < L.lanes.size(); ++k) {
+            const size_t before = env_.size();
+            buildEquipment(*L.lanes[k].setup, L.lanes[k].x, env_);
+            for (size_t i = before; i < env_.size(); ++i) env_[i].lane = int(k);
+        }
+        return;
+    }
     if (L.setup) {
         buildEquipment(*L.setup, L.setupX, env_);
         if (!L.loose) return;
@@ -625,12 +640,12 @@ Sample lifted(Sample s, double by) {
 // flies over the edge of a plateau.
 double Renderer::floorUnder(const Sample& s) const {
     if (!layout.setup) return 0;
-    double lowest = 1e9, at = s.com.x;   // on the floor: exactly the height of the foot or hand that is on it
-    for (const auto& c : s.cp) if (c.z < lowest) { lowest = c.z; at = c.x; }
-    const double here = layout.ground(at);
+    double lowest = 1e9, at = s.com.x, atY = s.com.y;   // on the floor: exactly the height of the foot or hand that is on it
+    for (const auto& c : s.cp) if (c.z < lowest) { lowest = c.z; at = c.x; atY = c.y; }
+    const double here = layout.ground(at, atY);
     double sum = 0;
     constexpr int n = 8;
-    for (int k = 0; k <= n; ++k) sum += layout.ground(s.com.x + 0.6 * (2.0 * k / n - 1));
+    for (int k = 0; k <= n; ++k) sum += layout.ground(s.com.x + 0.6 * (2.0 * k / n - 1), s.com.y);
     const double off = std::clamp((lowest - here - 0.05) / 0.30, 0.0, 1.0);
     return here + (sum / (n + 1) - here) * off * off * (3 - 2 * off);
 }
@@ -770,7 +785,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
 
     // the hall stands still relative to the start of the run-up
     // (a setup ends where the hall has its mat; a very long one a little further on, so that he starts in front of the people at that end)
-    const V3 hallOff{layout.building ? layout.setupX + kLongestBack : layout.setup ? layout.setupX + std::min(float(layout.setup->length()) - kHallMatEnd, kLongestBack) : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
+    const V3 hallOff{!layout.lanes.empty() ? 0.f : layout.building ? layout.setupX + kLongestBack : layout.setup ? layout.setupX + std::min(float(layout.setup->length()) - kHallMatEnd, kLongestBack) : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
     if (layout.building && !std::equal(shift.begin(), shift.end(), shiftSeen_.begin(), shiftSeen_.end(), [](const V3& a, const V3& b) { return length(a - b) < 1e-4f; })) hallDirty_ = true;
     if (hallDirty_) {
         shiftSeen_ = shift;
@@ -957,7 +972,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
             // (on his toes the figure's toes bend and stay level with the ball of the foot, toeBend(),
             // the engine's stiff foot goes in with its tip: the floor gives as deep as the foot that is seen)
             const bool toe = j == 3 || j == 7;   // palm, heel, ball, toe of each side (after a fall the rest of him follows)
-            const float depth = layout.ground(s.cp[j].x) - float(toe ? std::max(s.cp[j].z, s.cp[j - 1].z) : s.cp[j].z);
+            const float depth = layout.ground(s.cp[j].x, s.cp[j].y) - float(toe ? std::max(s.cp[j].z, s.cp[j - 1].z) : s.cp[j].z);
             if (depth <= 0.f) continue;
             press[n * 4 + 0] = float(s.cp[j].x); press[n * 4 + 1] = float(s.cp[j].y); press[n * 4 + 2] = depth;
             ++n;
@@ -970,7 +985,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
                                                    {tumble::UpperArmL, 0.06f}, {tumble::UpperArmR, 0.06f}, {tumble::ForearmL, 0.05f}, {tumble::ForearmR, 0.05f}};   // m, how thick it is there
             if (s.cp.size() <= 8) for (const auto& [seg, r] : parts) {   // (after a fall the points are those of all of him)
                 const auto& o = s.o[size_t(seg)];
-                const float depth = layout.ground(o.x) - float(o.z) + r;
+                const float depth = layout.ground(o.x, o.y) - float(o.z) + r;
                 if (depth <= 0.f || !isMat(o.x) || n >= kPress) continue;
                 press[n * 4 + 0] = float(o.x); press[n * 4 + 1] = float(o.y); press[n * 4 + 2] = depth;
                 ++n;
@@ -983,6 +998,8 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
             }
             if (sum > 0) { dish[0] /= sum; dish[1] /= sum; }
         }
+        for (int i = 0; i < n; ++i) press[i * 4 + 1] -= layout.laneY;   // (the lane gives in its own frame)
+                pressed_ = n;
         glUniform4fv(glGetUniformLocation(litProg_, "uPress"), kPress, press);
         setI(litProg_, "uNumPress", n);
         // foam dish: centre between the feet, depth = engine mat depression

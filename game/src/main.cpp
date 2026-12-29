@@ -31,6 +31,7 @@
 #include "audio.hpp"
 #include "impacts.hpp"
 #include "platform.hpp"
+#include "roam.hpp"
 #include "save.hpp"
 #include "scene.hpp"
 #include "style.hpp"
@@ -202,7 +203,7 @@ struct CameraRig {
 };
 
 // ---------------------------------------------------------------- game state
-enum class State { Idle, Live, Result, DemoWait, DemoPlay, Replay };
+enum class State { Idle, Live, Result, DemoWait, DemoPlay, Replay, Walk };
 
 struct App {
     Options opt;
@@ -368,11 +369,182 @@ struct App {
     }
     Sample startOnSetup;
     double setupStart() const { return idle.com.x - 1.0; }   // he stands a metre in
+    // ---- walking about the gym (roam.hpp)
+    roam::Walker walker;
+    roam::Cam walkCam;
+    double chase = 0;                // the camera: 0 behind him as he walks .. 1 that of the pass
+    double runAt = 0;                // s since his run began
+    Sample before;                   // how he stood then
+    int laneOn = 0;
+    double laneShift = 0;            // from the pass to the hall (x)
+    std::string lastDid;             // what he did in the last pass
+    double didAt = -99, walkClock = 0;
+    double mouseX = 0, mouseY = 0;
+    bool turnsView = false;
+    int cameraKept = 0;
+    bool strolling = false;
+    bool walks() const { return front.walking() && !renderer.layout.lanes.empty(); }
+    void onLane(int i) {
+        const auto& l = roam::lanes()[size_t(i)];
+        const int mat = l.setup->next(tumble::PieceKind::Mat);
+        Layout& y = renderer.layout;                          // (no new meshes: they all stand there already)
+        laneOn = i;
+        y.setup = l.setup; y.setupX = l.x; y.laneY = l.y;
+        y.trackEnd = l.x + float(l.setup->start(mat));
+        y.trackLen = y.trackEnd - y.setupX; y.runUp = 0;
+        y.matLen = float(l.setup->pieces[size_t(mat)].length);
+        cam.matEnd = y.trackEnd + y.matLen;
+    }
+    void startWalk() {
+        if (!strolling) cameraKept = cam.mode;
+        strolling = true;
+        cam.mode = 5;
+        Layout l;
+        l.lanes = roam::lanes();
+        l.setup = l.lanes[0].setup; l.setupX = l.lanes[0].x;
+        renderer.setLayout(l);
+        onLane(0);
+        state = State::Walk;
+        live.reset(); pending.clear(); keysOfPass.clear();
+        walker.place(-36.0, 2.2, -0.12);
+        walkCam = {}; walkCam.yaw = -0.12;
+        chase = 0; fade = 1.0; didAt = -99;
+        renderer.setVenue(kGym);
+    }
+    // Space: he goes to where this run begins, turns to the track and runs.
+    void runFromHere() {
+        onLane(roam::nearest(walker.x(), walker.y()));
+        const Layout& l = renderer.layout;
+        live = LiveRun::freestyle(*l.setup, !opt.elite, front.athlete(), walker.x() - l.setupX);
+        laneShift = l.setupX - live->setupX0();
+        walker.goTo(inHall(live->timeline().s.front()));
+        goingFor = 0;
+    }
+    double goingFor = 0;
+    Sample inHall(Sample s) const {
+        const double y = renderer.layout.laneY;
+        const tumble::Vec3 by{laneShift, y, 0};
+        for (auto& o : s.o) o = o + by;
+        for (auto& c : s.cp) c = c + by;
+        s.com = s.com + by;
+        s.pressX += float(laneShift);
+        return s;
+    }
+    Sample walk(double dt) {
+        fade = std::max(0.0, fade - dt * 2.0);
+        walkClock += dt;
+        if (state == State::Live) {
+            const double target = t + dt * timeScale;
+            std::sort(pending.begin(), pending.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
+            live->advance(target, pending, cpuPerFrame);
+            t = std::min(target, live->time());
+            runAt += dt;
+            Sample s = inHall(live->timeline().at(t));
+            if (live->done()) {
+                resultAt = std::max(0.0, resultAt) + dt;
+                const auto out = live->outcome();
+                if (resultAt > (out.crashed ? 1.4 : 0.9)) {
+                    lastDid = out.crashed ? "Fall" : out.stuck ? "Stuck landing" : "Landed";
+                    if (!out.crashed && !out.elements.empty()) lastDid = out.elements.back().name + ". " + lastDid;
+                    didAt = walkClock;
+                    s = secondaryMotion(s, resultAt, 1.0, true);
+                    walker.from(s);
+                    if (out.crashed) { walker.place(walker.x(), walker.y(), walker.yaw()); fade = 1.0; }   // (getting up is not animated yet)
+                    state = State::Walk;
+                    live.reset();
+                    pending.clear(); keysOfPass.clear();
+                    return s;
+                }
+                return secondaryMotion(s, resultAt, 1.0, true);
+            }
+            const double u = std::clamp(runAt / 0.45, 0.0, 1.0);
+            return u < 1 ? roam::mix(before, s, u * u * (3 - 2 * u)) : s;
+        }
+        if (walker.going()) {
+            goingFor += dt;
+            if (goingFor > 14) { walker.steer(0, 0); live.reset(); say("He can't get there from here"); }
+        }
+        const double ahead = double(held(GLFW_KEY_UP) || held(GLFW_KEY_W)) - double(held(GLFW_KEY_DOWN) || held(GLFW_KEY_S));
+        const double left = double(held(GLFW_KEY_LEFT) || held(GLFW_KEY_A)) - double(held(GLFW_KEY_RIGHT) || held(GLFW_KEY_D));
+        if (dt > 0 && (ahead != 0 || left != 0 || !walker.going())) {
+            if (walker.going()) live.reset();                 // he has thought better of it
+            const double n = std::hypot(ahead, left), v = held(controls::Act::Twist) ? roam::Walker::kJog : roam::Walker::kWalk;
+            const double c = std::cos(walkCam.yaw), s = std::sin(walkCam.yaw);
+            walker.steer(n > 0 ? v * (ahead * c - left * s) / n : 0, n > 0 ? v * (ahead * s + left * c) / n : 0);
+        }
+        const double turn = double(held(GLFW_KEY_Q)) - double(held(GLFW_KEY_E));
+        if (turn != 0) walkCam.turn(turn * 1.9 * dt, 0);
+        const Sample s = walker.step(dt);
+        if (!walker.going()) onLane(roam::nearest(walker.x(), walker.y()));
+        else if (live && walker.there()) {
+            before = s;
+            state = State::Live;
+            t = live->startTime();
+            runAt = 0; resultAt = -1; timeScale = 1.0;
+            pending.clear(); keysOfPass.clear();
+            lastLabel = "Pass";
+            cam.track = cam.matEnd - renderer.layout.matLen - laneShift;   // (from the first hands, or the bed, on)
+            cam.init = false;
+        }
+        return s;
+    }
+    Camera walkCamera(const Sample& s, double dt) {
+        const bool pass = state == State::Live;
+        cam.onSetup = true;
+        // the camera of the pass thinks he runs along y = 0; beside the other lane it goes on the side where there is room
+        Camera a = walkCam.update(s, walker.going() || pass ? 0.0 : walker.yaw(), walker.going() || pass ? 1.6 : walker.speed(), dt), b = a;
+        const float y = renderer.layout.laneY, side = y > 1 ? -1.f : 1.f;
+        if (pass || chase > 0) {
+            b = cam.update(s, dt);
+            for (gfx::V3* p : {&b.eye, &b.at}) p->y = y + side * p->y;
+        }
+        if (pass && chase >= 1) { walkCam.yaw = std::atan2(b.at.y - b.eye.y, b.at.x - b.eye.x); walkCam.byHand = 1.2; }
+        chase = std::clamp(chase + (pass ? dt / 1.3 : -dt / 1.1), 0.0, 1.0);
+        const float u = float(chase * chase * (3 - 2 * chase));
+        Camera c = a;
+        c.at = a.at * (1 - u) + b.at * u;
+        {   // round him, not through him
+            const gfx::V3 p = a.eye - a.at, q = b.eye - b.at;
+            const float from = std::atan2(p.y, p.x), by = std::remainder(std::atan2(q.y, q.x) - from, 6.2831853f);
+            const float r = std::hypot(p.x, p.y) * (1 - u) + std::hypot(q.x, q.y) * u;
+            c.eye = c.at + gfx::V3{r * std::cos(from + by * u), r * std::sin(from + by * u), p.z * (1 - u) + q.z * u};
+        }
+        c.fovy = a.fovy * (1 - u) + b.fovy * u;
+        c.znear = a.znear * (1 - u) + b.znear * u;
+        return c;
+    }
+    void drawWalk() {
+        const float u = renderer.height() / 1080.f, W = float(renderer.width()), H = float(renderer.height());
+        const Ink dark{0.02f, 0.03f, 0.06f, 0.62f}, light{0.95f, 0.96f, 0.98f}, dim{0.72f, 0.78f, 0.86f}, sun{1.f, 0.80f, 0.27f};
+        using Face = Hud::Face;
+        hud.begin(renderer.width(), renderer.height());
+        if (fade > 0) hud.panel(0, 0, W, H, 0, 0, 0, float(fade));
+        const std::string what = walker.going() ? "Off to his mark" : "Run at the " + std::string(laneOn == 0 ? "track" : "mini-tramp");
+        const std::string key = controls::changed() ? controls::name(controls::Act::TakeOff) : "Space";
+        const float kh = 54 * u, kw = walker.going() ? 0 : hud.keycapWidth(kh, key) + 18 * u, w = kw + hud.width(what, 38 * u, Face::Body) + 52 * u;
+        float x = (W - w) / 2;
+        const float y = H - 128 * u;
+        hud.box(x, y, w, 82 * u, 10 * u, dark);
+        x += 26 * u;
+        if (kw > 0) hud.keycap(x, y + 11 * u, kh, key, false);
+        hud.type(x + kw, y + 54 * u, what, 38 * u, Face::Body, light);
+        const char* const help[] = {"Arrows or W A S D: walk", "+ Shift: jog", "Q and E, or right mouse button: look round", "R: back to the start    Esc: menu"};
+        if (showHelp) for (int i = 0; i < 4; ++i) hud.type(40 * u, 60 * u + 34 * u * float(i), i == 1 ? "  " + controls::name(controls::Act::Twist) + " held: jog" : help[i], 26 * u, Face::Body, dim);
+        if (walkClock - didAt < 4) hud.type(W / 2, 110 * u, lastDid, 64 * u, Face::Display, sun, Hud::Align::Center);
+        if (!toast.empty() && glfwGetTime() < toastUntil) hud.type(W / 2, 170 * u, toast, 32 * u, Face::Body, light, Hud::Align::Center);
+        hud.end();
+    }
+    bool walkKey(int key) {   // keys while he walks; true: used
+        if (controls::is(controls::Act::TakeOff, key)) { if (!walker.going()) runFromHere(); return true; }
+        if (key == GLFW_KEY_R || controls::is(controls::Act::Reset, key)) { startWalk(); return true; }
+        for (const int k : {GLFW_KEY_W, GLFW_KEY_A, GLFW_KEY_S, GLFW_KEY_D, GLFW_KEY_Q, GLFW_KEY_E, GLFW_KEY_P, GLFW_KEY_T, GLFW_KEY_C, GLFW_KEY_Z}) if (key == k) return true;
+        return (key >= GLFW_KEY_F1 && key <= GLFW_KEY_F5);
+    }
     void stand() { state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; }
     // What the menus may do with the game (see frontend.hpp)
     void startFront() {
         Frontend::Host h;
-        h.stand = [this] { stand(); if (freePlayAvailable()) showStart(); };
+        h.stand = [this] { stand(); if (front.walking()) { startWalk(); return; } if (freePlayAvailable()) showStart(); };
         h.lay = [this](const tumble::Setup& s, double x) { showSetup(s, x); };
         h.setupStart = [this] { return double(renderer.layout.setup ? renderer.layout.setupX : setupStart()); };
         h.run = [this] { startLive(false, false, false, false, 1); };
@@ -419,6 +591,20 @@ struct App {
     }
     Camera frame(double dt) {
         front.update(dt, live.get());
+        if (strolling && !front.walking()) {   // left it: track and mat are back
+            strolling = false;
+            if (!renderer.layout.lanes.empty()) renderer.setLayout(Layout{});
+            if (state == State::Walk || live) stand();
+            cam.mode = cameraKept; cam.init = false;
+        }
+        if (walks()) {
+            const double d = front.frozen() ? 0.0 : dt * front.pace(live.get());
+            if (state == State::Live && wasFrozen && !front.frozen()) keysAfterPause();
+            wasFrozen = front.frozen();
+            shown = walk(d);
+            renderer.marked = -1; renderer.shift.clear();
+            return walkCamera(shown, d);
+        }
         if (opt.venue < 0) renderer.setVenue(front.venue());
         renderer.marked = front.markedPiece();
         renderer.shift = front.pieceShifts();
@@ -430,7 +616,7 @@ struct App {
         return front.framed(cam.update(shown, front.frozen() ? 0.0 : dt), shown);
     }
     void drawOverlay() {
-        if (front.gameHud()) drawHud();
+        if (front.gameHud()) { if (state == State::Walk) drawWalk(); else drawHud(); }
         hud.begin(renderer.width(), renderer.height());
         front.draw(hud, live.get(), shown);
         hud.end();
@@ -469,6 +655,7 @@ struct App {
             else if (controls::is(Act::Handspring, key) && down) push(Key::Handspring);
         }
         if (!down) return;
+        if (state == State::Walk && walkKey(key)) return;
         // The player's keys: each action goes on as its default key below, and
         // a default key given to nothing does nothing (Esc and F1-F5 stay).
         {
@@ -549,6 +736,7 @@ struct App {
             case State::Live: restClock = live && live->done() ? restClock + dt : 0; break;   // (from the moment he stands, not only once the result is up)
             case State::DemoPlay: case State::Replay: restClock = std::max(0.0, t - lastTimeline.t1()); break;
             case State::Result: restClock += dt; break;
+            case State::Walk: break;   // (walk() does that)
         }
         idleClock = 0;
         return restClock > 0 ? secondaryMotion(s, restClock, std::exp(-restClock / 6.0), true) : s;
@@ -604,6 +792,7 @@ struct App {
                 if (t > lastTimeline.t1() + 1.0) { state = State::Result; timeScale = 1.0; front.passOver({lastTimeline, lastOutcome, renderer.layout.trackEnd, 0, 1, false, renderer.layout.setup, renderer.layout.setupX}, false); }
                 return lastTimeline.at(t);
             }
+            case State::Walk: break;
         }
         return idle;
     }
@@ -696,6 +885,7 @@ struct App {
             case State::DemoWait: title = "Simulating demo..."; line2 = demo ? "simulated " + std::to_string(int(demo->progress() * 1000) / 1000.0).substr(0, 4) + " s" : ""; break;
             case State::DemoPlay: title = lastLabel; break;
             case State::Replay: title = "Replay  " + lastLabel; break;
+            case State::Walk: break;
         }
         if (state != State::Live) {   // in a pass the menu has said which mode it is
             hud.panel(16 * s / 2, 16 * s / 2, std::max(hud.textWidth(title, s * 1.4f), hud.textWidth(line2, s)) + 20 * s / 2, 34 * s, 0.02f, 0.03f, 0.06f, 0.55f);
@@ -1032,9 +1222,12 @@ void mouseCb(GLFWwindow* w, double x, double y) {
     int ww, wh, fw, fh;
     glfwGetWindowSize(w, &ww, &wh);
     glfwGetFramebufferSize(w, &fw, &fh);
+    if (gApp->turnsView && gApp->state == State::Walk) gApp->walkCam.turn(-(x - gApp->mouseX) * 0.005, (y - gApp->mouseY) * 0.004);
+    gApp->mouseX = x; gApp->mouseY = y;
     if (ww > 0 && wh > 0) gApp->front.mouseMove(float(x * fw / ww), float(y * fh / wh));
 }
 void clickCb(GLFWwindow*, int button, int action, int) {
+    if (gApp && button == GLFW_MOUSE_BUTTON_RIGHT) gApp->turnsView = action == GLFW_PRESS;
     if (gApp && button == GLFW_MOUSE_BUTTON_RIGHT) gApp->front.mouseTurn(action == GLFW_PRESS);
     if (!gApp || button != GLFW_MOUSE_BUTTON_LEFT) return;
     if (action == GLFW_PRESS) gApp->front.mouseClick();

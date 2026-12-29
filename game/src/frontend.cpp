@@ -100,6 +100,7 @@ void Frontend::open(Screen s) {
                  [this] { if (data_.careers.size() == 1) { enterCareer(data_.current); open(Screen::Career); } else open(Screen::Careers); });
         add("Free play", "The world-class tumbler on any track. Nothing to earn, everything open.", [this] { enterFree(); open(Screen::Free); });
         if (kFreestyle) add("Freestyle", "Mini-tramps, plateaus and a double mini: pick a setup or build your own.", [this] { enterFree(); setupCam_ = false; open(Screen::Setups); });
+        if (kFreestyle) add("Walk around", "A test: walk about the gym as you like and run up where you want.", [this] { enterFree(); ready(Mode::Walk); });
         if (!first) add("Learn the controls", learned, learn);
         add("Settings", "Sound, help and full screen.", [this] { open(Screen::Settings); });
         add("Quit", "", [this] { host_.quit(); });
@@ -320,7 +321,7 @@ void Frontend::back() {
             host_.stand();
             host_.speed(1.0);
             contest_.stop();
-            open(m == Mode::Lesson ? Screen::Lessons : m == Mode::Freestyle ? Screen::Setups : hub());
+            open(m == Mode::Lesson ? Screen::Lessons : m == Mode::Freestyle ? Screen::Setups : m == Mode::Walk ? Screen::Title : hub());
             break;
         }
         case Screen::Replay: {

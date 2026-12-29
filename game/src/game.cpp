@@ -606,7 +606,7 @@ int LiveRun::setupTramp(const Setup& s) {
     return -1;
 }
 
-std::unique_ptr<LiveRun> LiveRun::freestyle(const Setup& setup, bool assist, const Athlete& who) {
+std::unique_ptr<LiveRun> LiveRun::freestyle(const Setup& setup, bool assist, const Athlete& who, double from) {
     static std::atomic<int> passes{0};
     const int tramp = setupTramp(setup);
     int air = 0, mat = setup.next(PieceKind::Mat);
@@ -620,12 +620,17 @@ std::unique_ptr<LiveRun> LiveRun::freestyle(const Setup& setup, bool assist, con
     r->touchT_.assign(1, 0.0);
     // x = 0 is where his feet touch the bed, or the hands of the round-off the track
     r->setupX0_ = tramp >= 0 ? -bedOf(setup, tramp).x : -std::max(setup.start(1) + 0.6, 15.6);   // (he starts 15.1 m before the hands: behind a short strip they come further along the track)
+    const bool anywhere = from > -1e8;
+    if (anywhere && tramp < 0) {   // as far along the track as he stands, with room for a few skills
+        const double run = -r->tl_.s.front().o[Pelvis].x, hands = from + run, first = std::max(setup.start(1) + 0.6, run + 0.3);
+        r->setupX0_ = -std::clamp(hands, first, std::max(first, setup.start(mat >= 0 ? mat : int(setup.pieces.size())) - 9.0));
+    }
     r->pc_.setCourse(setup, r->setupX0_);
     r->trackEnd_ = r->setupX0_ + setup.start(mat >= 0 ? mat : int(setup.pieces.size()));
     if (tramp >= 0) {
         const auto s = PassController::frontSetting(setup, r->setupX0_, tramp, who, level());
         r->pc_.reset(kRoundOffRunSpeed);
-        r->tl_.s = makeRunToBed(r->body_, s, setup.zAt(setup.start(tramp) - 0.01), -r->setupX0_, r->pc_.runPace());
+        r->tl_.s = makeRunToBed(r->body_, s, setup.zAt(setup.start(tramp) - 0.01), anywhere ? -r->setupX0_ - from + 0.5 : -r->setupX0_, r->pc_.runPace());
         r->clock_ = r->tl_.s.front().t;
         r->record();
     } else {

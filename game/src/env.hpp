@@ -27,6 +27,7 @@ struct EnvPiece {
     // Equipment of a setup (equipment.cpp): which piece it belongs to, and for the surface he
     // stands on (bends) where it gives, how far round him and how near its edge it is held.
     int piece = -1;
+    int lane = -1;              // walking about: which of the setups there it is part of
     bool bends = false, foam = false;   // both: the soft mat; foam alone: its sides, that go down with it by uv.y
     float x0 = 0, x1 = 0, half = 0, spread = 0, rim = 0;
     float length = 0;           // of a track, for the marks near its end (0: the layout's)

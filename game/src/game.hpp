@@ -169,7 +169,8 @@ public:
     // a front salto: Space as his feet touch the bed, the shapes and Shift as in any salto, a
     // tap on Shift is a half twist. With a half he goes on backwards from it, without one into
     // a round-off. Any other setup begins with a round-off on its first track.
-    static std::unique_ptr<LiveRun> freestyle(const tumble::Setup& setup, bool assist, const tumble::Athlete& who = {});
+    static std::unique_ptr<LiveRun> freestyle(const tumble::Setup& setup, bool assist, const tumble::Athlete& who = {}, double from = -1e9);
+    // (from: where he stands, m from the front edge of the setup: he runs from there, or from the nearest place that can be run from)
     const tumble::Setup* setup() const { return setup_ ? setup_.get() : nullptr; }
     double setupX0() const { return setupX0_; }   // where the setup's front edge is in the hall
     bool frontFirst() const { return !pass_.empty() && pass_[0] == tumble::SkillId::FrontSalto; }

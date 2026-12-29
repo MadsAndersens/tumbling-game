@@ -267,6 +267,7 @@ src/equipment.*      builds the pieces of a setup for the renderer (see Freestyl
 src/creator.cpp      the screen "Your tumbler" (part of Frontend)
 src/tumbler.*        what the player chose: looks, colours, style, ready-made styles, the file tumbler.txt
 src/wardrobe.*       puts the looks on the figure: head, skin and hair colours, clothes
+src/roam.*           walking about the gym: his steps, the two places to run at, the camera (see Walking about)
 src/fur.*            short hair as layers over the scalp
 src/style.*          bends the drawn body into the player's own tumbling style
 src/figure_mesh.*    glb loader (cgltf), converts the glb's Y-up back to the physics Z-up frame
@@ -302,6 +303,22 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 * The CMake option `TUMBLE_FREESTYLE` puts it on the title screen. It is on in a normal build and off in the downloads
   (`TUMBLE_PACKAGED`) until the maintainer releases it: then delete the lines that set the default to OFF in `CMakeLists.txt`,
   and the sentence about it in `PLAY.md`.
+
+## Walking about
+
+A first try, on the title screen as "Walk around" (with `TUMBLE_FREESTYLE` only). In the gym he walks where the player
+likes and runs from where he stands: at the track, or beside it at a mini-tramp (`roam::lanes()`).
+
+* Keys: arrows or W A S D walk, seen from the camera; the twist key held jogs; Q and E, or the right mouse button held, look
+  round; Space sends him to where a run from there begins, and he goes. Any walking key calls it off. R starts over.
+* `roam::Walker` makes the steps, nothing is recorded: a foot stays where it is put down until it leaves the floor, comes
+  down where the hips will be, and the legs follow by geometry. How far trunk and arms move is set by eye (`[GUESS]`).
+* The run is a freestyle pass (`LiveRun::freestyle` with `from`), always straight along the lane. The pass is in its own
+  frame and `App::inHall` moves it onto the lane. After it he walks on from how he landed; after a fall the picture fades and
+  he stands again.
+* `Layout::lanes` are the setups standing in the hall at once; `Layout::ground(x, y)` is the height under him.
+  What he walks round is listed in `kThings` (`roam.cpp`), read off `venues.cpp`: change both together.
+* `build/roam_test` walks him by random keys and checks that no joint jumps, no foot slides and he always finds his mark.
 
 ## Your tumbler
 
