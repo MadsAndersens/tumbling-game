@@ -289,12 +289,14 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 * The mat at the end is soft (`uDeform` 5, its sides 6; `softMat()` in `shaders.cpp`): a narrow hollow round each part of
   him that is in it, in a wide bowl with folds, and the far ends curl up while he is deep in it. How deep comes from the
   engine (`matSunk()`, kept in `Sample::sMat`).
-* The builder is drag and drop. `Bench` (`src/bench.*`) knows where the pieces, their grips and the cards are and what
-  press, move and release do; `builder.cpp` draws it and passes on mouse and keys. While a piece hangs on the mouse,
-  `Bench::setup()` is the setup as it would be if he let go now, so the hall shows that too. `build/bench_test` plays
-  the mouse. In a `--ui` script `1.0:at:0.2/0.6`, `1.1:press` and `1.5:release` do.
+* The builder is the hall itself. `Bench` (`src/bench.*`) gets what the mouse points at as a ray in metres (`Ray`) and
+  knows what press, move and release do to the pieces; `builder.cpp` has the camera (`Spot`), makes the rays, and draws the
+  cards and grips. `Bench::setup()` is the setup as it would be if he let go now, so the hall shows that too. A piece in the
+  hand away from the row is `Layout::loose`; `Renderer::shift` is how far each piece is drawn from its place while it
+  slides there. `Layout::building` keeps the hall still while the row grows. `build/bench_test` plays the mouse.
+  In a `--ui` script `1.0:at:0.2/0.6`, `1.1:press`, `1.5:release`, `2:turn`, `2.5:unturn` (right button) and `3:wheel:2` do.
 * Own setups are in `setups.txt` in the progress folder, one line each (`setupText`). A line that does not
-  read is left out; one that breaks a rule is listed, and can only be changed.
+  read is left out; one that breaks a rule is listed, and opens in the builder when he chooses it.
 * A freestyle pass has its setup in its `Recording`, so the replay shows it. It is not written to a file:
   freestyle has no best list, no records and no XP. The world-class tumbler does it, in the looks of free play.
 * The CMake option `TUMBLE_FREESTYLE` puts it on the title screen. It is on in a normal build and off in the downloads

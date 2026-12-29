@@ -284,7 +284,8 @@ double Frontend::pace(const LiveRun* live) const {
 Camera Frontend::framed(Camera c, const Sample& shown) {
     float right = 0, up = 0;   // of the height of the picture
     if (screen_ == Screen::Tumbler) c = cameraTumbler(shown);
-    if (screen_ == Screen::Setups || screen_ == Screen::Builder) c = cameraSetup();
+    if (screen_ == Screen::Setups) c = cameraSetup();
+    if (screen_ == Screen::Builder) c = cameraBuilder();
     switch (screen_) {
         case Screen::Title: case Screen::Career: case Screen::Careers: case Screen::Name: case Screen::Forget: case Screen::Free:
         case Screen::Upgrades: case Screen::Events: case Screen::Settings: case Screen::Best: right = 0.36f; break;
@@ -446,6 +447,7 @@ void Frontend::update(double dt, const LiveRun*) {
     if (screen_ == Screen::Replay && show_.over()) back();
     if (screen_ == Screen::Tumbler) updateTumbler(dt);
     if (screen_ == Screen::Title) updateButton();
+    if (screen_ == Screen::Builder) updateBuilder(dt);
 }
 
 // Last in the list, so that nothing moves under the player's hand when it appears.
@@ -487,6 +489,7 @@ bool Frontend::key(int k, bool down) {
         else back();
         return true;
     }
+    if (screen_ == Screen::Builder) return keyBuilder(k, down);
     if (!down) return true;
     const bool enter = k == GLFW_KEY_ENTER || k == GLFW_KEY_KP_ENTER;
     if (screen_ == Screen::Replay) {
@@ -544,7 +547,6 @@ bool Frontend::key(int k, bool down) {
     }
     if (screen_ == Screen::Tumbler) return keyTumbler(k);
     if (screen_ == Screen::Setups) return keySetups(k);
-    if (screen_ == Screen::Builder) return keyBuilder(k);
     if (screen_ == Screen::Controls) said_.clear();
     if (screen_ == Screen::Name && k == GLFW_KEY_SPACE) return true;   // a letter here, see text()
     if (screen_ == Screen::Name && k == GLFW_KEY_BACKSPACE) {
@@ -580,9 +582,9 @@ void Frontend::text(unsigned int c) {
 }
 
 void Frontend::mouseMove(float x, float y) {
+    if (screen_ == Screen::Builder) { moveBuilder(x, y); return; }
     mx_ = x; my_ = y;
     if (screen_ == Screen::Tumbler) { hoverTumbler(); return; }
-    if (screen_ == Screen::Builder) { rebuilt(bench_.move(x, y)); return; }
     if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
     for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
         const Rect& r = rects_[i];
@@ -601,7 +603,7 @@ void Frontend::mouseClick() {
 }
 
 void Frontend::mouseRelease() {
-    if (screen_ == Screen::Builder) rebuilt(bench_.release());
+    if (screen_ == Screen::Builder) releaseBuilder();
 }
 
 // ---------------------------------------------------------------- drawing

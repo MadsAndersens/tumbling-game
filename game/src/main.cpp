@@ -337,7 +337,10 @@ struct App {
         l.setupX = float(start);
         l.trackEnd = float(start + s.start(mat < 0 ? int(s.pieces.size()) : mat));
         const Layout& now = renderer.layout;
-        if (now.setup && now.setupX == l.setupX && tumble::setupText(*now.setup) == tumble::setupText(s)) return;
+        l.building = front.building();
+        if (const tumble::Piece* p = front.loosePiece()) l.loose = std::make_shared<tumble::Piece>(*p);
+        const bool sameLoose = !now.loose == !l.loose && (!l.loose || (now.loose->kind == l.loose->kind && now.loose->length == l.loose->length && now.loose->height == l.loose->height));
+        if (now.setup && now.setupX == l.setupX && now.building == l.building && sameLoose && tumble::setupText(*now.setup) == tumble::setupText(s)) return;
         l.setup = std::make_shared<tumble::Setup>(s);
         l.trackLen = l.trackEnd - l.setupX;
         l.runUp = 0;
@@ -418,6 +421,7 @@ struct App {
         front.update(dt, live.get());
         if (opt.venue < 0) renderer.setVenue(front.venue());
         renderer.marked = front.markedPiece();
+        renderer.shift = front.pieceShifts();
         cam.onSetup = renderer.layout.setup != nullptr;
         if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt), shown); }
         if (wasFrozen && !front.frozen() && state == State::Live) keysAfterPause();
@@ -1031,12 +1035,13 @@ void mouseCb(GLFWwindow* w, double x, double y) {
     if (ww > 0 && wh > 0) gApp->front.mouseMove(float(x * fw / ww), float(y * fh / wh));
 }
 void clickCb(GLFWwindow*, int button, int action, int) {
+    if (gApp && button == GLFW_MOUSE_BUTTON_RIGHT) gApp->front.mouseTurn(action == GLFW_PRESS);
     if (!gApp || button != GLFW_MOUSE_BUTTON_LEFT) return;
     if (action == GLFW_PRESS) gApp->front.mouseClick();
     else gApp->front.mouseRelease();
 }
 void scrollCb(GLFWwindow*, double, double dy) {
-    if (!gApp || gApp->front.showing()) return;
+    if (!gApp || gApp->front.scroll(dy) || gApp->front.showing()) return;
     gApp->cam.zoomBy(-float(dy));
     gApp->front.keepCamera(gApp->cam.mode, gApp->cam.zoom, false);
 }
@@ -1310,7 +1315,8 @@ int capture(App& app) {
 //   --ui "1.0:down,1.5:enter,2.0:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.08:left:0,9:p"
 // "time:key[:1 down | :0 up]" (without the last part: pressed and let go).
 // "time:at:0.25/0.6" moves the mouse to that part of the width and height,
-// "time:press" and "time:release" are its button. The
+// "time:press" and "time:release" are its button, "time:turn" and "time:unturn"
+// the right one, "time:wheel:2" its wheel. The
 // time is seconds since the start, or with p the time in the pass (0 = hands
 // of the round-off). Frames go to --shots at --fps between --from and --to.
 int runUi(App& app) {
@@ -1332,6 +1338,8 @@ int runUi(App& app) {
         if (std::sscanf(w.c_str(), "%lf:at:%f/%f", &e.t, &mx, &my) == 3) e.mouse = [&app, mx, my] { app.front.mouseMove(mx * float(app.renderer.width()), my * float(app.renderer.height())); };
         else if (std::sscanf(w.c_str(), "%lf:%31[^:]", &e.t, k) == 2 && !std::strcmp(k, "press")) e.mouse = [&app] { app.front.mouseClick(); };
         else if (!std::strcmp(k, "release")) e.mouse = [&app] { app.front.mouseRelease(); };
+        else if (!std::strcmp(k, "turn") || !std::strcmp(k, "unturn")) e.mouse = [&app, on = k[0] == 't'] { app.front.mouseTurn(on); };
+        else if (float by; std::sscanf(w.c_str(), "%lf:wheel:%f", &e.t, &by) == 2) e.mouse = [&app, by] { app.front.scroll(by); };
         if (e.mouse) { ev.push_back(e); continue; }
         const bool read = std::sscanf(w.c_str(), "%lf:%31[^:]:%d", &e.t, k, &e.act) >= 2, letter = k[0] >= 'a' && k[0] <= 'z' && !k[1];
         if (!read || (!letter && !names.count(k))) { std::fprintf(stderr, "--ui: cannot read %s\n", w.c_str()); return 1; }
