@@ -36,7 +36,7 @@ float y, along, leg;        // |y|; metres down the arm from the shoulder; down 
 
 // hole for the neck: an ellipse seen from the front, lower in front than behind
 float neckHole(float front, float wide, float up) {
-    float fr = smoothstep(-0.035, 0.045, vP.x + (uWoman == 1 ? 0.020 : -0.010));
+    float fr = smoothstep(-0.035, 0.045, vP.x - (uWoman == 1 ? 0.040 : 0.010));
     vec2 r = vec2(wide, 0.045 + fr * front);
     vec2 q = vec2(y, vP.z - (1.462 + up - fr * 0.036));
     float d = -(length(q / r) - 1.0) * min(r.x, r.y);
@@ -119,7 +119,7 @@ float crystals(out float glint) {
     vec2 c = floor(q), j = vec2(hash(c), hash(c + 17.0)) * 0.5 + 0.25;
     float want = vLimb.x > 0.5 ? smoothstep(0.46, 0.02, along) * 0.7 : smoothstep(1.02, 1.42, vP.z);
     if (vLimb.x <= 0.5) want *= 1.0 - smoothstep(0.45, 0.65, abs(vN.z));   // on top of the shoulder they would be drawn out into streaks
-    if (vLimb.x <= 0.5 && uWoman == 1) want *= 1.0 - smoothstep(1.360, 1.385, vP.z) * step(0.05, y) * step(0.0, vP.x + 0.03);   // nor on her narrow straps
+    if (vLimb.x <= 0.5 && uWoman == 1) want *= 1.0 - smoothstep(1.360, 1.385, vP.z) * step(0.05, y) * step(0.0, vP.x - 0.03);   // nor on her narrow straps
     if (hash(c + 5.0) > want * 0.9) return 0.0;
     float d = length(fract(q) - j) * 0.0125;
     glint = 0.4 + 0.6 * hash(c + 9.0);

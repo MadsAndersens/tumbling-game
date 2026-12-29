@@ -374,6 +374,20 @@ def level_own_top(V, F, W, segs):
             q = w @ Q[j]; q /= np.linalg.norm(q)
             Pn[i] = P[i] + q * (w @ (d @ q)) / w.sum(); Qn[i] = q
         P, Q = Pn, Qn
+    # where the edge was undercut the levelled skin lies in a fold, a dark line across the back: slide it flat
+    from scipy import sparse
+    e = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); n = len(V)
+    A = sparse.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(n, n)).tocsr(); A.data[:] = 1
+    A = sparse.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+    def folded(X):
+        f = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
+        return ((f / np.maximum(np.linalg.norm(f, axis=1, keepdims=True), 1e-12)) * Q[F].mean(1)).sum(1) < 0.8
+    w = np.zeros(n); first = folded(P) & (k[F].min(1) > 0); w[np.unique(F[first])] = 1
+    for _ in range(10): w = np.maximum(w, 0.88 * (A @ w))
+    w = np.minimum(1, 2 * w) * k
+    for _ in range(400):
+        d = A @ P - P; P = P + 0.5 * w[:, None] * (d - (d * Q).sum(1, keepdims=True) * Q)
+    print(f"own top: {int(first.sum())} folded triangles, {int((folded(P) & (k[F].min(1) > 0)).sum())} left", flush=True)
     out = V + k[:, None] * (P - V)
     mix = k[:, None] * Q + (1 - k[:, None]) * uvmesh.vertex_normals(out, F)
     return out, mix / np.maximum(np.linalg.norm(mix, axis=1, keepdims=True), 1e-9)

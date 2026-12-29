@@ -35,7 +35,7 @@ from game_skin import SKELETON, accessor, dense, load_part, primitives, read_glb
 
 SIZE = 2048                                        # colour; normals and mask are half of it
 # the cut z = z0 - 0.45 (x - x0); wardrobe.cpp has the same numbers (kCut)
-CUT = {'man': (1.480, .010), 'woman': (1.464, -.020)}
+CUT = {'man': (1.480, .010), 'woman': (1.464, .040)}
 HEAD = 3
 # how the hair is told from the skin: hairline height above the eyes at the forehead (m), and how different in
 # colour from the skin it has to be there (Lab); tail: the lower right of the map is all hair; temple: how steeply
@@ -207,7 +207,7 @@ def main(body, model, name, outdir, assets, sheet=False):
         faces.append(fr.fit(segs, np.ones(16), glb, atlas_u=((2., 1.), (0., 1.), (4., 1.)), order=('body', 'head', 'opacity'))[0] - V)
     fr.FACE.update(fr.FACES['rest'])
     eye = np.array([eyes['l'][0], eyes['r'][0]])
-    who = 'man' if eye[0, 0] > .06 else 'woman'
+    who = 'woman' if 'female' in model or model.startswith('woman') else 'man'
     pictures = {}
     for kind in ('head_color', 'head_normal', 'opacity_color'):
         p = glob.glob(os.path.join(assets, model, f'*_{kind}.png'))
