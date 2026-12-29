@@ -35,6 +35,8 @@ The steps are in [docs/MAINTAINING.md](../docs/MAINTAINING.md#making-a-release).
 - `game/sounds/*.wav` are cut from a broadcast and are not ours. To take them out, delete the folder: the
   game then makes its own impact sounds (`thud` in `game/src/audio.cpp`), and new recordings with the same names take
   their place. Copies already downloaded keep what they have until they are updated.
+- Freestyle is not on the title screen of a download yet: `TUMBLE_FREESTYLE` in `game/CMakeLists.txt`. To try a package with it,
+  add `-DTUMBLE_FREESTYLE=ON` to `pack.sh`.
 - New library, typeface or model: add it to `THIRD_PARTY.txt`.
 - Icon: `make_icon.py` (Pillow) writes `icon.png`, `.ico` and `.icns`.
 - A packaged game writes `log.txt` in the player's progress folder and shows start-up errors in a dialog.

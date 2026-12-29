@@ -93,6 +93,10 @@ come down; Easy and Medium are wider (`LiveRun::tuning`). The kick-out windows a
 a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
 `compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files,
 `update.*` new versions (how: "Updates" in [packaging/README.md](../packaging/README.md)).
+Free play and every career have a `save::Book` (records, best passes, lessons) and a folder of their own, with
+`progress.txt`, `tumbler.txt` and the replays: free play and the settings in the save folder itself, the careers in
+`careers/1`, `careers/2`, ... `Frontend::career_` says which side the player is on. A `progress.txt` without a `career`
+line is from before there were several careers: `save::load` makes it the first career and keeps the old file as `progress_before_careers.txt`.
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:
@@ -100,7 +104,7 @@ Checks:
 ```bash
 cmake --build build --target score_test && build/score_test    # difficulty against the published table
 build/tumbling_game --bot 0.15       # plays all lessons by following their cues, 0.15 s late: each must read "done"
-build/tumbling_game --ui "0.5:down,0.7:enter,2:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.12:left:0,16:p" \
+build/tumbling_game --ui "0.3:down,0.4:down,0.6:enter,1:enter,2:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.12:left:0,16:p" \
     --ui-len 30 --fps 1 --shots out/ # the whole game by script, pictures into out/ (see runUi in main.cpp)
 ```
 
@@ -230,7 +234,7 @@ lesson pay, and the five qualities. Their steps (0 to 10) become a
 starts; the engine decides what it does to the pass. 1 everywhere is the tumbler as
 he is without a career, and lessons, demos, scripts and the title pass use that. Only `style`
 never reaches the physics: `score.cpp` takes it off the execution, and `style.cpp` draws looser feet, knees and arms (`Sample::form`). The numbers are our
-own choices, not measurements. Kept in `progress.txt` with the rest.
+own choices, not measurements. Kept in the `progress.txt` of the career.
 
 The woman's arms are drawn shorter than the skeleton's (`style::womanArms`). Hands on the floor or on the legs
 stay where the engine has them and the shoulder gives; while she stands, the arms hang straighter with the
@@ -285,7 +289,10 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 * Own setups are in `setups.txt` in the progress folder, one line each (`setupText`). A line that does not
   read is left out; one that breaks a rule is listed, and can only be changed.
 * A freestyle pass has its setup in its `Recording`, so the replay shows it. It is not written to a file:
-  freestyle has no best list, no records and no XP.
+  freestyle has no best list, no records and no XP. The world-class tumbler does it, in the looks of free play.
+* The CMake option `TUMBLE_FREESTYLE` puts it on the title screen. It is on in a normal build and off in the downloads
+  (`TUMBLE_PACKAGED`) until the maintainer releases it: then delete the lines that set the default to OFF in `CMakeLists.txt`,
+  and the sentence about it in `PLAY.md`.
 
 ## Your tumbler
 
@@ -322,7 +329,7 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 
 | | Venue | Used for |
 |---|---|---|
-| 0 | Local gym | free training, lessons, Gym open |
+| 0 | Local gym | training, free play, lessons, Gym open |
 | 1 | Town sports hall | Regional air track cup, Club cup |
 | 2 | National arena | National championship |
 | 3 | World championships | World final, title screen, replays from before there were venues |

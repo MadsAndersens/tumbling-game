@@ -760,7 +760,7 @@ struct App {
                 const bool saltoNext = c + 1 < int(pe.size()) && pe[c + 1] != tumble::SkillId::Whip && pe[c + 1] != tumble::SkillId::BackHandspring && pe[c + 1] != tumble::SkillId::Landing;
                 const bool toBedNext = whipNow && live->landsOnBed() && live->time() - live->lastGradeAt() > 0.7;   // (not pressed yet)
                 if (toBedNext || (whipNow && !saltoNext && bed.empty() && toMat > 3.5 && toMat < 13.0)) {   // the last ~3 whips
-                    const std::string h = toBedNext ? "ON THE BED: Space" : "LAST SALTO: Space";
+                    const std::string h = controls::text(toBedNext ? "ON THE BED: Space" : "LAST SALTO: Space");
                     const float hw = hud.textWidth(h, s * 1.4f), hy = H * 0.26f;   // above him, clear of hips and hands
                     hud.panel((W - hw) / 2 - 8 * s, hy - 5 * s, hw + 16 * s, 22 * s, 0.25f, 0.18f, 0.03f, 0.65f);
                     hud.text((W - hw) / 2, hy, h, s * 1.4f, 1.0f, 0.85f, 0.35f);
@@ -779,7 +779,7 @@ struct App {
             const auto& el = live->elements();
             const int cur = live->currentElement();
             const bool snap = cur >= 1 && cur < int(el.size()) && (el[cur] == tumble::SkillId::Whip || el[cur] == tumble::SkillId::BackHandspring);
-            const std::string cue = toBed ? "SPACE" : snap ? "SNAP" : "PUNCH";
+            const std::string cue = toBed ? (controls::changed() ? controls::name(controls::Act::TakeOff) : "SPACE") : snap ? "SNAP" : "PUNCH";
             const bool graded = !live->lastGrade().empty() && live->time() - live->lastGradeAt() < 0.6;   // (its text stands in the same place)
             if (!ending && !graded) hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
             // instant grade of the last press
@@ -1021,6 +1021,7 @@ int printedKey(int key, int scancode) {
     return c >= 'A' && c <= 'Z' ? GLFW_KEY_A + (c - 'A') : key;
 }
 void keyCb(GLFWwindow*, int key, int scancode, int action, int mods) { if (gApp) gApp->onKey(printedKey(key, scancode), action, mods); }
+void charCb(GLFWwindow*, unsigned int c) { if (gApp) gApp->front.text(c); }
 void mouseCb(GLFWwindow* w, double x, double y) {
     if (!gApp) return;
     int ww, wh, fw, fh;
@@ -1319,8 +1320,9 @@ int runUi(App& app) {
         if (e.pass) w = w.substr(1);
         char k[32] = "";
         e.act = 2;
-        if (std::sscanf(w.c_str(), "%lf:%31[^:]:%d", &e.t, k, &e.act) < 2 || !names.count(k)) { std::fprintf(stderr, "--ui: cannot read %s\n", w.c_str()); return 1; }
-        e.key = names.at(k);
+        const bool read = std::sscanf(w.c_str(), "%lf:%31[^:]:%d", &e.t, k, &e.act) >= 2, letter = k[0] >= 'a' && k[0] <= 'z' && !k[1];
+        if (!read || (!letter && !names.count(k))) { std::fprintf(stderr, "--ui: cannot read %s\n", w.c_str()); return 1; }
+        e.key = letter ? GLFW_KEY_A + (k[0] - 'a') : names.at(k);
         ev.push_back(e);
     }
     app.cpuPerFrame = 1e9;
@@ -1334,7 +1336,7 @@ int runUi(App& app) {
             const bool inPass = app.state == State::Live && app.live;
             if (e.done || (e.pass ? !inPass || app.t < e.t : i * dt < e.t)) continue;
             e.done = true;
-            if (e.act != 0) { app.scripted.insert(e.key); app.onKey(e.key, GLFW_PRESS, 0); }
+            if (e.act != 0) { app.scripted.insert(e.key); app.onKey(e.key, GLFW_PRESS, 0); if (e.key >= GLFW_KEY_A && e.key <= GLFW_KEY_Z) app.front.text(unsigned(e.key - GLFW_KEY_A + 'a')); if (e.key == GLFW_KEY_SPACE) app.front.text(' '); }
             if (e.act != 1) { app.scripted.erase(e.key); app.onKey(e.key, GLFW_RELEASE, 0); }
         }
         const Camera c = app.frame(dt);
@@ -1470,7 +1472,7 @@ int main(int argc, char** argv) {
     if (!app.renderer.init(&err) || !app.hud.init()) return fail("The game's files could not be read, or the graphics could not be set up. Unpack the whole download, and keep the program together with its files.\n\n" + err);
     int fbw, fbh;
     glfwGetFramebufferSize(app.win, &fbw, &fbh);
-    app.wear(tumbler::load());
+    app.wear(tumbler::load(save::directory()));
     app.renderer.resize(fbw, fbh);
     app.renderer.setVenue(o.venue >= 0 ? o.venue : int(kWorlds));
     // the camera asked for, over the one used last (startFront brings that back)
@@ -1509,6 +1511,7 @@ int main(int argc, char** argv) {
     app.front.lookForUpdates();
     askedCamera();
     glfwSetKeyCallback(app.win, keyCb);
+    glfwSetCharCallback(app.win, charCb);
     glfwSetScrollCallback(app.win, scrollCb);
     glfwSetCursorPosCallback(app.win, mouseCb);
     glfwSetMouseButtonCallback(app.win, clickCb);

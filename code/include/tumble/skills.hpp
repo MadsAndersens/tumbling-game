@@ -400,7 +400,8 @@ private:
     double footDown_ = -0.744;                       // where in the round-off's motion he comes in
     double edgeAt_ = 0, driftV_ = 0;                 // where his feet are to come down beside an edge, and how fast he goes there
     int toBed_ = -1;                                 // the trampoline this salto goes for
-    double feetTo_ = 0;                              // where they come down as he is flying now
+    static constexpr double kNowhere = -1e9;
+    double feetTo_ = kNowhere;                       // where they come down as he is flying now (nowhere: onto his hands, or not known yet)
     bool liftAir_ = false;
     void liftStep(double dt);
     int holdBed_ = -1;                               // the trampoline he is down on, and how much it holds him up
