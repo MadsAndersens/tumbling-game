@@ -152,3 +152,13 @@ add_executable(bench_test EXCLUDE_FROM_ALL tests/bench_test.cpp src/bench.cpp)
 target_include_directories(bench_test PRIVATE third_party/glad/include src)
 target_link_libraries(bench_test PRIVATE tumble_engine)
 add_test(NAME bench COMMAND bench_test)
+
+# Deleting in the menus: ctest, or run build/menu_test. All of the game but its window
+get_target_property(TUMBLE_GAME_SOURCES tumbling_game SOURCES)
+get_target_property(TUMBLE_GAME_LIBS tumbling_game LINK_LIBRARIES)
+list(REMOVE_ITEM TUMBLE_GAME_SOURCES src/main.cpp)
+add_executable(menu_test EXCLUDE_FROM_ALL tests/menu_test.cpp ${TUMBLE_GAME_SOURCES})
+target_include_directories(menu_test PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
+target_link_libraries(menu_test PRIVATE ${TUMBLE_GAME_LIBS})
+target_compile_definitions(menu_test PRIVATE ${TUMBLE_GAME_DEFS})
+add_test(NAME menu COMMAND menu_test)

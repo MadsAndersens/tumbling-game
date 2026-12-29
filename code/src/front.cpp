@@ -363,7 +363,28 @@ double FrontSalto::leaves() const { return std::atan2(c1_.x - s_.bed.x, c1_.z - 
 double FrontSalto::turned() const { return (th_ - leaves()) / (2 * kPi); }
 
 // How far his arms are in for the twist (0 to 1).
-double FrontSalto::wrap() const { return smooth(std::fabs(twd_) / 9); }
+double FrontSalto::wrap() const { return barani_ ? 0 : smooth(std::fabs(twd_) / 9); }
+
+// The arms of a single half twist, by eye from two somersaults with a half out and with a half in,
+// tucked, piked and straight, 25 pictures a second: hands at his thighs until he is a quarter round,
+// then out to the sides, the one that leads first, back to his thighs if there is a somersault to go,
+// and up over his head before he is down.
+Pose FrontSalto::baraniArms(Pose p) const {
+    const double q = std::fabs(tw_) / kPi, up = 1 - smooth((left() - 0.27) / 0.30);
+    const double back = baraniAt_ ? 0 : smooth((left() - 0.70) / 0.25) * smooth((t_ - twEnd_ + 0.20) / 0.25);
+    for (int side = 0; side < 2; ++side) {
+        const int sh = side ? ShoulderR : ShoulderL;
+        const double out = smooth((q - (side ? 0.12 : 0.26)) / 0.42) * (1 - back);
+        const auto on = [&](const Vec3& a, const Vec3& b, const Vec3& c) { const Vec3 m = a * (1 - out) + b * out; return m * (1 - up) + c * up; };
+        p[sh] = on({14 * kDeg, 7 * kDeg, 0}, {28 * kDeg, 72 * kDeg, 0}, {145 * kDeg, 18 * kDeg, 0});
+        p[sh + 1] = on({10 * kDeg, 0, kForearmNeutral}, {35 * kDeg, 0, kForearmNeutral}, {10 * kDeg, 0, kForearmNeutral});
+    }
+    return p;
+}
+
+// How far he goes into his tuck or pike in a half twist he began before it: long until he is nearly a
+// quarter round, and folded as it is done.
+double FrontSalto::folded() const { return !barani_ ? 1 : baraniAt_ ? 0 : smooth((std::fabs(tw_) / kPi - 0.35) / 0.55); }
 
 // Turns he makes (rad per unit of momentum) in the last `l` seconds, opening out of the shape he is in.
 double FrontSalto::opening(double l, double wrap) const {
@@ -384,7 +405,19 @@ Pose FrontSalto::aimed(double since, double air, double wrap, double* L) const {
         for (int j = 1; j < kNumSeg; ++j) q[j] = q[j] * (1 - late) + t[j] * late;
         return q;
     };
-    if (s == Shape::Open && floats_ > 0) {   // laid out wide: the arms straight out to the sides, his chest and hips open
+    double rate = shapeRate(s, since);
+    if (barani_) {
+        if (s == Shape::Open || s == Shape::Tight) p = baraniArms(p);
+        else if (const double k = folded(); k < 1) {
+            const Pose l = baraniArms(shapePose(Shape::Tight, since));
+            for (int j = 1; j < kNumSeg; ++j) p[j] = l[j] * (1 - k) + p[j] * k;
+            // (chosen so that the moments to let go stay where they were [GUESS])
+            rate = 2 * kPi * (s == Shape::Tuck ? 1.0 : 2.1) * s_.spin * (1 - k) + rate * k;
+        }
+        // from then on he goes backwards, and looks over his head for the mat
+        p[Neck].x += (-26 * kDeg - p[Neck].x) * smooth((std::fabs(tw_) / kPi - 0.8) / 0.2) * smooth((left() - 0.35) / 0.25);
+    }
+    if (!barani_ && s == Shape::Open && floats_ > 0) {   // laid out wide: the arms straight out to the sides, his chest and hips open
         const double k = floats_ * (1 - wrap);
         const auto to = [&](int j, const Vec3& v) { p[j] = p[j] * (1 - k) + v * k; };
         to(Lumbar, {-11 * kDeg, 0, 0}); to(Thoracic, {-9 * kDeg, 0, 0}); to(Neck, {-14 * kDeg, 0, 0});
@@ -392,7 +425,7 @@ Pose FrontSalto::aimed(double since, double air, double wrap, double* L) const {
         both(p, ShoulderL, {p[ShoulderL].x + (12 * kDeg - p[ShoulderL].x) * k, (38 + 47 * k) * kDeg, 0});
         both(p, ElbowL, {(16 - 12 * k) * kDeg, 0, kForearmNeutral});
     }
-    if (L) *L = shapeRate(s, since) * inertia(p);
+    if (L) *L = rate * inertia(p);
     if (s == Shape::Pike || wrap <= 0) return after(p);
     if (s != Shape::Tuck) {
         p = wrappedIn(p, wrap);
@@ -413,6 +446,7 @@ double FrontSalto::comes(double th, double L, double l, double since, double wra
         aimed(std::max(since, 0.4), lands() - l - kOnBed, wrap, &go);   // (nor does what he catches up with at first)
         L = std::min(L, go + 0.8 * (L - go) * kept);
     }
+    if (barani_ && (held_ == Shape::Tuck || held_ == Shape::Pike)) L = std::min(L, shapeRate(held_, since) * inertia(shapePose(held_, since)));   // (still long he has more than he will have in it)
     return th + L * opening(l, wrap);
 }
 double FrontSalto::fromHere() const { return comes(th_, L_, left(), since_, wrap()); }
@@ -507,6 +541,7 @@ void FrontSalto::startTwist() {
     const int to = nextHalf();
     if ((to * kPi + goalTwist_ - tw_) * 1.9 > kTwistMost * (left() - 0.03)) return;   // (no time for it any more)
     holdTwist_ = true;
+    barani_ = false; baraniAt_ = 0;
     if (halves_ != to) { halves_ = to; setGoal(); }
 }
 // The half he can stop at soonest from here, with an odd number of them made.
@@ -522,6 +557,10 @@ void FrontSalto::endTwist(bool tap) {
     holdTwist_ = false;
     setGoal();
     const double d = halves_ * kPi + goalTwist_ - tw_;
+    if (tap && halves_ == 1 && tw_ < 0.5 * kPi) {   // (what he has begun with the tap comes to rest until then)
+        planTwist(tw_ + 0.05 * twd_, 0.12);
+        return makeBarani();
+    }
     planTwist(halves_ * kPi + goalTwist_, tap && d < 1.2 * kPi ? std::clamp(left() - 0.12, 0.28, 0.50) : std::clamp(1.9 * d / std::max(6.0, twd_), std::min(0.22, most), most));
 }
 // The halves tapped while he was folded: he makes them now that he opens.
@@ -534,7 +573,27 @@ void FrontSalto::makeWaiting() {
     if (to < 1) return;
     halves_ = to;
     setGoal();
+    if (halves_ == 1 && twd_ == 0) return makeBarani();
+    barani_ = false; baraniAt_ = 0;
     planTwist(halves_ * kPi + goalTwist_, std::min(left() - 0.03, 0.34 + 0.12 * (to - was)));
+}
+// A single half twist he makes as he goes through head down, not at once: a quarter turn before it and
+// a quarter after it (film: from 0.72 to 0.27 somersaults before he is upright again, in about 0.36 s).
+// Open that is in the last somersault, straight in the one he is in; past it he makes it right away.
+void FrontSalto::makeBarani() {
+    barani_ = true;
+    baraniAt_ = std::max(1, int(std::ceil(th_ / (2 * kPi) + 0.5 - 0.05)));
+    if (held_ == Shape::Open) baraniAt_ = n_;
+}
+void FrontSalto::startBarani() {
+    if (held_ == Shape::Open) baraniAt_ = std::min(baraniAt_, n_);
+    const bool fold = held_ == Shape::Tuck || held_ == Shape::Pike;   // (then he starts it as he leaves the bed: a quarter round 0.42 somersaults over)
+    const double at = !fold ? baraniAt_ - 0.5 : baraniAt_ == 1 ? 0.42 : 0;
+    const double w = held_ == Shape::Open ? 0.3 * thd_ + 0.7 * (landing(n_) - th_) / std::max(0.1, left()) : thd_;   // (just opened he is slowing down)
+    const double D = std::clamp(0.55 * 2 * kPi / std::max(1.0, w), 0.36, 0.52);
+    if (th_ + w * D / 2 < 2 * kPi * at && left() > D + 0.15) return;
+    baraniAt_ = 0;
+    planTwist(halves_ * kPi + goalTwist_, D);
 }
 void FrontSalto::planTwist(double to, double D) {
     D = std::max(0.05, std::min(D, left() - 1e-3));
@@ -557,6 +616,7 @@ bool FrontSalto::settles(double dt) {
 void FrontSalto::lock(double dt) {
     settles(dt);
     setGoal();
+    baraniAt_ = 0;
     planTwist(halves_ * kPi + goalTwist_, left() - 1e-3);   // (anew: how he is to come down is known only now)
     locked_ = true;
     tl_ = t_ - dt;
@@ -604,6 +664,7 @@ void FrontSalto::step(double dt) {
             else endTwist(false);
         }
     }
+    if (baraniAt_ && !locked_) startBarani();
     if (holdTwist_) { const double a = std::clamp((twistPace() - twd_) * 14, -120.0, 120.0); twdd_ += (a - twdd_) * std::min(1.0, dt / 0.03); twd_ += twdd_ * dt; tw_ += twd_ * dt; }
     else if (t_ < twEnd_ + dt) {
         const double D = twEnd_ - twStart_, u = std::min(1.0, (t_ - twStart_) / D);

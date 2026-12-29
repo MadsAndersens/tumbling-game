@@ -138,7 +138,7 @@ If a trampoline comes right after the run-up (or after at most 8 m of track) he 
 |---|---|---|
 | Feet on the bed | Space | takeoff: the better the timing, the higher (a bar at the bottom fills up) |
 | In the front salto | Left, Left + Down, Up, or nothing | tuck, pike, tight straight, layout; let go = he opens, as on the track. The longer you hold it the more somersaults: with a well-timed takeoff up to four tucked and three straight (Up let go within about 0.65 s: two) |
-| | tap Shift | a half twist: he lands backwards and goes on into whips |
+| | tap Shift | a half twist: he lands backwards and goes on into whips. He makes it as he is head down, not at once: tapped while he is tucked or piked in the last somersault (half out), straight in the one he is in. Tapped in the air before you hold the tuck or pike he makes it first and folds after it (half in) |
 | | hold Shift | he keeps twisting, as on the track, and faster once you let go of the shape key. Forwards he always finishes on a half (1/2, 1 1/2, 2 1/2), so he lands backwards |
 | | no half twist | he lands forwards and goes into a round-off by himself |
 

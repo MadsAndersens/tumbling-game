@@ -47,5 +47,5 @@ jobs:
       - name: Game tests
         run: |
           cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j 4 --target score_test style_test crash_test update_test bench_test
+          cmake --build build -j 4 --target score_test style_test crash_test update_test bench_test menu_test
           ctest --test-dir build --output-on-failure
