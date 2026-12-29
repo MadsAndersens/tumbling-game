@@ -22,6 +22,10 @@ The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goe
 - **Free play**: tumble as you like in your local gym with the world-class tumbler, on either track. Every pass gets a score, nothing here counts for a career, and it has its own tumbler and best passes.
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Freestyle**: tumble over a setup of air tracks, mini-tramps, a double mini and mats. Pick a ready-made one, build your own or let the game surprise you (see below). Only in a game you build yourself for now, not in the downloads.
+- **Settings**: sound, difficulty, your own keys, full screen and more.
+
+A career and free play each have:
+
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 - **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly). How far each style slider goes for your own tumbler depends on his upgrades, see below.
 
@@ -148,9 +152,6 @@ takes off up to about four metres in front of it (a double straight, say) comes 
 him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple, longest for a quadruple. Space as his
 feet touch the bed is the takeoff here too; without it he still goes up.
 
-Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
-`~/.local/share/power-tumbling`).
-
 ## Keys in a pass
 
 These are the default keys. Settings > Controls changes any of them: a key does one thing at a time
@@ -191,7 +192,7 @@ a fall.
 In a competition pass R, P and the demo keys do nothing: the pass counts as it is. There is no slow motion (T) either. If you change the
 difficulty during a pass, it counts as the easiest one it had.
 
-F12 saves a picture in the folder with your progress. A downloaded game writes `log.txt` there too, which helps when
+Your progress is kept in the folder below, and F12 saves a picture there. A downloaded game writes `log.txt` there too, which helps when
 you report a bug:
 
 | System | Folder |
