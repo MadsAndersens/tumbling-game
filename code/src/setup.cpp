@@ -22,7 +22,6 @@ const PieceSpec kSpecs[int(PieceKind::Count)] = {
     {"doublemini", "Double mini",     1.9,    3.5,  3.5,  3.5, 0.0,   0.70,  0.70, 0.70, 0.0,   0.28},
     {"mat",        "Landing mat",     3.0,    6.0,  6.0, 10.0, 1.0,   0.60,  0.30, 0.60, 0.30,  0.0},
 };
-constexpr double kMostLength = 54;   // so that it fits into the smallest hall
 
 bool bouncy(PieceKind k) { return k == PieceKind::MiniTramp || k == PieceKind::DoubleMini; }
 bool isTrack(PieceKind k) { return k == PieceKind::Track || k == PieceKind::AirTrack; }
@@ -86,7 +85,7 @@ std::string setupProblem(const Setup& s) {
         if (a.kind == PieceKind::Mat) return "Nothing can come after the mat";
         if (bouncy(a.kind) && bouncy(b.kind)) return "Two trampolines need a track between them";
         if (bouncy(b.kind) && isTrack(a.kind) && a.height > kTrackTop + 1e-6) return "A trampoline can't stand behind a raised track";
-        if (!bouncy(a.kind) && b.height > a.height + 1e-6 && !bouncy(b.kind)) return "He needs a trampoline to get up there";
+        if (!bouncy(a.kind) && b.height > a.height + 1e-6 && !bouncy(b.kind)) return b.kind == PieceKind::Mat ? "The landing mat is higher than the piece in front of it: lower it" : "He needs a trampoline to get up there";
         if (!bouncy(b.kind) && a.height - b.height > 0.9 + 1e-6 && !bouncy(a.kind)) return "That is too far down";
     }
     return "";

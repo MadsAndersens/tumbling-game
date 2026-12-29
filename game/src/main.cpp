@@ -17,6 +17,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -1028,7 +1029,11 @@ void mouseCb(GLFWwindow* w, double x, double y) {
     glfwGetFramebufferSize(w, &fw, &fh);
     if (ww > 0 && wh > 0) gApp->front.mouseMove(float(x * fw / ww), float(y * fh / wh));
 }
-void clickCb(GLFWwindow*, int button, int action, int) { if (gApp && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) gApp->front.mouseClick(); }
+void clickCb(GLFWwindow*, int button, int action, int) {
+    if (!gApp || button != GLFW_MOUSE_BUTTON_LEFT) return;
+    if (action == GLFW_PRESS) gApp->front.mouseClick();
+    else gApp->front.mouseRelease();
+}
 void scrollCb(GLFWwindow*, double, double dy) {
     if (!gApp || gApp->front.showing()) return;
     gApp->cam.zoomBy(-float(dy));
@@ -1302,15 +1307,18 @@ int capture(App& app) {
 
 // Headless run of the whole game, menus included, played by a script:
 //   --ui "1.0:down,1.5:enter,2.0:space,p-1.5:space,p1.40:space,p1.45:left:1,p2.08:left:0,9:p"
-// "time:key[:1 down | :0 up]" (without the last part: pressed and let go). The
+// "time:key[:1 down | :0 up]" (without the last part: pressed and let go).
+// "time:at:0.25/0.6" moves the mouse to that part of the width and height,
+// "time:press" and "time:release" are its button. The
 // time is seconds since the start, or with p the time in the pass (0 = hands
 // of the round-off). Frames go to --shots at --fps between --from and --to.
 int runUi(App& app) {
     static const std::map<std::string, int> names = {
         {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
         {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"a", GLFW_KEY_A}, {"f1", GLFW_KEY_F1}, {"f12", GLFW_KEY_F12}, {"u", GLFW_KEY_U}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"e", GLFW_KEY_E}, {"backspace", GLFW_KEY_BACKSPACE},
-        {"minus", controls::defaults(controls::Act::Handspring)[0]}, {"w", GLFW_KEY_W}, {"x", GLFW_KEY_X}, {"g", GLFW_KEY_G}};
-    struct Ev { double t; bool pass; int key, act; bool done = false; };
+        {"minus", controls::defaults(controls::Act::Handspring)[0]}, {"w", GLFW_KEY_W}, {"x", GLFW_KEY_X}, {"g", GLFW_KEY_G},
+        {"1", GLFW_KEY_1}, {"2", GLFW_KEY_2}, {"3", GLFW_KEY_3}, {"4", GLFW_KEY_4}};
+    struct Ev { double t; bool pass; int key, act; bool done = false; std::function<void()> mouse = nullptr; };
     std::vector<Ev> ev;
     std::istringstream is(app.opt.ui);
     for (std::string w; std::getline(is, w, ',');) {
@@ -1319,6 +1327,11 @@ int runUi(App& app) {
         if (e.pass) w = w.substr(1);
         char k[32] = "";
         e.act = 2;
+        float mx, my;
+        if (std::sscanf(w.c_str(), "%lf:at:%f/%f", &e.t, &mx, &my) == 3) e.mouse = [&app, mx, my] { app.front.mouseMove(mx * float(app.renderer.width()), my * float(app.renderer.height())); };
+        else if (std::sscanf(w.c_str(), "%lf:%31[^:]", &e.t, k) == 2 && !std::strcmp(k, "press")) e.mouse = [&app] { app.front.mouseClick(); };
+        else if (!std::strcmp(k, "release")) e.mouse = [&app] { app.front.mouseRelease(); };
+        if (e.mouse) { ev.push_back(e); continue; }
         if (std::sscanf(w.c_str(), "%lf:%31[^:]:%d", &e.t, k, &e.act) < 2 || !names.count(k)) { std::fprintf(stderr, "--ui: cannot read %s\n", w.c_str()); return 1; }
         e.key = names.at(k);
         ev.push_back(e);
@@ -1334,6 +1347,7 @@ int runUi(App& app) {
             const bool inPass = app.state == State::Live && app.live;
             if (e.done || (e.pass ? !inPass || app.t < e.t : i * dt < e.t)) continue;
             e.done = true;
+            if (e.mouse) { e.mouse(); continue; }
             if (e.act != 0) { app.scripted.insert(e.key); app.onKey(e.key, GLFW_PRESS, 0); }
             if (e.act != 1) { app.scripted.erase(e.key); app.onKey(e.key, GLFW_RELEASE, 0); }
         }
@@ -1515,6 +1529,8 @@ int main(int argc, char** argv) {
     glfwSetFramebufferSizeCallback(app.win, sizeCb);
     glfwSetWindowFocusCallback(app.win, focusCb);
     if (glfwGetWindowAttrib(app.win, GLFW_FOCUSED)) focusCb(app.win, 1);
+    GLFWcursor* const pointers[] = {nullptr, glfwCreateStandardCursor(GLFW_HAND_CURSOR), glfwCreateStandardCursor(GLFW_HRESIZE_CURSOR), glfwCreateStandardCursor(GLFW_VRESIZE_CURSOR)};
+    Frontend::Pointer pointer = Frontend::Pointer::Arrow;
     double prev = glfwGetTime();
     app.frameWall = prev;
     while (!glfwWindowShouldClose(app.win)) {
@@ -1529,6 +1545,7 @@ int main(int argc, char** argv) {
         app.feelHall(s, dt, app.front.showing() ? app.front.showsFall() : app.live && app.live->fell());
         app.renderer.draw(s, c);
         app.drawOverlay();
+        if (app.front.pointer() != pointer) { pointer = app.front.pointer(); glfwSetCursor(app.win, pointers[int(pointer)]); }
         glfwSwapBuffers(app.win);
     }
     platform::shiftShortcuts(true);

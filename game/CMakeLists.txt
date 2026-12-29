@@ -34,7 +34,7 @@ find_package(Threads REQUIRED)
 add_executable(tumbling_game
   src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/wardrobe.cpp src/fur.cpp src/tumbler.cpp src/style.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/equipment.cpp src/venues.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
   third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp
-  src/score.cpp src/frontend.cpp src/controls.cpp src/creator.cpp src/builder.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/career.cpp src/platform.cpp
+  src/score.cpp src/frontend.cpp src/controls.cpp src/creator.cpp src/builder.cpp src/bench.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/career.cpp src/platform.cpp
   src/update.cpp third_party/monocypher/monocypher.c)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
@@ -137,3 +137,9 @@ target_include_directories(crash_test PRIVATE third_party/glad/include src ${TUM
 target_link_libraries(crash_test PRIVATE tumble_engine Threads::Threads)
 target_compile_definitions(crash_test PRIVATE ${TUMBLE_GAME_DEFS})
 add_test(NAME crash COMMAND crash_test)
+
+# The mouse in the freestyle builder: ctest, or run build/bench_test
+add_executable(bench_test EXCLUDE_FROM_ALL tests/bench_test.cpp src/bench.cpp)
+target_include_directories(bench_test PRIVATE src)
+target_link_libraries(bench_test PRIVATE tumble_engine)
+add_test(NAME bench COMMAND bench_test)

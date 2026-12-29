@@ -252,6 +252,7 @@ src/runup.*          recorded run-up into the round-off (tables: run_up_motion.i
 src/scene.*          renderer: arena, track, mat, figure, shadows, post-processing
 src/venues.cpp       the halls he tumbles in (see Venues)
 src/builder.cpp      the Freestyle screens: the list of setups and the builder (part of Frontend)
+src/bench.*          the pieces under the mouse in the builder, without a window (see Freestyle setups)
 src/equipment.*      builds the pieces of a setup for the renderer (see Freestyle setups)
 src/creator.cpp      the screen "Your tumbler" (part of Frontend)
 src/tumbler.*        what the player chose: looks, colours, style, ready-made styles, the file tumbler.txt
@@ -278,6 +279,10 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 * The mat at the end is soft (`uDeform` 5, its sides 6; `softMat()` in `shaders.cpp`): a narrow hollow round each part of
   him that is in it, in a wide bowl with folds, and the far ends curl up while he is deep in it. How deep comes from the
   engine (`matSunk()`, kept in `Sample::sMat`).
+* The builder is drag and drop. `Bench` (`src/bench.*`) knows where the pieces, their grips and the cards are and what
+  press, move and release do; `builder.cpp` draws it and passes on mouse and keys. While a piece hangs on the mouse,
+  `Bench::setup()` is the setup as it would be if he let go now, so the hall shows that too. `build/bench_test` plays
+  the mouse. In a `--ui` script `1.0:at:0.2/0.6`, `1.1:press` and `1.5:release` do.
 * Own setups are in `setups.txt` in the progress folder, one line each (`setupText`). A line that does not
   read is left out; one that breaks a rule is listed, and can only be changed.
 * A freestyle pass has its setup in its `Recording`, so the replay shows it. It is not written to a file:
