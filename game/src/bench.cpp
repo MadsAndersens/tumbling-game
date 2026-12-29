@@ -229,7 +229,7 @@ bool Bench::add(PieceKind k, int before) {
     if (holding() || !noRoomIn(setup_, k).empty()) return false;
     before_ = setup_;
     const Piece p = fitting(k, room(setup_));
-    chosen_ = std::clamp(before, 1, int(setup_.pieces.size()) - 1);
+    chosen_ = std::max(1, std::min(before, int(setup_.pieces.size()) - 1));
     setup_.pieces.insert(setup_.pieces.begin() + chosen_, p);
     ids_.insert(ids_.begin() + chosen_, nextId_++);
     return settle();

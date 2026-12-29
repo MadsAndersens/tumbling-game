@@ -106,6 +106,11 @@ int main() {
         m.b.release();
         m.expect("run 14 0.3; airtrack 20 0.3; minitramp 1.25 0.75; mat 6 0.6", "a click on the shelf puts it in front of the mat");
     }
+    {
+        Mouse m("A: run 14");   // (a file changed by hand)
+        m.b.add(PieceKind::Track, 0);
+        m.expect("run 14 0.3; track 12 0.3", "a setup of one piece can be added to");
+    }
     // A mouse that does anything: the setup stays one that begins with the run-up, ends on the mat and fits the hall.
     Mouse m(kPlain);
     std::minstd_rand rng(5);
