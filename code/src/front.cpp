@@ -574,6 +574,7 @@ void FrontSalto::makeWaiting() {
     halves_ = to;
     setGoal();
     if (halves_ == 1 && twd_ == 0) return makeBarani();
+    barani_ = false; baraniAt_ = 0;
     planTwist(halves_ * kPi + goalTwist_, std::min(left() - 0.03, 0.34 + 0.12 * (to - was)));
 }
 // A single half twist he makes as he goes through head down, not at once: a quarter turn before it and
