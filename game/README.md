@@ -235,6 +235,8 @@ starts; the engine decides what it does to the pass. 1 everywhere is the tumbler
 he is without a career, and lessons, demos, scripts and the title pass use that. Only `style`
 never reaches the physics: `score.cpp` takes it off the execution, and `style.cpp` draws looser feet, knees and arms (`Sample::form`). The numbers are our
 own choices, not measurements. Kept in the `progress.txt` of the career.
+`career::levelPays` is what the difficulty is worth: a pass, a new skill and a place pay 0.7 of their XP on Easy, 1 on
+Medium and 1.4 on Hard, by the easiest it was set to on the way; a lesson pays the same on all. The judges' score knows nothing of it.
 
 The woman's arms are drawn shorter than the skeleton's (`style::womanArms`). Hands on the floor or on the legs
 stay where the engine has them and the shoulder gives; while she stands, the arms hang straighter with the
