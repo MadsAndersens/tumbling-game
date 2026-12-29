@@ -7,11 +7,13 @@
 #include <vector>
 #include "gfx.hpp"
 
-enum Material { MatPlain = 0, MatTrack = 1, MatLanding = 2, MatFloor = 3, MatWall = 4, MatEmissive = 5, MatSafety = 6, MatSkirt = 7, MatLED = 8, MatCrowd = 9, MatCurtain = 10, MatTex = 11 };
+enum Material { MatPlain = 0, MatTrack = 1, MatLanding = 2, MatFloor = 3, MatWall = 4, MatEmissive = 5, MatSafety = 6, MatSkirt = 7, MatLED = 8, MatCrowd = 9, MatCurtain = 10, MatTex = 11,
+                MatFreeTrack = 12, MatSplash = 13, MatBed = 14 };
 
 constexpr float kFloorZ = -0.3f;      // hall floor under the 0.3 m track platform
 constexpr float kHallStart = -40.f;   // start of the run-up strip
 constexpr float kHallMatEnd = 6.f;    // far end of the landing mat
+constexpr float kLongestBack = 41.f;  // how far back from x = 0 a freestyle setup may start: people stand behind
 
 struct EnvPiece {
     gfx::Mesh mesh;
@@ -22,6 +24,12 @@ struct EnvPiece {
     bool twoSided = true;
     bool castShadow = true;     // drawn into the hall's shadow map
     bool gives = false;         // sides of the air track: they go down with its top, by uv.y
+    // Equipment of a setup (equipment.cpp): which piece it belongs to, and for the surface he
+    // stands on (bends) where it gives, how far round him and how near its edge it is held.
+    int piece = -1;
+    bool bends = false, foam = false;   // both: the soft mat; foam alone: its sides, that go down with it by uv.y
+    float x0 = 0, x1 = 0, half = 0, spread = 0, rim = 0;
+    float length = 0;           // of a track, for the marks near its end (0: the layout's)
 };
 
 // Everything a separate drawer (the crowd) needs for one frame.

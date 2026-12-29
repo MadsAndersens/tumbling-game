@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <functional>
 #include <future>
+#include <map>
 #include <string>
 #include <vector>
+#include "bench.hpp"
 #include "compete.hpp"
 #include "controls.hpp"
 #include "hud.hpp"
@@ -32,6 +34,8 @@ public:
         std::function<void()> nextCamera;
         std::function<std::string()> cameraName;
         std::function<void(const Tumbler&)> tumbler;     // his looks and style (creator.cpp)
+        std::function<void(const tumble::Setup&, double)> lay;   // this setup in the hall, front edge at x
+        std::function<double()> setupStart;              // where the front edge of the setup on show is (x)
         std::function<bool()> running;                   // a pass is going on
     };
     void init(Host h);
@@ -44,18 +48,26 @@ public:
     bool showsFall() const { return show_.fell(); }                       // ... of a fall
     Sample step(double dt) { return previewing() ? stepTumbler(dt) : show_.step(dt); }
     Camera camera(const Sample& s, double dt) { return previewing() ? cameraTumbler(s) : show_.camera(s, dt); }
+    // Freestyle: the equipment that stands there instead of track and mat (nullptr: those),
+    // and the piece the player is changing (-1: none).
+    const tumble::Setup* setup() const;
+    bool onSetup() const { return screen_ == Screen::None && mode_ == Mode::Freestyle; }   // about to tumble on it, or doing so
+    int markedPiece() const { return screen_ == Screen::Builder ? bench_.chosen() : -1; }
     int venue() const;                                   // where he is now (venue.hpp)
     bool frozen() const { return screen_ == Screen::Pause; }
     bool gameHud() const { return screen_ == Screen::None && host_.running(); }   // the screen of the pass is wanted
     double pace(const LiveRun* live) const;              // lessons run slowly from the round-off on
     bool quiet() const { return screen_ != Screen::None && screen_ != Screen::Replay && screen_ != Screen::Result; }
-    Camera framed(Camera c, const Sample& shown) const;                       // moves the picture so that he stands clear of the text
+    Camera framed(Camera c, const Sample& shown);                       // moves the picture so that he stands clear of the text
     void draw(Hud& h, const LiveRun* live, const Sample& shown);
 
     // GLFW key; true if it was for a menu and must not reach the pass.
     bool key(int key, bool down);
     void mouseMove(float x, float y);                    // framebuffer pixels
     void mouseClick();
+    void mouseRelease();
+    enum class Pointer { Arrow, Hand, Sideways, UpDown };
+    Pointer pointer() const;                             // what the mouse pointer should look like
     void text(unsigned int letter);                      // typed (Unicode): the name of a career
 
     void passOver(Recording r, bool counts);             // counts: played by hand (not a demo)
@@ -76,11 +88,11 @@ public:
     // Who does the next pass: his own tumbler as far as he has trained him. The
     // lessons are made for the world-class one, and free play has him too.
     tumble::Athlete athlete() const { return ownTumbler() ? career::athlete(his().state) : career::worldClass(); }
-    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Contest ? Competition::events()[contest_.event()].airTrack : career_ ? his().state.airTrack || !his().state.trackOpen : data_.freeAir; }
+    bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Contest ? Competition::events()[contest_.event()].airTrack : mode_ == Mode::Freestyle ? false : career_ ? his().state.airTrack || !his().state.trackOpen : data_.freeAir; }
 
 private:
-    enum class Screen { None, Title, Career, Careers, Name, Forget, Free, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls };
-    enum class Mode { Training, Lesson, Contest };
+    enum class Screen { None, Title, Career, Careers, Name, Forget, Free, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls, Setups, Builder };
+    enum class Mode { Training, Lesson, Contest, Freestyle };
     struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false, apart = false; };   // apart: list() leaves it to others to draw
     struct Rect { float x, y, w, h; };
 
@@ -102,7 +114,8 @@ private:
     void ready(Mode m);
     void startAgain() { startAgainAs(mode_); }
     void startAgainAs(Mode m) { ready(m); host_.run(); }
-    int home() const { return mode_ == Mode::Contest ? Competition::events()[contest_.event()].venue : int(kGym); }   // where this pass is done
+    int home() const { return mode_ == Mode::Freestyle ? int(kWorlds) : mode_ == Mode::Contest ? Competition::events()[contest_.event()].venue : int(kGym); }   // where this pass is done
+    void lay(const Recording& r);
     void watch(const Recording* r, Screen from);
     bool ownTumbler() const { return career_ && mode_ != Mode::Lesson; }
     void takeRecords(const Recording& r);
@@ -154,6 +167,20 @@ private:
     void clickTumbler();
     void drawTumbler(Hud& h);
 
+    // Freestyle setups (builder.cpp)
+    void openSetups();
+    void lookAtSetup();
+    void editSetup(bool copy);
+    void rebuilt(bool changed);
+    void builderButton(int i);
+    bool keySetups(int key);
+    bool keyBuilder(int key);
+    void clickBuilder();
+    Camera cameraSetup();
+    void drawSide(Hud& h, float x, float y, float w, float ht);
+    void drawSetups(Hud& h);
+    void drawBuilder(Hud& h);
+
     Host host_;
     update::Updater up_;
     save::Data data_;
@@ -201,4 +228,17 @@ private:
     float styleFlown_ = 0;                               // whip height stylePass_ was flown with
     Recording stylePass_;
     std::future<Recording> styleSoon_;
+
+    tumble::Setup setup_ = tumble::readySetups().front();   // the one on show, being built, or tumbled on
+    std::vector<tumble::Setup> own_;                     // his own ones, as they are saved
+    int setupAt_ = 0, ownAt_ = 0;                        // line of the list; the one being built
+    bool newSetup_ = false;                              // ... was begun with "Build your own" on this visit
+    Bench bench_;                                        // ... and the pieces under his mouse
+    std::map<int, float> slid_;                          // where the builder has drawn each piece (by Bench::id)
+    double slidSeen_ = 0;                                // clock_ then
+    int lookAt_ = 0;                                     // the piece the builder's camera is on
+    int sure_ = -1;                                      // line of the list that Backspace was pressed on once
+    bool setupCam_ = false;                              // the camera of these screens has a place to glide from
+    double setupSeen_ = 0;                               // clock_ when it last moved
+    gfx::V3 setupAtNow_, setupEye_;
 };

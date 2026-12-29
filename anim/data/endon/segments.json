@@ -1,0 +1,216 @@
+{
+ "about": "Stretches of the slow-motion replays in the 2026 Worlds men's final video (854 x 480, 25 pictures a second) that are filmed from the end of the track, with the frames of each touchdown and takeoff read from close pictures of the feet (good to half a frame) and the athlete's standing height in pixels (head top to ankle / 0.96, read while he stands upright in a contact). Frame n of a track is the film at t0 + n / 25 s. To look at the film again, cut each stretch into pictures: ffmpeg -ss <t0> -i <video> -frames:v <frames> <root>/<track>/f_%03d.png.",
+ "tracks": {
+  "replay_a": {
+   "t0": 12.0,
+   "what": "first athlete (red and white), whips; replay of the pass at 0 to 7 s",
+   "frames": 80
+  },
+  "replay_a_end": {
+   "t0": 15.2,
+   "what": "the same replay going on: his last takeoff, into the triple back tuck",
+   "frames": 100
+  },
+  "replay_b": {
+   "t0": 73.6,
+   "what": "second athlete (dark blue), one whip",
+   "frames": 40
+  },
+  "replay_c": {
+   "t0": 112.0,
+   "what": "third athlete (dark suit), whole pass: full-full, whip, back handspring, double layout, whip, whip, double back tuck; the same pass as the side-on tracks ff, fx, dl, dx of the big skills (105.0 to 109.6 s)",
+   "frames": 330
+  }
+ },
+ "segments": [
+  {
+   "name": "a1",
+   "what": "whip, first athlete",
+   "track": "replay_a",
+   "kind": "whip",
+   "td": 13.5,
+   "to": 18.5,
+   "td2": 35.5,
+   "stature": [
+    [
+     15,
+     258
+    ],
+    [
+     38,
+     273
+    ]
+   ]
+  },
+  {
+   "name": "a2",
+   "what": "whip, first athlete, the next one",
+   "track": "replay_a",
+   "kind": "whip",
+   "td": 35.5,
+   "to": 40.7,
+   "td2": 58.5,
+   "stature": [
+    [
+     38,
+     273
+    ],
+    [
+     61,
+     283
+    ]
+   ]
+  },
+  {
+   "name": "b",
+   "what": "whip, second athlete",
+   "track": "replay_b",
+   "kind": "whip",
+   "td": 7.5,
+   "to": 12.5,
+   "td2": 28.5,
+   "stature": [
+    [
+     9.5,
+     281
+    ],
+    [
+     30,
+     297
+    ]
+   ]
+  },
+  {
+   "name": "c1",
+   "what": "whip after the full-full, third athlete",
+   "track": "replay_c",
+   "kind": "whip",
+   "td": 55.0,
+   "to": 60.7,
+   "td2": 82.7,
+   "stature": [
+    [
+     57.5,
+     240
+    ],
+    [
+     85,
+     250
+    ]
+   ]
+  },
+  {
+   "name": "c2",
+   "what": "whip after the double layout, third athlete",
+   "track": "replay_c",
+   "kind": "whip",
+   "td": 193.5,
+   "to": 204.3,
+   "td2": 231.0,
+   "stature": [
+    [
+     199,
+     300
+    ],
+    [
+     237,
+     272
+    ]
+   ]
+  },
+  {
+   "name": "c3",
+   "what": "whip after that one, third athlete",
+   "track": "replay_c",
+   "kind": "whip",
+   "td": 231.0,
+   "to": 241.0,
+   "td2": 266.3,
+   "stature": [
+    [
+     237,
+     272
+    ],
+    [
+     274,
+     262
+    ]
+   ]
+  },
+  {
+   "name": "dl",
+   "what": "double layout, third athlete",
+   "track": "replay_c",
+   "kind": "salto",
+   "td": 113.7,
+   "to": 122.7,
+   "td2": 193.5,
+   "flight_s": 0.95,
+   "stature": [
+    [
+     119.5,
+     250
+    ],
+    [
+     199,
+     300
+    ]
+   ]
+  },
+  {
+   "name": "dt",
+   "what": "takeoff of the double back tuck, third athlete (the replay ends in the first somersault)",
+   "track": "replay_c",
+   "kind": "takeoff",
+   "td": 266.3,
+   "to": 280.3,
+   "last": 286,
+   "stature": [
+    [
+     237,
+     272
+    ],
+    [
+     274,
+     262
+    ]
+   ]
+  },
+  {
+   "name": "tb",
+   "what": "takeoff of the triple back tuck, first athlete (the touchdown is before the stretch; the feet are hidden behind the end mat until frame 3)",
+   "track": "replay_a_end",
+   "kind": "takeoff",
+   "td": -1.0,
+   "to": 3.5,
+   "last": 10,
+   "stature": [
+    [
+     3,
+     290
+    ]
+   ]
+  }
+ ],
+ "fix": {
+  "replay_b": {
+   "10": {
+    "WR": [
+     483,
+     117
+    ]
+   },
+   "13": {
+    "EL": [
+     360,
+     165
+    ],
+    "WL": [
+     332,
+     128
+    ]
+   }
+  }
+ },
+ "fix_note": "Points read by hand on pictures enlarged five times where the tracker lost a hand (its score there was 0.3). S, E, W = shoulder, elbow, wrist; L, R = the athlete's left and right as the tracker names them."
+}

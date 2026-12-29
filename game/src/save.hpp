@@ -4,11 +4,13 @@
 // folder itself, every career in a folder of its own: careers/1, careers/2, ...
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "career.hpp"
 #include "game.hpp"
 #include "venue.hpp"
+#include "tumble/setup.hpp"
 
 // A finished pass with everything needed to show and judge it again.
 struct Recording {
@@ -17,6 +19,8 @@ struct Recording {
     double trackEnd = 0, extraRun = 0;
     uint32_t seed = 1;               // the judges' rounding (score::judge)
     bool airTrack = false;
+    std::shared_ptr<const tumble::Setup> setup;   // freestyle: what he went over (such passes are not kept in a file)
+    double setupX = 0;               // hall x of its front edge
     int venue = kWorlds;             // where it was done; replays from before there were venues are from the big arena
 };
 
@@ -73,6 +77,9 @@ Career& newCareer(Data& d, const std::string& name);
 void forget(Data& d, int id);        // the career and its files, for good
 bool writeReplay(const std::string& dir, uint32_t id, const Recording& r);
 bool readReplay(const std::string& dir, uint32_t id, Recording& r);
+// The player's own freestyle setups: setups.txt beside the settings, a line each (tumble::setupText).
+std::vector<tumble::Setup> loadSetups(size_t most);
+bool storeSetups(const std::vector<tumble::Setup>& s);
 // Puts a pass into the list if it is good enough (and its replay on disk).
 // Returns its place from 0, or -1.
 int addBest(Book& d, const std::string& dir, Best b, const Recording& r);

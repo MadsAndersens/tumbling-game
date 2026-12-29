@@ -21,6 +21,7 @@ The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goe
   - **All careers**: up to eight, each with its own tumbler, XP, upgrades, medals and best passes. Start a new one, R renames, Backspace deletes (it asks first).
 - **Free play**: tumble as you like in your local gym with the world-class tumbler, on either track. Every pass gets a score, nothing here counts for a career, and it has its own tumbler and best passes.
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
+- **Freestyle**: tumble over a setup of air tracks, mini-tramps, a double mini and mats. Pick a ready-made one, build your own or let the game surprise you (see below). Only in a game you build yourself for now, not in the downloads.
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 - **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly). How far each style slider goes for your own tumbler depends on his upgrades, see below.
 
@@ -91,6 +92,55 @@ before the mat. A double mid-track let go cleanly keeps its speed and fits; a
 short or late one may not, and then the pass ends where it really ends.
 Takeoff timing decides the height of a salto: Space just as his feet come
 down is Perfect; early = high, short and slow to turn; late = long and low.
+
+**Freestyle: your own setup.** The list shows each setup in the hall as you go through it.
+Enter = tumble on it, E = change it (a ready-made one is copied first), Backspace twice = throw
+one of your own away. You can keep eight. "Surprise me" puts one together by chance: Enter =
+another one, T = tumble on it, E = keep it and change it.
+
+In the builder you drag with the mouse. Below the hall your setup lies on the floor, seen from the side:
+
+- Drag a track, an air track or a trampoline from the cards down to where you want it. The others make room.
+- Drag a piece along the floor to move it, or off the floor to take it away.
+- Pull the arrows at its end to make it longer or shorter, the arrows on top to raise or lower it.
+- "Undo" takes back the last change, "Tumble on it" starts. Esc puts back a piece you still hold.
+
+It works without a mouse too: Tab goes to the next piece, 1 to 4 put a card's piece behind it, Left / Right
+change its length, Up / Down its height, Backspace takes it away, Z is undo and Space tumbles.
+
+A setup starts with a run-up and ends with a landing mat, at most 54 m in all.
+In between goes what you like. Straight into a mini-tramp he runs on the hall floor, everywhere else on a strip as high as the track.
+
+| Piece | Length | Height |
+|---|---|---|
+| Run-up | 12 to 28 m; 25 m to a trampoline, 14 m to a track, if you don't change it | |
+| Track (sprung) or air track | 4 to 26 m | 0.3 m on the floor, piled up to 0.6, 0.9 or 1.2 m |
+| Mini-tramp | 1.25 m | up to 0.75 m at the far edge |
+| Double mini | 3.5 m | up to 0.7 m, flat from there |
+| Landing mat | 6 to 10 m | 0.3 or 0.6 m |
+
+He needs a trampoline to get up onto something higher.
+To a trampoline he runs as far as the run-up is long. A shorter one gets him there sooner; the speed on the bed is the same.
+The landing mat is soft: he sinks into it, deeper the harder he lands, and deeper into the 0.6 m one.
+If something does not fit, the builder says what. Setups are kept with your progress. In freestyle
+the world-class tumbler does the pass, in your looks; it gets marks and a replay, but no XP and no place among
+your best passes, because everything is higher off a trampoline.
+
+If a trampoline comes right after the run-up (or after at most 8 m of track) he jumps off it into a front salto:
+
+| When | Keys | What happens |
+|---|---|---|
+| Feet on the bed | Space | takeoff: the better the timing, the higher (a bar at the bottom fills up) |
+| In the front salto | Left, Left + Down, Up, or nothing | tuck, pike, tight straight, layout; let go = he opens, as on the track. The longer you hold it the more somersaults: with a well-timed takeoff up to four tucked and three straight (Up let go within about 0.65 s: two) |
+| | tap Shift | a half twist: he lands backwards and goes on into whips |
+| | hold Shift | he keeps twisting, as on the track, and faster once you let go of the shape key. Forwards he always finishes on a half (1/2, 1 1/2, 2 1/2), so he lands backwards |
+| | no half twist | he lands forwards and goes into a round-off by himself |
+
+Every other setup begins with a round-off, with Space in the run-up as always. After that the keys are
+those of any pass. If a trampoline comes later in the pass, the whips take him onto it by themselves, or a salto that
+takes off up to about four metres in front of it (a double straight, say) comes down on its bed. It throws
+him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple, longest for a quadruple. Space as his
+feet touch the bed is the takeoff here too; without it he still goes up.
 
 Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
 `~/.local/share/power-tumbling`).
