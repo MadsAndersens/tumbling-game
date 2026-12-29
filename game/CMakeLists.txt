@@ -149,6 +149,6 @@ add_test(NAME crash COMMAND crash_test)
 
 # The mouse in the freestyle builder: ctest, or run build/bench_test
 add_executable(bench_test EXCLUDE_FROM_ALL tests/bench_test.cpp src/bench.cpp)
-target_include_directories(bench_test PRIVATE src)
+target_include_directories(bench_test PRIVATE third_party/glad/include src)
 target_link_libraries(bench_test PRIVATE tumble_engine)
 add_test(NAME bench COMMAND bench_test)
