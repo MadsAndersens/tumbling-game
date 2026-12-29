@@ -85,6 +85,7 @@ void Frontend::open(Screen s) {
     opened_ = false;
     since_ = 0;
     sel_ = 0;
+    sure_ = -1;   // (another setup may be in that line now)
     items_.clear();
     rects_.clear();
     auto add = [&](std::string l, std::string n, std::function<void()> f, bool done = false) { items_.push_back({std::move(l), std::move(n), std::move(f), done}); };
