@@ -24,8 +24,7 @@ struct State {
     int xp = 0;                       // to spend
     int earned = 0;                   // in all
     std::array<int, kQualities> steps{};
-    bool guest = false;               // free training with the world-class tumbler instead of his own (no XP)
-    bool airTrack = true;             // free training is on the air track: higher, slower, five skills
+    bool airTrack = true;             // his training is on the air track: higher, slower, five skills
     bool trackOpen = false;           // his own tumbler may go on the eight-skill track (see missing())
     std::set<std::string> landed;     // skills landed at least once
 };
