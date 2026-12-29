@@ -36,6 +36,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ======================================================================
+Walking and jogging: The 100STYLE Dataset - Ian Mason
+https://www.ianxmason.com/100style/   (Creative Commons Attribution 4.0
+International, https://creativecommons.org/licenses/by/4.0/)
+Changed for this game: strides averaged and fitted to the figure.
+
+======================================================================
 Monocypher   https://monocypher.org   (CC0, public domain, or BSD 2-clause)
 Copyright (c) 2017-2020 Loup Vaillant
 
