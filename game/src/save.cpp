@@ -58,6 +58,21 @@ struct In {
 };
 }  // namespace
 
+std::vector<tumble::Setup> loadSetups(size_t most) {
+    std::vector<tumble::Setup> v;
+    std::ifstream f(fs::path(directory()) / "setups.txt");
+    tumble::Setup s;
+    for (std::string line; v.size() < most && std::getline(f, line);)
+        if (tumble::setupFromText(line, s)) v.push_back(s);
+    return v;
+}
+
+bool storeSetups(const std::vector<tumble::Setup>& s) {
+    std::string all;
+    for (const auto& one : s) all += tumble::setupText(one) + "\n";
+    return replaceFile(fs::path(directory()) / "setups.txt", all);
+}
+
 std::string directory() {
     if (const char* d = std::getenv("TUMBLE_SAVE_DIR")) return d;
 #ifdef _WIN32

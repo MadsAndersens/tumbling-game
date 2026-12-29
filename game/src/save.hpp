@@ -3,11 +3,13 @@
 // (TUMBLE_SAVE_DIR overrides it, for tests).
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "career.hpp"
 #include "game.hpp"
 #include "venue.hpp"
+#include "tumble/setup.hpp"
 
 // A finished pass with everything needed to show and judge it again.
 struct Recording {
@@ -16,6 +18,8 @@ struct Recording {
     double trackEnd = 0, extraRun = 0;
     uint32_t seed = 1;               // the judges' rounding (score::judge)
     bool airTrack = false;
+    std::shared_ptr<const tumble::Setup> setup;   // freestyle: what he went over (such passes are not kept in a file)
+    double setupX = 0;               // hall x of its front edge
     int venue = kWorlds;             // where it was done; replays from before there were venues are from the big arena
 };
 
@@ -49,6 +53,9 @@ struct Data {
 std::string directory();
 Data load();
 bool store(const Data& d);
+// His own freestyle setups: setups.txt, a line each (tumble::setupText).
+std::vector<tumble::Setup> loadSetups(size_t most);
+bool storeSetups(const std::vector<tumble::Setup>& s);
 bool writeReplay(uint32_t id, const Recording& r);
 bool readReplay(uint32_t id, Recording& r);
 // Puts a pass into the list if it is good enough (and its replay on disk).

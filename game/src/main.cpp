@@ -57,6 +57,7 @@ struct Options {
     bool elite = false;
     bool air = false;                  // --air: on the air track
     tumble::Athlete athlete;           // --athlete "speed,strength,rotation,technique,style", each 0 to 1
+    std::string setup;                 // capture --live --free --setup "NAME" (a ready one) or its line of text: a pass over a freestyle setup
     bool free = false;                 // capture --live --free: free play (engine chooseNext)
     int venue = -1;                    // --venue N (venue.hpp): shows this one whatever the menus say; captures: the big arena
     std::string clip;                  // capture --clip FILE: show a reference clip (tumble-clip/1 JSON), no simulation
@@ -92,6 +93,7 @@ struct CameraRig {
     float matEnd = 6.4f;              // far end of the landing mat (x)
     float wide = 0;                   // extra angle of view in a high salto (rad)
     double track = freeTrackFromHands();   // from the first hand to the mat, of the tumbler who does the pass (m)
+    bool onSetup = false;             // freestyle: higher saltos, and he has to see what he comes down on
     float matEndSeen = 6.4f;          // the same, eased: the mat moves when the run takes extra steps
     float back = 0;                   // follow cameras: 0 close (run-up) .. 1 drawn back (tumbling)
     float zoom = 1;                   // distance of the follow cameras, width of the picture of the others
@@ -167,11 +169,11 @@ struct CameraRig {
         const auto lens = [&](float fovy) { return 2.f * std::atan(std::tan(fovy / 2.f) * zoom); };
         switch (mode) {
             case 0: {
-                c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = lens(0.46f + wide);
+                c.eye = {focus.x - 0.3f, 6.2f, 1.4f}; c.at = focus; c.fovy = lens((onSetup ? 0.51f : 0.46f) + wide);
                 // high saltos: keep the track (where he lands) and his highest
                 // point both in the picture, tilting and widening as needed
                 const float dist = 6.2f, half = dist * std::tan(c.fovy / 2.f);
-                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - 4.1f);   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
+                const float hi = topSeen + 0.3f, lo = std::max(-0.15f, hi - (onSetup ? 5.4f : 4.1f));   // at most ~4.1 m of picture: he stays big, the track edge may dip out at the very top
                 if (c.at.z - half > lo || c.at.z + half < hi) {
                     const float need = std::max(half, 0.5f * (hi - lo));
                     c.at.z = std::clamp(c.at.z, hi - need, std::max(hi - need, lo + need));   // (the picture is at least as tall as lo .. hi)
@@ -180,7 +182,8 @@ struct CameraRig {
                 break;
             }
             case 1: follow(138.f, 5.8f, 6.6f, 2.3f, 2.7f); break;
-            case 2: c.eye = {focus.x - 1.8f, 4.2f, 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + 0.35f}; c.fovy = lens(0.75f); break;
+            case 2:     // on a setup: above the edge of the highest block, and a little lower for the run-up on the hall floor
+                c.eye = {focus.x - 1.8f, 4.2f, onSetup ? 0.9f : 0.35f}; c.at = {focus.x + 0.4f, 0, focus.z + (onSetup ? 0.1f : 0.35f)}; c.fovy = lens(onSetup ? 0.8f : 0.75f); break;
             case 3: follow(0.f, 5.4f, 6.8f, 2.0f, 2.6f); break;
             case 5: follow(38.f, 5.6f, 6.6f, 2.2f, 2.7f); break;
             default: {  // end-on judging view from behind the landing mat: a fixed
@@ -189,6 +192,7 @@ struct CameraRig {
                 c.eye = {matEndSeen + 6.0f, 0.0f, 2.9f};    // ~3 m up, like the Worlds end-on shot; room below for long finals
                 c.at = {matEndSeen - 11.0f, 0, 0.6f};
                 c.fovy = lens(0.46f);
+                if (onSetup) { c.at.z = 2.35f; c.fovy = lens(0.70f); }   // off a trampoline he goes up to 6.3 m
                 break;
             }
         }
@@ -272,12 +276,19 @@ struct App {
             // Free play: the keys pick the element after the round-off; Space
             // during each element picks the next one.
             // nothing held: the round-off goes into a whip (the usual pass)
-            live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 && !held(controls::Act::Handspring) ? tumble::SkillId::Whip : LiveRun::flyControls() && held(controls::Act::Handspring) ? tumble::SkillId::BackHandspring : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete(), front.airTrack());
+            if (const tumble::Setup* s = front.setup()) live = LiveRun::freestyle(*s, !opt.elite, front.athlete());
+            else live = LiveRun::freePlay(!up && !down && !left && !shift && saltos == 1 && !held(controls::Act::Handspring) ? tumble::SkillId::Whip : LiveRun::flyControls() && held(controls::Act::Handspring) ? tumble::SkillId::BackHandspring : (LiveRun::flyControls() ? chooseFly(up, down, left, shift, saltos) : chooseElement(up, down, left, shift, saltos)), !opt.elite, front.athlete(), front.airTrack());
             state = State::Live;
             t = live->startTime();
             pending.clear();
             resultAt = -1;
             fade = 1.0;
+            if (live->setup()) {
+                lastLabel = "Freestyle";
+                showSetup(*live->setup(), live->setupX0());
+                cam.track = cam.matEnd - 6.0;     // from the first hands, or the first bed, on
+                return;
+            }
             lastLabel = "Free play";
             cam.track = freeTrackFromHands(front.athlete(), front.airTrack());
             setTrackEnd(live->trackEnd(), 0, live->airTrack());
@@ -302,8 +313,9 @@ struct App {
     // extraRun: track added in front of the mat without moving the start (extra running steps)
     void setTrackEnd(double x, double extraRun = 0, bool air = false) {
         Layout l = renderer.layout;
-        cam.matEnd = float(x) + l.matLen;
-        if (std::fabs(l.trackEnd - x) < 1e-3 && l.air == air) return;
+        cam.matEnd = float(x) + Layout{}.matLen;
+        if (std::fabs(l.trackEnd - x) < 1e-3 && l.air == air && !l.setup) return;
+        if (l.setup) l = Layout{};
         l.air = air;
         l.trackEnd = float(x);
         l.trackLen = air ? float(x) + 2.f : Layout{}.trackLen + float(extraRun);   // (an air track is only as long as his pass)
@@ -317,11 +329,48 @@ struct App {
         if (std::getenv("TUMBLE_LAYOUT_LOG")) std::fprintf(stderr, "layout mat %.2f track from %.2f strip from %.2f hands %.2f\n", l.trackEnd, l.trackEnd - l.trackLen, l.trackEnd - l.trackLen - l.runUp, hands);
         renderer.setLayout(l);
     }
+    // Freestyle: this equipment instead of track and mat. start: x of its front edge.
+    void showSetup(const tumble::Setup& s, double start) {
+        Layout l;
+        const int mat = s.next(tumble::PieceKind::Mat);
+        l.setupX = float(start);
+        l.trackEnd = float(start + s.start(mat < 0 ? int(s.pieces.size()) : mat));
+        const Layout& now = renderer.layout;
+        if (now.setup && now.setupX == l.setupX && tumble::setupText(*now.setup) == tumble::setupText(s)) return;
+        l.setup = std::make_shared<tumble::Setup>(s);
+        l.trackLen = l.trackEnd - l.setupX;
+        l.runUp = 0;
+        l.matLen = mat < 0 ? 0.f : float(s.pieces[size_t(mat)].length);
+        cam.matEnd = l.trackEnd + l.matLen;
+        renderer.setLayout(l);
+    }
+    // Where he stands before he runs.
+    void showStart() {
+        if (const tumble::Setup* s = front.setup()) {
+            // about to tumble: where this pass really begins. In the builder he stands
+            // still while the pieces change behind him.
+            const auto run = front.onSetup() ? LiveRun::freestyle(*s, !opt.elite, front.athlete()) : nullptr;
+            startOnSetup = run ? run->timeline().s.front() : idle;
+            if (!run) {   // (idle stands on the track, z = 0)
+                const double up = s->zAt(idle.com.x - setupStart());
+                startOnSetup.com.z += up;
+                for (auto& o : startOnSetup.o) o.z += up;
+                for (auto& c : startOnSetup.cp) c.z += up;
+            }
+            showSetup(*s, run ? run->setupX0() : setupStart());
+        }
+        else setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack());
+        idleTrackSet = true;
+    }
+    Sample startOnSetup;
+    double setupStart() const { return idle.com.x - 1.0; }   // he stands a metre in
     void stand() { state = State::Idle; live.reset(); fade = 1.0; idleTrackSet = false; }
     // What the menus may do with the game (see frontend.hpp)
     void startFront() {
         Frontend::Host h;
-        h.stand = [this] { stand(); if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack()); idleTrackSet = true; } };
+        h.stand = [this] { stand(); if (freePlayAvailable()) showStart(); };
+        h.lay = [this](const tumble::Setup& s, double x) { showSetup(s, x); };
+        h.setupStart = [this] { return double(renderer.layout.setup ? renderer.layout.setupX : setupStart()); };
         h.run = [this] { startLive(false, false, false, false, 1); };
         h.quit = [this] { glfwSetWindowShouldClose(win, 1); };
         h.fullscreen = [this] { fullscreen(); };
@@ -367,6 +416,8 @@ struct App {
     Camera frame(double dt) {
         front.update(dt, live.get());
         if (opt.venue < 0) renderer.setVenue(front.venue());
+        renderer.marked = front.markedPiece();
+        cam.onSetup = renderer.layout.setup != nullptr;
         if (front.showing()) { shown = front.step(dt); return front.framed(front.camera(shown, dt), shown); }
         if (wasFrozen && !front.frozen() && state == State::Live) keysAfterPause();
         wasFrozen = front.frozen();
@@ -506,15 +557,15 @@ struct App {
                 // the mat where the most common pass needs it, once planned
                 if (idleTrackLevel != LiveRun::level()) { idleTrackSet = false; idleTrackLevel = LiveRun::level(); }
                 if (!idleTrackSet && planner) {
-                    if (freePlayAvailable()) { setTrackEnd(freePlayTrackEnd(front.athlete(), front.airTrack()), 0, front.airTrack()); idleTrackSet = true; }
+                    if (freePlayAvailable()) showStart();
                     else if (auto p = planner->get(livePasses().front())) { setTrackEnd(p->trackEnd); idleTrackSet = true; }
                 }
-                return idle;
+                return front.setup() ? startOnSetup : idle;
             case State::Live: {
                 const double target = t + dt * timeScale;
                 std::sort(pending.begin(), pending.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
                 live->advance(target, pending, cpuPerFrame);
-                setTrackEnd(live->trackEnd(), live->extraRun(), live->airTrack());
+                if (!live->setup()) setTrackEnd(live->trackEnd(), live->extraRun(), live->airTrack());
                 t = std::min(target, live->time());      // if the engine falls behind, time slows rather than jumps
                 if (live->done()) {
                     // (by the clock of the picture: the time of the pass stops here)
@@ -524,7 +575,7 @@ struct App {
                         lastOutcome = live->outcome();
                         judgeFinalPosture(lastTimeline, lastOutcome);
                         state = State::Result;
-                        front.passOver({lastTimeline, lastOutcome, live->trackEnd(), live->extraRun(), 1, live->airTrack()}, true);
+                        front.passOver({lastTimeline, lastOutcome, live->trackEnd(), live->extraRun(), 1, live->airTrack(), renderer.layout.setup, renderer.layout.setupX}, true);
                     }
                 }
                 return live->timeline().at(t);
@@ -545,7 +596,7 @@ struct App {
             case State::DemoPlay:
             case State::Replay: {
                 t += dt * timeScale;
-                if (t > lastTimeline.t1() + 1.0) { state = State::Result; timeScale = 1.0; front.passOver({lastTimeline, lastOutcome, renderer.layout.trackEnd, 0}, false); }
+                if (t > lastTimeline.t1() + 1.0) { state = State::Result; timeScale = 1.0; front.passOver({lastTimeline, lastOutcome, renderer.layout.trackEnd, 0, 1, false, renderer.layout.setup, renderer.layout.setupX}, false); }
                 return lastTimeline.at(t);
             }
         }
@@ -597,16 +648,30 @@ struct App {
             std::snprintf(d, sizeof d, "%+.1f", dv);
             hud.text(bx + hud.textWidth(sp, s * 0.9f) + 8 * s, by - 14 * s / 2, d, s * 1.1f, dv > 0 ? 0.4f : 1.0f, dv > 0 ? 1.0f : 0.45f, dv > 0 ? 0.5f : 0.4f);
         }
-        const double toMat = renderer.layout.trackEnd - shown.com.x;
+        double toMat = renderer.layout.trackEnd - shown.com.x;
+        const std::string bed = nextBed(&toMat), what = bed.empty() ? "MAT" : bed;   // a trampoline comes before the mat
         if (toMat > -0.5 && !(over && toMat > 0.3)) {   // after the pass ended off the mat: no distance
             char m[48];
-            std::snprintf(m, sizeof m, toMat > 0.3 ? "MAT IN %.0f m" : "ON THE MAT", toMat);
+            std::snprintf(m, sizeof m, toMat > 0.3 ? "%s IN %.0f m" : "ON THE %s", what.c_str(), toMat);
             const float mw = hud.textWidth(m, s * 0.9f);
             hud.panel(bx + bw - mw - 4, by + bh + 2 * s, mw + 8, 10 * s, 0.02f, 0.03f, 0.06f, 0.45f);
             hud.text(bx + bw - mw, by + bh + 4 * s, m, s * 0.9f, toMat < 4 ? 1.0f : 0.8f, toMat < 4 ? 0.85f : 0.85f, toMat < 4 ? 0.3f : 0.9f);
         }
     }
 
+    // Freestyle: the trampoline ahead of him and how far it is ("" = none before the mat).
+    std::string nextBed(double* metres) const {
+        const auto& set = renderer.layout.setup;
+        if (!set) return "";
+        const double x = shown.com.x - renderer.layout.setupX;
+        for (int i = 0; i < int(set->pieces.size()); ++i) {
+            const tumble::PieceKind k = set->pieces[size_t(i)].kind;
+            if ((k != tumble::PieceKind::MiniTramp && k != tumble::PieceKind::DoubleMini) || set->start(i) < x) continue;
+            *metres = set->start(i) - x;
+            return k == tumble::PieceKind::MiniTramp ? "MINI-TRAMP" : "DOUBLE MINI";
+        }
+        return "";
+    }
     void drawHud() {
         const int W = renderer.width(), H = renderer.height();
         const float s = std::max(1.5f, H / 450.f);
@@ -670,7 +735,7 @@ struct App {
         }
         const std::vector<std::string> help = showHelp ? keyList(s) : std::vector<std::string>{};
         const float low = showHelp ? H - help.size() * 11 * s - 18 : float(H);   // the play cues stay above the help text
-        if (state == State::Live && live && live->isFreePlay() && t < 0) {
+        if (state == State::Live && live && live->isFreePlay() && !live->frontFirst() && t < 0) {
             // run-up: Space asks for the round-off
             const bool asked = live->roundOffAsked();
             const std::string cue = asked ? "ROUND-OFF" : "SPACE: ROUND-OFF";
@@ -678,7 +743,7 @@ struct App {
             hud.panel(cx - 6 * s, cy - 5 * s, cw + 12 * s, 19 * s, 0.02f, 0.03f, 0.06f, 0.55f);
             hud.text(cx, cy, cue, cs, asked ? 0.4f : 1.0f, asked ? 1.0f : 1.0f, asked ? 0.5f : 1.0f);
         }
-        if (state == State::Live && live && live->isFreePlay() && t >= 0) {
+        if (state == State::Live && live && live->isFreePlay() && (t >= 0 || (live->frontFirst() && t > -0.8))) {
             double at = -1;
             const double dv = live->speedChange(&at);
             const bool ending = live->passOver() || live->currentElement() >= int(live->elements().size()) || live->elements()[live->currentElement()] == tumble::SkillId::Landing;
@@ -689,11 +754,13 @@ struct App {
             if (live->isFreePlay() && !live->passOver() && !front.inLesson()) {
                 const auto& pe = live->elements();
                 const int c = live->currentElement();
-                const double toMat = renderer.layout.trackEnd - shown.com.x;
+                double toMat = renderer.layout.trackEnd - shown.com.x;
+                const std::string bed = nextBed(&toMat);
                 const bool whipNow = c >= 1 && c < int(pe.size()) && pe[c] == tumble::SkillId::Whip;
                 const bool saltoNext = c + 1 < int(pe.size()) && pe[c + 1] != tumble::SkillId::Whip && pe[c + 1] != tumble::SkillId::BackHandspring && pe[c + 1] != tumble::SkillId::Landing;
-                if (whipNow && !saltoNext && toMat > 3.5 && toMat < 13.0) {   // the last ~3 whips
-                    const std::string h = "LAST SALTO: Space";
+                const bool toBedNext = whipNow && live->landsOnBed() && live->time() - live->lastGradeAt() > 0.7;   // (not pressed yet)
+                if (toBedNext || (whipNow && !saltoNext && bed.empty() && toMat > 3.5 && toMat < 13.0)) {   // the last ~3 whips
+                    const std::string h = toBedNext ? "ON THE BED: Space" : "LAST SALTO: Space";
                     const float hw = hud.textWidth(h, s * 1.4f), hy = H * 0.26f;   // above him, clear of hips and hands
                     hud.panel((W - hw) / 2 - 8 * s, hy - 5 * s, hw + 16 * s, 22 * s, 0.25f, 0.18f, 0.03f, 0.65f);
                     hud.text((W - hw) / 2, hy, h, s * 1.4f, 1.0f, 0.85f, 0.35f);
@@ -702,7 +769,8 @@ struct App {
             const float bh = 10 * s / 2;
             // punch cue (bottom centre): fills as the next contact comes; green
             // in the Perfect window (0.10 s before touchdown until takeoff)
-            const double ttd = live->inContactNow() ? 0.0 : live->timeToTouchdown();
+            const bool toBed = live->frontFirst() && live->currentElement() == 0 && t < 0.1;   // out of the run onto the trampoline
+            const double ttd = toBed ? std::max(0.0, -t) : live->inContactNow() ? 0.0 : live->timeToTouchdown();
             const bool perfect = ttd <= 0.10;
             const double fill = std::clamp(1.0 - ttd / 0.6, 0.0, 1.0);
             const float cw = 160 * s / 2, cx = (W - cw) / 2, cy = low - 34 * s;
@@ -711,7 +779,7 @@ struct App {
             const auto& el = live->elements();
             const int cur = live->currentElement();
             const bool snap = cur >= 1 && cur < int(el.size()) && (el[cur] == tumble::SkillId::Whip || el[cur] == tumble::SkillId::BackHandspring);
-            const std::string cue = snap ? "SNAP" : "PUNCH";
+            const std::string cue = toBed ? "SPACE" : snap ? "SNAP" : "PUNCH";
             const bool graded = !live->lastGrade().empty() && live->time() - live->lastGradeAt() < 0.6;   // (its text stands in the same place)
             if (!ending && !graded) hud.text((W - hud.textWidth(cue, s)) / 2, cy - 14 * s, cue, s, perfect ? 0.4f : 0.9f, perfect ? 1.0f : 0.9f, perfect ? 0.5f : 0.9f);
             // instant grade of the last press
@@ -1021,7 +1089,8 @@ Camera cameraAt(const std::vector<CameraKey>& v, double t) {
 
 // Headless capture: simulate (demo or scripted live run), then render frames.
 int capture(App& app) {
-    double fixedTrackEnd = -1e9, extraRun = 0;
+    double fixedTrackEnd = -1e9, extraRun = 0, setupX0 = 0;
+    tumble::Setup setup;
     Timeline tl;
     PassOutcome out;
     std::string label;
@@ -1067,6 +1136,13 @@ int capture(App& app) {
                 run = LiveRun::freePlay(seq.front(), !app.opt.elite, app.opt.athlete, app.opt.air);
                 seq.erase(seq.begin());
                 run->setAutoSequence(seq);
+            }
+            if (!app.opt.setup.empty()) {
+                if (!tumble::setupFromText(app.opt.setup, setup))
+                    for (const auto& r : tumble::readySetups()) if (r.name == app.opt.setup) setup = r;
+                if (const auto why = tumble::setupProblem(setup); !why.empty()) { std::fprintf(stderr, "--setup: %s\n", why.c_str()); return 1; }
+                run = LiveRun::freestyle(setup, !app.opt.elite, app.opt.athlete);
+                setupX0 = run->setupX0();
             }
             auto ev = parseScript(app.opt.script);
             std::sort(ev.begin(), ev.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
@@ -1125,6 +1201,8 @@ int capture(App& app) {
     app.state = State::DemoPlay;
     app.showHelp = false;
     app.setTrackEnd(fixedTrackEnd > -1e8 ? fixedTrackEnd : takeoffEdge(tl), extraRun, app.opt.air);
+    if (!setup.pieces.empty()) app.showSetup(setup, setupX0);
+    app.cam.onSetup = app.renderer.layout.setup != nullptr;
     const double t0 = std::max(tl.t0(), app.opt.from);
     const double t1 = app.opt.to < 1e8 ? app.opt.to : tl.t1() + (app.opt.clip.empty() ? 0.8 : 0.0);
     int n = 0;
@@ -1213,7 +1291,7 @@ int capture(App& app) {
     // impacts at the engine's own rate, not the frame rate: the rhythm is exact
     static const char* kImpactName[] = {"step", "hand", "feet", "big", "mat"};
     for (double t = t0; t <= t1; t += 1.0 / 240)
-        for (const auto& h : app.impacts.step(sampleAt(t), app.renderer.layout.trackEnd, app.renderer.layout.air)) {
+        for (const auto& h : app.impacts.step(sampleAt(t), app.renderer.layout)) {
             hits.push_back({(t - t0) / app.opt.slow, h});
             std::printf("hit %7.3f s  %-4s  %.2f\n", t, kImpactName[int(h.kind)], h.gain);
         }
@@ -1230,7 +1308,7 @@ int capture(App& app) {
 int runUi(App& app) {
     static const std::map<std::string, int> names = {
         {"space", GLFW_KEY_SPACE}, {"enter", GLFW_KEY_ENTER}, {"esc", GLFW_KEY_ESCAPE}, {"up", GLFW_KEY_UP}, {"down", GLFW_KEY_DOWN}, {"left", GLFW_KEY_LEFT},
-        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"a", GLFW_KEY_A}, {"f1", GLFW_KEY_F1}, {"f12", GLFW_KEY_F12}, {"u", GLFW_KEY_U}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"backspace", GLFW_KEY_BACKSPACE},
+        {"right", GLFW_KEY_RIGHT}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"p", GLFW_KEY_P}, {"a", GLFW_KEY_A}, {"f1", GLFW_KEY_F1}, {"f12", GLFW_KEY_F12}, {"u", GLFW_KEY_U}, {"c", GLFW_KEY_C}, {"z", GLFW_KEY_Z}, {"r", GLFW_KEY_R}, {"t", GLFW_KEY_T}, {"h", GLFW_KEY_H}, {"tab", GLFW_KEY_TAB}, {"e", GLFW_KEY_E}, {"backspace", GLFW_KEY_BACKSPACE},
         {"minus", controls::defaults(controls::Act::Handspring)[0]}, {"w", GLFW_KEY_W}, {"x", GLFW_KEY_X}, {"g", GLFW_KEY_G}};
     struct Ev { double t; bool pass; int key, act; bool done = false; };
     std::vector<Ev> ev;
@@ -1344,6 +1422,7 @@ int main(int argc, char** argv) {
         else if (a == "--live") o.live = true;
         else if (a == "--takeoff") o.takeoff = next();
         else if (a == "--seq") o.seq = next();
+        else if (a == "--setup") o.setup = next();
         else if (a == "--script") o.script = next();
         else if (a == "--cam") o.cam = std::clamp(std::stoi(next()), 0, CameraRig::kModes - 1);
         else if (a == "--venue") o.venue = std::clamp(std::stoi(next()), 0, int(kVenues) - 1);
@@ -1446,7 +1525,7 @@ int main(int argc, char** argv) {
         const Camera c = app.frame(dt);
         app.frameWall = now;
         const Sample& s = app.shown;
-        for (const auto& h : app.impacts.step(s, app.renderer.layout.trackEnd, app.renderer.layout.air)) if (!app.front.quiet()) audio::play(h);
+        for (const auto& h : app.impacts.step(s, app.renderer.layout)) if (!app.front.quiet()) audio::play(h);
         app.feelHall(s, dt, app.front.showing() ? app.front.showsFall() : app.live && app.live->fell());
         app.renderer.draw(s, c);
         app.drawOverlay();
