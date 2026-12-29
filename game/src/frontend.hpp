@@ -64,11 +64,8 @@ public:
     Cue cue(const LiveRun& live, const Sample& shown) const { return lessonCue(lessons()[lesson_], live, shown, held_, 0.21 * pace(&live)); }   // 0.21 s = a normal reaction
     // Lessons explain the kick-out by its bar, so they show it on Hard too (not in the last one: no help there).
     bool showsBar() const { return inLesson() && !lessons()[lesson_].whole; }
-    void passStarts() {
-        easiest_ = LiveRun::level();
-        if (inContest() && (contest_.round() == 0 || easiest_ < contestLevel_)) contestLevel_ = easiest_;
-    }
-    void keepLevel(int l) { data_.level = l; data_.elite = l == 2; easiest_ = std::min(easiest_, l); contestLevel_ = std::min(contestLevel_, easiest_); keep(); }
+    void passStarts() { easiest_ = LiveRun::level(); }
+    void keepLevel(int l) { data_.level = l; data_.elite = l == 2; easiest_ = std::min(easiest_, l); keep(); }
     bool inLesson() const { return mode_ == Mode::Lesson; }
     bool inContest() const { return mode_ == Mode::Contest && contest_.active(); }
     // Not in the lessons where Shift is let go by the twists, not by the bar.

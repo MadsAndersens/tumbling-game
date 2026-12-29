@@ -402,7 +402,10 @@ void Frontend::passOver(Recording r, bool counts) {
             b.level = easiest_;
             rank_ = save::addBest(book(), folder(), b, last_);
         }
-        if (contest) contest_.finishPass(card_);
+        if (contest) {
+            contestLevel_ = contest_.round() == 0 ? easiest_ : std::min(contestLevel_, easiest_);
+            contest_.finishPass(card_);
+        }
         if (mode_ != Mode::Lesson && ownTumbler()) {
             gain_ = career::forPass(his().state, card_, easiest_);
         }
