@@ -59,6 +59,9 @@ the default in `tools/make_figure.py`; `--body makehuman` still builds v4.
   avatar's own sports top is levelled (`level_own_top` in `make_figure.py`), so it does not show through a leotard.
   Her arms are 7% shorter than the man's (`kWomanArm` in `bone_pose.hpp`, hands 5%, by eye [GUESS]): `make_looks.sh` builds
   her on the skeleton `woman_skeleton.py` writes, and the game moves the drawn arms to fit (`style::womanArms`).
+  Her shoulders are built out (`cap`, `deltoid`), and the shoulder correction smooths a hanging arm far less than the
+  man's (`RELAX_HANG` in `blender/relax_shoulder.py`), or they come out rounded off. `patch_holes` closes a triangle
+  missing under each arm of the source avatar.
 * **Skin tone** (2026-12-26): slow differences in the photo texture are evened towards the neck's tone, so the body is not
   blotched under hall lights (`FIG_EVEN`, 0.8 man, 0 woman).
 * **Face shapes** (2026-12-26): `FACES` in `fit_rocketbox.py` turns the avatar's own face bones into closed eyes and

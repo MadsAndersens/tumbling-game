@@ -333,6 +333,27 @@ SETTLE = {"inset": 0.035, "width": 0.045}
 # to the mean surface of its neighbourhood: a plane fit, so gaps stay closed and the chest does not shrink.
 OWN_TOP = {"z": (1.09, 1.13, 1.33, 1.38), "reach": 0.012}
 
+def patch_holes(V, F, FUV, part):
+    """The source woman has one triangle missing under each arm: a dark hole in the leotard with the arm up. Put it in."""
+    _, weld = np.unique(np.round(V * 1e6).astype(np.int64), axis=0, return_inverse=True); weld = weld.ravel()
+    corner = {}                                  # welded directed edge -> its face and first corner
+    for f, t in enumerate(weld[F]):
+        for k in range(3): corner[t[k], t[(k + 1) % 3]] = (f, k)
+    follow = {b: (a, *corner[a, b]) for a, b in corner if (b, a) not in corner}     # open edges, turned round
+    for a in list(follow):
+        if a not in follow: continue
+        b, f, k = follow[a]; c = follow.get(b, (None,))[0]
+        if c is None or follow.get(c, (None,))[0] != a: continue                    # only loops of three
+        # the edge a - b keeps the map of the face beside it; the third corner goes a little way off that face, as the
+        # corner's own place may lie on another piece of the map
+        ia, ib = (k + 1) % 3, k; third = 3 - ia - ib
+        mid = (FUV[f, ia] + FUV[f, ib]) / 2
+        ids = [F[f, ia], F[f, ib], int(np.nonzero(weld == c)[0][0])]
+        uv = [FUV[f, ia], FUV[f, ib], mid + 0.3 * (mid - FUV[f, third])]
+        F, FUV, part = np.vstack([F, [ids]]), np.concatenate([FUV, [uv]]), np.append(part, part[f])
+        for w in (a, b, c): del follow[w]
+    return F, FUV, part
+
 def level_own_top(V, F, W, segs):
     """(positions, normals) without the relief of the avatar's own top."""
     import uvmesh
@@ -1296,6 +1317,7 @@ def main():
         fr.FACE.update(fr.FACES["effort"]); Vfist += fr.fit(segs, scales, glb_src)[0] - rest
         fr.FACE.update(fr.FACES["rest"])
         Vf, Tf, eyes_w, Wa, FUV, partf = fr.fit(segs, scales, glb_src)
+        if FEMALE: Tf, FUV, partf = patch_holes(Vf, Tf, FUV, partf)
         # rounder deltoids and fuller upper arms (muscle_sculpt.py); the hand morph shapes get the same offsets
         import muscle_sculpt
         dV = muscle_sculpt.sculpt(Vf, uvmesh.vertex_normals(Vf, Tf), Wa, segs, Tf) - Vf
