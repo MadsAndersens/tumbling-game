@@ -13,6 +13,7 @@ namespace tumble {
 constexpr double kTrackTop = 0.30;
 constexpr double kMiniBed = 0.60;      // the mini-tramp's bed, square, in the middle of its frame (TeamGym directives 2023)
 constexpr double kDoubleBed = 0.92;    // width of the double mini's bed (maker's data, Eurotramp Ultimate)
+constexpr double kMostLength = 54;      // of a whole setup, so that it fits into the smallest hall
 constexpr double kDoubleSlope = 0.4;   // of the double mini's length that slopes (measured in the broadcast, +- 0.03)
 
 enum class PieceKind {

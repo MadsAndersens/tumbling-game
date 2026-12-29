@@ -98,8 +98,17 @@ Enter = tumble on it, E = change it (a ready-made one is copied first), Backspac
 one of your own away. You can keep eight. "Surprise me" puts one together by chance: Enter =
 another one, T = tumble on it, E = keep it and change it.
 
-In the builder Up / Down choose a line, Left / Right change it, Tab goes to the next piece and
-Space tumbles. A setup starts with a run-up and ends with a landing mat, at most 54 m in all.
+In the builder you drag with the mouse. Below the hall your setup lies on the floor, seen from the side:
+
+- Drag a track, an air track or a trampoline from the cards down to where you want it. The others make room.
+- Drag a piece along the floor to move it, or off the floor to take it away.
+- Pull the arrows at its end to make it longer or shorter, the arrows on top to raise or lower it.
+- "Undo" takes back the last change, "Tumble on it" starts. Esc puts back a piece you still hold.
+
+It works without a mouse too: Tab goes to the next piece, 1 to 4 put a card's piece behind it, Left / Right
+change its length, Up / Down its height, Backspace takes it away, Z is undo and Space tumbles.
+
+A setup starts with a run-up and ends with a landing mat, at most 54 m in all.
 In between goes what you like. Straight into a mini-tramp he runs on the hall floor, everywhere else on a strip as high as the track.
 
 | Piece | Length | Height |
