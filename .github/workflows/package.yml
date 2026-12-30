@@ -65,8 +65,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: windows, path: dist}
-      - run: /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-mesa
-      - run: MESA_DIR=/c/msys64/mingw64/bin packaging/check.sh dist/*-Setup.exe shots
+      - run: /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-mesa
+      - run: GALLIUM_DRIVER=llvmpipe MESA_DIR=/c/msys64/ucrt64/bin packaging/check.sh dist/*-Setup.exe shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: pictures-windows, path: shots/*.png, retention-days: 14}
