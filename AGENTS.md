@@ -73,8 +73,8 @@ A changed `.clip` file has no effect until `clips2inc.py` has run and the engine
 - Never delete, skip or loosen a test to get it to pass.
 - Never make up a measurement. Cite the source in the code, or mark the value `[GUESS]`.
 - No joint may jump between two frames. Where two movements meet, both position and speed have to fit.
-- Changes to keys, timing windows or scoring change the game for every player: get a yes in an issue first,
-  then update `PLAY.md` and the lessons in `game/src/lessons.cpp` too.
+- Changes to keys, timing windows or scoring change the game for every player: say so at the top of the
+  pull request, and update `PLAY.md` and the lessons in `game/src/lessons.cpp` too.
 - Update the README of the folder when you change how something in it works.
 
 ## Never commit

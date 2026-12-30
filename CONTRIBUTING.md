@@ -7,10 +7,9 @@ real sport, so a change is judged by how he moves and how it plays, as well as b
 
 - **Bugs:** open an issue with the steps, your system, and the difficulty and
   keys you used. A screenshot or short film helps a lot.
-- **Small fixes:** send a pull request straight away.
-- **Anything bigger** (new skills, changes to controls, scoring, the look or the
-  physics): open an issue first and wait for a yes. These shape the whole game,
-  and the maintainer decides on them.
+- **Changes, small or big:** send a pull request straight away. The maintainer reviews it and decides.
+- **Something big** (new skills, changes to controls, scoring, the look or the physics)? You may open an
+  issue first, to hear whether it fits before you put the work in. You don't have to.
 
 ## How a change gets in
 
