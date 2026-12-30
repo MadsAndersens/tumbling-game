@@ -1300,7 +1300,7 @@ int capture(App& app) {
     std::printf("wrote %d frames to %s\n", n, app.opt.shotsDir.c_str());
     // sound track in video time (slow motion stretches it)
     // impacts at the engine's own rate, not the frame rate: the rhythm is exact
-    static const char* kImpactName[] = {"step", "hand", "feet", "big", "mat", "airhand", "airfeet", "airbig"};
+    static const char* kImpactName[] = {"step", "hand", "feet", "big", "mat", "air"};
     for (double t = t0; t <= t1; t += 1.0 / 240)
         for (const auto& h : app.impacts.step(sampleAt(t), app.renderer.layout)) {
             hits.push_back({(t - t0) / app.opt.slow, h});

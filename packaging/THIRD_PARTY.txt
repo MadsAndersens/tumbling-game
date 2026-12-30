@@ -84,8 +84,6 @@ SIL Open Font License 1.1: see OFL.txt next to the fonts
 Impact sounds (the files in data/sounds)
 Cut from a broadcast of the 2025 World Championships. They belong to the
 broadcaster and are not covered by this game's licence: do not reuse them.
-Except airhand, airfeet and airbig: made from recordings by j1987 on Freesound
-(532127, 532130, 532134), CC0.
 
 ======================================================================
 GLFW   https://www.glfw.org   (zlib License)

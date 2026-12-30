@@ -14,7 +14,8 @@ the first 60 ms, the end is faded, and the level is set. The hits keep their own
 length and pitch. The slap of the contact is brought forward and the rumble after
 it held back: in the hall the rumble covers it, and a laptop plays little below
 200 Hz, so without the slap a hit is hardly heard there, and late. The mat is
-left as it is: a soft thud, clear enough.
+left as it is: a soft thud, clear enough. The air track has the same thud with
+its echo cut short.
 """
 import subprocess
 import sys
@@ -30,6 +31,7 @@ N, HOP = 1024, 128
 PRE = 0.35                  # hall sound kept before the hit, to measure the noise (s)
 SLAP = 0.06                 # the contact itself (s); the rest is the track and the hall
 SHELF = 2.2                 # how much more of the slap above 300 Hz (set by measured level, not by listening [GUESS])
+DRY = (0.04, 0.06)          # air track: the echo starts to die out here, and how fast (s) [GUESS]
 RUMBLE = 0.45               # what is left of the rumble once the slap is over [GUESS]
 
 # name: (length s, where the fade starts s, start of each hit in the video s)
@@ -39,6 +41,7 @@ HITS = {
     "feet": (0.42, 0.14, [157.845, 73.365, 239.630, 123.833]),  # round-off and whip feet
     "big": (0.60, 0.22, [74.630, 219.530, 240.835]),            # feet back on the track after a big salto
     "mat": (0.45, 0.12, [34.700, 181.565, 191.848, 223.073]),            # last landing, on the end mat
+    "air": (0.45, 0.12, [34.700, 181.565, 191.848, 223.073]),            # the same with less echo, played slower on the air track
 }
 
 
@@ -107,7 +110,9 @@ def main():
     for name, (length, fade, times) in HITS.items():
         for i, t in enumerate(times, 1):
             r = refine(x, t)
-            y = clean(x, r, length, fade, name != "mat")
+            y = clean(x, r, length, fade, name not in ("mat", "air"))
+            if name == "air":
+                y = y * np.exp(-np.maximum(0, np.arange(len(y)) / SR - DRY[0]) / DRY[1])
             with wave.open(str(out / f"{name}_{i}.wav"), "wb") as w:
                 w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
                 w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())

@@ -17,8 +17,7 @@ accident, contact me, Mads, and I will remove it immediately:
 | glad, cgltf, stb, miniaudio, Monocypher 4.0.3 | `game/third_party/` | Their authors | Permissive; the terms are in each file |
 | GLFW | downloaded when building | glfw.org | zlib/libpng |
 | Hall textures, boards, scoreboards | `game/assets/hall/` | Drawn by `game/tools/make_*_textures.py`; events and sponsors are invented | GPL-3.0, this project |
-| Impact sounds of the track and the mat | `game/sounds/` (`step`, `hand`, `feet`, `big`, `mat`) | Cut from a 2025 World Championships broadcast by `game/tools/cut_hits.py` | **Not ours and not covered by the GPL.** Do not reuse them. They are in the downloads too; see below |
-| Impact sounds of the air track | `game/sounds/air*.wav` | Three recordings of an inflatable mattress by j1987 on Freesound: [532127](https://freesound.org/s/532127/), [532130](https://freesound.org/s/532130/), [532134](https://freesound.org/s/532134/); cut and layered by `game/tools/cut_air_hits.py` | CC0 |
+| Impact sounds | `game/sounds/` | Cut from a 2025 World Championships broadcast by `game/tools/cut_hits.py` | **Not ours and not covered by the GPL.** Do not reuse them. They are in the downloads too; see below |
 | Body and tumbling measurements | `code/`, `tumbling_reference_data.json` | Published papers, cited where they are used | Facts and figures, cited |
 | Skill clips before they become the engine's tables | `clips/` | Made by the scripts in `anim/` from the measurements in `anim/data/`, some parts by hand; [which script makes which clip](anim/README.md) | See [Movement data](#movement-data) |
 | Joint positions, 3D poses and camera motion measured in the source videos | `anim/data/` | Measured from video of real tumblers by the scripts in `anim/scripts/`, which run the pose models RTMPose-x and SAM 3D Body; [which video each file is from](anim/README.md). No video and neither model is in the repository | See [Movement data](#movement-data) |
@@ -51,7 +50,7 @@ moved. These files too contain no picture or sound from the videos and name no a
 
 ## Impact sounds
 
-The recordings in `game/sounds/`, except the air track's (`air*.wav`, CC0), belong to whoever holds the rights to the broadcast, and nobody has
+The recordings in `game/sounds/` belong to whoever holds the rights to the broadcast, and nobody has
 given permission. They are used here in a free game that makes no money. If you hold rights in them and
 object, contact me as above and they will be removed; without the files the game makes its own sounds.
 
