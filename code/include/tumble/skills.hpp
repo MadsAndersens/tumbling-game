@@ -145,9 +145,9 @@ struct Athlete {
 };
 
 // What he tumbles on. The competition track gives 15 cm under him for a tenth of a second.
-// An air track pumped hard is slower: it gives 12 cm, but keeps him longer and
-// gives him more back. So he goes along more slowly and higher, turns slower, and has more
-// time for every key. [GUESS: by how much. Measured on an air floor, thinner than an air
+// An air track pumped hard: it gives 12 cm, his whips have the time they have on film, his
+// saltos go higher and turn slower than on the track, and he has more time for every key.
+// [GUESS: how much for the saltos and the keys. Measured on an air floor, thinner than an air
 // track: 0.157 s on it instead of 0.138 in the takeoff for a back salto, at the same force;
 // Sands and others 2013]
 #define TUMBLE_HAS_AIR_TRACK 1

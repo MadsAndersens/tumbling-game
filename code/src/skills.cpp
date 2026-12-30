@@ -4443,7 +4443,11 @@ void PassController::whipStyle(double& vx, double& vz) {
     const int n = cur_ + 1;
     const double drop = whipDrop(n == aim_.n || (n < (int)pass_.size() && skillSomersaults(real(n)) >= 1));
     const double fell = cur_ > 0 ? std::clamp((-reports_[cur_ - 1].vLandVert - 2.6) / 3.4, 0.0, 1.0) : 0.0;   // (out of a double: 1)
-    const double h = (pd("whipFilm", 1.14) + pd("whipFilmOut", 0.12) * fell) * std::clamp(pd("whipHeight", 1.0), 0.8, 1.3) * on("airWhip", 1.0, 1.2);
+    // (On the air track as from the rods, but higher out of a double: 0.37 to 0.61 s, mean 0.47, in the air
+    // and 0.49 to 0.83 after one, 7 whips of four passes counted at 24 frames a second, 2025. Towards a
+    // trampoline higher: about 0.5 to 0.65 s before a double mini, same film.)
+    const double air = trampolineAhead(sim_->state().com.x) ? on("airWhip", 1.0, 1.2) : 1 + on("airWhipOut", 0.0, 0.2) * fell;
+    const double h = (pd("whipFilm", 1.14) + pd("whipFilmOut", 0.12) * fell) * std::clamp(pd("whipHeight", 1.0), 0.8, 1.3) * air;
     auto flight = [&](double up) { return (up + std::sqrt(up * up + 2 * g * drop)) / g; };
     const double up = vz + (h - 1) * std::min(vz, usual);   // (one out of a bad landing is high already)
     pace_ = flight(vz) / flight(up);
@@ -4586,7 +4590,7 @@ void PassController::installGuide(bool hands) {
                 vxEnd = v * std::sin(up);
                 vzEnd = v * std::cos(up) + more;
                 if (surface == Surface::AirTrack) {   // (as far as from the track, in the longer time)
-                    const double high = vzEnd + pd("airHigh", 0.45) * std::max(0.0, pd("airMost", 7.4) - vzEnd);
+                    const double high = vzEnd + pd("airHigh", 0.25) * std::max(0.0, pd("airMost", 7.4) - vzEnd);
                     pace_ = vzEnd / high;
                     vxEnd *= pace_;
                     vzEnd = high;
