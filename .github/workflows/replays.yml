@@ -1,0 +1,46 @@
+# For a day only: do Mac and Windows give the same scores as Linux?
+name: replays
+on:
+  push:
+    branches: [claude/project-thread-pgrpf5]
+permissions:
+  contents: read
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libglfw3-dev libgl1-mesa-dev g++-mingw-w64-x86-64-posix
+      - run: cmake -S game -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4 --target score_check
+      - run: |
+          python3 -c "
+          import re
+          for i, t in enumerate(open('scoreboard/passes.tmp').read().split('---\n')): open(f'{i}.keys', 'w').write(t)"
+          build/score_check $(ls *.keys | sort -n) > got.txt
+          diff scoreboard/want.tmp got.txt && echo ALL THE SAME
+      - if: runner.os == 'Linux'
+        run: |
+          x86_64-w64-mingw32-g++-posix -O3 -DNDEBUG -w -std=c++17 $(grep -o '\-DTUMBLE_HAS[^ ]*' build/CMakeFiles/score_check.dir/flags.make) -Icode/include -Igame/src -Ifigure/include -Igame/third_party/glad/include code/src/*.cpp game/src/{game,score,runup}.cpp game/tools/score_check.cpp -static -o score_check.exe
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with: {name: win, path: score_check.exe, retention-days: 1}
+  windows:
+    needs: play
+    if: always()
+    runs-on: windows-latest
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: win}
+      - run: |
+          python -c "
+          for i, t in enumerate(open('scoreboard/passes.tmp').read().split('---\n')): open(f'{i}.keys', 'w', newline='\n').write(t)"
+          ./score_check.exe $(ls *.keys | sort -n) | tr -d '\r' > got.txt
+          tr -d '\r' < scoreboard/want.tmp | diff - got.txt && echo ALL THE SAME
