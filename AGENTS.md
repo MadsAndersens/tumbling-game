@@ -17,6 +17,7 @@ ask; do not decide it yourself.
 | `figure/` | The 3D gymnast; Python scripts build `out/gymnast.glb` |
 | `anim/`, `clips/` | Python scripts that build the skill clips (`clips/*.json`) from video measurements in `anim/data/`, and tools that check them. `python3 anim/rebuild.py` remakes every clip and compares it with the published one |
 | `packaging/` | Makes the downloads for Windows, Mac and Linux |
+| `scoreboard/` | The online scoreboard's service (a Cloudflare Worker) and the job that judges what is sent to it |
 | `docs/` | `MAINTAINING.md`: releases and settings, for the maintainer |
 
 Each folder's `README.md` explains it in depth. Read the one for the folder you work in.

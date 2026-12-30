@@ -44,7 +44,7 @@ static void keys(bool airTrack, bool extraSteps) {
     }
     LiveRun::whipHeight() = 1;
     KeyLog k;
-    const std::string text = keyLogText(run->keyLog());
+    const std::string text = keyLogText(*run->keyLog());
     yes("keys: readable", readKeyLog(text, k) && keyLogText(k) == text);
     LiveRun::level() = 2;   // what the game is set to does not matter
     const auto again = replayKeys(k);

@@ -22,12 +22,20 @@ The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goe
 - **Free play**: tumble as you like in your local gym with the world-class tumbler, on either track. Every pass gets a score, nothing here counts for a career, and it has its own tumbler and best passes.
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
 - **Freestyle**: tumble over a setup of air tracks, mini-tramps, a double mini and mats. Pick a ready-made one, build your own or let the game surprise you (see below). Only in a game you build yourself for now, not in the downloads.
+- **Scoreboard**: the best free-play passes of everybody who sent one, a list for each difficulty. Enter plays a pass again, Left / Right changes the list. Not in the downloads yet.
 - **Settings**: sound, difficulty, your own keys, full screen and more.
 
 A career and free play each have:
 
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 - **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly). How far each style slider goes for your own tumbler depends on his upgrades, see below.
+
+**Sending a pass to the scoreboard.** After a free-play pass on the eight-skill track, press S. The game shows what it
+sends and under which name, and sends nothing before you choose **Send**. The name is made up of two words and a number
+("Clever Otter 42"); press **Another name** until you like one. The scoreboard gets the name, the keys you pressed, the
+difficulty, the version of the game and the date, and plays the pass again to work out the score, so it can take up to an
+hour or so before you see it. It keeps your best pass on each difficulty. Falls, passes in slow motion and passes where you changed
+the difficulty on the way don't count. Backspace on the scoreboard deletes all your passes there (it asks first).
 
 After a pass: Space = go again, P = replay, Left / Right = the marks for each skill, Esc = menu.
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.

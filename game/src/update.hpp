@@ -48,4 +48,6 @@ private:
 };
 
 std::string ownVersion();
+// Asks a web address and waits for the answer (not in the thread that draws). With a body it is sent there. false: no answer.
+bool ask(const std::string& url, const std::string& body, std::string& answer);
 }  // namespace update

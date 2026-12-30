@@ -1,0 +1,18 @@
+# deploy.yml puts the database's id in; there is nothing secret in this file.
+name = "open-power-tumbler"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "scoreboard"
+database_id = "DATABASE_ID"
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60

@@ -82,6 +82,22 @@ double saltoDifficulty(int som, int half, Shape shape) {
     return v;
 }
 
+std::string skillList(const PassOutcome& o) {
+    std::string s;
+    for (size_t i = 0; i < o.elements.size();) {
+        const auto& e = o.elements[i];
+        size_t n = 1;
+        while (i + n < o.elements.size() && o.elements[i + n].name == e.name) ++n;
+        if (e.kind != 0) {
+            std::string w = e.name;
+            if (n > 1) w = std::to_string(n) + (e.kind == 2 ? " whips" : e.kind == 1 ? " handsprings" : " " + e.name);
+            s += (s.empty() ? "" : ", ") + w;
+        }
+        i += n;
+    }
+    return s;
+}
+
 Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t seed, const std::set<std::string>* used, bool training) {
     Card c;
     Rng rng{seed * 2654435761u | 1u};
@@ -220,6 +236,19 @@ Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t s
         else c.advice = o.reason.empty() ? "Fall" : std::string(1, char(std::toupper(o.reason[0]))) + o.reason.substr(1);
     }
     return c;
+}
+
+Replayed replay(const KeyLog& k) {
+    const auto run = replayKeys(k);
+    Replayed r;
+    r.done = run->done();
+    r.out = run->outcome();
+    r.tl = run->timeline();
+    r.trackEnd = run->trackEnd();
+    r.extraRun = run->extraRun();
+    judgeFinalPosture(r.tl, r.out);
+    r.card = judge(r.out, r.tl, r.trackEnd, kFreePlayJudges, nullptr, true);
+    return r;
 }
 
 }  // namespace score

@@ -229,6 +229,7 @@ struct App {
         return std::to_string(h / 2) + (h % 2 ? " 1/2" : "");
     }
     double timeScale = 1.0;
+    bool slowed = false;             // this pass was in slow motion for a while: not for the scoreboard
     double resultAt = -1;
     bool showHelp = true;
     bool showKeys = std::getenv("TUMBLE_SHOW_KEYS") != nullptr;   // K: the keys held, lit (learning, and to check that the keyboard sends every combination)
@@ -271,6 +272,7 @@ struct App {
     }
     void startLive(bool up, bool down, bool left, bool shift, int saltos) {
         keysOfPass.clear();
+        slowed = false;
         front.passStarts();
         if (front.inContest()) timeScale = 1.0;   // slow motion may still be on from the training
         if (freePlayAvailable()) {
@@ -567,6 +569,7 @@ struct App {
                 }
                 return front.setup() ? startOnSetup : idle;
             case State::Live: {
+                slowed |= timeScale < 1.0;
                 const double target = t + dt * timeScale;
                 std::sort(pending.begin(), pending.end(), [](const KeyEvent& a, const KeyEvent& b) { return a.t < b.t; });
                 live->advance(target, pending, cpuPerFrame);
@@ -580,7 +583,9 @@ struct App {
                         lastOutcome = live->outcome();
                         judgeFinalPosture(lastTimeline, lastOutcome);
                         state = State::Result;
-                        front.passOver({lastTimeline, lastOutcome, live->trackEnd(), live->extraRun(), 1, live->airTrack(), renderer.layout.setup, renderer.layout.setupX}, true);
+                        Recording r{lastTimeline, lastOutcome, live->trackEnd(), live->extraRun(), 1, live->airTrack(), renderer.layout.setup, renderer.layout.setupX};
+                        if (live->keyLog() && !slowed) r.keys = keyLogText(*live->keyLog());
+                        front.passOver(std::move(r), true);
                     }
                 }
                 return live->timeline().at(t);

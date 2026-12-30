@@ -22,6 +22,7 @@ struct Recording {
     std::shared_ptr<const tumble::Setup> setup;   // freestyle: what he went over (such passes are not kept in a file)
     double setupX = 0;               // hall x of its front edge
     int venue = kWorlds;             // where it was done; replays from before there were venues are from the big arena
+    std::string keys;                // free play: his keys, for the scoreboard (keyLogText; not kept in a file)
 };
 
 namespace save {

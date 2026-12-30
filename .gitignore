@@ -35,3 +35,7 @@ build-package/
 dist/
 *.orig
 *.rej
+
+# Scoreboard service on your own computer (scoreboard/README.md)
+scoreboard/.dev.vars
+.wrangler/

@@ -91,7 +91,7 @@ come down; Easy and Medium are wider (`LiveRun::tuning`). The kick-out windows a
 
 `frontend.*` holds every screen outside the pass and is told by `main.cpp` when
 a pass is over; `score.*` judges it, `lessons.*` has the lessons and their cues,
-`compete.*` the opponents, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files,
+`compete.*` the opponents, `board.*` the online scoreboard, `career.*` XP and upgrades, `replay.*` the cuts and cameras, `save.*` the files,
 `update.*` new versions (how: "Updates" in [packaging/README.md](../packaging/README.md)).
 Free play and every career have a `save::Book` (records, best passes, lessons) and a folder of their own, with
 `progress.txt`, `tumbler.txt` and the replays: free play and the settings in the save folder itself, the careers in
@@ -99,7 +99,9 @@ Free play and every career have a `save::Book` (records, best passes, lessons) a
 line is from before there were several careers: `save::load` makes it the first career and keeps the old file as `progress_before_careers.txt`.
 A free-play pass can also be played again from the player's keys: `LiveRun::keyLog`, `keyLogText`, `readKeyLog` and
 `replayKeys` in `game.*`. That takes a few hundred bytes and gives the same pass and score, so nobody has to be
-believed about a score. It holds for one version of the engine only.
+believed about a score. It holds for one version of the engine only. The scoreboard (`board.*`, `score::replay`, [scoreboard/](../scoreboard/README.md)) is
+built on it. Free play therefore always has the same judges (`score::kFreePlayJudges`). The game has a scoreboard only when it is
+built with `-DTUMBLE_SCOREBOARD_URL=<address>`; `TUMBLE_SCOREBOARD=<address>` does the same for tests.
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:

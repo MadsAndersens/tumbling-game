@@ -961,6 +961,9 @@ bool LiveRun::flyTwist() {
 }
 
 // ---------------------------------------------------------------- a pass from its keys
+static thread_local int* ownLevel = nullptr;       // while replayKeys plays
+static thread_local double* ownHeight = nullptr;
+
 std::string keyLogText(const KeyLog& k) {
     std::ostringstream o;
     o << "tumbling keys 1\n" << int(k.second) << ' ' << k.assist << ' ' << k.airTrack << ' ' << k.level << ' ' << std::setprecision(17) << k.whipHeight << ' ' << k.pass << '\n';
@@ -996,10 +999,11 @@ bool readKeyLog(const std::string& text, KeyLog& k) {
 }
 
 std::unique_ptr<LiveRun> replayKeys(const KeyLog& k) {
-    const int level = LiveRun::level();
-    const double height = LiveRun::whipHeight();
-    LiveRun::level() = k.level;
-    LiveRun::whipHeight() = k.whipHeight;
+    // (this thread only: another pass may be going on)
+    int level = k.level;
+    double height = k.whipHeight;
+    ownLevel = &level;
+    ownHeight = &height;
     auto run = LiveRun::freePlay(k.second, k.assist, {}, k.airTrack, k.pass);
     std::vector<KeyEvent> now;
     const auto passed = [&] { return run->time() - run->startTime(); };
@@ -1010,13 +1014,14 @@ std::unique_ptr<LiveRun> replayKeys(const KeyLog& k) {
         run->advance(run->time() + (run->time() < 0 ? 0 : 1e-9), now, 1e9);
     }
     while (!run->done() && passed() < 60) run->advance(run->time() + 0.25, now, 1e9);
-    LiveRun::level() = level;
-    LiveRun::whipHeight() = height;
+    ownLevel = nullptr;
+    ownHeight = nullptr;
     return run;
 }
 
-double& LiveRun::whipHeight() { static double h = 1; return h; }
+double& LiveRun::whipHeight() { static double h = 1; return ownHeight ? *ownHeight : h; }
 int& LiveRun::level() {
+    if (ownLevel) return *ownLevel;
     static int l = [] { const char* e = std::getenv("TUMBLE_LEVEL"); return e ? std::clamp(std::atoi(e), 0, 2) : 1; }();
     return l;
 }

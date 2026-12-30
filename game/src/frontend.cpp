@@ -20,23 +20,6 @@ constexpr Ink kSun{1.0f, 0.74f, 0.18f, 1}, kRed{1.0f, 0.45f, 0.40f, 1}, kMint{0.
 
 double ease(double x) { x = std::clamp(x, 0.0, 1.0); return 1 - std::pow(1 - x, 3); }
 
-// "3 whips, Miller, 2 whips, Triple back tuck"
-std::string skillList(const PassOutcome& o) {
-    std::string s;
-    for (size_t i = 0; i < o.elements.size();) {
-        const auto& e = o.elements[i];
-        size_t n = 1;
-        while (i + n < o.elements.size() && o.elements[i + n].name == e.name) ++n;
-        if (e.kind != 0) {
-            std::string w = e.name;
-            if (n > 1) w = std::to_string(n) + (e.kind == 2 ? " whips" : e.kind == 1 ? " handsprings" : " " + e.name);
-            s += (s.empty() ? "" : ", ") + w;
-        }
-        i += n;
-    }
-    return s;
-}
-
 const char* levelName(int l) { return l == 0 ? "Easy" : l == 1 ? "Medium" : "Hard"; }
 
 std::string ordinal(int n) { return std::to_string(n) + (n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th"); }
@@ -102,6 +85,7 @@ void Frontend::open(Screen s) {
         add("Free play", "The world-class tumbler on any track. Nothing to earn, everything open.", [this] { enterFree(); open(Screen::Free); });
         if (kFreestyle) add("Freestyle", "Mini-tramps, plateaus and a double mini: pick a setup or build your own.", [this] { enterFree(); setupCam_ = false; open(Screen::Setups); });
         if (!first) add("Learn the controls", learned, learn);
+        if (board::Board::there()) add("Scoreboard", "The best free-play passes of everybody, and yours if you send one.", [this] { boardLevel_ = LiveRun::level(); boardAt_ = 0; open(Screen::Board); });
         add("Settings", "Sound, help and full screen.", [this] { open(Screen::Settings); });
         add("Quit", "", [this] { host_.quit(); });
     } else if (s == Screen::Career) {
@@ -193,6 +177,15 @@ void Frontend::open(Screen s) {
             const uint32_t id = b.id;
             add(fixed(b.total, 1), b.skills, [this, id] { if (save::readReplay(folder(), id, stored_)) watch(&stored_, Screen::Best); });
         }
+    } else if (s == Screen::Board) {
+        board_.look(boardLevel_);
+        boardSeen_ = board_.changes();
+        for (const auto& r : board_.rows(boardLevel_)) add(fixed(r.total, 1), r.skills, [this, r] { board_.play(r); });
+        sel_ = std::clamp(boardAt_, 0, std::max(0, int(items_.size()) - 1));
+    } else if (s == Screen::Send) {
+        add("Send as " + board::text(board_.name()), "", [this] { board_.send(last_.keys); last_.keys.clear(); sent_ = true; back(); });
+        add("Another name", "", [this] { board_.rename(); open(Screen::Send); sel_ = 1; });
+        add("Don't send", "", [this] { back(); });
     } else if (s == Screen::Settings) {
         auto set = [&](std::string l, std::string n, std::function<void()> f) {
             add(std::move(l), std::move(n), [this, f] { const int at = sel_; f(); keep(); open(Screen::Settings); sel_ = at; });
@@ -245,7 +238,7 @@ void Frontend::openAt(Screen s, const std::string& label) {
 
 bool Frontend::overHall() const {
     switch (screen_) {
-        case Screen::None: case Screen::Pause: case Screen::Result: case Screen::Table: case Screen::Replay: case Screen::Tumbler: case Screen::Setups: case Screen::Builder: return false;
+        case Screen::None: case Screen::Pause: case Screen::Result: case Screen::Table: case Screen::Replay: case Screen::Tumbler: case Screen::Setups: case Screen::Builder: case Screen::Send: return false;
         default: return true;
     }
 }
@@ -294,7 +287,8 @@ Camera Frontend::framed(Camera c, const Sample& shown) {
         case Screen::Lessons: right = 0.02f; break;
         case Screen::Tumbler: right = 0.40f; break;
         case Screen::Setups: right = 0.32f; up = 0.16f; break;
-        case Screen::Result: right = 0.10f; up = 0.20f; break;
+        case Screen::Board: right = 0.36f; break;
+        case Screen::Result: case Screen::Send: right = 0.10f; up = 0.20f; break;
         case Screen::Table: right = 0.55f; break;
         case Screen::Replay: up = 0.05f; break;
         case Screen::None:
@@ -331,6 +325,8 @@ void Frontend::back() {
             else open(to);
             break;
         }
+        case Screen::Send: screen_ = Screen::Result; since_ = 99; break;
+        case Screen::Board: openAt(Screen::Title, "Scoreboard"); break;
         case Screen::Controls: openAt(Screen::Settings, "Controls"); break;
         case Screen::Settings: openAt(Screen::Title, "Settings"); break;
         case Screen::Free: openAt(Screen::Title, "Free play"); break;
@@ -397,13 +393,17 @@ void Frontend::takeRecords(const Recording& r) {
 }
 
 void Frontend::passOver(Recording r, bool counts) {
-    r.seed = seed_++;
+    // free play always has the same judges: equal passes, equal marks, also on the scoreboard
+    r.seed = mode_ == Mode::Training && !career_ ? score::kFreePlayJudges : seed_++;
     r.venue = home();
     last_ = std::move(r);
     counts_ = counts;
     if (mode_ == Mode::Freestyle) last_.out.skills = std::max<int>(1, int(last_.out.elements.size()));   // as many skills as the setup has room for
     const bool contest = counts && mode_ == Mode::Contest && contest_.active();
     card_ = score::judge(last_.out, last_.tl, last_.trackEnd, last_.seed, contest ? &contest_.used() : nullptr, mode_ != Mode::Contest);
+    // for the scoreboard: a whole pass, on one level, that he stood
+    if (mode_ != Mode::Training || career_ || last_.airTrack || !counts || card_.fell || card_.total <= 0 || easiest_ != LiveRun::level()) last_.keys.clear();
+    sent_ = false;
     news_.clear();
     gain_ = {};
     rank_ = -1;
@@ -420,7 +420,7 @@ void Frontend::passOver(Recording r, bool counts) {
             save::Best b;
             b.total = card_.total; b.D = card_.D; b.E = card_.E;
             b.when = (long long)std::time(nullptr);
-            b.skills = skillList(last_.out);
+            b.skills = score::skillList(last_.out);
             b.level = easiest_;
             rank_ = save::addBest(book(), folder(), b, last_);
         }
@@ -448,6 +448,10 @@ void Frontend::update(double dt, const LiveRun*) {
     if (screen_ == Screen::Replay && show_.over()) back();
     if (screen_ == Screen::Tumbler) updateTumbler(dt);
     if (screen_ == Screen::Title) updateButton();
+    if (screen_ == Screen::Board) {
+        if (board_.played(stored_)) { boardAt_ = sel_; watch(&stored_, Screen::Board); }
+        else if (board_.changes() != boardSeen_) { boardAt_ = sel_; const int sure = sure_; open(Screen::Board); sure_ = sure; }
+    }
     if (screen_ == Screen::Builder) updateBuilder(dt);
 }
 
@@ -527,6 +531,7 @@ bool Frontend::key(int k, bool down) {
             }
         }
         else if (k == GLFW_KEY_ESCAPE) back();
+        else if (k == GLFW_KEY_S && canSend()) open(Screen::Send);
         else if (k == GLFW_KEY_U && mode_ == Mode::Training && career_) { host_.stand(); open(Screen::Upgrades); }
         else if (counts_ && mode_ == Mode::Lesson && enter) {
             if (lessonOk_ && lesson_ + 1 < int(lessons().size())) { ++lesson_; open(Screen::Lessons); sel_ = lesson_; }
@@ -548,6 +553,7 @@ bool Frontend::key(int k, bool down) {
     }
     if (screen_ == Screen::Tumbler) return keyTumbler(k);
     if (screen_ == Screen::Setups) return keySetups(k);
+    if (screen_ == Screen::Board && keyBoard(k)) return true;
     if (screen_ == Screen::Controls) said_.clear();
     if (screen_ == Screen::Name && k == GLFW_KEY_SPACE) return true;   // a letter here, see text()
     if (screen_ == Screen::Name && k == GLFW_KEY_BACKSPACE) {
@@ -902,6 +908,78 @@ void Frontend::drawBest(Hud& h) {
     hints(h, {{"Enter", "Watch the replay"}, {"Esc", "Back"}});
 }
 
+bool Frontend::keyBoard(int k) {
+    const bool asked = sure_ == 0;
+    sure_ = -1;
+    if (k == GLFW_KEY_LEFT || k == GLFW_KEY_RIGHT) {
+        boardLevel_ = (boardLevel_ + (k == GLFW_KEY_LEFT ? 2 : 1)) % 3;
+        boardAt_ = 0;
+        open(Screen::Board);
+        return true;
+    }
+    if (k != GLFW_KEY_BACKSPACE || !board_.sentAny()) return false;
+    if (asked) board_.forget();
+    else sure_ = 0;
+    return true;
+}
+
+// A list per level; as many lines as there is room for, round the chosen one.
+void Frontend::drawBoard(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u, W = float(h.width());
+    h.shade(0, 0, W, float(h.height()), kNight.alpha(0.94f), kNight.alpha(0.70f));
+    h.type(x, 170 * u, "Scoreboard", 120 * u, Face::Display, kChalk);
+    float tx = x;
+    for (int l = 0; l < 3; ++l) tx += h.type(tx, 236 * u, levelName(l), 44 * u, Face::Display, l == boardLevel_ ? kSun : kDusk.alpha(0.6f)) + 34 * u;
+    if (const std::string s = board_.news(boardLevel_); !s.empty()) h.type(tx + 20 * u, 234 * u, s, 28 * u, Face::Body, kMint);
+    const auto rows = board_.rows(boardLevel_);
+    rects_.assign(items_.size(), Rect{});
+    constexpr int kLines = 11;
+    const int n = std::min(int(rows.size()), int(items_.size())), from = std::clamp(sel_ - kLines / 2, 0, std::max(0, n - kLines));
+    const float size = 46 * u, hh = 58 * u;
+    for (int i = from; i < std::min(n, from + kLines); ++i) {
+        const board::Row& r = rows[size_t(i)];
+        const bool on = i == sel_;
+        const float y = 268 * u + hh * float(i - from), base = y + hh * 0.70f;
+        rects_[size_t(i)] = {x - 14 * u, y, W - 2 * x + 28 * u, hh};
+        if (on) h.box(x - 14 * u, y, W - 2 * x + 28 * u, hh - 4 * u, 6 * u, kChalk.alpha(0.16f));
+        const Ink ink = r.you ? kSun : on ? kChalk : kDusk;
+        h.type(x + 46 * u, base, std::to_string(i + 1), 34 * u, Face::Narrow, kDusk, Align::Right);
+        h.type(x + 70 * u, base, items_[size_t(i)].label, size, Face::Display, r.you ? kSun : kChalk);
+        h.type(x + 210 * u, base, board::text(r.name), 30 * u, Face::Body, ink);
+        char day[32] = "";
+        const std::time_t w = std::time_t(r.sent);
+        if (const std::tm* tm = std::localtime(&w)) std::strftime(day, sizeof day, "%d %b %Y", tm);
+        const float right = W - x;
+        h.type(right, base, day, 28 * u, Face::Narrow, kDusk, Align::Right);
+        h.type(right - 170 * u, base, "D " + fixed(r.D, 1) + "   E " + fixed(r.E, 1), 28 * u, Face::Narrow, kDusk, Align::Right);
+        const float sx = x + 610 * u, room = right - 400 * u - sx;
+        const auto skills = h.wrap(r.skills, room, 26 * u, Face::Narrow);
+        if (!skills.empty()) h.type(sx, base, skills[0] + (skills.size() > 1 ? " ..." : ""), 26 * u, Face::Narrow, ink);
+    }
+    std::string s = board_.said();
+    if (sure_ == 0) s = "Press Backspace again to delete all your passes from the scoreboard.";
+    else if (s.empty() && n == 0) s = board_.loaded(boardLevel_) ? "Nobody is on this list yet." : "Asking for the list ...";
+    if (!s.empty()) h.type(x, h.height() - 110 * u, s, 30 * u, Face::Body, kSun);
+    std::vector<std::pair<std::string, std::string>> keys;
+    if (n) keys.push_back({"Enter", "Watch the pass"});
+    keys.push_back({"Left", ""});
+    keys.push_back({"Right", "Other difficulty"});
+    if (board_.sentAny()) keys.push_back({"Backspace", "Delete my passes"});
+    keys.push_back({"Esc", "Back"});
+    hints(h, keys);
+}
+
+void Frontend::drawSend(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u;
+    h.shade(0, 0, float(h.width()), float(h.height()), kNight.alpha(0.94f), kNight.alpha(0.70f));
+    h.type(x, 190 * u, "Send to the scoreboard", 120 * u, Face::Display, kChalk);
+    float y = 262 * u;
+    for (const auto& l : h.wrap("Everybody can see the scoreboard. It gets a made-up nickname, the keys you pressed, your difficulty, the version of the game and today's date. Nothing else about you is kept, "
+                                "and you can delete your passes there at any time.", 1100 * u, 30 * u, Face::Body)) { h.type(x, y, l, 30 * u, Face::Body, kDusk); y += 42 * u; }
+    list(h, x, y + 20 * u, 58 * u, 12 * u, 900 * u);
+    hints(h, {{"Enter", "Choose"}, {"Esc", "Back"}});
+}
+
 // The pass as it was flown: the way of his centre of mass along the track, in
 // true proportion, with every element's marks under its own arc.
 void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double grown) {
@@ -1005,6 +1083,8 @@ void Frontend::drawResult(Hud& h) {
             for (const auto& l : h.wrap(card_.advice, 760 * u, 30 * u, Face::Body)) { h.type(x, y, l, 30 * u, Face::Body, kChalk); y += 40 * u; }
         for (const auto& s : news_) { h.type(x, y, s, 30 * u, Face::Body, kSun); y += 40 * u; }
     }
+    if (const std::string s = board_.said(); sent_ && !s.empty())
+        for (const auto& l : h.wrap(s, 760 * u, 30 * u, Face::Body)) { h.type(x, y, l, 30 * u, Face::Body, kMint); y += 40 * u; }
     if (counts_ && gain_.total > 0 && since_ > 1.2) drawGain(h, x, y + 12 * u, gain_);
     // the element looked at: its faults and the six marks
     const float bh = 400 * u, by = H - bh - 86 * u;
@@ -1030,6 +1110,7 @@ void Frontend::drawResult(Hud& h) {
     else if (lesson) hints(h, {{"Enter", !lessonOk_ ? "Try again" : lesson_ + 1 < int(lessons().size()) ? "Next lesson" : "Done"}, {"Space", "Once more"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "All lessons"}});
     else if (mode_ == Mode::Freestyle) hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "Setups"}});
     else if (career_) hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"U", "Upgrades"}, {"Esc", "Menu"}});
+    else if (canSend()) hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"S", "Send to the scoreboard"}, {"Esc", "Menu"}});
     else hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "Menu"}});
 }
 
@@ -1194,6 +1275,8 @@ void Frontend::draw(Hud& h, const LiveRun* live, const Sample& shown) {
         case Screen::Upgrades: drawUpgrades(h); break;
         case Screen::Events: drawMenu(h, "Competition"); break;
         case Screen::Best: drawBest(h); break;
+        case Screen::Board: drawBoard(h); break;
+        case Screen::Send: drawSend(h); break;
         case Screen::Settings: drawMenu(h, "Settings"); break;
         case Screen::Controls: drawControls(h); break;
         case Screen::Tumbler: drawTumbler(h); break;

@@ -40,7 +40,7 @@ find_package(Threads REQUIRED)
 add_executable(tumbling_game
   src/main.cpp src/gfx.cpp src/figure_mesh.cpp src/shoulder_fix.cpp src/wardrobe.cpp src/fur.cpp src/tumbler.cpp src/style.cpp src/scene.cpp src/post.cpp src/shaders.cpp src/hall.cpp src/equipment.cpp src/venues.cpp src/crowd.cpp src/game.cpp src/hud.cpp src/runup.cpp
   third_party/glad/src/gl.c src/third_party_impl.cpp src/audio.cpp src/impacts.cpp
-  src/score.cpp src/frontend.cpp src/controls.cpp src/creator.cpp src/builder.cpp src/bench.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/career.cpp src/platform.cpp
+  src/score.cpp src/frontend.cpp src/controls.cpp src/creator.cpp src/builder.cpp src/bench.cpp src/lessons.cpp src/compete.cpp src/replay.cpp src/save.cpp src/career.cpp src/platform.cpp src/board.cpp
   src/update.cpp third_party/monocypher/monocypher.c)
 target_include_directories(tumbling_game PRIVATE src third_party third_party/glad/include ${TUMBLE_FIGURE_DIR}/include)
 target_link_libraries(tumbling_game PRIVATE tumble_engine glfw OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
@@ -101,6 +101,9 @@ set(TUMBLE_UPDATE_KEY "" CACHE STRING "public key for updates, instead of the ma
 if(TUMBLE_UPDATE_KEY)
   target_compile_definitions(tumbling_game PRIVATE TUMBLE_UPDATE_KEY="${TUMBLE_UPDATE_KEY}")
 endif()
+# The online scoreboard (src/board.*, ../scoreboard): the address of its service. Empty = the game has none.
+set(TUMBLE_SCOREBOARD_URL "" CACHE STRING "address of the scoreboard's service")
+target_compile_definitions(tumbling_game PRIVATE TUMBLE_SCOREBOARD_URL="${TUMBLE_SCOREBOARD_URL}")
 if(WIN32)
   target_link_libraries(tumbling_game PRIVATE winhttp shell32)
 endif()
@@ -120,6 +123,12 @@ target_link_libraries(score_test PRIVATE tumble_engine Threads::Threads)
 get_target_property(TUMBLE_GAME_DEFS tumbling_game COMPILE_DEFINITIONS)
 target_compile_definitions(score_test PRIVATE ${TUMBLE_GAME_DEFS})
 add_test(NAME score COMMAND score_test)
+
+# Judges the passes sent to the scoreboard (../scoreboard)
+add_executable(score_check EXCLUDE_FROM_ALL tools/score_check.cpp src/score.cpp src/game.cpp src/runup.cpp)
+target_include_directories(score_check PRIVATE third_party/glad/include src ${TUMBLE_FIGURE_DIR}/include)
+target_link_libraries(score_check PRIVATE tumble_engine Threads::Threads)
+target_compile_definitions(score_check PRIVATE ${TUMBLE_GAME_DEFS})
 
 # The tumbler's own style on whole passes: ctest, or run build/style_test
 add_executable(style_test EXCLUDE_FROM_ALL tests/style_test.cpp src/style.cpp src/tumbler.cpp src/save.cpp src/career.cpp src/score.cpp src/game.cpp src/runup.cpp)

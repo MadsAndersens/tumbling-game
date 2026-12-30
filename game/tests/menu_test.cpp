@@ -1,4 +1,5 @@
-// Deleting in the menus asks every time: the setups of freestyle, and the careers. Without a window.
+// Deleting in the menus asks every time: the setups of freestyle, and the careers. What the scoreboard
+// answers is read with care. Without a window.
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -105,6 +106,14 @@ void deletesCareers() {
     press(*f, GLFW_KEY_ENTER);
     check(careers() == "AB", "and he is asked again for the next");
 }
+void readsTheScoreboard() {
+    std::string all;
+    for (int i = 0; i < 40; ++i) all += board::text({i, i, 1}) + "\n";
+    check(all.find("Somebody") == std::string::npos && board::text({5, 25, 42}) == "Clever Otter 42", "every nickname has its words");
+    check(board::text({40, 0, 1}) == "Somebody" && board::text({0, -1, 1}) == "Somebody", "and there are no others");
+    const auto rows = board::readRows("7 2250 700 1550 5 25 42 0.5.0 1798671897 6 whips, Miller\nrubbish\n8 1 1 1 99 1 1 0.5.0 1 Whip\n\n");
+    check(rows.size() == 1 && rows[0].id == 7 && rows[0].total == 22.5 && rows[0].skills == "6 whips, Miller", "lines that make no sense are left out");
+}
 }  // namespace
 
 int main() {
@@ -120,6 +129,7 @@ int main() {
     deletesSetups();
 #endif
     deletesCareers();
+    readsTheScoreboard();
     fs::remove_all(dir);
     std::printf("%d failed\n", failed);
     return failed != 0;

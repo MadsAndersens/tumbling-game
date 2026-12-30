@@ -66,6 +66,15 @@ struct Card {
 // The whips run on by themselves, so while practising it is rarely a choice.
 Card judge(const PassOutcome& o, const Timeline& tl, double trackEnd, uint32_t seed = 1, const std::set<std::string>* used = nullptr, bool training = false);
 
+// The judges of free play, the same for every pass, so that scores can be compared (../../scoreboard).
+// 3: of the first 400 panels the one nearest to the average (25 passes: 0.00 off, a panel is typically 0.17 off).
+constexpr uint32_t kFreePlayJudges = 3;
+
+// A free-play pass played again from its keys, and judged.
+struct Replayed { bool done = false; PassOutcome out; Timeline tl; double trackEnd = 0, extraRun = 0; Card card; };
+Replayed replay(const KeyLog& k);
+
+std::string skillList(const PassOutcome& o);   // "3 whips, Miller, 2 whips, Triple back tuck"
 std::string fixed(double v, int decimals);
 
 }  // namespace score

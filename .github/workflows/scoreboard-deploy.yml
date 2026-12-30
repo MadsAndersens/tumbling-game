@@ -1,0 +1,37 @@
+# Puts the scoreboard's service online, or a new version of it (scoreboard/README.md).
+# Started by hand by the maintainer, whose Cloudflare account it goes to.
+name: scoreboard deploy
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: scoreboard
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --global wrangler@4.177.0
+      - name: Database
+        run: |
+          id() { wrangler d1 list --json | python3 -c 'import json,sys; print(next((d["uuid"] for d in json.load(sys.stdin) if d["name"] == "scoreboard"), ""))'; }
+          [ -n "$(id)" ] || wrangler d1 create scoreboard
+          sed -i "s/DATABASE_ID/$(id)/" wrangler.toml
+          wrangler d1 execute scoreboard --remote --yes --file schema.sql
+      - name: Service
+        run: wrangler deploy
+      - name: Key for the judging job
+        env:
+          SCOREBOARD_KEY: ${{ secrets.SCOREBOARD_KEY }}
+        run: |
+          [ "${#SCOREBOARD_KEY}" -ge 32 ] || { echo "::error::The secret SCOREBOARD_KEY has to be at least 32 characters."; exit 1; }
+          printf %s "$SCOREBOARD_KEY" | wrangler secret put CHECK_KEY

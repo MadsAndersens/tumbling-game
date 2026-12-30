@@ -1,0 +1,51 @@
+# Judges the passes sent to the online scoreboard (scoreboard/README.md). Does nothing
+# until the maintainer has set the variable SCOREBOARD_URL and the secret SCOREBOARD_KEY.
+name: scoreboard
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: scoreboard
+permissions:
+  contents: read
+jobs:
+  judge:
+    if: vars.SCOREBOARD_URL != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SCOREBOARD_URL: ${{ vars.SCOREBOARD_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Passes that wait
+        id: fetch
+        env:
+          SCOREBOARD_KEY: ${{ secrets.SCOREBOARD_KEY }}
+        run: python3 scoreboard/check.py fetch /tmp/work
+      - uses: actions/cache/restore@v4
+        if: steps.fetch.outputs.waiting != '0'
+        with:
+          path: /tmp/work/checkers
+          key: checkers-ubuntu-24.04-${{ github.run_id }}
+          restore-keys: checkers-ubuntu-24.04-
+      - name: Play them again
+        id: judge
+        if: steps.fetch.outputs.waiting != '0'
+        run: |   # a version is built only the first time
+          before=$(ls /tmp/work/checkers 2>/dev/null | wc -l)
+          sudo apt-get update -q && sudo apt-get install -y -q libglfw3-dev libgl1-mesa-dev
+          python3 scoreboard/check.py judge /tmp/work
+          [ "$(ls /tmp/work/checkers 2>/dev/null | wc -l)" = "$before" ] || echo "built=yes" >> "$GITHUB_OUTPUT"
+      - name: Tell the scoreboard
+        if: steps.fetch.outputs.waiting != '0'
+        env:
+          SCOREBOARD_KEY: ${{ secrets.SCOREBOARD_KEY }}
+        run: python3 scoreboard/check.py report /tmp/work
+      - uses: actions/cache/save@v4
+        if: steps.judge.outputs.built == 'yes'
+        with:
+          path: /tmp/work/checkers
+          key: checkers-ubuntu-24.04-${{ github.run_id }}

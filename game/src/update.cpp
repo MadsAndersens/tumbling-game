@@ -111,7 +111,8 @@ fs::path stage() { return installed().parent_path() / kStage; }
 #ifdef _WIN32
 std::wstring wide(const std::string& s) { return path(s).wstring(); }
 
-bool fetch(const std::string& url, const fs::path& to, long long most, const std::atomic<bool>& stop, std::atomic<long long>& got) {
+// body: a file to send there (POST).
+bool fetch(const std::string& url, const fs::path& to, long long most, const std::atomic<bool>& stop, std::atomic<long long>& got, const fs::path& body = {}) {
     struct Handle { HINTERNET h; ~Handle() { if (h) WinHttpCloseHandle(h); } };
     const std::wstring u = wide(url);
     wchar_t host[256], file[2048];
@@ -126,8 +127,9 @@ bool fetch(const std::string& url, const fs::path& to, long long most, const std
     WinHttpSetTimeouts(s.h, 10000, 10000, 15000, 30000);
     Handle n{WinHttpConnect(s.h, host, c.nPort, 0)};
     if (!n.h) return false;
-    Handle r{WinHttpOpenRequest(n.h, L"GET", file, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0)};
-    if (!r.h || !WinHttpSendRequest(r.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) || !WinHttpReceiveResponse(r.h, nullptr)) return false;
+    Handle r{WinHttpOpenRequest(n.h, body.empty() ? L"GET" : L"POST", file, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0)};
+    std::string send = body.empty() ? "" : slurp(body, size_t(kMaxList));
+    if (!r.h || !WinHttpSendRequest(r.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, send.empty() ? nullptr : send.data(), DWORD(send.size()), DWORD(send.size()), 0) || !WinHttpReceiveResponse(r.h, nullptr)) return false;
     DWORD status = 0, size = sizeof status;
     if (!WinHttpQueryHeaders(r.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) || status != 200) return false;
     std::ofstream f(to, std::ios::binary);
@@ -196,7 +198,7 @@ bool run(const std::vector<std::string>& args, double seconds, const std::functi
 bool have(const char* tool) { return run({"sh", "-c", std::string("command -v ") + tool}, 5, [] { return true; }); }
 
 // curl comes with macOS; a Linux desktop has curl or wget.
-bool fetch(const std::string& url, const fs::path& to, long long most, const std::atomic<bool>& stop, std::atomic<long long>& got) {
+bool fetch(const std::string& url, const fs::path& to, long long most, const std::atomic<bool>& stop, std::atomic<long long>& got, const fs::path& body = {}) {
     std::error_code ec;
     fs::remove(to, ec);
     auto still = [&] {
@@ -209,8 +211,13 @@ bool fetch(const std::string& url, const fs::path& to, long long most, const std
     if (have("curl")) {
         args = {"curl", "-q", "-fsSL", "--connect-timeout", "10", "--speed-limit", "500", "--speed-time", "30", "-o", to.string()};
         if (url.rfind("https:", 0) == 0) args.insert(args.end(), {"--proto", "=https", "--proto-redir", "=https"});
+        if (!body.empty()) args.insert(args.end(), {"--data-binary", "@" + body.string(), "-H", "Content-Type: text/plain"});
         args.push_back(url);
-    } else args = {"wget", "--no-config", "-q", "--timeout=30", "--tries=2", "-O", to.string(), url};
+    } else {
+        args = {"wget", "--no-config", "-q", "--timeout=30", "--tries=2", "-O", to.string()};
+        if (!body.empty()) args.insert(args.end(), {"--post-file=" + body.string(), "--header=Content-Type: text/plain"});
+        args.push_back(url);
+    }
     return run(args, 3600, still) && still();
 }
 #endif
@@ -234,6 +241,22 @@ bool replaceable(const std::string& kind) {
 }  // namespace
 
 std::string ownVersion() { return TUMBLE_VERSION; }
+
+bool ask(const std::string& url, const std::string& body, std::string& answer) {
+    static std::atomic<int> count{0};
+    const std::string name = "ask_" + std::to_string(Clock::now().time_since_epoch().count()) + "_" + std::to_string(count++);
+    const fs::path dir = path(save::directory()), out = dir / (name + ".out"), in = dir / (name + ".in");
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (!body.empty()) std::ofstream(out, std::ios::binary) << body;
+    const std::atomic<bool> stop{false};
+    std::atomic<long long> got{0};
+    const bool ok = fetch(url, in, kMaxList, stop, got, body.empty() ? fs::path() : out);
+    if (ok) answer = slurp(in, size_t(kMaxList));
+    fs::remove(in, ec);
+    fs::remove(out, ec);
+    return ok;
+}
 
 bool newer(const std::string& a, const std::string& b) {
     int x[3], y[3];

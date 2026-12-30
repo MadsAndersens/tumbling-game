@@ -167,8 +167,8 @@ public:
     // two extra steps.
     // passNo: which whips he gets, -1 = others than the pass before.
     static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist, const tumble::Athlete& who = {}, bool airTrack = false, int passNo = -1);
-    // The keys so far (see KeyLog); only for a free-play pass on track or air track.
-    const KeyLog& keyLog() const { return *log_; }
+    // The keys so far (see KeyLog); nullptr but for a free-play pass on track or air track.
+    const KeyLog* keyLog() const { return log_.get(); }
     // A pass over a freestyle setup (tumble/setup.hpp). Over a mini-tramp or a double mini
     // that comes right after the run-up (or after a few metres of track) he jumps off it into
     // a front salto: Space as his feet touch the bed, the shapes and Shift as in any salto, a
@@ -318,8 +318,7 @@ struct KeyLog {
 };
 std::string keyLogText(const KeyLog& k);
 bool readKeyLog(const std::string& text, KeyLog& k);   // false: not a key log, or values the game never writes
-// Plays such a pass from its keys, with a world-class tumbler. Not while another pass
-// is going on: level and whip height are the whole game's.
+// Plays such a pass from its keys, with a world-class tumbler.
 std::unique_ptr<LiveRun> replayKeys(const KeyLog& k);
 
 // True when this build's engine can choose the next element at runtime.

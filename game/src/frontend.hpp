@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "bench.hpp"
+#include "board.hpp"
 #include "compete.hpp"
 #include "controls.hpp"
 #include "hud.hpp"
@@ -98,7 +99,7 @@ public:
     bool airTrack() const { return mode_ == Mode::Lesson ? lessons()[lesson_].air : mode_ == Mode::Contest ? Competition::events()[contest_.event()].airTrack : mode_ == Mode::Freestyle ? false : career_ ? his().state.airTrack || !his().state.trackOpen : data_.freeAir; }
 
 private:
-    enum class Screen { None, Title, Career, Careers, Name, Forget, Free, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls, Setups, Builder };
+    enum class Screen { None, Title, Career, Careers, Name, Forget, Free, Upgrades, Lessons, Events, Best, Settings, Pause, Result, Table, Replay, Tumbler, Controls, Setups, Builder, Board, Send };
     enum class Mode { Training, Lesson, Contest, Freestyle };
     struct Item { std::string label, note; std::function<void()> go; bool done = false, locked = false, apart = false; };   // apart: list() leaves it to others to draw
     struct Rect { float x, y, w, h; };
@@ -151,6 +152,10 @@ private:
     void drawGain(Hud& h, float x, float y, const career::Gain& g);
     void drawBest(Hud& h);
     void drawResult(Hud& h);
+    bool canSend() const { return board::Board::there() && !last_.keys.empty(); }   // the pass just done may go to the scoreboard
+    void drawBoard(Hud& h);
+    void drawSend(Hud& h);
+    bool keyBoard(int key);                              // true: it was one of its own
     void drawTable(Hud& h);
     void drawReplay(Hud& h, const Sample& s);
     void drawReady(Hud& h);
@@ -236,6 +241,10 @@ private:
     Recording title_;                                    // plays behind the title
     std::future<Recording> titleSoon_;
     uint32_t seed_ = 1;
+
+    board::Board board_;
+    bool sent_ = false;                                  // the pass just done
+    int boardLevel_ = 1, boardAt_ = 0, boardSeen_ = 0;    // the list looked at, the line, and board_.changes() as shown
 
     ::Tumbler mine_;                                     // as he chose it: the style may be more than he can do yet
     Look otherLook_;                                     // of the other body, while the screen is open
