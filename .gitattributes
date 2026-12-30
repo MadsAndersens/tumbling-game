@@ -4,6 +4,7 @@ packaging/windows/readme.txt.in -text
 *.glb binary
 *.bin binary
 *.npz binary
+*.webp binary
 *.wav binary
 *.ttf binary
 *.icns binary
