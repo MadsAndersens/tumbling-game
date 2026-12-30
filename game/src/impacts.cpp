@@ -65,7 +65,7 @@ std::vector<audio::Hit> ImpactDetector::step(const Sample& s, const Layout& on) 
             h = {audio::Impact::Feet, float(std::clamp(0.5 + 0.15 * fall, 0.5, 0.95))};
         }
         if (air && !mat && s.t >= 0 && i != Trunk) {   // air, no rods: a dull, deep thump
-            h.kind = audio::Impact::Mat;
+            h.kind = audio::Impact::Air;
             h.gain *= 0.75f;
             h.rate = 0.8f;
         }

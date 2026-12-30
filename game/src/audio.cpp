@@ -65,7 +65,7 @@ std::vector<float> readWav(const std::string& path) {
     return v;
 }
 
-constexpr int kImpacts = 5;
+constexpr int kImpacts = 6;
 using Bank = std::vector<std::vector<float>>;
 
 // Stands in for a kind of hit without recordings: a falling low tone (the track
@@ -80,6 +80,7 @@ std::vector<float> thud(Impact k, int variant) {
         {112, 0.45, 0.050, 0.45, 0.016, 800, 0.66, 0.42},    // feet
         {102, 0.55, 0.075, 0.45, 0.022, 900, 0.76, 0.60},    // big
         {58, 0.60, 0.050, 0.95, 0.045, 1600, 0.80, 0.45},    // mat
+        {58, 0.60, 0.040, 0.95, 0.030, 1600, 0.80, 0.30},    // air track: the same, shorter
     };
     const Form& f = forms[int(k)];
     std::mt19937 rng(unsigned(int(k) * 16 + variant));
@@ -103,7 +104,7 @@ std::vector<float> thud(Impact k, int variant) {
 }
 const Bank& bank(Impact k) {
     static const std::vector<Bank> all = [] {
-        static const char* names[kImpacts] = {"step", "hand", "feet", "big", "mat"};
+        static const char* names[kImpacts] = {"step", "hand", "feet", "big", "mat", "air"};
         std::vector<Bank> b(kImpacts);
         for (int i = 0; i < kImpacts; ++i)
             for (int n = 1;; ++n) {

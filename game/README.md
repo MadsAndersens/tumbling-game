@@ -67,7 +67,7 @@ The player's keys are in [PLAY.md](../PLAY.md). How they reach the engine:
 (`src/impacts.*` decides which and how loud, from the contact forces and the
 speed he comes down with). Kinds: step (run-up, louder with speed), hand
 (round-off, handspring), feet (round-off and whips), big (feet back on the
-track after a big salto), mat. The WAV files in `sounds/` are cut from the 2025
+track after a big salto), mat, air (hands and feet on the air track: the mat's hits with less echo, played slower). The WAV files in `sounds/` are cut from the 2025
 World Championships men's team final by `tools/cut_hits.py`, which lists the
 video time of each hit; the hall noise and voices are filtered out. They come
 from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md#impact-sounds)); for a kind
