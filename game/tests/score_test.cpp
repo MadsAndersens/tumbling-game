@@ -23,7 +23,47 @@ static ElementResult el(int kind, const char* name, double t, double som = 0, do
     return e;
 }
 
+// A pass played by hand (uneven frames, late key events) and the same one from its keys.
+static void keys(bool airTrack, bool extraSteps) {
+    LiveRun::whipHeight() = 1.1234567;
+    auto run = LiveRun::freePlay(tumble::SkillId::Whip, true, {}, airTrack);
+    const int salto = int(chooseFly(false, false, false, false, 1));
+    std::vector<KeyEvent> now;
+    if (!extraSteps) now.push_back({Key::Space, true, run->startTime() + 1.003, salto});
+    int seen = -1, frame = 0;
+    while (!run->done() && run->time() - run->startTime() < 40) {
+        const double t = run->time();
+        if (t > 0 && run->currentElement() != seen && !run->inContactNow()) {
+            seen = run->currentElement();
+            const double feet = t + run->timeToTouchdown();
+            if (seen == run->skills() - 2)
+                for (const KeyEvent& e : {KeyEvent{Key::Space, true, feet - 0.05, salto}, KeyEvent{Key::Left, true, feet + 0.05}, KeyEvent{Key::Shift, true, feet + 0.2},
+                                          KeyEvent{Key::Shift, false, feet + 0.3}, KeyEvent{Key::Left, false, feet + 0.9}}) now.push_back(e);
+        }
+        run->advance(t + (++frame % 7 == 0 ? 0.043 : 0.0161), now, 1e9);
+    }
+    LiveRun::whipHeight() = 1;
+    KeyLog k;
+    const std::string text = keyLogText(run->keyLog());
+    yes("keys: readable", readKeyLog(text, k) && keyLogText(k) == text);
+    LiveRun::level() = 2;   // what the game is set to does not matter
+    const auto again = replayKeys(k);
+    yes("keys: the game's own level is kept", LiveRun::level() == 2);
+    LiveRun::level() = 1;
+    const PassOutcome a = run->outcome(), b = again->outcome();
+    yes("keys: a whole pass", int(a.elements.size()) == run->skills() && k.presses.size() >= 5);
+    yes("keys: as many skills", a.elements.size() == b.elements.size());
+    near("keys: ends at the same place", again->timeline().s.back().com.x, run->timeline().s.back().com.x);
+    near("keys: the same score", score::judge(b, again->timeline(), again->trackEnd()).total, score::judge(a, run->timeline(), run->trackEnd()).total);
+    yes("keys: cut off is refused", !readKeyLog(text.substr(0, text.size() - 4), k));
+    yes("keys: junk is refused", !readKeyLog("", k) && !readKeyLog(text + "0 1 99 59000000\n", k) && !readKeyLog(text + "x", k));
+}
+
 int main() {
+    LiveRun::level() = 1;
+    keys(false, false);
+    keys(false, true);
+    keys(true, false);
     const Shape T = Shape::Tuck, P = Shape::Pike, S = Shape::Tight;
     struct { const char* n; int s, h; Shape sh; double v; } fig[] = {
         {"back tuck", 1, 0, T, 0.5}, {"back pike", 1, 0, P, 0.6}, {"back straight", 1, 0, S, 0.6}, {"half", 1, 1, S, 0.7},

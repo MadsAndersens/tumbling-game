@@ -108,6 +108,8 @@ PassResult simulatePass(const std::vector<tumble::SkillId>& pass, bool adaptive,
                         const std::atomic<bool>* stop = nullptr, std::atomic<double>* progress = nullptr);
 std::string passLabel(const std::vector<tumble::SkillId>& pass);
 
+struct KeyLog;
+
 // Plans the live passes in the background while the game runs (INTERIM).
 // The engine needs its adaptive look-ahead at the round-off and handspring
 // contacts for the double back and double full to land, and that costs
@@ -163,7 +165,10 @@ public:
     // the next left toe-off after it (keys held then can still change the
     // element after the round-off). Without a press it starts by itself after
     // two extra steps.
-    static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist, const tumble::Athlete& who = {}, bool airTrack = false);
+    // passNo: which whips he gets, -1 = others than the pass before.
+    static std::unique_ptr<LiveRun> freePlay(tumble::SkillId second, bool assist, const tumble::Athlete& who = {}, bool airTrack = false, int passNo = -1);
+    // The keys so far (see KeyLog); only for a free-play pass on track or air track.
+    const KeyLog& keyLog() const { return *log_; }
     // A pass over a freestyle setup (tumble/setup.hpp). Over a mini-tramp or a double mini
     // that comes right after the run-up (or after a few metres of track) he jumps off it into
     // a front salto: Space as his feet touch the bed, the shapes and Shift as in any salto, a
@@ -239,6 +244,7 @@ private:
     void pressBed(double beat);             // Space for the takeoff from the trampoline
     void releaseTwist();
     void autoFillAfter(int cur);   // weak whip after a whip / handspring / round-off with nothing chosen
+    std::shared_ptr<KeyLog> log_;
     void apply(const KeyEvent& e);
     double addRunSteps();        // two more steps before the round-off; returns the time they take
     void record();
@@ -297,6 +303,24 @@ private:
     std::string lastGrade_;
     double lastGradeAt_ = -1;
 };
+
+// Everything a free-play pass was made of: the player's keys and when the pass took
+// them. The same keys at the same times give the same pass, so this is enough to play
+// and judge it again (replayKeys). A few hundred bytes as text.
+struct KeyLog {
+    struct Press { Key key; bool down; int arg; double t; };   // t: s since the pass began, extra running steps included
+    tumble::SkillId second = tumble::SkillId::Whip;   // what the round-off goes into
+    bool assist = true, airTrack = false;
+    int level = 1;               // LiveRun::level()
+    double whipHeight = 1;       // LiveRun::whipHeight()
+    int pass = 0;                // which whips he gets (LiveRun::passNo_)
+    std::vector<Press> presses;
+};
+std::string keyLogText(const KeyLog& k);
+bool readKeyLog(const std::string& text, KeyLog& k);   // false: not a key log, or values the game never writes
+// Plays such a pass from its keys, with a world-class tumbler. Not while another pass
+// is going on: level and whip height are the whole game's.
+std::unique_ptr<LiveRun> replayKeys(const KeyLog& k);
 
 // True when this build's engine can choose the next element at runtime.
 bool freePlayAvailable();

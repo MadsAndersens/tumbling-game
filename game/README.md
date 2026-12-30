@@ -97,6 +97,9 @@ Free play and every career have a `save::Book` (records, best passes, lessons) a
 `progress.txt`, `tumbler.txt` and the replays: free play and the settings in the save folder itself, the careers in
 `careers/1`, `careers/2`, ... `Frontend::career_` says which side the player is on. A `progress.txt` without a `career`
 line is from before there were several careers: `save::load` makes it the first career and keeps the old file as `progress_before_careers.txt`.
+A free-play pass can also be played again from the player's keys: `LiveRun::keyLog`, `keyLogText`, `readKeyLog` and
+`replayKeys` in `game.*`. That takes a few hundred bytes and gives the same pass and score, so nobody has to be
+believed about a score. It holds for one version of the engine only.
 Lettering: Barlow (SIL Open Font License, `fonts/OFL.txt`).
 
 Checks:

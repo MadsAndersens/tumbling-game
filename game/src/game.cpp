@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iomanip>
 #include <map>
+#include <sstream>
 #include <algorithm>
 
 using namespace tumble;
@@ -526,14 +528,17 @@ double takeoffEdge(const Timeline& tl) {
     return xmax + 0.10;
 }
 
-std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist, const Athlete& who, bool airTrack) {
+std::unique_ptr<LiveRun> LiveRun::freePlay(SkillId second, bool assist, const Athlete& who, bool airTrack, int passNo) {
     // The engine pass starts as round-off + the first choice; chooseNext
     // replaces what follows at runtime. Landing physics (mat) comes with the
     // element after the last one chosen.
     auto r = std::make_unique<LiveRun>(std::vector<SkillId>{SkillId::RoundOff}, assist, nullptr, false, who, airTrack);
     static std::atomic<int> passes{0};   // (the title's and the previews' passes run in other threads)
     r->free_ = true;
-    r->passNo_ = passes++;
+    r->passNo_ = passNo >= 0 ? passNo : passes++;
+    r->log_ = std::make_shared<KeyLog>();
+    r->log_->second = second; r->log_->assist = assist; r->log_->airTrack = airTrack;
+    r->log_->level = level(); r->log_->whipHeight = whipHeight(); r->log_->pass = r->passNo_;
     r->go_ = false;
     r->touchT_.assign(1, 0.0);   // round-off hand contact
     r->chooseNext(second);
@@ -835,6 +840,7 @@ bool LiveRun::inFlight() const { return playerElement(pc_.currentSkill()) && too
 void LiveRun::apply(const KeyEvent& e) {
     auto& m = sim_.motor();
     const double t = sim_.time();
+    if (log_) log_->presses.push_back({e.key, e.down, e.arg, (clock_ < 0 ? std::max(clock_, e.t) : now()) - tl_.t0()});
     // Free play: the arrows only say which skill Space picks. They go down while
     // he is still in the salto before, and must not bend him there.
     if (free_ && flyControls() && (e.key == Key::Left || e.key == Key::Down || e.key == Key::Up)) {
@@ -952,6 +958,61 @@ bool LiveRun::flyTwist() {
 #else
     return false;
 #endif
+}
+
+// ---------------------------------------------------------------- a pass from its keys
+std::string keyLogText(const KeyLog& k) {
+    std::ostringstream o;
+    o << "tumbling keys 1\n" << int(k.second) << ' ' << k.assist << ' ' << k.airTrack << ' ' << k.level << ' ' << std::setprecision(17) << k.whipHeight << ' ' << k.pass << '\n';
+    // microseconds: far finer than the steps of the engine, and the same on every computer
+    for (const auto& p : k.presses) o << int(p.key) << ' ' << p.down << ' ' << p.arg << ' ' << std::llround(p.t * 1e6) << '\n';
+    return o.str();
+}
+
+// What Space can ask for with the keys there are (chooseFly): anything else was not played.
+static bool byKey(int skill) { return skill == int(SkillId::Salto) || skill == int(SkillId::Whip) || skill == int(SkillId::BackHandspring); }
+
+bool readKeyLog(const std::string& text, KeyLog& k) {
+    std::istringstream in(text);
+    std::string a, b;
+    int version = 0, second = 0, pass = 0, level = 0;
+    long long before = 0;
+    double height = 0;
+    KeyLog q;
+    if (!(in >> a >> b >> version >> second >> q.assist >> q.airTrack >> level >> height >> pass) || a != "tumbling" || b != "keys" || version != 1) return false;
+    if (!byKey(second) || level < 0 || level > 2 || !(height >= 0.85 && height <= 1.5) || pass < 0) return false;
+    q.second = SkillId(second); q.level = level; q.whipHeight = height; q.pass = pass;
+    int key = 0, arg = 0;
+    bool down = false;
+    long long t = 0;
+    while (in >> key >> down >> arg >> t) {
+        if (key < 0 || key > int(Key::Handspring) || (arg != -1 && !byKey(arg)) || t < before || t > 60000000 || q.presses.size() >= 2000) return false;
+        q.presses.push_back({Key(key), down, arg, double(t) * 1e-6});
+        before = t;
+    }
+    if (!in.eof()) return false;
+    k = std::move(q);
+    return true;
+}
+
+std::unique_ptr<LiveRun> replayKeys(const KeyLog& k) {
+    const int level = LiveRun::level();
+    const double height = LiveRun::whipHeight();
+    LiveRun::level() = k.level;
+    LiveRun::whipHeight() = k.whipHeight;
+    auto run = LiveRun::freePlay(k.second, k.assist, {}, k.airTrack, k.pass);
+    std::vector<KeyEvent> now;
+    const auto passed = [&] { return run->time() - run->startTime(); };
+    for (const auto& p : k.presses) {
+        while (!run->done() && passed() < p.t - 1e-6) run->advance(run->startTime() + p.t - 5e-7, now, 1e9);   // (again after the extra steps: they move the clock)
+        if (run->done()) break;
+        now.push_back({p.key, p.down, run->time(), p.arg});
+        run->advance(run->time() + (run->time() < 0 ? 0 : 1e-9), now, 1e9);
+    }
+    while (!run->done() && passed() < 60) run->advance(run->time() + 0.25, now, 1e9);
+    LiveRun::level() = level;
+    LiveRun::whipHeight() = height;
+    return run;
 }
 
 double& LiveRun::whipHeight() { static double h = 1; return h; }
