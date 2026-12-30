@@ -146,6 +146,7 @@ The sounds of feet and hands on the track are cut from a broadcast and are not o
 | `feet` | feet after a round-off and in whips |
 | `big` | feet back on the track after a double or another big salto |
 | `mat` | the last landing, on the end mat |
+| `airhand`, `airfeet`, `airbig` | the same three on an air track |
 
 - Put the phone close to the track, one or two metres from where the tumbler lands, on something that does not shake with it.
 - Record in an empty or quiet hall: no music, no voices, nothing else that can be heard. Several takes of each kind.

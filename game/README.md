@@ -67,12 +67,13 @@ The player's keys are in [PLAY.md](../PLAY.md). How they reach the engine:
 (`src/impacts.*` decides which and how loud, from the contact forces and the
 speed he comes down with). Kinds: step (run-up, louder with speed), hand
 (round-off, handspring), feet (round-off and whips), big (feet back on the
-track after a big salto), mat. The WAV files in `sounds/` are cut from the 2025
+track after a big salto), mat, and airhand, airfeet, airbig on the air track. The track's WAV files in `sounds/` are cut from the 2025
 World Championships men's team final by `tools/cut_hits.py`, which lists the
 video time of each hit; the hall noise and voices are filtered out. They come
 from someone else's recording and are not covered by the license (see [ASSETS.md](../ASSETS.md#impact-sounds)); for a kind
 without files `thud` in `audio.cpp` makes the sounds. More takes of a kind (`feet_5.wav`, ... mono 16-bit 48 kHz)
-are picked up by themselves. M turns the sound off and on. Captures print each
+are picked up by themselves. The air track's are made by `tools/cut_air_hits.py` from
+recordings of an inflatable mattress (CC0). M turns the sound off and on. Captures print each
 hit with its time and write it to audio.wav.
 
 **Timing.** Space is graded against the touchdown it is pressed for. On Hard it is Perfect from 0.10 s before the feet

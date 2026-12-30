@@ -9,8 +9,12 @@ picture: the sound arrives about 0.07 s after the contact at the far end of
 the track and 0.02 s after it on the mat.
 
 Cleaning, per hit: the hall noise just before the hit is measured and taken
-out (Wiener gain), steady tones (voices, whistles, horns) are masked out, the
-end is faded, and the level is set. The hits keep their own length and pitch.
+out (Wiener gain), steady tones (voices, whistles, horns) are masked out after
+the first 60 ms, the end is faded, and the level is set. The hits keep their own
+length and pitch. The slap of the contact is brought forward and the rumble after
+it held back: in the hall the rumble covers it, and a laptop plays little below
+200 Hz, so without the slap a hit is hardly heard there, and late. The mat is
+left as it is: a soft thud, clear enough.
 """
 import subprocess
 import sys
@@ -24,6 +28,9 @@ from scipy.signal import butter, istft, sosfiltfilt, stft
 SR = 48000
 N, HOP = 1024, 128
 PRE = 0.35                  # hall sound kept before the hit, to measure the noise (s)
+SLAP = 0.06                 # the contact itself (s); the rest is the track and the hall
+SHELF = 2.2                 # how much more of the slap above 300 Hz (set by measured level, not by listening [GUESS])
+RUMBLE = 0.45               # what is left of the rumble once the slap is over [GUESS]
 
 # name: (length s, where the fade starts s, start of each hit in the video s)
 HITS = {
@@ -51,7 +58,13 @@ def refine(x, t):
     return (a + i[np.argmax((c[i + w] - c[i]) / (c[i] - c[i - 2 * w] + 1e-9))]) / SR
 
 
-def clean(x, t, length, fade):
+def loudness(x):
+    """Level of the first 0.12 s as the ear weighs it: the low rumble counts for less."""
+    y = sosfiltfilt(butter(1, 200, "high", fs=SR, output="sos"), np.concatenate([x, np.zeros(SR // 10)]))
+    return np.sqrt(np.mean(y[:int(0.12 * SR)] ** 2))
+
+
+def clean(x, t, length, fade, track):
     a = int((t - PRE) * SR)
     y = x[a:a + int((PRE + length + 0.3) * SR)]
     f, tt, Z = stft(y, SR, nperseg=N, noverlap=N - HOP)
@@ -65,6 +78,10 @@ def clean(x, t, length, fade):
     tone, hit = median_filter(A, (1, 61)), median_filter(A, (31, 1))
     voice = hit ** 2 / (hit ** 2 + (0.8 * tone) ** 2 + 1e-12)
     voice[f < 300] = 1.0    # the rumble of the track itself is steady down there
+    if track:
+        slap = np.clip((PRE + SLAP - tt) / 0.03 + 0.5, 0, 1)[None, :] * (tt > PRE - 0.02)
+        voice = np.maximum(voice, slap)   # too short to tell from a tone
+        gain = gain * (1 + (SHELF - 1) * slap * np.clip((f[:, None] - 150) / 300, 0, 1))
     _, out = istft(Z * gain * voice, SR, nperseg=N, noverlap=N - HOP)
     s = int((PRE - 0.003) * SR)
     out = out[s:s + int(length * SR)]
@@ -73,10 +90,13 @@ def clean(x, t, length, fade):
     env = np.ones(n)
     k = int(fade * SR)
     env[k:] = 0.5 + 0.5 * np.cos(np.pi * np.linspace(0, 1, n - k))
+    if track:
+        since = np.maximum(0, np.arange(n) / SR - SLAP)
+        env *= RUMBLE + (1 - RUMBLE) * np.exp(-since / 0.04)
     env[:int(0.002 * SR)] = np.linspace(0, 1, int(0.002 * SR))
     out = out * env
-    loud = np.sqrt(np.mean(out[:int(0.12 * SR)] ** 2))
-    out = out * 0.22 / loud                      # same loudness for all; the game sets the level
+    # same loudness for all; the game sets the level
+    out = out * (0.11 / loudness(out) if track else 0.22 / np.sqrt(np.mean(out[:int(0.12 * SR)] ** 2)))
     return np.tanh(out * 1.1) / 1.1              # rounds off single peaks
 
 
@@ -87,7 +107,7 @@ def main():
     for name, (length, fade, times) in HITS.items():
         for i, t in enumerate(times, 1):
             r = refine(x, t)
-            y = clean(x, r, length, fade)
+            y = clean(x, r, length, fade, name != "mat")
             with wave.open(str(out / f"{name}_{i}.wav"), "wb") as w:
                 w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
                 w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())

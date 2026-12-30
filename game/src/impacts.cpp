@@ -47,7 +47,7 @@ std::vector<audio::Hit> ImpactDetector::step(const Sample& s, const Layout& on) 
             const int p = on.setup->at(x[i] - on.setupX);
             const PieceKind k = p < 0 ? PieceKind::Mat : on.setup->pieces[size_t(p)].kind;
             mat = k == PieceKind::Mat;
-            air = k == PieceKind::AirTrack || k == PieceKind::MiniTramp || k == PieceKind::DoubleMini;   // (a bed: no recording of one, the dull thump comes nearest)
+            air = k == PieceKind::AirTrack || k == PieceKind::MiniTramp || k == PieceKind::DoubleMini;   // (a bed: no recording of one, the air track comes nearest)
         }
         const double fall = std::max(0.0, fall_);
         audio::Hit h;
@@ -64,11 +64,8 @@ std::vector<audio::Hit> ImpactDetector::step(const Sample& s, const Layout& on) 
         } else {
             h = {audio::Impact::Feet, float(std::clamp(0.5 + 0.15 * fall, 0.5, 0.95))};
         }
-        if (air && !mat && s.t >= 0 && i != Trunk) {   // air, no rods: a dull, deep thump
-            h.kind = audio::Impact::Mat;
-            h.gain *= 0.75f;
-            h.rate = 0.8f;
-        }
+        if (air && !mat && s.t >= 0 && i != Trunk)   // a tight skin over air, no rods
+            h.kind = !foot ? audio::Impact::AirHand : fall > kBigFall ? audio::Impact::AirBig : audio::Impact::AirFeet;
         // no two hits in a row sound alike: next recording, pitch up to 3% off
         h.variant = count_;
         h.rate *= 1.f + 0.015f * float((count_ * 3) % 5 - 2);
