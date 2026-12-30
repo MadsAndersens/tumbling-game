@@ -214,8 +214,7 @@ such runs away from your own progress, `TUMBLE_SEED` fixes the opponents. Run
 ## Where the run-up comes from
 
 The last three steps, the hurdle and the round-off are traced from the same
-broadcast footage as the engine's round-off, with the same open question about
-rights (see `../code/README.md`). The start and the steps before were solved to
+broadcast footage as the engine's round-off (see `../code/README.md`). The start and the steps before were solved to
 join them: step lengths and rhythm follow end-on footage of World Championships
 run-ups, and the leg and arm movement follows the traced steps. The older run
 built from the CMU motion capture database is gone.
