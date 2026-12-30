@@ -168,7 +168,7 @@ void Frontend::open(Screen s) {
         std::string need;
         for (const auto& m : career::missing(his().state, his().place)) need += (need.empty() ? "" : ", ") + m;
         add(std::string("Training on: ") + (his().state.airTrack || !may ? "air track" : "eight-skill track"),
-            may ? "The air track sends him higher and slower, and a pass is five skills. The eight-skill track is the real one, as in the big competitions." : "To open the eight-skill track you still need: " + need + ".", [this] {
+            may ? "The air track sends his saltos higher and gives you more time for every key, and a pass is five skills. The eight-skill track is the real one, as in the big competitions." : "To open the eight-skill track you still need: " + need + ".", [this] {
             if (!his().state.trackOpen) return;
             his().state.airTrack = !his().state.airTrack;
             keep();

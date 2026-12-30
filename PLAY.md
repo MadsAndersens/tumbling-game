@@ -74,7 +74,7 @@ Flat whips, open pikes and tucks, wide arms and knees apart are open from the st
 are all looks. The lessons and the world-class tumbler fly the whole style.
 
 **The air track and the eight-skill track.** A career begins on the air track. It
-sends him higher and slower than the real track, so there is more time for every key,
+sends his saltos higher than the real track, and there is more time for every key,
 and a pass is five skills. You open the eight-skill track with a medal in the
 Regional air track cup and enough upgrades: Run-up speed 3, Strength 3, Technique 3
 and Rotation 2. The Upgrades screen shows what is missing. After that you choose the

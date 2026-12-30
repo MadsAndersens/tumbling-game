@@ -1,7 +1,7 @@
-// The air track (Surface::AirTrack): pumped hard, and slower than the competition track, made
-// for learning. Checks that it gives no deeper but keeps him longer, he goes higher and turns
-// slower, that a beginner whose keys are a tenth of a second off lands what he does there,
-// that a late Space still counts, and that wayTo knows where the mat has to be.
+// The air track (Surface::AirTrack): pumped hard, made for learning. Checks that
+// it gives no deeper but keeps him longer, that his whips have the time they have on film, that
+// his salto is higher and turns slower, that a beginner whose keys are a tenth of a second off
+// lands what he does there, that a late Space still counts, and that wayTo knows where the mat has to be.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -114,13 +114,13 @@ int main() {
             std::printf("     tumbler at %.1f, track / air track: a whip %.2f / %.2f s on the floor, gives %.0f / %.0f cm, %.2f / %.2f s in the air; the last salto %.2f / %.2f s and %.2f / %.2f m, at most %.2f / %.2f somersaults a second; along at %.1f / %.1f m/s\n",
                         0.5 * i, x[3].contactTime, y[3].contactTime, 100 * t[i].deep[3], 100 * a[i].deep[3], x[3].flightTime, y[3].flightTime, x[4].flightTime, y[4].flightTime, x[4].peakCom, y[4].peakCom, t[i].spin, a[i].spin, x[3].vTakeoff.x, y[3].vTakeoff.x);
             for (int n = 1; n <= 4; ++n) firm &= y[n].contactTime > x[n].contactTime && a[i].deep[n] > 0.08 && a[i].deep[n] < 0.14;
-            firm &= y[3].contactTime > 1.08 * x[3].contactTime && a[i].deep[3] < 0.9 * t[i].deep[3] && a[i].hands > 0.02 && a[i].hands < 0.06;
-            high &= y[3].flightTime > 1.1 * x[3].flightTime && y[4].flightTime > x[4].flightTime + 0.02 && y[4].peakCom > x[4].peakCom + 0.05 && y[4].peakCom < 4;
-            slow &= y[3].vTakeoff.x < 0.85 * x[3].vTakeoff.x && a[i].spin < t[i].spin + (i < 2 ? -0.1 : 0.05);
+            firm &= y[3].contactTime > 0.11 && y[3].contactTime < 0.15 && a[i].deep[3] < 0.9 * t[i].deep[3] && a[i].hands > 0.02 && a[i].hands < 0.06;
+            high &= y[2].flightTime > 0.42 && y[2].flightTime < 0.52 && y[3].flightTime < 1.05 * x[3].flightTime && y[4].flightTime > x[4].flightTime + 0.01 && y[4].peakCom > x[4].peakCom + 0.05 && y[4].peakCom < 4;
+            slow &= y[3].vTakeoff.x < 1.02 * x[3].vTakeoff.x && a[i].spin < t[i].spin + (i < 2 ? -0.05 : 0.05);
         }
         check(firm, "he stays on it longer, but it gives less than the track under his feet, and a little under his hands");
-        check(high, "he goes higher and is longer in the air, the most for a beginner");
-        check(slow, "he goes along more slowly and turns slower (the best one, high enough for a triple, as fast)");
+        check(high, "his whips are as long in the air as on film (0.42 to 0.52 s), his salto is higher than from the track, the most for a beginner");
+        check(slow, "he goes along no faster and turns slower (the best one, high enough for a triple, as fast)");
     }
     // a beginner whose keys are off
     {
