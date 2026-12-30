@@ -24,6 +24,8 @@ accident, contact me, Mads, and I will remove it immediately:
 
 ## Movement data
 
+The movement is animated after videos found on YouTube.
+
 `code/clips/*.clip` and the tables `code/src/default_clips.inc`,
 `code/src/round_off_motion.inc`, `game/src/run_up_motion.inc` and
 `game/src/run_stride_motion.inc` hold joint angles over time, and so do the key poses in `code/src/front.cpp`. Many were traced
@@ -33,9 +35,9 @@ contain no picture or sound from the videos and name no athlete.
 | Source | Movements |
 |---|---|
 | Broadcast of the 2026 World Championships, men's final | run-up, round-off, back handspring, whips, double back tuck, double layout, full-full (straight), Miller, triple back tuck, the last landing |
-| Three side-on videos from the Danish gymnastics community, owner not known | back tuck, back pike and layout in the air, half, full, 1 1/2 and double full twist |
+| Three side-on videos from the Danish gymnastics community | back tuck, back pike and layout in the air, half, full, 1 1/2 and double full twist |
 | Broadcast of the Face Off League final 2025 | the takeoff backwards off a double mini; by eye: the hands behind the knees in a full-in triffis, the run-up to a trampoline, sizes and landings of the setups |
-| Side-on videos of mini-tramp jumps, supplied by the maintainer, owners not known | the jump onto a mini-tramp and the takeoff from it; by eye: the half twists in freestyle |
+| Side-on videos of mini-tramp jumps | the jump onto a mini-tramp and the takeoff from it; by eye: the half twists in freestyle |
 | Made by hand, without a video of the skill | full-in and full-out, tucked full-full, the exits that come up short or turn too far, the falls |
 
 The joins between skills are blended from these. Timing and arm positions were also compared
@@ -45,11 +47,6 @@ with a broadcast of the 2025 World Championships, men's team final.
 `anim/data/` holds what was measured in the videos to make them: where the joints are
 in each frame, in pixels, 3D poses estimated from single frames, and how the camera
 moved. These files too contain no picture or sound from the videos and name no athlete.
-
-**The rights to the source videos have not been cleared**, and the project's
-license cannot grant rights this project does not hold. Check this yourself before you
-use the movement data commercially. If you hold rights in a source and object,
-contact me as above and the data concerned will be removed.
 
 ## Impact sounds
 

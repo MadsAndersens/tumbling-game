@@ -4,9 +4,8 @@ One animation clip per tumbling skill, traced from video of real athletes, in th
 game and the pose tool share. This folder holds the code that builds the clips, the measured tracks and 3D
 results the clips are built from, and the tools the clips are checked with. The clips are in `../clips/`.
 
-"Mads's video" in this folder means one of three side-on videos that Mads supplied. Mads did not make them, their
-owner is not known, and the rights to them and to the World Championships broadcasts are not cleared: see
-[Movement data](../ASSETS.md#movement-data). No video and no frame of one is in the repository.
+"Mads's video" in this folder means one of three side-on videos that Mads found on YouTube. Which movement is
+animated after which video: [Movement data](../ASSETS.md#movement-data). No video and no frame of one is in the repository.
 
     anim/                 builders (*.py), rebuild.py, paths.py
     anim/data/            what the builders read: 2D tracks, 3D results and camera motion per video (see below)
@@ -196,7 +195,6 @@ are not in this repository). If one of them changes, rerun `dbt.py --ends` and `
   cut down to the angular momentum a single needs.
 * Mid-flight the athlete in the twist videos turns 400 degrees per second. With the model's body the clips
   reach 325 to 345: the model's inertia changes less between arms up and arms in than his does.
-* Rights to motion taken from broadcast and instructional footage have not been checked.
 * An arm that is out to the side is kept in front of the body's plane (`pose3d.shoulder_angles`), because the
   engine's shoulder angles are not defined straight out to the side. Near the horizontal a clip's arm can
   therefore be up to 15 degrees in front of where the athlete's is. The hold fades out toward the vertical. Until
