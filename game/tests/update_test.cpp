@@ -35,10 +35,10 @@ int main() {
         crypto_eddsa_sign(sig, sk, reinterpret_cast<const uint8_t*>(s.data()), s.size());
         return s + "signature " + hex(sig, 64) + "\n";
     };
-    const std::string body = "power-tumbling update 1\nversion 0.4.0\nfile Power-Tumbling.dmg 1234 " + h + "\nfile Power-Tumbling-Setup.exe 99 " + h + "\n";
+    const std::string body = "open-power-tumbler update 1\nversion 0.4.0\nfile Open-Power-Tumbler.dmg 1234 " + h + "\nfile Open-Power-Tumbler-Setup.exe 99 " + h + "\n";
     const std::string good = sign(body, secret);
     Release r;
-    yes("a good list", readRelease(good, key, r) && r.version == "0.4.0" && r.files.size() == 2 && r.files[0].name == "Power-Tumbling.dmg" && r.files[0].size == 1234 && r.files[0].hash == h);
+    yes("a good list", readRelease(good, key, r) && r.version == "0.4.0" && r.files.size() == 2 && r.files[0].name == "Open-Power-Tumbler.dmg" && r.files[0].size == 1234 && r.files[0].hash == h);
     Release n;
     for (size_t i = 0; i < good.size() - 1; ++i) {   // one bit changed anywhere
         std::string b = good;
@@ -51,8 +51,8 @@ int main() {
     yes("no signature", !readRelease(body, key, n));
     yes("a page instead of the list", !readRelease("<html>Not found</html>", key, n));
     yes("something added after it", !readRelease(good + "file x 1 " + h + "\n", key, n));
-    yes("another kind of list", !readRelease(sign("power-tumbling update 2\nversion 0.4.0\n", secret), key, n));
-    yes("a wrong size", !readRelease(sign("power-tumbling update 1\nversion 0.4.0\nfile a -1 " + h + "\n", secret), key, n));
+    yes("another kind of list", !readRelease(sign("open-power-tumbler update 2\nversion 0.4.0\n", secret), key, n));
+    yes("a wrong size", !readRelease(sign("open-power-tumbler update 1\nversion 0.4.0\nfile a -1 " + h + "\n", secret), key, n));
     yes("nothing taken from a bad one", n.version.empty());
 
     const fs::path dir = fs::temp_directory_path() / "tumbling update tést";
@@ -62,13 +62,13 @@ int main() {
     yes("hash of nothing there", hashFile((dir / "no").u8string()).empty());
 
     const fs::path game = dir / "game", fresh = dir / "fresh";
-    write(game / "power-tumbling", "old");
+    write(game / "open-power-tumbler", "old");
     write(game / "data/a", "old");
-    write(fresh / "power-tumbling", "new");
+    write(fresh / "open-power-tumbler", "new");
     yes("only ours", onlyOurs(game.u8string()));
-    yes("swap", swapPaths(fresh.string(), game.string()) && read(game / "power-tumbling") == "new" && read(fresh / "power-tumbling") == "old" && read(fresh / "data/a") == "old");
+    yes("swap", swapPaths(fresh.string(), game.string()) && read(game / "open-power-tumbler") == "new" && read(fresh / "open-power-tumbler") == "old" && read(fresh / "data/a") == "old");
     fs::remove_all(fresh);
-    yes("nothing to swap in", !swapPaths(fresh.string(), game.string()) && read(game / "power-tumbling") == "new");
+    yes("nothing to swap in", !swapPaths(fresh.string(), game.string()) && read(game / "open-power-tumbler") == "new");
     write(game / "my holiday.jpg", "x");
     yes("someone's own files beside it", !onlyOurs(game.u8string()));
     yes("not a game", !onlyOurs((dir / "nothing").u8string()));

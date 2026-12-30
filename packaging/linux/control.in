@@ -1,7 +1,7 @@
-Package: power-tumbling
+Package: open-power-tumbler
 Version: @VERSION@
 Architecture: amd64
-Maintainer: Power Tumbling project
+Maintainer: Open Power Tumbler project
 Section: games
 Priority: optional
 Installed-Size: @SIZE@

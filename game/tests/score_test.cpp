@@ -229,6 +229,27 @@ int main() {
     put("progress.txt", "muted 1\npasses 0\nxp 0 0\n");
     g = save::load();
     yes("only settings: no career", g.careers.empty() && g.muted);
+
+    // ---- a folder with the game's old name
+    const auto now = dir / "sub" / "now";
+    std::filesystem::create_directories(dir / "careers" / "1");
+    put("careers/1/progress.txt", "xp 77 500\n");
+    put("log.txt", "old");
+    yes("nothing to take over", save::adopt(now.string(), (dir / "none").string()) == now.string() && !std::filesystem::exists(now));
+    std::filesystem::create_directories(dir / "old");
+    std::filesystem::rename(dir / "progress.txt", dir / "old/progress.txt");
+    std::filesystem::rename(dir / "careers", dir / "old/careers");
+    std::filesystem::rename(dir / "log.txt", dir / "old/log.txt");
+    const std::string old = (dir / "old").string();
+    yes("taken over", save::adopt(now.string(), old) == now.string() && std::filesystem::exists(now / "progress.txt") && std::filesystem::exists(now / "careers/1/progress.txt") && !std::filesystem::exists(now / "log.txt"));
+    yes("the old folder stays", std::filesystem::exists(dir / "old/careers/1/progress.txt"));
+    std::ofstream(now / "progress.txt") << "newer";
+    save::adopt(now.string(), old);
+    std::string word;
+    std::ifstream(now / "progress.txt") >> word;
+    yes("only once", word == "newer");
+    std::ofstream(dir / "file") << "x";
+    yes("no room: the old folder", save::adopt((dir / "file/now").string(), old) == old);
     std::filesystem::remove_all(dir);
     std::printf("clean pass: D %.1f E %.1f\n%s\n", c.D, c.E, fails ? "FAILED" : "score: all ok");
     return fails != 0;

@@ -1,14 +1,14 @@
-Power Tumbling for Linux (64-bit x86, glibc 2.35 or newer, X11 or XWayland)
+Open Power Tumbler for Linux (64-bit x86, glibc 2.35 or newer, X11 or XWayland)
 
-Unpack the archive and start power-tumbling in the folder: double-click it, or
-in a terminal: ./power-tumbling
+Unpack the archive and start open-power-tumbler in the folder: double-click it, or
+in a terminal: ./open-power-tumbler
 
 How to play
   Arrow keys and Enter (or the mouse) in the menus, Esc goes back.
   Begin with "Learn the controls": short lessons, one key at a time.
   F11 = full screen, M = sound, G = graphics quality (lower it if it stutters), Esc = pause.
 
-Your progress is in ~/.local/share/power-tumbling.
+Your progress is in ~/.local/share/open-power-tumbler.
 If the game does not start, log.txt in that folder says why.
 To remove the game, delete its folder and that one.
 

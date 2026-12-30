@@ -7,6 +7,7 @@
 # games out there can't be updated from inside any more, and whoever has it can write updates.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+# (the folder has the name the game had when the key was made)
 key=${TUMBLE_RELEASE_KEY:-$HOME/.config/power-tumbling/release.key}
 inc=${TUMBLE_PUBLIC_KEY:-$root/game/src/update_key.inc}
 tool=$(mktemp -d)
@@ -23,7 +24,7 @@ if [ "${1:?key, or the folder with the finished files}" = key ]; then
 fi
 version=$(sed -n 's/^project(tumbling_game VERSION \([0-9.]*\).*/\1/p' "$root/game/CMakeLists.txt")
 files=()
-for f in Power-Tumbling-Setup.exe Power-Tumbling.dmg Power-Tumbling.deb Power-Tumbling-linux.tar.gz; do
+for f in Open-Power-Tumbler-Setup.exe Open-Power-Tumbler.dmg Open-Power-Tumbler.deb Open-Power-Tumbler-linux.tar.gz; do
   if [ -f "$1/$f" ]; then files+=("$1/$f"); else echo "Not there: $1/$f. Players who have that one will see no update." >&2; fi
 done
 "$tool/sign" sign "$key" "$inc" "$version" "$1/update.txt" "${files[@]}"

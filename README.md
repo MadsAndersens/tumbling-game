@@ -1,4 +1,4 @@
-# Tumbling game
+# Open Power Tumbler
 
 A power tumbling game in C++. You control a tumbler through a whole pass: run-up,
 round-off, whips, and the saltos you choose and shape in the air, from a simple
@@ -11,45 +11,45 @@ real tumbling, and speed, height and timing decide what he can do.
 
 One file, installed like any other program. You need no account and no other software.
 
-### [Windows: download the setup](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling-Setup.exe)
+### [Windows: download the setup](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Open-Power-Tumbler-Setup.exe)
 
 For Windows 10 (version 1903) or newer, 64-bit.
 
 1. Your browser may say that the file isn't commonly downloaded. In Edge: click **...** next to the file,
    **Keep**, **Show more**, **Keep anyway**. In other browsers, choose to keep the file.
-2. Open `Power-Tumbling-Setup.exe` from your downloads.
+2. Open `Open-Power-Tumbler-Setup.exe` from your downloads.
 3. Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 4. Click **Install**. The game is then in the Start menu and on the desktop.
 
 Does the message say **Smart App Control**, with no way to run it anyway? That Windows 11 setting blocks every
 program without a certificate, and has no exception for a single one. The game can't run while it is on.
 
-To remove it: Settings > Apps > Installed apps > Power Tumbling > Uninstall.
+To remove it: Settings > Apps > Installed apps > Open Power Tumbler > Uninstall.
 
-### [Mac: download the disk image](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling.dmg)
+### [Mac: download the disk image](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Open-Power-Tumbler.dmg)
 
 For macOS 11 or newer, on Apple and Intel Macs.
 
-1. Open `Power-Tumbling.dmg` and drag **Power Tumbling** onto **Applications**.
+1. Open `Open-Power-Tumbler.dmg` and drag **Open Power Tumbler** onto **Applications**.
 2. Open the game from Applications. The Mac stops it the first time: click **Done**, not Move to Trash.
-3. Within an hour, open System Settings > **Privacy & Security** and scroll down to Power Tumbling. Click
+3. Within an hour, open System Settings > **Privacy & Security** and scroll down to Open Power Tumbler. Click
    **Open Anyway**, confirm, and enter your password. From then on it opens normally.
 
 To remove it, move it from Applications to the Trash.
 
-### [Linux: download the package](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling.deb)
+### [Linux: download the package](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Open-Power-Tumbler.deb)
 
 For 64-bit Ubuntu 22.04, Debian 12, Linux Mint 21 or newer. Open a terminal and run:
 
 ```bash
-sudo apt install ~/Downloads/Power-Tumbling.deb
+sudo apt install ~/Downloads/Open-Power-Tumbler.deb
 ```
 
 The game is then among your apps. On many systems you can also open the file and click **Install**.
-To remove it: `sudo apt remove power-tumbling`.
+To remove it: `sudo apt remove open-power-tumbler`.
 
-Another Linux? Unpack [Power-Tumbling-linux.tar.gz](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling-linux.tar.gz)
-and start `power-tumbling` in the folder (glibc 2.35 or newer).
+Another Linux? Unpack [Open-Power-Tumbler-linux.tar.gz](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Open-Power-Tumbler-linux.tar.gz)
+and start `open-power-tumbler` in the folder (glibc 2.35 or newer).
 
 ### Why the warning?
 

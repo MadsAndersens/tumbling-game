@@ -1,4 +1,4 @@
-# Power tumbling: 3D game front end
+# Open Power Tumbler: 3D game front end
 
 A real-time C++/OpenGL 3.3 window app. The tumbler is the physics engine in
 `../code` (16-segment multibody sim), drawn with the skinned figure from

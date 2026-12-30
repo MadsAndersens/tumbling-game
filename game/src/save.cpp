@@ -63,19 +63,40 @@ std::string base() {
     if (const char* d = std::getenv("TUMBLE_SAVE_DIR")) return d;
 #ifdef _WIN32
     const char* roaming = std::getenv("APPDATA");
-    return std::string(roaming ? roaming : ".") + "/Power Tumbling";
+    const std::string in = roaming ? roaming : ".", name = "/Open Power Tumbler", before = "/Power Tumbling";
 #else
     const char* home = std::getenv("HOME");
     const std::string h = home ? home : ".";
 #ifdef __APPLE__
-    return h + "/Library/Application Support/Power Tumbling";
+    const std::string in = h + "/Library/Application Support", name = "/Open Power Tumbler", before = "/Power Tumbling";
 #else
-    if (const char* x = std::getenv("XDG_DATA_HOME")) return std::string(x) + "/power-tumbling";
-    return h + "/.local/share/power-tumbling";
+    const char* x = std::getenv("XDG_DATA_HOME");
+    const std::string in = x ? std::string(x) : h + "/.local/share", name = "/open-power-tumbler", before = "/power-tumbling";
 #endif
 #endif
+    static const std::string dir = adopt(in + name, in + before);
+    return dir;
 }
 }  // namespace
+
+std::string adopt(const std::string& now, const std::string& before) {
+    std::error_code ec;
+    if (fs::exists(fs::path(now), ec) || !fs::exists(fs::path(before) / "progress.txt", ec)) return now;
+    const fs::path half = now + ".new";   // renamed once it is whole
+    fs::remove_all(half, ec);
+    fs::create_directories(half, ec);
+    for (fs::directory_iterator it(fs::path(before), ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename();
+        if (name == "log.txt" || name == "update" || name == "update_pending.txt") continue;
+        fs::copy(it->path(), half / name, fs::copy_options::recursive, ec);
+        if (ec) break;
+    }
+    if (!ec) fs::rename(half, fs::path(now), ec);
+    if (!ec) return now;
+    std::error_code e2;
+    fs::remove_all(half, e2);
+    return before;                        // no room for a copy: go on where the progress is
+}
 
 std::string directory(int career) { return career > 0 ? base() + "/careers/" + std::to_string(career) : base(); }
 

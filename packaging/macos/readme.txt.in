@@ -1,21 +1,21 @@
-Power Tumbling for Mac (macOS 11 or newer, Apple and Intel)
+Open Power Tumbler for Mac (macOS 11 or newer, Apple and Intel)
 
 Install
-  1. Drag Power Tumbling onto the Applications folder next to it.
-  2. Open Power Tumbling from Applications. Apple has not checked this app, so
+  1. Drag Open Power Tumbler onto the Applications folder next to it.
+  2. Open Open Power Tumbler from Applications. Apple has not checked this app, so
      your Mac stops it the first time. Click Done, not Move to Trash.
-  3. Open System Settings > Privacy & Security and scroll down to "Power Tumbling".
+  3. Open System Settings > Privacy & Security and scroll down to "Open Power Tumbler".
      Click Open Anyway and enter your password. (The button is there for about an
      hour after you tried to open the game.)
   From then on it opens like any other app.
-  Eject the "Power Tumbling" disk and delete the downloaded file: you no longer need them.
+  Eject the "Open Power Tumbler" disk and delete the downloaded file: you no longer need them.
 
 How to play
   Arrow keys and Enter (or the mouse) in the menus, Esc goes back.
   Begin with "Learn the controls": short lessons, one key at a time.
   F11 = full screen, M = sound, G = graphics quality (lower it if it stutters), Esc = pause.
 
-Your progress is in your home folder, Library/Application Support/Power Tumbling.
+Your progress is in your home folder, Library/Application Support/Open Power Tumbler.
 If the game does not start, log.txt in that folder says why.
 To remove the game, move the app to the Trash. Your progress stays until you
 delete that folder too.

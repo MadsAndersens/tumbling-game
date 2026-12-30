@@ -26,6 +26,10 @@ struct Recording {
 
 namespace save {
 
+// The folder to use, `now`. The first time, the progress from when the game was called Power Tumbling is
+// copied there from `before`, which stays as it is. If that fails, `before` is used.
+std::string adopt(const std::string& now, const std::string& before);
+
 constexpr int kBest = 8;             // passes kept in the list, each with its replay
 
 struct Best {

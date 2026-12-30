@@ -1484,7 +1484,7 @@ int main(int argc, char** argv) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
     if (headless) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    app.win = glfwCreateWindow(o.width, o.height, "Power Tumbling", nullptr, nullptr);
+    app.win = glfwCreateWindow(o.width, o.height, "Open Power Tumbler", nullptr, nullptr);
     if (!app.win) return fail("This computer's graphics cannot open an OpenGL 3.3 window. Installing the newest graphics driver usually helps.");
     glfwMakeContextCurrent(app.win);
     if (!gladLoadGL(glfwGetProcAddress)) return fail("OpenGL could not be loaded.");
