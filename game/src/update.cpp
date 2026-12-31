@@ -50,7 +50,7 @@ constexpr char kKey[] =
     ;
 #endif
 constexpr long long kMaxList = 64 * 1024, kMaxFile = 2'000'000'000;
-constexpr char kStage[] = ".Power Tumbling update";   // beside the game while it is being replaced
+constexpr char kStage[] = ".Open Power Tumbler update";   // beside the game while it is being replaced
 using Clock = std::chrono::steady_clock;
 
 fs::path path(const std::string& s) { return fs::u8path(s); }
@@ -95,8 +95,8 @@ std::string packageKind() {
     return k;
 }
 const char* fileFor(const std::string& kind) {
-    return kind == "windows-setup" ? "Power-Tumbling-Setup.exe" : kind == "macos-dmg" ? "Power-Tumbling.dmg"
-         : kind == "linux-tar" ? "Power-Tumbling-linux.tar.gz" : kind == "linux-deb" ? "Power-Tumbling.deb" : "";
+    return kind == "windows-setup" ? "Open-Power-Tumbler-Setup.exe" : kind == "macos-dmg" ? "Open-Power-Tumbler.dmg"
+         : kind == "linux-tar" ? "Open-Power-Tumbler-linux.tar.gz" : kind == "linux-deb" ? "Open-Power-Tumbler.deb" : "";
 }
 // What is replaced: the app on a Mac, the folder on Linux.
 fs::path installed() {
@@ -121,7 +121,7 @@ bool fetch(const std::string& url, const fs::path& to, long long most, const std
     c.lpszUrlPath = file; c.dwUrlPathLength = 2048;
     if (!WinHttpCrackUrl(u.c_str(), 0, 0, &c)) return false;
     const bool https = c.nScheme == INTERNET_SCHEME_HTTPS;
-    Handle s{WinHttpOpen(L"Power Tumbling", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
+    Handle s{WinHttpOpen(L"Open Power Tumbler", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!s.h) return false;
     WinHttpSetTimeouts(s.h, 10000, 10000, 15000, 30000);
     Handle n{WinHttpConnect(s.h, host, c.nPort, 0)};
@@ -254,7 +254,7 @@ bool readRelease(const std::string& text, const std::string& publicKey, Release&
     std::istringstream is(body);
     std::string line;
     Release n;
-    if (!std::getline(is, line) || line != "power-tumbling update 1") return false;
+    if (!std::getline(is, line) || line != "open-power-tumbler update 1") return false;
     while (std::getline(is, line)) {
         std::istringstream ls(line);
         std::string k;
@@ -307,7 +307,7 @@ bool swapPaths(const std::string& a, const std::string& b) {
 }
 
 bool onlyOurs(const std::string& folder) {
-    static const char* ours[] = {"power-tumbling", "data", "README.txt", "icon.png", "LICENSE.txt", "THIRD_PARTY.txt"};
+    static const char* ours[] = {"open-power-tumbler", "data", "README.txt", "icon.png", "LICENSE.txt", "THIRD_PARTY.txt"};
     std::error_code ec;
     bool program = false;
     for (fs::directory_iterator i(path(folder), ec), end; !ec && i != end; i.increment(ec)) {
@@ -375,14 +375,14 @@ std::string Updater::Shared::unpack(const fs::path& from, const std::string& ver
     fs::remove_all(to, ec);
     if (!fs::create_directory(to, ec)) return "The new version could not be put beside the old one.";
 #ifdef __APPLE__
-    const fs::path disk = downloads() / "disk", app = to / "Power Tumbling.app", program = app / "Contents/MacOS/Power Tumbling";
+    const fs::path disk = downloads() / "disk", app = to / "Open Power Tumbler.app", program = app / "Contents/MacOS/Open Power Tumbler";
     fs::create_directories(disk, ec);
     if (!run({"/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", disk.string(), from.string()}, 120, still)) return "The download could not be opened.";
-    const bool copied = run({"/usr/bin/ditto", (disk / "Power Tumbling.app").string(), app.string()}, 300, still);
+    const bool copied = run({"/usr/bin/ditto", (disk / "Open Power Tumbler.app").string(), app.string()}, 300, still);
     run({"/usr/bin/hdiutil", "detach", "-force", disk.string()}, 60, always);
     if (!copied || !run({"/usr/bin/codesign", "--verify", "--deep", "--strict", app.string()}, 120, still)) return "The new version could not be unpacked.";
 #else
-    const fs::path program = to / "power-tumbling/power-tumbling";
+    const fs::path program = to / "open-power-tumbler/open-power-tumbler";
     if (!run({"tar", "-xzf", from.string(), "--no-same-owner", "-C", to.string()}, 300, still)) return "The new version could not be unpacked.";
 #endif
     // does it start on this computer, and is it the version it should be?
@@ -468,11 +468,11 @@ bool Updater::install() {
 #else
     // the old version stays in stage() until the new one has started
 #ifdef __APPLE__
-    const fs::path fresh = stage() / "Power Tumbling.app";
+    const fs::path fresh = stage() / "Open Power Tumbler.app";
     const std::vector<std::string> again = {"/usr/bin/open", installed().string()};
 #else
-    const fs::path fresh = stage() / "power-tumbling";
-    const std::vector<std::string> again = {(installed() / "power-tumbling").string()};
+    const fs::path fresh = stage() / "open-power-tumbler";
+    const std::vector<std::string> again = {(installed() / "open-power-tumbler").string()};
 #endif
     const fs::path at = installed();
     const bool ok = swapPaths(fresh.string(), at.string());

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Open Power Tumbler
+Comment=Control a tumbler through a whole pass
+Exec=/opt/open-power-tumbler/open-power-tumbler
+Icon=open-power-tumbler
+Terminal=false
+Categories=Game;SportsGame;
+StartupWMClass=Open Power Tumbler

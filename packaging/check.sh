@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tries a finished download the way a player gets it: installed (Mac and Linux: in a
 # folder with spaces and an ø in its name), started from another folder, with a new home.
-#   packaging/check.sh dist/Power-Tumbling-Setup.exe [picture folder]
+#   packaging/check.sh dist/Open-Power-Tumbler-Setup.exe [picture folder]
 # On Linux without a screen: under xvfb-run. A Windows download runs in Wine there,
 # and by itself on Windows (Git Bash).
 set -euo pipefail
@@ -21,10 +21,10 @@ case $pack in
   *.dmg)
     hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/image" "$pack"
     [ -L "$work/image/Applications" ] && [ -f "$work/image/Read me first.txt" ] || fail "something is missing in the image"
-    ditto "$work/image/Power Tumbling.app" "Power Tumbling.app"
+    ditto "$work/image/Open Power Tumbler.app" "Open Power Tumbler.app"
     hdiutil detach -quiet "$work/image"
     kind=macos-dmg
-    app="$PWD/Power Tumbling.app"; data="$app/Contents/Resources/data"; prog="$app/Contents/MacOS/Power Tumbling"
+    app="$PWD/Open Power Tumbler.app"; data="$app/Contents/Resources/data"; prog="$app/Contents/MacOS/Open Power Tumbler"
     codesign --verify --deep --strict "$app" || fail "signature"
     for a in arm64 x86_64; do lipo "$prog" -verify_arch $a || fail "no $a"; done
     ! otool -L "$prog" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)|:$' || fail "needs a library a new Mac does not have"
@@ -33,7 +33,7 @@ case $pack in
     kind=windows-setup
     if [ "${OS:-}" = Windows_NT ]; then folder=$(cygpath "$LOCALAPPDATA")
     else folder="$work/wine/drive_c/users/$(id -un)/AppData/Local"; fi
-    folder="$folder/Programs/Power Tumbling"; data="$folder/data"; prog="$folder/Power Tumbling.exe"
+    folder="$folder/Programs/Open Power Tumbler"; data="$folder/data"; prog="$folder/Open Power Tumbler.exe"
     if [ "${OS:-}" = Windows_NT ]; then
       MSYS2_ARG_CONV_EXCL='*' "$pack" /S || fail "setup"
       run=("$prog")
@@ -47,12 +47,12 @@ case $pack in
   *.deb)
     dpkg-deb -x "$pack" .
     kind=linux-deb
-    data="$PWD/opt/power-tumbling/data"; prog="$PWD/opt/power-tumbling/power-tumbling"
+    data="$PWD/opt/open-power-tumbler/data"; prog="$PWD/opt/open-power-tumbler/open-power-tumbler"
     ! ldd "$prog" | grep -E 'not found|stdc|glfw' || fail "needs a library a new system may not have"
     run=("$prog") ;;
   *linux.tar.gz) tar xzf "$pack"
     kind=linux-tar
-    data="$PWD/power-tumbling/data"; prog="$PWD/power-tumbling/power-tumbling"
+    data="$PWD/open-power-tumbler/data"; prog="$PWD/open-power-tumbler/open-power-tumbler"
     ! ldd "$prog" | grep -E 'not found|stdc|glfw' || fail "needs a library a new system may not have"
     run=("$prog") ;;
   *) fail "what is $pack?" ;;

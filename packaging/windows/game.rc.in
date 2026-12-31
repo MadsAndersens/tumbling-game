@@ -12,11 +12,11 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "ProductName", "Power Tumbling"
-      VALUE "FileDescription", "Power Tumbling"
+      VALUE "ProductName", "Open Power Tumbler"
+      VALUE "FileDescription", "Open Power Tumbler"
       VALUE "ProductVersion", "@PROJECT_VERSION@"
       VALUE "FileVersion", "@PROJECT_VERSION@"
-      VALUE "OriginalFilename", "Power Tumbling.exe"
+      VALUE "OriginalFilename", "Open Power Tumbler.exe"
     END
   END
   BLOCK "VarFileInfo"

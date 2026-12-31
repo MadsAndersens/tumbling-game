@@ -6,7 +6,7 @@
 ;             also when the update failed. Exit code 0 only if the new version is in place.
 ; The new version is unpacked beside the old one and swapped in by renaming, so a failure at any
 ; point leaves the old one working.
-; Progress is in %APPDATA%\Power Tumbling. Neither the setup nor the uninstaller touches it.
+; Progress is in %APPDATA%\Open Power Tumbler. Neither the setup nor the uninstaller touches it.
 Unicode true
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
@@ -18,9 +18,9 @@ ManifestDPIAware true
 !include WinVer.nsh
 !include x64.nsh
 
-!define NAME "Power Tumbling"
+!define NAME "Open Power Tumbler"
 !define EXE "${NAME}.exe"
-!define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\PowerTumbling"
+!define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenPowerTumbler"
 
 Name "${NAME}"
 OutFile "${OUT}"

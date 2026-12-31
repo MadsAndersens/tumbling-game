@@ -1,4 +1,4 @@
-# Play the tumbling game
+# Play Open Power Tumbler
 
 ## Start it
 
@@ -197,9 +197,11 @@ you report a bug:
 
 | System | Folder |
 |---|---|
-| Windows | `%APPDATA%\Power Tumbling` |
-| Mac | `Library/Application Support/Power Tumbling` in your home folder |
-| Linux | `~/.local/share/power-tumbling` |
+| Windows | `%APPDATA%\Open Power Tumbler` |
+| Mac | `Library/Application Support/Open Power Tumbler` in your home folder |
+| Linux | `~/.local/share/open-power-tumbler` |
+
+The game used to be called Power Tumbling. Progress from then is copied to this folder the first time you start it.
 
 ## Known limits
 

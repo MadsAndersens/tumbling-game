@@ -3,9 +3,9 @@
 // and installs it. How the pieces fit together: "Updates" in packaging/README.md.
 //
 // The release holds update.txt, written and signed by packaging/sign_update.sh:
-//   power-tumbling update 1
+//   open-power-tumbler update 1
 //   version 0.4.0
-//   file Power-Tumbling-Setup.exe 98123456 <BLAKE2b-256, hex>
+//   file Open-Power-Tumbler-Setup.exe 98123456 <BLAKE2b-256, hex>
 //   signature <EdDSA of all lines above, hex>
 // Nothing is installed that isn't in a list signed with the maintainer's key.
 #pragma once

@@ -649,8 +649,8 @@ void Frontend::note(Hud& h, float x, float y) const {
 void Frontend::drawTitle(Hud& h) {
     const float u = h.height() / 1080.f, x = 90 * u;
     shade(h);
-    h.type(x, 214 * u, "Power", 190 * u, Face::Display, kChalk);
-    h.type(x, 368 * u, "Tumbling", 190 * u, Face::Display, kChalk);
+    h.type(x, 192 * u, "Open Power", 190 * u, Face::Display, kChalk);
+    h.type(x, 376 * u, "Tumbler", 190 * u, Face::Display, kChalk);
     list(h, x, 436 * u, 46 * u, 7 * u, 620 * u);
     note(h, x, h.height() - 80 * u);
     drawUpdate(h);
