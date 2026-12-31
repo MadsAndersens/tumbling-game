@@ -235,21 +235,25 @@ float depthAt(vec2 p) {
 void main() {
     vec3 p = aPos;
     vec3 n = aNrm;
-    if (uDeform < 3 && uDeform > 0 && aNrm.z > 0.5 && abs(aPos.z) < 1e-3) {
-        float e = 0.02;
-        float d0 = depthAt(p.xy);
-        float dx = depthAt(p.xy + vec2(e, 0)) - depthAt(p.xy - vec2(e, 0));
-        float dy = depthAt(p.xy + vec2(0, e)) - depthAt(p.xy - vec2(0, e));
-        p.z -= d0;
-        n = normalize(vec3(dx / (2.0 * e), dy / (2.0 * e), 1.0));
+    bool top = (uDeform < 3 && uDeform > 0 && aNrm.z > 0.5 && abs(aPos.z) < 1e-3) || uDeform == 4 || uDeform == 5;
+    bool side = uDeform == 3 || uDeform == 6;
+    if (top || side) {
+        // Here and, for the slope, on four sides. One call in a loop: written out, all the copies of
+        // depthAt() take software renderers many minutes to compile.
+        const float e = 0.02;
+        vec2 at = uDeform == 3 ? vec2(p.x, clamp(p.y, -1.0, 1.0)) : p.xy;
+        float h[5];
+        int points = top ? 5 : 1;
+        for (int k = 0; k < points; ++k) {
+            vec2 o = k == 1 ? vec2(e, 0) : k == 2 ? vec2(-e, 0) : k == 3 ? vec2(0, e) : k == 4 ? vec2(0, -e) : vec2(0);
+            h[k] = depthAt(at + o);
+        }
+        p.z -= top ? h[0] : aUV.y * h[0];
+        if (top) {
+            vec2 slope = vec2(h[1] - h[2], h[3] - h[4]) / (2.0 * e);
+            n = normalize(uDeform < 3 ? vec3(slope, 1.0) : n + n.z * vec3(slope, 0.0));
+        }
     }
-    if (uDeform == 4 || uDeform == 5) {
-        float e = 0.02;
-        p.z -= depthAt(p.xy);
-        n = normalize(n + n.z * vec3((depthAt(aPos.xy + vec2(e, 0)) - depthAt(aPos.xy - vec2(e, 0))) / (2.0 * e), (depthAt(aPos.xy + vec2(0, e)) - depthAt(aPos.xy - vec2(0, e))) / (2.0 * e), 0.0));
-    }
-    if (uDeform == 3) p.z -= aUV.y * depthAt(vec2(p.x, clamp(p.y, -1.0, 1.0)));
-    if (uDeform == 6) p.z -= aUV.y * depthAt(p.xy);
     p += uHallOff;
     vPos = p; vNrm = n; vCol = aCol; vUV = aUV;
     vDent = (uDeform == 2 || uDeform > 3) ? p.z - aPos.z : 0.0;
