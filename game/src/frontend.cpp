@@ -10,6 +10,11 @@ using Face = Hud::Face;
 using Align = Hud::Align;
 
 namespace {
+#ifdef TUMBLE_FREESTYLE
+constexpr bool kFreestyle = true;    // on the title screen (CMakeLists.txt: not in the downloads yet)
+#else
+constexpr bool kFreestyle = false;
+#endif
 constexpr Ink kNight{0.085f, 0.065f, 0.19f, 1}, kChalk{0.98f, 0.97f, 1.0f, 1}, kDusk{0.74f, 0.71f, 0.87f, 1};
 constexpr Ink kSun{1.0f, 0.74f, 0.18f, 1}, kRed{1.0f, 0.45f, 0.40f, 1}, kMint{0.38f, 0.92f, 0.76f, 1};
 
@@ -64,8 +69,7 @@ void Frontend::init(Host h) {
     else host_.elite(data_.elite);
     host_.keyHelp(data_.keyHelp);
     host_.camera(data_.camera, data_.zoom);
-    mine_ = tumbler::load();
-    dress(ownTumbler());
+    enter(!data_.careers.empty());
     seed_ = uint32_t(std::time(nullptr));
     titleSoon_ = std::async(std::launch::async, titlePass);
     if (const char* s = std::getenv("TUMBLE_SEED")) {   // tests: the same opponents, and the title pass from the first frame
@@ -81,76 +85,113 @@ void Frontend::open(Screen s) {
     opened_ = false;
     since_ = 0;
     sel_ = 0;
+    sure_ = -1;   // (another setup may be in that line now)
     items_.clear();
     rects_.clear();
     auto add = [&](std::string l, std::string n, std::function<void()> f, bool done = false) { items_.push_back({std::move(l), std::move(n), std::move(f), done}); };
     if (s == Screen::Title) {
         contest_.stop();
-        const int n = int(lessons().size()), done = __builtin_popcount(data_.lessonsDone & ((1u << n) - 1));
-        auto learn = [this] { open(Screen::Lessons); };
+        const int n = int(lessons().size()), done = __builtin_popcount(data_.free.lessonsDone & ((1u << n) - 1));
+        auto learn = [this] { enterFree(); open(Screen::Lessons); };
         const std::string learned = done == 0 ? "One key at a time, in " + std::to_string(n) + " short lessons." : std::to_string(done) + " of " + std::to_string(n) + " lessons done.";
-        if (done == 0 && data_.passes == 0) add("Learn the controls", learned, learn);   // first on the first visit
-        add("Free training", "Tumble as you like. Every pass gets a score.", [this] { ready(Mode::Training); });
-        const auto& cr = data_.career;
-        int cheapest = 0;
-        for (int v : cr.steps) if (const int p = career::price(v); p && (!cheapest || p < cheapest)) cheapest = p;
-        add("Competition", "Two finals against seven others.", [this] { open(Screen::Events); });
-        add("Upgrades", std::string(career::rank(cr)) + ". " + (cheapest && cr.xp >= cheapest ? std::to_string(cr.xp) + " XP to spend." : cheapest ? std::to_string(cr.xp) + " XP, the next upgrade costs " + std::to_string(cheapest) + "." : "Every quality is at its best."),
-            [this] { open(Screen::Upgrades); });
-        if (items_.front().label != "Learn the controls") add("Learn the controls", learned, learn);
-        add("Best passes", data_.best.empty() ? "Your best passes and their replays." : "Your best is " + fixed(data_.best.front().total, 1) + ".", [this] { open(Screen::Best); });
-        add("Your tumbler", "Man or woman, hair, clothes, and a style of your own.", [this] { open(Screen::Tumbler); });
+        const bool first = done == 0 && data_.free.passes == 0 && data_.careers.empty();
+        if (first) add("Learn the controls", learned, learn);
+        if (data_.careers.empty()) add("Career", "Start on the air track as a club tumbler and work your way up to the World final.", [this] { renaming_ = 0; open(Screen::Name); });
+        else add("Career", data_.careers.size() == 1 ? his().name + ", " + career::rank(his().state) + "." : std::to_string(data_.careers.size()) + " careers. Last played: " + his().name + ", " + career::rank(his().state) + ".",
+                 [this] { if (data_.careers.size() == 1) { enterCareer(data_.current); open(Screen::Career); } else open(Screen::Careers); });
+        add("Free play", "The world-class tumbler on any track. Nothing to earn, everything open.", [this] { enterFree(); open(Screen::Free); });
+        if (kFreestyle) add("Freestyle", "Mini-tramps, plateaus and a double mini: pick a setup or build your own.", [this] { enterFree(); setupCam_ = false; open(Screen::Setups); });
+        if (!first) add("Learn the controls", learned, learn);
         add("Settings", "Sound, help and full screen.", [this] { open(Screen::Settings); });
         add("Quit", "", [this] { host_.quit(); });
+    } else if (s == Screen::Career) {
+        contest_.stop();
+        const auto& c = his();
+        const auto& cr = c.state;
+        const int n = int(lessons().size()), done = __builtin_popcount(c.lessonsDone & ((1u << n) - 1));
+        int cheapest = 0, next = 0;
+        for (int v : cr.steps) if (const int p = career::price(v); p && (!cheapest || p < cheapest)) cheapest = p;
+        while (next < career::kEvents && career::medal(c.place[next])) ++next;
+        add("Training", std::string("In your local gym, on the ") + (cr.airTrack || !cr.trackOpen ? "air track" : "eight-skill track") + ". Every pass earns XP.", [this] { ready(Mode::Training); });
+        add("Competition", next == career::kEvents ? "You have a medal in every one of them." : "Next medal to win: " + std::string(Competition::events()[next].name) + ".", [this] { open(Screen::Events); });
+        add("Upgrades", !cheapest ? "Every quality is at its best." : cr.xp >= cheapest ? std::to_string(cr.xp) + " XP to spend." : std::to_string(cr.xp) + " XP, the next upgrade costs " + std::to_string(cheapest) + ".", [this] { open(Screen::Upgrades); });
+        add("Lessons", std::to_string(done) + " of " + std::to_string(n) + " done. Each one pays XP the first time.", [this] { open(Screen::Lessons); });
+        add("Your tumbler", "Man or woman, hair, clothes, and a style of your own.", [this] { open(Screen::Tumbler); });
+        add("Best passes", c.best.empty() ? "The best passes of this career and their replays." : "Your best is " + fixed(c.best.front().total, 1) + ".", [this] { open(Screen::Best); });
+        add("All careers", "Play another one, start a new one, rename or delete.", [this] { open(Screen::Careers); });
+    } else if (s == Screen::Careers) {
+        for (const auto& c : data_.careers) {
+            const int id = c.id;
+            if (id == data_.current) sel_ = int(items_.size());
+            add(c.name, "", [this, id] { enterCareer(id); open(Screen::Career); });
+        }
+        const bool full = int(data_.careers.size()) >= save::kCareers;
+        add("New career", full ? "There is room for " + std::to_string(save::kCareers) + ". Delete one first." : "A new tumbler, from the air track up. The others stay as they are.",
+            [this, full] { if (!full) { renaming_ = 0; open(Screen::Name); } });
+        items_.back().locked = full;
+    } else if (s == Screen::Name) {
+        name_.clear();
+        for (const auto& c : data_.careers) if (c.id == renaming_) name_ = c.name;
+        add(renaming_ ? "Keep this name" : "Start the career", "", [this] { nameDone(); });
+    } else if (s == Screen::Forget) {   // renaming_: the one in question
+        add("Keep it", "", [this] { back(); });
+        add("Delete it", "Its levels, medals, best passes and replays are gone for good.", [this] {
+            if (career_ && data_.current == renaming_) enterFree();
+            save::forget(data_, renaming_);
+            open(data_.careers.empty() ? Screen::Title : Screen::Careers);
+        });
+    } else if (s == Screen::Free) {
+        add("Tumble", "In your local gym, as you like. Every pass gets a score.", [this] { ready(Mode::Training); });
+        add(std::string("Track: ") + (data_.freeAir ? "air track" : "eight-skill track"), data_.freeAir ? "Higher and slower, and a pass is five skills." : "The real one, as in the big competitions.", [this] {
+            data_.freeAir = !data_.freeAir;
+            keep();
+            open(Screen::Free);
+            sel_ = 1;
+        });
+        add("Your tumbler", "Man or woman, hair, clothes, and a style of your own.", [this] { open(Screen::Tumbler); });
+        add("Best passes", data_.free.best.empty() ? "Your best passes in free play and their replays." : "Your best is " + fixed(data_.free.best.front().total, 1) + ".", [this] { open(Screen::Best); });
     } else if (s == Screen::Lessons) {
         const auto& ls = lessons();
         for (int i = 0; i < int(ls.size()); ++i)
-            add(ls[i].name, ls[i].goal, [this, i] { lesson_ = i; ready(Mode::Lesson); }, data_.lessonsDone >> ls[i].bit & 1);
+            add(ls[i].name, ls[i].goal, [this, i] { lesson_ = i; ready(Mode::Lesson); }, book().lessonsDone >> ls[i].bit & 1);
         while (sel_ + 1 < int(items_.size()) && items_[sel_].done) ++sel_;   // the next one to do
     } else if (s == Screen::Upgrades) {
         for (int i = 0; i < career::kQualities; ++i)
             add(career::qualities()[i].name, career::qualities()[i].what, [this, i] {
-                if (!career::train(data_.career, i)) return;
+                if (!career::train(his().state, i)) return;
                 bought_ = clock_;
-                opened_ = career::opensTrack(data_.career, data_.place);
+                opened_ = career::opensTrack(his().state, his().place);
                 keep();
                 if (opened_) { open(Screen::Upgrades); sel_ = i; opened_ = true; }   // (the line below it has changed)
             });
-        const bool may = mayLeaveAirTrack();
+        const bool may = his().state.trackOpen;
         std::string need;
-        for (const auto& m : career::missing(data_.career, data_.place)) need += (need.empty() ? "" : ", ") + m;
-        add(std::string("Training on: ") + (data_.career.airTrack || !may ? "air track" : "eight-skill track"),
-            may ? "The air track sends him higher and slower, and a pass is five skills. The eight-skill track is the real one, as in the big competitions." : "To open the eight-skill track you still need: " + need + ".", [this] {
-            if (!mayLeaveAirTrack()) return;
-            data_.career.airTrack = !data_.career.airTrack;
+        for (const auto& m : career::missing(his().state, his().place)) need += (need.empty() ? "" : ", ") + m;
+        add(std::string("Training on: ") + (his().state.airTrack || !may ? "air track" : "eight-skill track"),
+            may ? "The air track sends his saltos higher and gives you more time for every key, and a pass is five skills. The eight-skill track is the real one, as in the big competitions." : "To open the eight-skill track you still need: " + need + ".", [this] {
+            if (!his().state.trackOpen) return;
+            his().state.airTrack = !his().state.airTrack;
             keep();
             const int at = sel_;
             open(Screen::Upgrades);
             sel_ = at;
         });
         items_.back().locked = !may;
-        add(std::string("Free training: ") + (data_.career.guest ? "world-class tumbler" : "your own tumbler"), "Train with your own tumbler to earn XP, or borrow the world-class one for free play: every track is open to him, and he earns nothing.", [this] {
-            data_.career.guest = !data_.career.guest;
-            keep();
-            const int at = sel_;
-            open(Screen::Upgrades);
-            sel_ = at;
-        });
     } else if (s == Screen::Events) {
         const auto& ev = Competition::events();
         for (int i = 0; i < int(ev.size()); ++i) {
-            const int p = data_.place[i];
-            if (const std::string why = career::lockedBecause(data_.career, data_.place, i); !why.empty()) {
+            const int p = his().place[i];
+            if (const std::string why = career::lockedBecause(his().state, his().place, i); !why.empty()) {
                 add(ev[i].name, std::string(ev[i].about) + " " + why, [] {});
                 items_.back().locked = true;
                 continue;
             }
-            add(ev[i].name, std::string(venueLook(ev[i].venue).name) + ". " + ev[i].about + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
+            add(ev[i].name, std::string(venueLook(ev[i].venue).name) + ". " + ev[i].about + (p ? " Your best place: " + ordinal(p) + "." : "") + " You play on " + levelName(LiveRun::level()) + (LiveRun::level() == 0 ? ", which pays less XP" : LiveRun::level() == 2 ? ", which pays more XP" : "") + ", see Settings.", [this, i] { contest_.start(i, seed_++); ready(Mode::Contest); }, p == 1);
         }
     } else if (s == Screen::Best) {
-        for (const auto& b : data_.best) {
+        for (const auto& b : book().best) {
             const uint32_t id = b.id;
-            add(fixed(b.total, 1), b.skills, [this, id] { if (save::readReplay(id, stored_)) watch(&stored_, Screen::Best); });
+            add(fixed(b.total, 1), b.skills, [this, id] { if (save::readReplay(folder(), id, stored_)) watch(&stored_, Screen::Best); });
         }
     } else if (s == Screen::Settings) {
         auto set = [&](std::string l, std::string n, std::function<void()> f) {
@@ -160,9 +201,9 @@ void Frontend::open(Screen s) {
         set("Camera: " + host_.cameraName(), controls::name(controls::Act::Camera) + " changes it during a pass, " + controls::name(controls::Act::Zoom) + " and the mouse wheel zoom.", [this] { host_.nextCamera(); });
         {
             static const char* names[] = {"Easy", "Medium", "Hard"};
-            static const char* what[] = {"Wide timing windows: a press near the landing still gives a high takeoff, and a kick-out a bit off still lands. Kick-out cue, twists rounded.",
-                                         "Medium windows. Kick-out cue, twists rounded to the whole turn.",
-                                         "Tight windows as at the Worlds. No kick-out cue: time it from his body. Twists are not rounded."};
+            static const char* what[] = {"Wide timing windows: a press near the landing still gives a high takeoff, and a kick-out a bit off still lands. Kick-out cue, twists rounded. 30 % less XP in a career.",
+                                         "A little tighter than Easy. Kick-out cue, twists rounded to the whole turn.",
+                                         "Tight windows as at the Worlds. No kick-out cue: time it from his body. Twists are not rounded. 40 % more XP in a career."};
             const int lv = std::clamp(data_.level, 0, 2);
             set(std::string("Difficulty: ") + names[lv], what[lv], [this] {
                 data_.level = (std::clamp(data_.level, 0, 2) + 1) % 3; data_.elite = data_.level == 2;
@@ -184,14 +225,41 @@ void Frontend::open(Screen s) {
     } else if (s == Screen::Tumbler) {
         show_.stop();
         openTumbler();
+    } else if (s == Screen::Setups) {
+        show_.stop();
+        openSetups();
     } else if (s == Screen::Pause) {
         add("Go on", "", [this] { screen_ = Screen::None; });
         if (mode_ != Mode::Contest) add("Start over", "", [this] { startAgain(); });
         add(mode_ == Mode::Contest ? "Leave the competition" : "Back to the menu", mode_ == Mode::Contest ? "It counts as not finished." : "", [this] { back(); });
     }
-    if (s == Screen::Title || s == Screen::Upgrades || s == Screen::Lessons || s == Screen::Events || s == Screen::Best || s == Screen::Settings || s == Screen::Controls) {
+    if (overHall()) {
         if (!show_.running() && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun, false); show_.start(&title_, true); }
     } else if (s != Screen::Replay) show_.stop();
+}
+
+void Frontend::openAt(Screen s, const std::string& label) {
+    open(s);
+    for (size_t i = 0; i < items_.size(); ++i) if (items_[i].label == label) sel_ = int(i);
+}
+
+bool Frontend::overHall() const {
+    switch (screen_) {
+        case Screen::None: case Screen::Pause: case Screen::Result: case Screen::Table: case Screen::Replay: case Screen::Tumbler: case Screen::Setups: case Screen::Builder: return false;
+        default: return true;
+    }
+}
+
+// The name is typed: a new career goes on with how its tumbler looks.
+void Frontend::nameDone() {
+    if (renaming_) {
+        for (auto& c : data_.careers) if (c.id == renaming_) { if (const std::string n = save::cleanName(name_); !n.empty()) c.name = n; save::store(c); }
+        open(Screen::Careers);
+        for (size_t i = 0; i < data_.careers.size(); ++i) if (data_.careers[i].id == renaming_) sel_ = int(i);
+        return;
+    }
+    enterCareer(save::newCareer(data_, name_).id);
+    open(Screen::Tumbler);
 }
 
 void Frontend::ready(Mode m) {
@@ -214,14 +282,18 @@ double Frontend::pace(const LiveRun* live) const {
 
 // Slides the camera sideways and down without turning it: he moves to the
 // right and up in the picture.
-Camera Frontend::framed(Camera c, const Sample& shown) const {
+Camera Frontend::framed(Camera c, const Sample& shown) {
     float right = 0, up = 0;   // of the height of the picture
     if (screen_ == Screen::Tumbler) c = cameraTumbler(shown);
+    if (screen_ == Screen::Setups) c = cameraSetup();
+    if (screen_ == Screen::Builder) c = cameraBuilder();
     switch (screen_) {
-        case Screen::Title: case Screen::Upgrades: case Screen::Events: case Screen::Settings: case Screen::Best: right = 0.36f; break;
+        case Screen::Title: case Screen::Career: case Screen::Careers: case Screen::Name: case Screen::Forget: case Screen::Free:
+        case Screen::Upgrades: case Screen::Events: case Screen::Settings: case Screen::Best: right = 0.36f; break;
         case Screen::Controls: right = 0.10f; break;
         case Screen::Lessons: right = 0.02f; break;
         case Screen::Tumbler: right = 0.40f; break;
+        case Screen::Setups: right = 0.32f; up = 0.16f; break;
         case Screen::Result: right = 0.10f; up = 0.20f; break;
         case Screen::Table: right = 0.55f; break;
         case Screen::Replay: up = 0.05f; break;
@@ -231,7 +303,7 @@ Camera Frontend::framed(Camera c, const Sample& shown) const {
             break;
         default: break;
     }
-    if (screen_ != Screen::None && screen_ != Screen::Replay) c.dof = screen_ == Screen::Tumbler ? 1.4f : 2.f;   // the picture behind a menu
+    if (screen_ != Screen::None && screen_ != Screen::Replay && screen_ != Screen::Setups && screen_ != Screen::Builder) c.dof = screen_ == Screen::Tumbler ? 1.4f : 2.f;   // the picture behind a menu
     if (right == 0 && up == 0) return c;
     const gfx::V3 to = c.at - c.eye;
     const float tall = 2 * gfx::length(to) * std::tan(c.fovy / 2);
@@ -249,21 +321,27 @@ void Frontend::back() {
             host_.stand();
             host_.speed(1.0);
             contest_.stop();
-            open(m == Mode::Lesson ? Screen::Lessons : Screen::Title);
+            open(m == Mode::Lesson ? Screen::Lessons : m == Mode::Freestyle ? Screen::Setups : hub());
             break;
         }
         case Screen::Replay: {
             const Screen to = replayFrom_;
             show_.stop();
-            if (to == Screen::Result) { host_.track(last_.trackEnd, last_.extraRun, last_.airTrack); screen_ = to; since_ = 99; }   // no second reveal
+            if (to == Screen::Result) { lay(last_); screen_ = to; since_ = 99; }   // no second reveal
             else open(to);
             break;
         }
-        case Screen::Controls: {
-            open(Screen::Settings);
-            for (size_t i = 0; i < items_.size(); ++i) if (items_[i].label == "Controls") sel_ = int(i);
-            break;
-        }
+        case Screen::Controls: openAt(Screen::Settings, "Controls"); break;
+        case Screen::Settings: openAt(Screen::Title, "Settings"); break;
+        case Screen::Free: openAt(Screen::Title, "Free play"); break;
+        case Screen::Setups: openAt(Screen::Title, "Freestyle"); break;
+        case Screen::Career: case Screen::Careers: openAt(Screen::Title, "Career"); break;
+        case Screen::Name: case Screen::Forget: open(data_.careers.empty() ? Screen::Title : Screen::Careers); break;
+        case Screen::Lessons: if (career_) openAt(Screen::Career, "Lessons"); else openAt(Screen::Title, "Learn the controls"); break;
+        case Screen::Upgrades: openAt(hub(), "Upgrades"); break;
+        case Screen::Events: openAt(hub(), "Competition"); break;
+        case Screen::Best: openAt(hub(), "Best passes"); break;
+        case Screen::Tumbler: openAt(hub(), career_ && his().passes == 0 ? "Training" : "Your tumbler"); break;   // (a new career starts here)
         default: open(Screen::Title);
     }
 }
@@ -276,29 +354,36 @@ int Frontend::venue() const {
         case Screen::Replay: return watched_;
         case Screen::Events: return ev[std::clamp(sel_, 0, int(ev.size()) - 1)].venue;
         case Screen::Lessons: case Screen::Tumbler: return kGym;
-        case Screen::Title: case Screen::Upgrades: case Screen::Best: case Screen::Settings: case Screen::Controls: return kWorlds;
-        default: return home();
+        case Screen::Setups: case Screen::Builder: return kWorlds;
+        default: return overHall() ? int(kWorlds) : home();
     }
+}
+
+// The equipment a pass was done on, back in the hall.
+void Frontend::lay(const Recording& r) {
+    if (r.setup) host_.lay(*r.setup, r.setupX);
+    else host_.track(r.trackEnd, r.extraRun, r.airTrack);
 }
 
 void Frontend::watch(const Recording* r, Screen from) {
     watched_ = r->venue;
     replayFrom_ = from;
-    host_.track(r->trackEnd, r->extraRun, r->airTrack);
+    lay(*r);
     show_.start(r, false);
     screen_ = Screen::Replay;
     since_ = 0;
 }
 
 void Frontend::takeRecords(const Recording& r) {
-    ++data_.passes;
-    data_.stuck += r.out.stuck && !r.out.crashed;
+    save::Book& b = book();
+    ++b.passes;
+    b.stuck += r.out.stuck && !r.out.crashed;
     auto better = [&](save::Record& have, double v, const std::string& skill, const std::string& text) {
         if (v <= have.value + 0.005) return;
         if (have.value > 0) news_.push_back(text);
         have = {v, skill};
     };
-    save::Record high = data_.highest, hard = data_.hardest, fast = data_.fastest;
+    save::Record high = b.highest, hard = b.hardest, fast = b.fastest;
     for (size_t i = 0; i < card_.elements.size(); ++i) {
         const auto& e = card_.elements[i];
         if (!e.notCounted.empty()) continue;
@@ -306,9 +391,9 @@ void Frontend::takeRecords(const Recording& r) {
         if (e.somersaults > 0 && e.worth > hard.value) hard = {e.worth, e.name};
     }
     for (const auto& e : r.out.elements) if (e.vx > fast.value) fast = {e.vx, e.name};
-    better(data_.hardest, hard.value, hard.skill, "Your hardest skill so far: " + hard.skill + ", " + fixed(hard.value, 1));
-    better(data_.highest, high.value, high.skill, "Your highest salto so far: " + fixed(high.value, 2) + " m");
-    better(data_.fastest, fast.value, fast.skill, "Your fastest pass so far: " + fixed(fast.value, 1) + " m/s");
+    better(b.hardest, hard.value, hard.skill, "Your hardest skill so far: " + hard.skill + ", " + fixed(hard.value, 1));
+    better(b.highest, high.value, high.skill, "Your highest salto so far: " + fixed(high.value, 2) + " m");
+    better(b.fastest, fast.value, fast.skill, "Your fastest pass so far: " + fixed(fast.value, 1) + " m/s");
 }
 
 void Frontend::passOver(Recording r, bool counts) {
@@ -316,6 +401,7 @@ void Frontend::passOver(Recording r, bool counts) {
     r.venue = home();
     last_ = std::move(r);
     counts_ = counts;
+    if (mode_ == Mode::Freestyle) last_.out.skills = std::max<int>(1, int(last_.out.elements.size()));   // as many skills as the setup has room for
     const bool contest = counts && mode_ == Mode::Contest && contest_.active();
     card_ = score::judge(last_.out, last_.tl, last_.trackEnd, last_.seed, contest ? &contest_.used() : nullptr, mode_ != Mode::Contest);
     news_.clear();
@@ -323,25 +409,29 @@ void Frontend::passOver(Recording r, bool counts) {
     rank_ = -1;
     looked_ = -1;
     tableNext_ = contest;
-    if (counts) {
+    if (counts && mode_ != Mode::Freestyle) {   // (off trampolines everything is higher: no records, no list, no XP)
         takeRecords(last_);
         if (mode_ == Mode::Lesson) {
             lessonOk_ = lessonPassed(lessons()[lesson_], last_.out, card_.onMat, lessonWhy_);
-            if (lessonOk_ && !(data_.lessonsDone >> lessons()[lesson_].bit & 1)) gain_ = career::forLesson();
-            if (lessonOk_) data_.lessonsDone |= 1u << lessons()[lesson_].bit;
+            const uint32_t bit = 1u << lessons()[lesson_].bit;
+            if (lessonOk_ && career_ && !(book().lessonsDone & bit)) gain_ = career::forLesson();
+            if (lessonOk_) { book().lessonsDone |= bit; data_.free.lessonsDone |= bit; }   // (learned in a career is learned)
         } else if (card_.total > 0) {
             save::Best b;
             b.total = card_.total; b.D = card_.D; b.E = card_.E;
             b.when = (long long)std::time(nullptr);
             b.skills = skillList(last_.out);
             b.level = easiest_;
-            rank_ = save::addBest(data_, b, last_);
+            rank_ = save::addBest(book(), folder(), b, last_);
         }
-        if (contest) contest_.finishPass(card_);
+        if (contest) {
+            contestLevel_ = contest_.round() == 0 ? easiest_ : std::min(contestLevel_, easiest_);
+            contest_.finishPass(card_);
+        }
         if (mode_ != Mode::Lesson && ownTumbler()) {
-            gain_ = career::forPass(data_.career, card_, easiest_);
+            gain_ = career::forPass(his().state, card_, easiest_);
         }
-        career::earn(data_.career, gain_);
+        if (career_) career::earn(his().state, gain_);
         keep();
     }
     host_.speed(1.0);
@@ -353,12 +443,12 @@ void Frontend::update(double dt, const LiveRun*) {
     since_ += dt;
     if (titleSoon_.valid() && titleSoon_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         title_ = titleSoon_.get();
-        const bool menu = screen_ == Screen::Title || screen_ == Screen::Upgrades || screen_ == Screen::Lessons || screen_ == Screen::Events || screen_ == Screen::Best || screen_ == Screen::Settings || screen_ == Screen::Controls;
-        if (menu && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun, false); show_.start(&title_, true); }
+        if (overHall() && !title_.tl.s.empty()) { host_.track(title_.trackEnd, title_.extraRun, false); show_.start(&title_, true); }
     }
     if (screen_ == Screen::Replay && show_.over()) back();
     if (screen_ == Screen::Tumbler) updateTumbler(dt);
     if (screen_ == Screen::Title) updateButton();
+    if (screen_ == Screen::Builder) updateBuilder(dt);
 }
 
 // Last in the list, so that nothing moves under the player's hand when it appears.
@@ -400,6 +490,7 @@ bool Frontend::key(int k, bool down) {
         else back();
         return true;
     }
+    if (screen_ == Screen::Builder) return keyBuilder(k, down);
     if (!down) return true;
     const bool enter = k == GLFW_KEY_ENTER || k == GLFW_KEY_KP_ENTER;
     if (screen_ == Screen::Replay) {
@@ -426,16 +517,17 @@ bool Frontend::key(int k, bool down) {
                 if (contest_.round() == 1 || contest_.place() > 4) {
                     // (the first final gives places too: fifth to eighth)
                     const int ev = contest_.event(), place = contest_.place();
-                    if (data_.place[ev] == 0 || place < data_.place[ev]) data_.place[ev] = place;
-                    opened_ = career::opensTrack(data_.career, data_.place);
+                    if (his().place[ev] == 0 || place < his().place[ev]) his().place[ev] = place;
+                    opened_ = career::opensTrack(his().state, his().place);
                     gain_ = career::forPlace(ev, place, contest_.round() == 1);
-                    career::earn(data_.career, gain_);
+                    career::byLevel(gain_, contestLevel_);
+                    career::earn(his().state, gain_);
                     keep();
                 }
             }
         }
         else if (k == GLFW_KEY_ESCAPE) back();
-        else if (k == GLFW_KEY_U && mode_ == Mode::Training) { host_.stand(); open(Screen::Upgrades); }
+        else if (k == GLFW_KEY_U && mode_ == Mode::Training && career_) { host_.stand(); open(Screen::Upgrades); }
         else if (counts_ && mode_ == Mode::Lesson && enter) {
             if (lessonOk_ && lesson_ + 1 < int(lessons().size())) { ++lesson_; open(Screen::Lessons); sel_ = lesson_; }
             else if (lessonOk_) back();
@@ -455,7 +547,19 @@ bool Frontend::key(int k, bool down) {
         return true;
     }
     if (screen_ == Screen::Tumbler) return keyTumbler(k);
+    if (screen_ == Screen::Setups) return keySetups(k);
     if (screen_ == Screen::Controls) said_.clear();
+    if (screen_ == Screen::Name && k == GLFW_KEY_SPACE) return true;   // a letter here, see text()
+    if (screen_ == Screen::Name && k == GLFW_KEY_BACKSPACE) {
+        while (!name_.empty() && (name_.back() & 0xC0) == 0x80) name_.pop_back();   // (the second byte of a letter)
+        if (!name_.empty()) name_.pop_back();
+        return true;
+    }
+    if (screen_ == Screen::Careers && sel_ < int(data_.careers.size()) && (k == GLFW_KEY_R || k == GLFW_KEY_BACKSPACE || k == GLFW_KEY_DELETE)) {
+        renaming_ = data_.careers[size_t(sel_)].id;
+        open(k == GLFW_KEY_R ? Screen::Name : Screen::Forget);
+        return true;
+    }
     const int n = int(items_.size());
     if (k == GLFW_KEY_ESCAPE) {
         if (screen_ == Screen::Pause) screen_ = Screen::None;
@@ -468,23 +572,39 @@ bool Frontend::key(int k, bool down) {
     return true;
 }
 
+void Frontend::text(unsigned int c) {
+    if (screen_ != Screen::Name || since_ == 0) return;   // (since_ 0: the letter of the key that opened the screen)
+    std::string s;
+    if (c < 0x80) s = std::string(1, char(c));
+    else if (c < 0x800) s = {char(0xC0 | c >> 6), char(0x80 | (c & 0x3F))};
+    const std::string kept = save::cleanName(name_ + s);
+    if (c == ' ') { if (!name_.empty() && name_.back() != ' ' && int(kept.size()) < save::kNameLength) name_ += ' '; }   // (cleanName takes a last space off)
+    else name_ = kept;
+}
+
 void Frontend::mouseMove(float x, float y) {
+    if (screen_ == Screen::Builder) { moveBuilder(x, y); return; }
     mx_ = x; my_ = y;
     if (screen_ == Screen::Tumbler) { hoverTumbler(); return; }
     if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
     for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
         const Rect& r = rects_[i];
-        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) sel_ = int(i);
+        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h && sel_ != int(i)) { sel_ = int(i); if (screen_ == Screen::Setups) lookAtSetup(); }
     }
 }
 
 void Frontend::mouseClick() {
     if (screen_ == Screen::Tumbler) { clickTumbler(); return; }
+    if (screen_ == Screen::Builder) { clickBuilder(); return; }
     if (screen_ == Screen::None || screen_ == Screen::Replay || screen_ == Screen::Result || screen_ == Screen::Table) return;
     for (size_t i = 0; i < rects_.size() && i < items_.size(); ++i) {
         const Rect& r = rects_[i];
         if (mx_ >= r.x && mx_ < r.x + r.w && my_ >= r.y && my_ < r.y + r.h) { const auto go = items_[i].go; go(); return; }
     }
+}
+
+void Frontend::mouseRelease() {
+    if (screen_ == Screen::Builder) releaseBuilder();
 }
 
 // ---------------------------------------------------------------- drawing
@@ -529,9 +649,9 @@ void Frontend::note(Hud& h, float x, float y) const {
 void Frontend::drawTitle(Hud& h) {
     const float u = h.height() / 1080.f, x = 90 * u;
     shade(h);
-    h.type(x, 214 * u, "Power", 190 * u, Face::Display, kChalk);
-    h.type(x, 368 * u, "Tumbling", 190 * u, Face::Display, kChalk);
-    list(h, x, 440 * u, 51 * u, 8 * u, 620 * u);
+    h.type(x, 192 * u, "Open Power", 190 * u, Face::Display, kChalk);
+    h.type(x, 376 * u, "Tumbler", 190 * u, Face::Display, kChalk);
+    list(h, x, 436 * u, 46 * u, 7 * u, 620 * u);
     note(h, x, h.height() - 80 * u);
     drawUpdate(h);
 }
@@ -562,7 +682,8 @@ void Frontend::drawUpdate(Hud& h) {
 void Frontend::drawMenu(Hud& h, const std::string& title) {
     const float u = h.height() / 1080.f, x = 90 * u;
     shade(h);
-    h.type(x, 190 * u, title, 120 * u, Face::Display, kChalk);
+    const float room = h.width() - 2 * x;   // (the name of a career can be long)
+    h.type(x, 190 * u, title, 120 * u * std::min(1.f, room / h.width(title, 120 * u, Face::Display)), Face::Display, kChalk);
     list(h, x, 270 * u, 58 * u, 12 * u, 900 * u);
     note(h, x, h.height() - 110 * u);
     hints(h, {{"Enter", "Choose"}, {"Esc", "Back"}});
@@ -619,6 +740,56 @@ void Frontend::drawControls(Hud& h) {
     hints(h, {{"Enter", "Change"}, {"Esc", "Back"}});
 }
 
+// The menu of a career: whose it is and how far he is, then what to do.
+void Frontend::drawCareer(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u;
+    const auto& c = his();
+    shade(h);
+    h.type(x, 190 * u, c.name, 120 * u, Face::Display, kChalk);
+    float px = x;
+    px += h.type(px, 262 * u, std::to_string(c.state.xp) + " XP", 48 * u, Face::Display, kMint) + 28 * u;
+    px += h.type(px, 260 * u, career::rank(c.state), 30 * u, Face::Body, kChalk) + 28 * u;
+    const int medals = int(std::count_if(c.place.begin(), c.place.end(), career::medal));
+    h.type(px, 260 * u, std::to_string(medals) + " of " + std::to_string(career::kEvents) + " medals", 30 * u, Face::Body, kDusk);
+    list(h, x, 320 * u, 58 * u, 12 * u, 620 * u);
+    note(h, x, h.height() - 110 * u);
+    hints(h, {{"Enter", "Choose"}, {"Esc", "Main menu"}});
+}
+
+void Frontend::drawCareers(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u;
+    h.shade(0, 0, float(h.width()), float(h.height()), kNight.alpha(0.94f), kNight.alpha(0.45f));
+    h.type(x, 190 * u, "Careers", 120 * u, Face::Display, kChalk);
+    list(h, x, 270 * u, 54 * u, 13 * u, 1240 * u);
+    for (size_t i = 0; i < data_.careers.size() && i < rects_.size(); ++i) {
+        const auto& c = data_.careers[i];
+        const float base = rects_[i].y + rects_[i].h * 0.72f;
+        const Ink ink = int(i) == sel_ ? kChalk : kDusk;
+        const int medals = int(std::count_if(c.place.begin(), c.place.end(), career::medal));
+        h.type(x + 700 * u, base, career::rank(c.state), 30 * u, Face::Body, ink);
+        h.type(x + 1110 * u, base, std::to_string(medals) + (medals == 1 ? " medal" : " medals"), 30 * u, Face::Body, ink, Align::Right);
+        h.type(x + 1270 * u, base, std::to_string(c.state.xp) + " XP", 34 * u, Face::Narrow, kMint, Align::Right);
+    }
+    note(h, x, h.height() - 110 * u);
+    if (sel_ < int(data_.careers.size())) hints(h, {{"Enter", "Play"}, {"R", "Rename"}, {"Backspace", "Delete"}, {"Esc", "Back"}});
+    else hints(h, {{"Enter", "Choose"}, {"Esc", "Back"}});
+}
+
+void Frontend::drawName(Hud& h) {
+    const float u = h.height() / 1080.f, x = 90 * u, top = 290 * u;
+    shade(h);
+    h.type(x, 190 * u, renaming_ ? "Rename" : "New career", 120 * u, Face::Display, kChalk);
+    h.type(x, top, "Type a name for your tumbler", 30 * u, Face::Body, kDusk);
+    h.box(x, top + 30 * u, 900 * u, 110 * u, 10 * u, kChalk);
+    float size = 72 * u, w = h.width(name_, size, Face::Display);
+    if (w > 830 * u) { size *= 830 * u / w; w = 830 * u; }
+    if (name_.empty()) h.type(x + 46 * u, top + 110 * u, "Name", size, Face::Display, kNight.alpha(0.28f));
+    else h.type(x + 30 * u, top + 110 * u, name_, size, Face::Display, kNight);
+    if (std::fmod(clock_, 1.0) < 0.55) h.box(x + 34 * u + w, top + 48 * u, 4 * u, 74 * u, 0, kNight);
+    list(h, x, top + 190 * u, 58 * u, 12 * u, 620 * u);
+    hints(h, {{"Enter", renaming_ ? "Keep" : "Start"}, {"Esc", "Back"}});
+}
+
 void Frontend::drawLessons(Hud& h) {
     const float u = h.height() / 1080.f, x = 90 * u;
     shade(h);
@@ -665,7 +836,7 @@ void Frontend::drawGain(Hud& h, float x, float y, const career::Gain& g) {
 
 void Frontend::drawUpgrades(Hud& h) {
     const float u = h.height() / 1080.f, x = 90 * u;
-    const auto& c = data_.career;
+    const auto& c = his().state;
     h.shade(0, 0, float(h.width()), float(h.height()), kNight.alpha(0.94f), kNight.alpha(0.45f));
     h.type(x, 176 * u, "Upgrades", 120 * u, Face::Display, kChalk);
     const float xw = h.type(x, 262 * u, std::to_string(c.xp) + " XP", 64 * u, Face::Display, kMint) + 24 * u;
@@ -700,13 +871,13 @@ void Frontend::drawBest(Hud& h) {
     h.shade(0, 0, float(h.width()), float(h.height()), kNight.alpha(0.94f), kNight.alpha(0.70f));
     h.type(x, 190 * u, "Best passes", 120 * u, Face::Display, kChalk);
     if (items_.empty()) {
-        h.type(x, 300 * u, "No passes yet. Finish one in free training and it is kept here with its replay.", 32 * u, Face::Body, kChalk);
+        h.type(x, 300 * u, "No passes yet. Finish one and it is kept here with its replay.", 32 * u, Face::Body, kChalk);
         hints(h, {{"Esc", "Back"}});
         return;
     }
     list(h, x, 262 * u, 54 * u, 14 * u, h.width() - 180 * u);
-    for (size_t i = 0; i < rects_.size() && i < data_.best.size(); ++i) {
-        const auto& b = data_.best[i];
+    for (size_t i = 0; i < rects_.size() && i < book().best.size(); ++i) {
+        const auto& b = book().best[i];
         const Rect& r = rects_[i];
         const float base = r.y + r.h * 0.72f;
         h.type(x + 170 * u, base, b.skills, 30 * u, Face::Body, int(i) == sel_ ? kChalk : kDusk);
@@ -725,9 +896,9 @@ void Frontend::drawBest(Hud& h) {
         rx += h.type(rx, ry, what, 26 * u, Face::Body, kDusk) + 10 * u;
         rx += h.type(rx, ry, fixed(r.value, dec) + unit + (skill ? " " + r.skill : ""), 26 * u, Face::Body, kChalk) + 44 * u;
     };
-    rec("Highest", data_.highest, 2, " m", true);
-    rec("Hardest", data_.hardest, 1, "", true);
-    rec("Fastest", data_.fastest, 1, " m/s", false);
+    rec("Highest", book().highest, 2, " m", true);
+    rec("Hardest", book().hardest, 1, "", true);
+    rec("Fastest", book().fastest, 1, " m/s", false);
     hints(h, {{"Enter", "Watch the replay"}, {"Esc", "Back"}});
 }
 
@@ -739,14 +910,19 @@ void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double gr
     if (card_.elements.empty() || tl.s.empty()) return;
     const double xa = card_.elements.front().x0 - 1.4, xb = std::max(last_.trackEnd + 4.0, tl.s.back().com.x + 0.6);
     double top = 0;
-    for (const auto& e : card_.elements) top = std::max(top, e.height);
+    for (const auto& e : card_.elements) top = std::max(top, last_.setup ? e.height + 1.0 : e.height);
     const float m = std::min(w / float(xb - xa), (ht - 160 * u) / float(0.92 * std::max(1.0, top)));   // pixels per metre, both ways (a short pass: as high as there is room)
     const float ground = y + ht - 118 * u;
     auto X = [&](double v) { return x + float(v - xa) * m; };
     auto Y = [&](double z) { return ground - float(std::max(0.0, z)) * m * 0.92f; };
     // track and mat
-    h.line(X(xa), ground + 3 * u, X(last_.trackEnd), ground + 3 * u, 6 * u, Ink{0.96f, 0.52f, 0.20f, 1});
-    h.box(X(last_.trackEnd), ground - 3 * u, X(xb) - X(last_.trackEnd), 14 * u, 2 * u, kChalk.alpha(0.9f));
+    if (last_.setup) for (size_t i = 0; i < last_.setup->pieces.size(); ++i) {   // what he went over, each piece at its height
+        const double a = std::max(xa, last_.setupX + last_.setup->start(int(i))), b = last_.setupX + last_.setup->start(int(i)) + last_.setup->pieces[i].length;
+        const bool mat = last_.setup->pieces[i].kind == tumble::PieceKind::Mat;
+        if (b > a) h.line(X(a), Y(last_.setup->zAt(a - last_.setupX + 1e-6)) + 3 * u, X(b), Y(last_.setup->zAt(b - last_.setupX - 1e-6)) + 3 * u, 6 * u, mat ? kChalk.alpha(0.9f) : Ink{0.96f, 0.52f, 0.20f, 1});
+    }
+    else h.line(X(xa), ground + 3 * u, X(last_.trackEnd), ground + 3 * u, 6 * u, Ink{0.96f, 0.52f, 0.20f, 1});
+    if (!last_.setup) h.box(X(last_.trackEnd), ground - 3 * u, X(xb) - X(last_.trackEnd), 14 * u, 2 * u, kChalk.alpha(0.9f));
     const double upTo = card_.elements.front().takeoff + (tl.t1() - card_.elements.front().takeoff) * grown;
     const int n = int(card_.elements.size());
     auto tone = [&](int i) {
@@ -761,16 +937,17 @@ void Frontend::drawFlight(Hud& h, float x, float y, float w, float ht, double gr
         const double t1 = i + 1 < n ? card_.elements[i + 1].takeoff : std::min(tl.t1(), e.land + 0.5);
         const bool on = i == looked_;
         const Ink c = tone(i);
-        double px = 0, pz = 0;
+        double px = 0, pz = 0, apex = e.height;
         for (int k = 0; k <= 28; ++k) {
             const double t = e.takeoff + (t1 - e.takeoff) * k / 28;
             if (t > upTo) break;
             const Sample s = tl.at(t);
             if (k) h.line(X(px), Y(pz), X(s.com.x), Y(s.com.z), (on ? 8 : 5) * u, c);
             px = s.com.x; pz = s.com.z;
+            if (last_.setup) apex = std::max(apex, pz);   // (his height is counted from what he took off from)
         }
         if (e.land > upTo) continue;
-        if (e.somersaults > 0) h.type(X((e.x0 + e.x1) / 2), Y(e.height) - 14 * u, fixed(e.height, 1) + " m", 24 * u, Face::Narrow, kChalk, Align::Center);
+        if (e.somersaults > 0) h.type(X((e.x0 + e.x1) / 2), Y(apex) - 14 * u, fixed(e.height, 1) + " m", 24 * u, Face::Narrow, kChalk, Align::Center);
         // marks below
         const float lo = i ? X(e.x0) : x, hi = i + 1 < n ? X(card_.elements[i + 1].x0) : x + w;
         const float cx = std::clamp(X((e.x0 + e.x1) / 2), lo, hi), room = std::clamp(hi - lo - 8 * u, 90 * u, 210 * u);
@@ -851,7 +1028,9 @@ void Frontend::drawResult(Hud& h) {
     drawFlight(h, x, by + 10 * u, W - 2 * x, bh - 14 * u, grown);
     if (tableNext_) hints(h, {{"Enter", "Table"}, {"P", "Replay"}, {"Right", "Marks per skill"}});
     else if (lesson) hints(h, {{"Enter", !lessonOk_ ? "Try again" : lesson_ + 1 < int(lessons().size()) ? "Next lesson" : "Done"}, {"Space", "Once more"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "All lessons"}});
-    else hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"U", "Upgrades"}, {"Esc", "Menu"}});
+    else if (mode_ == Mode::Freestyle) hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "Setups"}});
+    else if (career_) hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"U", "Upgrades"}, {"Esc", "Menu"}});
+    else hints(h, {{"Space", "Go again"}, {"P", "Replay"}, {"Right", "Marks per skill"}, {"Esc", "Menu"}});
 }
 
 void Frontend::drawTable(Hud& h) {
@@ -931,7 +1110,7 @@ void Frontend::drawReady(Hud& h) {
     h.shade(W * 0.30f, 0, W * 0.34f, float(h.height()), kNight.alpha(0.84f), kNight.alpha(0.0f));
     float y = 190 * u;
     auto lines = [&](const std::string& s, Ink c) { for (const auto& l : h.wrap(s, 720 * u, 32 * u, Face::Body)) { h.type(x, y, l, 32 * u, Face::Body, c); y += 44 * u; } };
-    h.type(x, 70 * u, mode_ == Mode::Contest && contest_.active() ? std::string(Competition::events()[contest_.event()].name) + ", " + venueLook(home()).name : venueLook(home()).name, 34 * u, Face::Body, kDusk);
+    h.type(x, 70 * u, mode_ == Mode::Contest && contest_.active() ? std::string(Competition::events()[contest_.event()].name) + ", " + venueLook(home()).name : mode_ == Mode::Freestyle ? "Freestyle" : venueLook(home()).name, 34 * u, Face::Body, kDusk);
     if (mode_ == Mode::Lesson) {
         const Lesson& l = lessons()[lesson_];
         h.type(x, y, l.name, 104 * u, Face::Display, kChalk);
@@ -944,8 +1123,23 @@ void Frontend::drawReady(Hud& h) {
         h.type(x, y + 118 * u, fixed(contest_.target(), 1), 130 * u, Face::Display, kSun);
         y += 164 * u;
         lines(contest_.round() == 0 ? "is the score to reach" : "leads", kDusk);
+    } else if (mode_ == Mode::Freestyle) {
+        h.type(x, y, setup_.name, 120 * u, Face::Display, kChalk);
+        y += 66 * u;
+        lines("He runs by himself. What you hold in the air decides what the salto becomes, as on the track.", kChalk);
+        y += 26 * u;
+        const std::pair<std::vector<const char*>, const char*> keys[] = {
+            {{"Space"}, "Off the bed, or into a salto"}, {{"Left"}, "Tuck"}, {{"Left", "Down"}, "Pike"}, {{"Up"}, "Straight and tight"}, {{"Shift"}, "Tap: half twist. Hold: more"}};
+        for (const auto& k : keys) {
+            float kx = x;
+            for (const char* c : k.first) kx += h.keycap(kx, y, 46 * u, controls::text(c), false) + 10 * u;
+            h.type(std::max(x + 175 * u, kx + 20 * u), y + 34 * u, k.second, 30 * u, Face::Body, kChalk);
+            y += 68 * u;
+        }
+        y += 34 * u;
+        lines("Out of a front salto with a half he lands backwards and goes on into whips. Without it he goes into a round-off.", kDusk);
     } else {
-        h.type(x, y, "Free training", 120 * u, Face::Display, kChalk);
+        h.type(x, y, career_ ? "Training" : "Free play", 120 * u, Face::Display, kChalk);
         y += 66 * u;
         lines(controls::text("Space takes off into a salto. What you hold in the air decides what it becomes. Back handspring: ") + controls::name(controls::Act::Handspring) + ".", kChalk);
         y += 26 * u;
@@ -960,8 +1154,8 @@ void Frontend::drawReady(Hud& h) {
         }
         y += 34 * u;
         lines("Let go to open up for the landing.", kChalk);
-        if (airTrack()) lines(mayLeaveAirTrack() ? "On the air track: five skills." : "On the air track: five skills. Medals and upgrades open the eight-skill track.", kSun);
-        lines(data_.career.guest ? "With the world-class tumbler: no XP." : std::string(career::rank(data_.career)) + ", " + std::to_string(data_.career.xp) + " XP", kDusk);
+        if (airTrack()) lines(!career_ || his().state.trackOpen ? "On the air track: five skills." : "On the air track: five skills. Medals and upgrades open the eight-skill track.", kSun);
+        lines(!career_ ? "With the world-class tumbler. Nothing here counts for a career." : his().name + ", " + career::rank(his().state) + ", " + std::to_string(his().state.xp) + " XP", kDusk);
     }
     hints(h, {{controls::name(controls::Act::TakeOff), "Run"}, {controls::name(controls::Act::Camera), "Camera"}, {controls::name(controls::Act::Zoom), "Zoom"}, {"Esc", mode_ == Mode::Contest ? "Leave" : "Menu"}});
 }
@@ -991,6 +1185,11 @@ void Frontend::draw(Hud& h, const LiveRun* live, const Sample& shown) {
     const float u = h.height() / 1080.f, W = float(h.width()), H = float(h.height());
     switch (screen_) {
         case Screen::Title: drawTitle(h); break;
+        case Screen::Career: drawCareer(h); break;
+        case Screen::Careers: drawCareers(h); break;
+        case Screen::Name: drawName(h); break;
+        case Screen::Forget: drawMenu(h, "Delete " + careerName(renaming_) + "?"); break;
+        case Screen::Free: drawMenu(h, "Free play"); break;
         case Screen::Lessons: drawLessons(h); break;
         case Screen::Upgrades: drawUpgrades(h); break;
         case Screen::Events: drawMenu(h, "Competition"); break;
@@ -998,6 +1197,8 @@ void Frontend::draw(Hud& h, const LiveRun* live, const Sample& shown) {
         case Screen::Settings: drawMenu(h, "Settings"); break;
         case Screen::Controls: drawControls(h); break;
         case Screen::Tumbler: drawTumbler(h); break;
+        case Screen::Setups: drawSetups(h); break;
+        case Screen::Builder: drawBuilder(h); break;
         case Screen::Pause:
             h.shade(0, 0, W, H, kNight.alpha(0.85f), kNight.alpha(0.35f));
             h.type(90 * u, 190 * u, "Paused", 120 * u, Face::Display, kChalk);

@@ -14,7 +14,9 @@
 #include <string>
 #include <vector>
 #include "tumble/clip.hpp"
+#include "tumble/front.hpp"
 #include "tumble/loads.hpp"
+#include "tumble/setup.hpp"
 #include "tumble/sim.hpp"
 
 namespace tumble {
@@ -39,6 +41,9 @@ enum class SkillId { RoundOff, BackHandspring, Whip, BackTuck, BackLayout, FullT
                      // becomes is up to the shape held in the air (setElement
                      // only; pass() and the reports have what it is by then)
                      Salto,
+                     // off a mini-tramp, forwards; what it becomes is decided in the
+                     // air too (front.hpp). The first element of a pass over a setup
+                     FrontSalto,
                      // decided in the air only: three somersaults straight, and four
                      // (they play the clips of the double layout and of the triple tuck)
                      TripleLayout, QuadBackTuck };
@@ -49,13 +54,6 @@ std::vector<SkillId> bigSkills();     // the clip-played big saltos
 const char* skillName(SkillId id);
 SkillId skillFromName(const std::string& n);
 std::vector<SkillId> allSkills();  // the 8 skills (not Landing)
-
-// The shape the player holds in a salto that is decided in the air. Open: he
-// lays out and kills the rotation (a single). Tucked, piked or tight (straight,
-// arms in, slightly arched) he turns faster for as long as it is held; letting
-// go is the kick-out: he opens and stays open until his feet come down, and how
-// far round he is by then depends on when he let go.
-enum class Shape { Open, Tuck, Pike, Tight };
 
 using Params = std::map<std::string, double>;
 Params defaultParams(SkillId id);
@@ -128,6 +126,10 @@ struct SkillReport {
 // What a tumbler calls a salto decided in the air, by its somersaults, twists and
 // shapes: "Quad full", "Double full-in", "Miller", "Killer", "Double back pike" ...
 std::string saltoName(const SkillReport& r);
+std::string frontName(int somersaults, int halves, Shape s);   // ... and one forwards
+
+// Where he jumps off a trampoline of a setup, forwards (x from the setup's front edge, height in the engine's frame).
+Bed bedOf(const Setup& s, int piece);
 
 // What a tumbler can do, each from 0 (one from a club who has just begun with this) to 1
 // (world class: the one everything in here is tuned for). The difficulty (`level`) comes on
@@ -143,9 +145,9 @@ struct Athlete {
 };
 
 // What he tumbles on. The competition track gives 15 cm under him for a tenth of a second.
-// An air track pumped hard is slower: it gives 12 cm, but keeps him longer and
-// gives him more back. So he goes along more slowly and higher, turns slower, and has more
-// time for every key. [GUESS: by how much. Measured on an air floor, thinner than an air
+// An air track pumped hard: it gives 12 cm, his whips have the time they have on film, his
+// saltos go higher and turn slower than on the track, and he has more time for every key.
+// [GUESS: how much for the saltos and the keys. Measured on an air floor, thinner than an air
 // track: 0.157 s on it instead of 0.138 in the takeoff for a back salto, at the same force;
 // Sands and others 2013]
 #define TUMBLE_HAS_AIR_TRACK 1
@@ -173,7 +175,7 @@ public:
     // Run until the pass ends (landed and settled, crashed, or tMax).
     void run(double tMax = 12.0, double dt = 4e-4, std::vector<Frame>* frames = nullptr, double frameDt = 1.0 / 120);
     // Advance by one step (for interactive use).
-    void step(double dt) { advance(dt); if (!inRollout_) feetDown(dt); }
+    void step(double dt) { advance(dt); if (!inRollout_) { liftStep(dt); feetDown(dt); } }
     void input(Input in);           // player input (Tuck/Twist before takeoff are held until the flight starts)
     // Free play: replace the element that starts at the next touchdown (any
     // skill or SkillId::Landing to end the pass); the pass is cut after it.
@@ -217,6 +219,26 @@ public:
         std::string name;          // what it is if he lets go now (saltoName)
     };
     Air air() const;
+    // A freestyle setup: the pieces he goes over, its front edge at x0. Set it before reset().
+    // A pass that begins with SkillId::FrontSalto starts as his feet touch the bed of its first
+    // trampoline (at t = 0), with FrontSalto::touchdown(frontSetting()). In the air hold() and
+    // input(TwistHold / TwistRelease) as in any salto; a tap on Shift is a half twist.
+    // Down facing backward the next element goes on from it, as from a double back. Facing
+    // forward on a track he goes straight into a round-off: that becomes the next element,
+    // in front of what was picked.
+#define TUMBLE_HAS_COURSE 1
+    void setCourse(const Setup& s, double x0);
+    int trampolineAt(double x) const;               // the piece, if a bed he can take off from is there; -1 if not
+    bool trampolineAhead(double x) const;          // is there one still to come, past x?
+    bool ontoBed() const;                          // does he come down on one out of this flight?
+    static FrontSalto::Setting frontSetting(const Setup& s, double x0, int piece, const Athlete& a, double level);
+    bool punch(double quality);      // Space for that takeoff, 0 to 1; false: his feet are not on the bed any more, or it is no such one
+    double toBed() const;            // s until they touch it (negative: since)
+    bool fronting() const { return fronting_; }
+    // How high (m) the ground is that z = 0 stands for now: to be added to all heights that are drawn.
+    double lift() const { return lift_ + bedHold_ - matSunk_; }
+    // How deep (m) he and the soft mat at the end of a setup are down in it, beyond what the engine's own mat gives.
+    double matSunk() const { return matSunk_; }
     // Element idx is a back handspring he can't get out of: he came over-rotated
     // out of the double before it (Mads: that forces one, and it costs speed).
     // Nothing else is taken there but the landing on the mat; a pick is for the
@@ -353,6 +375,46 @@ private:
     double playRate_ = 1;
     void playStart(double approachSpeed);
     void playStep(double dt);
+    double playT0_ = 0, playX_ = 0;       // when its hands go down, and where (later in a pass: out of a front salto)
+    double playIn_ = 0, playFall_ = 0, playSide_ = 0, roRate_ = 1;
+    void playInStep(double dt);
+    Vec3 sampleOf(double t) const;
+    // a freestyle setup (course.cpp)
+    Setup course_;
+    double courseX_ = 0;
+    int bed_ = -1;                                   // the trampoline he takes off from, backwards, out of tumbling
+    Pose bedOff_, bedOffRate_;                       // how he left it, and when
+    double bedOffT_ = -1e9;
+    Pose offBedYet(Pose q, double t) const;
+    bool onCourse_ = false, fronting_ = false, frontBack_ = false, frontMat_ = false;
+    double landZ_ = 0;
+    FrontSalto front_;
+    double groundAt(double x) const;
+    int pieceAt(double x) const;
+    void frontStart();
+    void frontStep(double dt);
+    FrontSalto::Goals frontGoals();
+    Air frontAir() const;
+    void drive(const MotionState& m, double t, double dt);
+    double lift_ = 0, liftFrom_ = 0, liftTo_ = 0, liftT0_ = 0, liftT_ = 1, liftDown_ = -1, liftV_ = 0, liftOff_ = 0;
+    double footDown_ = -0.744;                       // where in the round-off's motion he comes in
+    double edgeAt_ = 0, driftV_ = 0;                 // where his feet are to come down beside an edge, and how fast he goes there
+    int toBed_ = -1;                                 // the trampoline this salto goes for
+    static constexpr double kNowhere = -1e9;
+    double feetTo_ = kNowhere;                       // where they come down as he is flying now (nowhere: onto his hands, or not known yet)
+    bool liftAir_ = false;
+    void liftStep(double dt);
+    int holdBed_ = -1;                               // the trampoline he is down on, and how much it holds him up
+    double holdFrom_ = 0;                            // ... and how deep in it his feet were as he came down (m)
+    double bedHold_ = 0;
+    void bedHolds(bool air);
+    double matSunk_ = 0, matDeep_ = 0, matT0_ = -1, fallV_ = 0;   // ... in the soft mat now, at the deepest, since when, and how fast he came down
+    void matGives(bool air);
+    void onTrampoline();                            // this contact: which bed is under his feet, and how it gives
+    void bedGives(Params& q) const;
+    double offEdge(double x) const;
+    static constexpr double kFeetAhead = 0.45;       // m, his feet in front of his centre of mass as he comes down from a whip
+    void aimOnCourse();
     struct Rollout { bool ok = false; Vec3 v; double Ly = 0, lean = 0, omega = 0;  double yaw = 0, roll = 0; };
     enum class Until { Takeoff, NextTouchdown };
     Rollout rollout(const Params& trial, bool hands, Until until) const;
@@ -423,6 +485,7 @@ private:
         if (i <= 0) return -1;
         if (exitIdx_ == i - 1 && exitKind_ != 0) return (int)(exitKind_ < 0 ? SkillId::ExitShort : SkillId::ExitOver);
         if (i == asWhip_) return (int)SkillId::Whip;
+        if (i == 1 && frontBack_) return (int)SkillId::DoubleBackTuck;   // (out of a front salto with a half he comes down as out of a double back)
         // (into a whip out of a salto decided in the air: as out of the double
         // back, a little further round than square, whatever salto it became)
         if (isFree(i - 1) && real(i) == SkillId::Whip && real(i - 1) != SkillId::DoubleLayout) return (int)SkillId::DoubleBackTuck;
@@ -458,8 +521,10 @@ private:
         double extra = 0;                // the spin (rad/s) that is added to land as planned, after letting go
         double helped = 0;               // the share of the momentum he had in the shape that was help (helpAt): it is not his own when he goes into one again
         int goes = 0;                    // how often he has gone into one
+        bool fromBed = false;            // he left a trampoline in it: all his momentum is there from the start
         double folded = 0, before = 0;   // when he first went into a tuck or a pike; and how much of the time he has been in one counts for what he needs now
         double makesUp = 0;              // the momentum he has got on top for what he has lost in between
+        double spares = 0;               // what a plain tuck pulls in to turn as quickly as one with a twist, when he is up long enough for three
         double blend = 0;                // ... and what is missing to the momentum he had just before he went into it (it fades in 0.1 s)
         double straight = 9;             // Up held from the floor on and let go with Shift still down: how much further round (rad) than to land a double straight would have come at best (short of it: negative)
         LandTarget goal;                 // where he comes down as long as nothing is decided, and when
@@ -489,6 +554,8 @@ private:
         double over = 0;                 // how much further he is over his feet by then (m)
     };
     double beatOff(int n) const;         // off the right moment (s, - early, + late)
+    void offTrampoline(const Takeoff& o, double& vx, double& vz) const;
+    void ontoTrampoline(double& vx, double vz);
     Takeoff takeoffAt(double off) const;
     // The twist in such a salto. While Shift is down he twists as fast as the
     // shape lets him, for as many whole turns as there is time for; let go, he
@@ -536,7 +603,7 @@ private:
     struct Lands { double by[4]; };      // how far round he comes down (rad) with each of four such
     Lands comesRound(Simulator& s2, const LandTarget& goal, double t1, double T1, double pitch, double opened, const AirTwist& w, double L, const Law (&to)[4]) const;
     void findKickOut(const LandTarget& goal, double T, const std::vector<double>& turned);
-    double momentumIn(Shape s, double before = 0) const;
+    double momentumIn(Shape s, double before = 0, bool twists = false) const;
     double momentumAt(double since) const;
     double helpAt(double since) const;
     double momentumOut(double L, int k, double since) const;
@@ -611,7 +678,11 @@ private:
     void onHands(double t, const Vec3& p0, const Quat& q, Pose& pose);
     void showLanding(double t, Pose& pose) const;
     double landDeep_ = 0;            // ... how much deeper than in the clip he goes (m), from the speed he comes down with
+    double landSoft_ = 0;            // ... and how much less on a setup's soft mat (m)
     double landSlow_ = 1;            // ... and how much longer he takes to stand up
+    double firm_ = 0, firmFrom_[2] = {0, 0};   // from high up onto a track of a setup: how nearly straight he keeps his legs (0 to 1), and the knee and elbow he comes down with (rad)
+    double firmV_ = 0;               // ... and the speed he came down with (m/s)
+    void firmLegs(Pose& pose) const;
     Vec3 landFront_{-1, 0, 0};       // ... the way he faces
     // Out of a whip or a handspring he doesn't stop dead on the mat: that
     // landing's clip is a block, a straight jump and the landing of the jump.

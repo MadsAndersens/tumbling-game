@@ -1,31 +1,31 @@
-# Play the tumbling game
+# Play Open Power Tumbler
 
-Without developer tools: use a packaged download for Mac, Windows or Linux
-(how they are made: [packaging/README.md](packaging/README.md)). To build it yourself:
+## Start it
 
-## Start it on a Mac
+Download it for Windows, Mac or Linux: [README](README.md#download). Or [build it yourself](README.md#build-it-yourself).
 
-Once (if not done before): `xcode-select --install` and `brew install cmake`.
-
-```bash
-git clone https://github.com/MadsAndersens/tumbling-game.git
-cd tumbling-game
-cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-./build/tumbling_game
-```
-
-After a later `git pull` the last two build lines are enough. If CMake
-complains after a pull, delete `build/` and run the three lines again.
+After a later `git pull`, `cmake --build build -j` and `./build/tumbling_game` are enough. If CMake
+complains, delete `build/` and run all the lines again.
 
 ## The menus
 
 The game opens on the title screen. Arrow keys and Enter (or the mouse), Esc goes back.
 
-- **Upgrades**: spend the XP you earn on your tumbler (see below).
+- **Career**: your own tumbler, from the air track up to the World final. You give it a name and choose how it looks; then
+  its menu has everything that belongs to it:
+  - **Training** in your local gym, for XP.
+  - **Competition**: five of them, and a medal in one opens the next. The Gym open and the Regional air track cup are on the air track with five skills; the Club cup, the National championship and the World final are on the eight-skill track. Each is in its own hall, from your gym to the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+  - **Upgrades**: spend the XP on your tumbler (see below).
+  - **Lessons**: the same as under Learn the controls, but each pays XP the first time.
+  - **Your tumbler** and **Best passes** of this career.
+  - **All careers**: up to eight, each with its own tumbler, XP, upgrades, medals and best passes. Start a new one, R renames, Backspace deletes (it asks first).
+- **Free play**: tumble as you like in your local gym with the world-class tumbler, on either track. Every pass gets a score, nothing here counts for a career, and it has its own tumbler and best passes.
 - **Learn the controls**: eleven short lessons, one key at a time, up to the Miller. A cue at the top says what to press now; the lessons run slowed down from the round-off on (Settings turns that off).
-- **Free training**: tumble as you like in your local gym, every pass gets a score.
-- **Competition**: five of them, and a medal in one opens the next. The Gym open and the Regional air track cup are on the air track with five skills; the Club cup, the National championship and the World final are on the eight-skill track. Each is in its own hall, from your gym to the big world championships arena. Two finals of one pass; the best four of the first go on, and a salto you have shown does not count again.
+- **Freestyle**: tumble over a setup of air tracks, mini-tramps, a double mini and mats. Pick a ready-made one, build your own or let the game surprise you (see below). Only in a game you build yourself for now, not in the downloads.
+- **Settings**: sound, difficulty, your own keys, full screen and more.
+
+A career and free play each have:
+
 - **Best passes**: your eight best with their replays and the difficulty you played them on, and your records.
 - **Your tumbler**: man or woman, seven heads each, hair colour, skin, clothes, patterns and colours. Tab changes to the style: high or low whips, how arched the whips and layouts are, tight or open pikes and tucks, knees and arms, or one of six ready-made styles. You see each change at once and it is kept for next time. The style changes how it looks; timing, difficulty and the marks stay the same (high whips do take longer and travel more slowly). How far each style slider goes for your own tumbler depends on his upgrades, see below.
 
@@ -33,14 +33,19 @@ After a pass: Space = go again, P = replay, Left / Right = the marks for each sk
 In a replay: Space = pause, Left / Right = wind, Up / Down = speed, C = camera.
 Esc in a pass = pause. F11 = full screen.
 
+Progress from before there were several careers becomes a career called "My career", with everything in it. R under All careers
+gives it a better name.
+
 **Update game**: in a downloaded game this button appears at the top right when a new version is out. It downloads
 it and starts the game again; your progress stays. Settings > Look for updates turns it off.
 
-**XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in free
-training or a competition earns XP: more for a higher score and harder skills, 30 %
-extra on Hard, half after a fall, and a bonus the first time you land a skill. A last salto that
+**XP and upgrades.** Your tumbler starts as a club tumbler. Every pass in
+training or a competition earns XP: more for a higher score and harder skills, half
+after a fall, and a bonus the first time you land a skill. The harder the difficulty, the more of it: 30 % less on
+Easy, 40 % more on Hard, for passes, new skills and places in a competition. The score itself is the same on every
+difficulty. If you change it on the way, the easiest one counts. A last salto that
 ends with the hands on the mat pays nothing for its difficulty: he has not landed it yet. A
-competition pays for your place at the end, a lesson the first time you do it. Under
+competition pays for your place at the end, a lesson the first time you do it in the career. Under
 Upgrades (or U after a training pass) you spend it on five qualities, ten steps each:
 
 | Quality | What it does |
@@ -69,16 +74,15 @@ Flat whips, open pikes and tucks, wide arms and knees apart are open from the st
 are all looks. The lessons and the world-class tumbler fly the whole style.
 
 **The air track and the eight-skill track.** A career begins on the air track. It
-sends him higher and slower than the real track, so there is more time for every key,
+sends his saltos higher than the real track, and there is more time for every key,
 and a pass is five skills. You open the eight-skill track with a medal in the
 Regional air track cup and enough upgrades: Run-up speed 3, Strength 3, Technique 3
 and Rotation 2. The Upgrades screen shows what is missing. After that you choose the
-track for free training there.
+track for training there.
 
 With all steps he is the world-class tumbler. No skill is locked: a beginner may
-try a Miller, and comes up short. For free play outside the career, switch free
-training to the world-class tumbler under Upgrades: both tracks are open to him, and
-he earns no XP. The lessons always use him; the first five are on the air track.
+try a Miller, and comes up short. Free play has the world-class tumbler from the start, on
+both tracks. The lessons always use him too; the first five are on the air track.
 
 How a pass is scored (FIG Code of Points 2025-2028): difficulty adds up what he
 lands, with +1 for each skill worth 4.4 or more after the first. Execution starts from
@@ -95,8 +99,58 @@ short or late one may not, and then the pass ends where it really ends.
 Takeoff timing decides the height of a salto: Space just as his feet come
 down is Perfect; early = high, short and slow to turn; late = long and low.
 
-Progress is kept in `~/Library/Application Support/Power Tumbling` (Linux:
-`~/.local/share/power-tumbling`).
+**Freestyle: your own setup.** The list shows each setup in the hall as you go through it.
+Enter = tumble on it, E = change it (a ready-made one is copied first), Backspace twice = throw
+one of your own away. You can keep eight. "Surprise me" puts one together by chance: Enter =
+another one, T = tumble on it, E = keep it and change it.
+
+In the builder you put the pieces straight onto the floor of the hall:
+
+- Click a card below: the piece follows your mouse over the floor. Click where you want it, and the others make room.
+  Esc lets go of it. He tumbles straight ahead, so the pieces always snap into one row.
+- Click a piece that lies there to change it. Pull the arrows at its end to make it longer or shorter, the arrows
+  above it to raise or lower it.
+- Drag a piece along the row to move it, or away from the row to take it out.
+- To look round: drag the bare floor, turn with the right mouse button, and come closer with the wheel. Or hold W, A, S
+  and D to move and Q and E to turn.
+- "Undo" takes back the last change, "Tumble on it" starts.
+
+The pieces have keys too: Tab goes to the next one, 1 to 4 put a card's piece behind it, Left / Right
+change its length, Up / Down its height, Backspace takes it away, Z is undo and Space tumbles.
+
+A setup starts with a run-up and ends with a landing mat, at most 54 m in all.
+In between goes what you like. Straight into a mini-tramp he runs on the hall floor, everywhere else on a strip as high as the track.
+
+| Piece | Length | Height |
+|---|---|---|
+| Run-up | 12 to 28 m; 25 m to a trampoline, 14 m to a track, if you don't change it | |
+| Track (sprung) or air track | 4 to 26 m | 0.3 m on the floor, piled up to 0.6, 0.9 or 1.2 m |
+| Mini-tramp | 1.25 m | up to 0.75 m at the far edge |
+| Double mini | 3.5 m | up to 0.7 m, flat from there |
+| Landing mat | 6 to 10 m | 0.3 or 0.6 m |
+
+He needs a trampoline to get up onto something higher.
+To a trampoline he runs as far as the run-up is long. A shorter one gets him there sooner; the speed on the bed is the same.
+The landing mat is soft: he sinks into it, deeper the harder he lands, and deeper into the 0.6 m one.
+If something does not fit, the builder says what. A setup of yours that is too long (the first builder let you make those) opens in the builder when you choose it. Setups are kept with your progress. In freestyle
+the world-class tumbler does the pass, in your looks; it gets marks and a replay, but no XP and no place among
+your best passes, because everything is higher off a trampoline.
+
+If a trampoline comes right after the run-up (or after at most 8 m of track) he jumps off it into a front salto:
+
+| When | Keys | What happens |
+|---|---|---|
+| Feet on the bed | Space | takeoff: the better the timing, the higher (a bar at the bottom fills up) |
+| In the front salto | Left, Left + Down, Up, or nothing | tuck, pike, tight straight, layout; let go = he opens, as on the track. The longer you hold it the more somersaults: with a well-timed takeoff up to four tucked and three straight (Up let go within about 0.65 s: two) |
+| | tap Shift | a half twist: he lands backwards and goes on into whips. He makes it as he is head down, not at once: tapped while he is tucked or piked in the last somersault (half out), straight in the one he is in. Tapped in the air before you hold the tuck or pike he makes it first and folds after it (half in) |
+| | hold Shift | he keeps twisting, as on the track, and faster once you let go of the shape key. Forwards he always finishes on a half (1/2, 1 1/2, 2 1/2), so he lands backwards |
+| | no half twist | he lands forwards and goes into a round-off by himself |
+
+Every other setup begins with a round-off, with Space in the run-up as always. After that the keys are
+those of any pass. If a trampoline comes later in the pass, the whips take him onto it by themselves, or a salto that
+takes off up to about four metres in front of it (a double straight, say) comes down on its bed. It throws
+him up into the highest salto of all, 1.7 s and more in the air: hold the tuck for a double, longer for a triple, longest for a quadruple. Space as his
+feet touch the bed is the takeoff here too; without it he still goes up.
 
 ## Keys in a pass
 
@@ -113,7 +167,7 @@ arrows, Enter and Esc. The lessons and the hints on screen show your own keys.
 | Before a landing | Space | take off into a salto from that landing |
 | | - (minus, or Keypad -) | back handspring instead, off the coming landing (Space + Down does it too). Press it on a whip, in the run-up or in the round-off; Up is always the straight position |
 | In the salto | nothing | layout: he opens and kills the rotation (a single) |
-| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double) |
+| | hold Left | tuck: he keeps turning; let go = kick-out. Single if let go early, double at about 0.6-0.75 s, triple at about 1.0 s (needs 5 whips, or straight out of a clean double). On Easy a triple also works on the way, after two whips or more: hold it until he lands, he comes in a little short and goes on |
 | | hold Up | tight straight with a slight arch: more rotation, double layout at about 0.85-0.95 s (needs 3 whips). At full speed with Space on the beat: double layout at about 0.6 s, triple layout at about 1.2 s |
 | | hold Left + Down | pike (held long: double back pike) |
 | | hold Shift | twist, on its own key: Shift alone = a single that keeps twisting (2 twists out of the round-off, 3 after 2-3 whips, 4 after 4); a tap = a full (a half onto the mat) |
@@ -138,7 +192,16 @@ a fall.
 In a competition pass R, P and the demo keys do nothing: the pass counts as it is. There is no slow motion (T) either. If you change the
 difficulty during a pass, it counts as the easiest one it had.
 
-F12 saves a picture in the folder with your progress.
+Your progress is kept in the folder below, and F12 saves a picture there. A downloaded game writes `log.txt` there too, which helps when
+you report a bug:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\Open Power Tumbler` |
+| Mac | `Library/Application Support/Open Power Tumbler` in your home folder |
+| Linux | `~/.local/share/open-power-tumbler` |
+
+The game used to be called Power Tumbling. Progress from then is copied to this folder the first time you start it.
 
 ## Known limits
 

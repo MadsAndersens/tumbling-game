@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
         return f ? 0 : fail("cannot write " + a[2]);
     }
     if (read(a[2], ok) != inc) return fail("The games out there would refuse this: the key does not belong to " + a[2] + ".");
-    std::string text = "power-tumbling update 1\nversion " + a[3] + "\n";
+    std::string text = "open-power-tumbler update 1\nversion " + a[3] + "\n";
     for (size_t i = 5; i < a.size(); ++i) {
         const std::string b = read(a[i], ok);
         if (!ok || b.empty()) return fail("cannot read " + a[i]);

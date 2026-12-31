@@ -791,6 +791,42 @@ int main() {
         check(round(g[1], 4, SkillId::BackLayout, 1), "a tap: he lays out");
         check(round(g[2], 4, SkillId::DoubleBackTuck, 2) && g[2].r[4].came == 0, "the key pressed only in the air: a double all the same");
     }
+    // A plain tuck turns as quickly as one with a full twist in the first somersault, and evenly. Held on it
+    // comes round as often from the same height, and on easy he goes on from a triple in the middle of the pass.
+    // (Mads, 2026-12-29: out of the twisting one he could, out of the plain one he fell.)
+    {
+        struct { int level, whips; } const from[] = {{0, 2}, {0, 3}, {0, 6}, {1, 3}, {1, 6}, {2, 6}};
+        std::vector<std::vector<El>> jobs;
+        for (const auto& c : from) for (const El& next : {W, END}) for (const char* k : {"left 0-9", "left 0-9, shift 0-0.25"})
+            jobs.push_back(level(pass(c.whips, {keys(k), next}), c.level));
+        const auto f = flyAll(jobs);
+        note(f);
+        bool often = true, on = true; double least = 9, most = 0;
+        for (size_t i = 0; i < f.size(); i += 2) {
+            const auto& c = from[i / 4]; const bool last = i / 2 % 2;
+            double v[2] = {}, lo = 1e9, hi = 0;   // the mean from 0.75 to 0.95 s, and how it changes from 0.65 s on
+            for (int j = 0; j < 2; ++j) {
+                const auto& over = f[i + j].over; int n = 0;
+                for (size_t k = 0; k < over.size() && 0.0052 * k < 0.95; ++k) {
+                    if (0.0052 * k > 0.75) { v[j] += over[k]; ++n; }
+                    if (j == 0 && 0.0052 * k > 0.65) { lo = std::min(lo, over[k]); hi = std::max(hi, over[k]); }
+                }
+                v[j] /= 360 * std::max(1, n);
+            }
+            const auto &a = f[i].r[c.whips + 1], &b = f[i + 1].r[c.whips + 1];
+            std::printf("     level %d, %d whips, %s: %s %+d%s at %.2f somersaults/s, %s %+d%s at %.2f\n", c.level, c.whips, last ? "the last one" : "one more whip", saltoName(a).c_str(), a.came, f[i].crashed ? " (a fall)" : "", v[0], saltoName(b).c_str(), b.came, f[i + 1].crashed ? " (a fall)" : "", v[1]);
+            often &= skillSomersaults(a.id) == 3 && skillSomersaults(b.id) == 3;
+            least = std::min(least, v[0] / v[1]);
+            if (last) continue;
+            most = std::max(most, hi / lo - 1);
+            on &= c.level > 0 || (!f[i].crashed && !f[i + 1].crashed);
+        }
+        std::printf("     the plain one turns at least %.1f %% as quickly, and in the middle of the pass it changes by at most %.1f %%\n", 100 * least, 100 * most);
+        check(least > 0.975, "a plain tuck turns as quickly as one with a full twist first");
+        check(most < 0.03, "... and evenly");
+        check(often, "... it comes round three times from the same height");
+        check(on, "... and on easy he goes on from both in the middle of the pass");
+    }
     // The hardest ones: at full speed and with Space on the beat he is just high enough for a triple
     // straight and a full-full-full, on every level. Held shorter they are a double, held to the end
     // never clean; with less speed, or Space beside the beat, he goes no higher than he did for a triple tuck

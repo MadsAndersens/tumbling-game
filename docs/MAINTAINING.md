@@ -56,14 +56,13 @@ A program or agent that is signed in as you can do what you can: give agents the
 
 ## Making a release
 
-Once, before the very first one: run `packaging/sign_update.sh key` on your own computer, merge the changed
-`game/src/update_key.inc` and keep a copy of the private key somewhere safe. A game released without it can
-never update itself.
+The key for updates exists: its public half is `game/src/update_key.inc`, the private half is only on the maintainer's
+computer and in a backup. Never change the public half and never lose the private one, or games already out can't update
+themselves any more. It reaches `production` with step 2, so do that before the very first release too.
 
 1. Raise `VERSION` in `game/CMakeLists.txt` in a pull request and merge it into `main`.
 2. Open a pull request [from `main` into `production`](https://github.com/MadsAndersens/tumbling-game/compare/production...main).
    When the checks are green, merge it with **Create a merge commit**.
-   For the very first release `production` is made from that `main`, so there is nothing to merge.
 3. That starts **Actions > package** on `production`, which builds and checks the four files. Download its artifacts
    `windows`, `macos` and `linux` within 14 days and unpack them into `dist/`. Start each file once. No run there?
    Start it by hand with **Run workflow**, branch `production`.

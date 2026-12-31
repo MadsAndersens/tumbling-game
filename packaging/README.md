@@ -4,9 +4,9 @@ Makes one file per system that runs without developer tools:
 
 | System | Command | Result in `dist/` |
 |---|---|---|
-| macOS 11+, Apple and Intel | `packaging/pack.sh macos` on a Mac | `Power-Tumbling.dmg`: drag the app to Applications |
-| Windows 10 (1903)+, 64-bit | `packaging/pack.sh windows` on Linux with `g++-mingw-w64-x86-64-posix` and `nsis` | `Power-Tumbling-Setup.exe`: Start menu entry and uninstaller, no administrator needed |
-| Linux, 64-bit x86 | `packaging/pack.sh linux`; build on the oldest system to support (CI: Ubuntu 22.04, glibc 2.35) | `Power-Tumbling.deb` for Ubuntu, Debian and Mint, `Power-Tumbling-linux.tar.gz` for the rest |
+| macOS 11+, Apple and Intel | `packaging/pack.sh macos` on a Mac | `Open-Power-Tumbler.dmg`: drag the app to Applications |
+| Windows 10 (1903)+, 64-bit | `packaging/pack.sh windows` on Linux with `g++-mingw-w64-x86-64-posix` and `nsis` | `Open-Power-Tumbler-Setup.exe`: Start menu entry and uninstaller, no administrator needed |
+| Linux, 64-bit x86 | `packaging/pack.sh linux`; build on the oldest system to support (CI: Ubuntu 22.04, glibc 2.35) | `Open-Power-Tumbler.deb` for Ubuntu, Debian and Mint, `Open-Power-Tumbler-linux.tar.gz` for the rest |
 
 The names carry no version, so the links in the main README (`releases/latest/download/<name>`)
 always give the newest release. Do not rename the files.
@@ -35,14 +35,16 @@ The steps are in [docs/MAINTAINING.md](../docs/MAINTAINING.md#making-a-release).
 - `game/sounds/*.wav` are cut from a broadcast and are not ours. To take them out, delete the folder: the
   game then makes its own impact sounds (`thud` in `game/src/audio.cpp`), and new recordings with the same names take
   their place. Copies already downloaded keep what they have until they are updated.
+- Freestyle is not on the title screen of a download yet: `TUMBLE_FREESTYLE` in `game/CMakeLists.txt`. To try a package with it,
+  add `-DTUMBLE_FREESTYLE=ON` to `pack.sh`.
 - New library, typeface or model: add it to `THIRD_PARTY.txt`.
 - Icon: `make_icon.py` (Pillow) writes `icon.png`, `.ico` and `.icns`.
 - A packaged game writes `log.txt` in the player's progress folder and shows start-up errors in a dialog.
 
 ## The Windows setup
 
-`windows/setup.nsi` installs for the current user in `%LOCALAPPDATA%\Programs\Power Tumbling`.
-The player's progress is in `%APPDATA%\Power Tumbling`; neither an update nor an uninstall touches it.
+`windows/setup.nsi` installs for the current user in `%LOCALAPPDATA%\Programs\Open Power Tumbler`.
+The player's progress is in `%APPDATA%\Open Power Tumbler`; neither an update nor an uninstall touches it.
 
 `/S /UPDATE` updates without questions: it waits up to 60 s for the game to close, unpacks beside the
 old version, swaps the two by renaming and starts the game again. If anything fails the old version

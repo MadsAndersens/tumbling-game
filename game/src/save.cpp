@@ -15,7 +15,7 @@ namespace save {
 namespace {
 constexpr char kMagic[8] = {'P', 'T', 'R', 'E', 'P', 'L', 'A', '1'};
 
-fs::path replayPath(uint32_t id) { return fs::path(directory()) / ("pass_" + std::to_string(id) + ".replay"); }
+fs::path replayPath(const std::string& dir, uint32_t id) { return fs::path(dir) / ("pass_" + std::to_string(id) + ".replay"); }
 
 // written next to the old file and put in its place, so a crash can't leave half a file
 bool replaceFile(const fs::path& to, const std::string& bytes) {
@@ -58,31 +58,176 @@ struct In {
 };
 }  // namespace
 
-std::string directory() {
+namespace {
+std::string base() {
     if (const char* d = std::getenv("TUMBLE_SAVE_DIR")) return d;
 #ifdef _WIN32
     const char* roaming = std::getenv("APPDATA");
-    return std::string(roaming ? roaming : ".") + "/Power Tumbling";
+    const std::string in = roaming ? roaming : ".", name = "/Open Power Tumbler", before = "/Power Tumbling";
 #else
     const char* home = std::getenv("HOME");
     const std::string h = home ? home : ".";
 #ifdef __APPLE__
-    return h + "/Library/Application Support/Power Tumbling";
+    const std::string in = h + "/Library/Application Support", name = "/Open Power Tumbler", before = "/Power Tumbling";
 #else
-    if (const char* x = std::getenv("XDG_DATA_HOME")) return std::string(x) + "/power-tumbling";
-    return h + "/.local/share/power-tumbling";
+    const char* x = std::getenv("XDG_DATA_HOME");
+    const std::string in = x ? std::string(x) : h + "/.local/share", name = "/open-power-tumbler", before = "/power-tumbling";
 #endif
 #endif
+    static const std::string dir = adopt(in + name, in + before);
+    return dir;
+}
+}  // namespace
+
+std::string adopt(const std::string& now, const std::string& before) {
+    std::error_code ec;
+    if (fs::exists(fs::path(now), ec) || !fs::exists(fs::path(before) / "progress.txt", ec)) return now;
+    const fs::path half = now + ".new";   // renamed once it is whole
+    fs::remove_all(half, ec);
+    fs::create_directories(half, ec);
+    for (fs::directory_iterator it(fs::path(before), ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename();
+        if (name == "log.txt" || name == "update" || name == "update_pending.txt") continue;
+        fs::copy(it->path(), half / name, fs::copy_options::recursive, ec);
+        if (ec) break;
+    }
+    if (!ec) fs::rename(half, fs::path(now), ec);
+    if (!ec) return now;
+    std::error_code e2;
+    fs::remove_all(half, e2);
+    return before;                        // no room for a copy: go on where the progress is
+}
+
+std::string directory(int career) { return career > 0 ? base() + "/careers/" + std::to_string(career) : base(); }
+
+std::vector<tumble::Setup> loadSetups(size_t most) {
+    std::vector<tumble::Setup> v;
+    std::ifstream f(fs::path(directory()) / "setups.txt");
+    tumble::Setup s;
+    for (std::string line; v.size() < most && std::getline(f, line);)
+        if (tumble::setupFromText(line, s)) v.push_back(s);
+    return v;
+}
+
+bool storeSetups(const std::vector<tumble::Setup>& s) {
+    std::string all;
+    for (const auto& one : s) all += tumble::setupText(one) + "\n";
+    return replaceFile(fs::path(directory()) / "setups.txt", all);
+}
+
+namespace {
+// One line of a file (its first word k is read already). False: not a line of a Book.
+bool readBook(Book& b, const std::string& k, std::istream& is) {
+    auto record = [&](Record& r) { is >> r.value >> std::ws; std::getline(is, r.skill); };
+    if (k == "lessons") is >> b.lessonsDone;
+    else if (k == "passes") is >> b.passes;
+    else if (k == "stuck") is >> b.stuck;
+    else if (k == "highest") record(b.highest);
+    else if (k == "hardest") record(b.hardest);
+    else if (k == "fastest") record(b.fastest);
+    else if (k == "best_level") {   // on a line of its own: older versions still read the list
+        uint32_t id = 0;
+        int lv = -1;
+        is >> id >> lv;
+        for (auto& p : b.best) if (p.id == id && lv >= 0 && lv <= 2) p.level = lv;
+    } else if (k == "best") {
+        Best p;
+        is >> p.total >> p.D >> p.E >> p.when >> p.id >> std::ws;
+        if (is && std::isfinite(p.total)) { std::getline(is, p.skills); b.best.push_back(p); }
+    } else return false;
+    return true;
+}
+
+void readCareer(Career& c, const std::string& k, std::istream& is) {
+    if (readBook(c, k, is)) return;
+    if (k == "name") { std::string s; is >> std::ws; std::getline(is, s); c.name = cleanName(s); }
+    else if (k == "places") { for (int i = career::kAirEvents; i < career::kEvents; ++i) is >> c.place[i]; }   // (as before there were the air track ones)
+    else if (k == "air_places") { for (int i = 0; i < career::kAirEvents; ++i) is >> c.place[i]; }
+    else if (k == "xp") is >> c.state.xp >> c.state.earned;
+    else if (k == "air_track") is >> c.state.airTrack >> c.state.trackOpen;
+    else if (k == "landed") { std::string s; is >> std::ws; std::getline(is, s); if (!s.empty()) c.state.landed.insert(s); }
+    else if (k == "quality") {
+        std::string q;
+        int v = 0;
+        is >> q >> v;
+        for (int i = 0; i < career::kQualities; ++i) if (q == career::qualities()[i].key) c.state.steps[i] = std::clamp(v, 0, career::kSteps);
+    }
+}
+
+void tidy(Book& b) {
+    std::stable_sort(b.best.begin(), b.best.end(), [](const Best& x, const Best& y) { return x.total > y.total; });
+    if (b.best.size() > kBest) b.best.resize(kBest);
+}
+void tidy(Career& c) {
+    tidy(static_cast<Book&>(c));
+    c.state.xp = std::max(0, c.state.xp);
+    c.state.earned = std::max(c.state.earned, c.state.xp);
+}
+
+void writeBook(std::ostream& o, const Book& b) {
+    o << "lessons " << b.lessonsDone << "\npasses " << b.passes << "\nstuck " << b.stuck << '\n';
+    auto record = [&](const char* k, const Record& r) { if (r.value > 0) o << k << ' ' << r.value << ' ' << r.skill << '\n'; };
+    record("highest", b.highest); record("hardest", b.hardest); record("fastest", b.fastest);
+    for (const auto& p : b.best) o << "best " << p.total << ' ' << p.D << ' ' << p.E << ' ' << p.when << ' ' << p.id << ' ' << p.skills << '\n';
+    for (const auto& p : b.best) if (p.level >= 0) o << "best_level " << p.id << ' ' << p.level << '\n';
+}
+
+int freeId(const Data& d) {
+    int id = 1;
+    for (const auto& c : d.careers) id = std::max(id, c.id + 1);
+    std::error_code ec;
+    while (fs::exists(directory(id), ec)) ++id;   // (a folder that could not be read is left alone)
+    return id;
+}
+
+// One career and the free play of the same tumbler used to be in one file.
+// All of it goes to the first career; the old file is kept beside the new one.
+void moveOldProgress(Data& d, Career old) {
+    const fs::path from = directory();
+    std::error_code ec;
+    fs::copy_file(from / "progress.txt", from / "progress_before_careers.txt", fs::copy_options::overwrite_existing, ec);
+    old.id = freeId(d);
+    old.name = "My career";
+    d.current = old.id;
+    d.free.lessonsDone = old.lessonsDone;
+    d.careers.push_back(old);
+    if (!store(old)) return;                      // (tried again next time: the old file is still there)
+    std::vector<fs::path> moved;
+    auto copy = [&](const std::string& name) {
+        std::error_code e;
+        return fs::copy_file(from / name, fs::path(directory(old.id)) / name, fs::copy_options::overwrite_existing, e) && !e;
+    };
+    copy("tumbler.txt");                          // free play keeps the same looks to begin with
+    for (const auto& b : old.best) if (copy(replayPath("", b.id).string())) moved.push_back(replayPath(directory(), b.id));
+    if (store(d)) for (const auto& p : moved) fs::remove(p, ec);
+}
+}  // namespace
+
+std::string cleanName(const std::string& s) {
+    std::string o;
+    int n = 0;
+    for (size_t i = 0; i < s.size() && n < kNameLength;) {
+        const unsigned char c = s[i];
+        // plain letters, and the two bytes of Latin-1 (hud.cpp has no others)
+        const size_t len = c < 0x80 ? 1 : (c == 0xC2 || c == 0xC3) && i + 1 < s.size() && (s[i + 1] & 0xC0) == 0x80 ? 2 : 0;
+        const bool good = len == 1 ? c >= 32 && c != 127 && !(c == ' ' && o.empty()) : len == 2 && !(c == 0xC2 && (unsigned char)s[i + 1] < 0xA1);
+        if (good) { o += s.substr(i, len); ++n; }
+        i += std::max<size_t>(len, 1);
+    }
+    while (!o.empty() && o.back() == ' ') o.pop_back();
+    return o;
 }
 
 Data load() {
     Data d;
+    Career old;                                   // what the file has of a pass: free play's, or all there was before the careers
+    bool several = false, any = false;
     std::ifstream f(fs::path(directory()) / "progress.txt");
     for (std::string line; std::getline(f, line);) {
         std::istringstream is(line);
         std::string k;
         is >> k;
-        auto record = [&](Record& r) { is >> r.value >> std::ws; std::getline(is, r.skill); };
+        any = true;
         if (k == "muted") is >> d.muted;
         else if (k == "elite") is >> d.elite;
         else if (k == "level") is >> d.level;
@@ -90,41 +235,40 @@ Data load() {
         else if (k == "lesson_slow") is >> d.lessonSlow;
         else if (k == "updates") is >> d.updates;
         else if (k == "camera") is >> d.camera >> d.zoom;
-        else if (k == "lessons") is >> d.lessonsDone;
-        else if (k == "passes") is >> d.passes;
-        else if (k == "stuck") is >> d.stuck;
-        else if (k == "places") { for (int i = career::kAirEvents; i < career::kEvents; ++i) is >> d.place[i]; }   // (as before there were the air track ones)
-        else if (k == "air_places") { for (int i = 0; i < career::kAirEvents; ++i) is >> d.place[i]; }
-        else if (k == "highest") record(d.highest);
-        else if (k == "hardest") record(d.hardest);
-        else if (k == "fastest") record(d.fastest);
-        else if (k == "xp") is >> d.career.xp >> d.career.earned;
-        else if (k == "guest") is >> d.career.guest;
-        else if (k == "air_track") is >> d.career.airTrack >> d.career.trackOpen;
         else if (k == "keys") { std::string s; is >> std::ws; std::getline(is, s); if (!s.empty()) d.keys.push_back(s); }
-        else if (k == "landed") { std::string s; is >> std::ws; std::getline(is, s); if (!s.empty()) d.career.landed.insert(s); }
-        else if (k == "quality") {
-            std::string q;
-            int v = 0;
-            is >> q >> v;
-            for (int i = 0; i < career::kQualities; ++i) if (q == career::qualities()[i].key) d.career.steps[i] = std::clamp(v, 0, career::kSteps);
-        }
-        else if (k == "best_level") {   // on a line of its own: older versions still read the list
-            uint32_t id = 0;
-            int lv = -1;
-            is >> id >> lv;
-            for (auto& b : d.best) if (b.id == id && lv >= 0 && lv <= 2) b.level = lv;
-        } else if (k == "best") {
-            Best b;
-            is >> b.total >> b.D >> b.E >> b.when >> b.id >> std::ws;
-            if (is && std::isfinite(b.total)) { std::getline(is, b.skills); d.best.push_back(b); }
-        }
+        else if (k == "career") { several = true; is >> d.current; }
+        else if (k == "free_air") is >> d.freeAir;
+        else readCareer(old, k, is);
     }
+    f.close();
     if (d.level < 0 || d.level > 2) d.level = d.elite ? 2 : 1;
-    d.career.xp = std::max(0, d.career.xp);
-    d.career.earned = std::max(d.career.earned, d.career.xp);
-    std::stable_sort(d.best.begin(), d.best.end(), [](const Best& a, const Best& b) { return a.total > b.total; });
-    if (d.best.size() > kBest) d.best.resize(kBest);
+    tidy(old);
+
+    std::error_code ec;
+    for (fs::directory_iterator it(fs::path(directory()) / "careers", ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string n = it->path().filename().string();
+        if (n.empty() || n.size() > 6 || n.find_first_not_of("0123456789") != std::string::npos) continue;
+        std::ifstream cf(it->path() / "progress.txt");
+        if (!cf) continue;
+        Career c;
+        c.id = std::stoi(n);
+        if (c.id < 1 || std::to_string(c.id) != n) continue;
+        for (std::string line; std::getline(cf, line);) {
+            std::istringstream is(line);
+            std::string k;
+            is >> k;
+            readCareer(c, k, is);
+        }
+        tidy(c);
+        if (c.name.empty()) c.name = "Career " + n;
+        d.careers.push_back(std::move(c));
+    }
+    std::sort(d.careers.begin(), d.careers.end(), [](const Career& a, const Career& b) { return a.id < b.id; });
+
+    const bool begun = old.passes > 0 || old.state.earned > 0 || career::stepsDone(old.state) > 0 || !old.best.empty() || old.place != career::Places{};
+    if (any && !several && begun) moveOldProgress(d, old);
+    else d.free = old;
+    if (std::none_of(d.careers.begin(), d.careers.end(), [&](const Career& c) { return c.id == d.current; })) d.current = d.careers.empty() ? 0 : d.careers.back().id;
     return d;
 }
 
@@ -132,23 +276,49 @@ bool store(const Data& d) {
     std::ostringstream o;
     o.precision(10);
     o << "muted " << d.muted << "\nelite " << d.elite << "\nlevel " << d.level << "\nkey_help " << d.keyHelp << "\nlesson_slow " << d.lessonSlow << "\nupdates " << d.updates
-      << "\ncamera " << d.camera << ' ' << d.zoom << "\nlessons " << d.lessonsDone << "\npasses " << d.passes << "\nstuck " << d.stuck << "\nplaces";
-    for (int i = career::kAirEvents; i < career::kEvents; ++i) o << ' ' << d.place[i];
-    o << "\nair_places";
-    for (int i = 0; i < career::kAirEvents; ++i) o << ' ' << d.place[i];
-    o << '\n';
-    auto record = [&](const char* k, const Record& r) { if (r.value > 0) o << k << ' ' << r.value << ' ' << r.skill << '\n'; };
-    record("highest", d.highest); record("hardest", d.hardest); record("fastest", d.fastest);
-    for (const auto& b : d.best) o << "best " << b.total << ' ' << b.D << ' ' << b.E << ' ' << b.when << ' ' << b.id << ' ' << b.skills << '\n';
-    for (const auto& b : d.best) if (b.level >= 0) o << "best_level " << b.id << ' ' << b.level << '\n';
-    o << "xp " << d.career.xp << ' ' << d.career.earned << "\nair_track " << d.career.airTrack << ' ' << d.career.trackOpen << "\nguest " << d.career.guest << '\n';
-    for (int i = 0; i < career::kQualities; ++i) o << "quality " << career::qualities()[i].key << ' ' << d.career.steps[i] << '\n';
-    for (const auto& s : d.career.landed) o << "landed " << s << '\n';
+      << "\ncamera " << d.camera << ' ' << d.zoom << "\ncareer " << d.current << "\nfree_air " << d.freeAir << '\n';
+    writeBook(o, d.free);
     for (const auto& s : d.keys) o << "keys " << s << '\n';
     return replaceFile(fs::path(directory()) / "progress.txt", o.str());
 }
 
-bool writeReplay(uint32_t id, const Recording& r) {
+bool store(const Career& c) {
+    std::ostringstream o;
+    o.precision(10);
+    o << "name " << c.name << '\n';
+    writeBook(o, c);
+    o << "places";
+    for (int i = career::kAirEvents; i < career::kEvents; ++i) o << ' ' << c.place[i];
+    o << "\nair_places";
+    for (int i = 0; i < career::kAirEvents; ++i) o << ' ' << c.place[i];
+    o << "\nxp " << c.state.xp << ' ' << c.state.earned << "\nair_track " << c.state.airTrack << ' ' << c.state.trackOpen << '\n';
+    for (int i = 0; i < career::kQualities; ++i) o << "quality " << career::qualities()[i].key << ' ' << c.state.steps[i] << '\n';
+    for (const auto& s : c.state.landed) o << "landed " << s << '\n';
+    return replaceFile(fs::path(directory(c.id)) / "progress.txt", o.str());
+}
+
+Career& newCareer(Data& d, const std::string& name) {
+    Career c;
+    c.id = freeId(d);
+    c.name = cleanName(name);
+    if (c.name.empty()) c.name = "Career " + std::to_string(c.id);
+    d.current = c.id;
+    d.careers.push_back(std::move(c));
+    store(d.careers.back());
+    store(d);
+    return d.careers.back();
+}
+
+void forget(Data& d, int id) {
+    if (id < 1) return;
+    std::error_code ec;
+    fs::remove_all(directory(id), ec);
+    d.careers.erase(std::remove_if(d.careers.begin(), d.careers.end(), [&](const Career& c) { return c.id == id; }), d.careers.end());
+    if (d.current == id) d.current = d.careers.empty() ? 0 : d.careers.back().id;
+    store(d);
+}
+
+bool writeReplay(const std::string& dir, uint32_t id, const Recording& r) {
     Out o;
     o.b.append(kMagic, sizeof kMagic);
     o.put(uint32_t(kNumSeg));
@@ -178,11 +348,11 @@ bool writeReplay(uint32_t id, const Recording& r) {
     o.put(uint8_t(r.venue));   // these last, so that older versions still read the file
     o.num(r.out.step); o.put(uint8_t(r.out.hands)); o.put(uint8_t(r.airTrack));
     for (const auto& e : r.out.elements) o.num(e.style);
-    return replaceFile(replayPath(id), o.b);
+    return replaceFile(replayPath(dir, id), o.b);
 }
 
-bool readReplay(uint32_t id, Recording& r) {
-    std::ifstream f(replayPath(id), std::ios::binary);
+bool readReplay(const std::string& dir, uint32_t id, Recording& r) {
+    std::ifstream f(replayPath(dir, id), std::ios::binary);
     const std::string b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     if (b.size() < sizeof kMagic || std::memcmp(b.data(), kMagic, sizeof kMagic)) return false;
     In in{b, sizeof kMagic};
@@ -231,16 +401,16 @@ bool readReplay(uint32_t id, Recording& r) {
     return true;
 }
 
-int addBest(Data& d, Best b, const Recording& r) {
+int addBest(Book& d, const std::string& dir, Best b, const Recording& r) {
     size_t at = 0;
     while (at < d.best.size() && d.best[at].total >= b.total) ++at;
     if (at >= size_t(kBest)) return -1;
     for (const auto& o : d.best) b.id = std::max(b.id, o.id + 1);
-    if (!writeReplay(b.id, r)) return -1;
+    if (!writeReplay(dir, b.id, r)) return -1;
     d.best.insert(d.best.begin() + at, b);
     while (d.best.size() > size_t(kBest)) {
         std::error_code ec;
-        fs::remove(replayPath(d.best.back().id), ec);
+        fs::remove(replayPath(dir, d.best.back().id), ec);
         d.best.pop_back();
     }
     return int(at);

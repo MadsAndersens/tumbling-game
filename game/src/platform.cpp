@@ -58,7 +58,7 @@ fs::path ownDir() {
 
 std::string packagedDir() {
 #ifdef __APPLE__
-    return (ownDir().parent_path() / "Resources" / "data").generic_u8string();   // Power Tumbling.app/Contents
+    return (ownDir().parent_path() / "Resources" / "data").generic_u8string();   // Open Power Tumbler.app/Contents
 #else
     return (ownDir() / "data").generic_u8string();
 #endif
@@ -128,11 +128,11 @@ void fatal(const std::string& message, bool dialog) {
     std::fprintf(stderr, "%s\n", message.c_str());
     if (!dialog) return;
 #if defined(_WIN32)
-    MessageBoxW(nullptr, wide(message).c_str(), L"Power Tumbling", MB_OK | MB_ICONERROR);
+    MessageBoxW(nullptr, wide(message).c_str(), L"Open Power Tumbler", MB_OK | MB_ICONERROR);
 #elif defined(__APPLE__)
     if (CFStringRef text = CFStringCreateWithCString(nullptr, message.c_str(), kCFStringEncodingUTF8)) {
         CFOptionFlags answer = 0;
-        CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, nullptr, nullptr, nullptr, CFSTR("Power Tumbling cannot start"), text, nullptr, nullptr, nullptr, &answer);
+        CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, nullptr, nullptr, nullptr, CFSTR("Open Power Tumbler cannot start"), text, nullptr, nullptr, nullptr, &answer);
         CFRelease(text);
     }
 #endif

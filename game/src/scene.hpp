@@ -1,6 +1,7 @@
 // Renderer: gym hall, rod floor track, landing mat, skinned gymnast, lighting.
 #pragma once
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 #include "crowd.hpp"
@@ -13,6 +14,7 @@
 #include "post.hpp"
 #include "venue.hpp"
 #include "tumble_figure/bone_pose.hpp"
+#include "tumble/setup.hpp"
 #include "tumbler.hpp"
 #include "wardrobe.hpp"
 
@@ -31,6 +33,13 @@ struct Layout {
     float runUpWid = 1.5f;        // run-up strip is narrower than the 2 m track
     float matLen = 6.f, matWid = 3.f, matThick = 0.3f;   // FIG landing area 6 x 3 x 0.3 m
     bool air = false;             // an air track instead of the rod floor (local gym, start of the career)
+    // Freestyle: this equipment stands there instead of track and mat, its front edge at
+    // setupX (trackEnd is then where its mat begins).
+    std::shared_ptr<const tumble::Setup> setup;
+    float setupX = 0;
+    bool building = false;        // in the builder: the setup begins where the longest would, so that the hall stands still while it grows
+    std::shared_ptr<const tumble::Piece> loose;   // ... and a piece that is not in the row, lying at setupX
+    float ground(double x) const { return setup ? float(setup->zAt(x - setupX)) : 0.f; }   // height of what is under him
     float platform = 0.3f;        // height of the track above the hall floor [FIG max 0.3]
 };
 
@@ -59,6 +68,8 @@ public:
     int width() const { return w_; }
     int height() const { return h_; }
     Layout layout;
+    std::vector<gfx::V3> shift;   // builder: how far each piece of the setup, the loose one last, is drawn from its place
+    int marked = -1;              // the piece of the setup that is lit up (the player is changing it)
     gfx::V3 keyDir = gfx::normalize(gfx::V3{0.20f, 0.80f, 1.0f});   // towards the overhead arena lights, a little on the camera side
     void setLayout(const Layout& l) { layout = l; buildEnvironment(); }
     // Read the default framebuffer (RGB, bottom-up).
@@ -67,6 +78,7 @@ public:
 private:
     bool loadFigure(int body, std::string* err);
     void buildEnvironment();
+    double floorUnder(const Sample& s) const;
     void setFrameUniforms(GLuint prog, const Sample& s, const Camera& c, const gfx::M4& vp);
     void resizeScene();
     void watchSpeed();
@@ -74,6 +86,7 @@ private:
     void makeShadowMaps();
     static GLuint makeNoise();
     void drawEnv(GLuint prog, const gfx::V3& hallOff, bool depthOnly);
+    gfx::V3 pieceShift(const EnvPiece& p) const { return layout.building && p.piece >= 0 && size_t(p.piece) < shift.size() ? shift[size_t(p.piece)] : gfx::V3{}; }
     void drawHallShadow(const gfx::V3& hallOff);
     void drawProbe(const gfx::V3& hallOff, const Sample& s);
     tumble::Body body_;
@@ -104,6 +117,7 @@ private:
     gfx::V3 lightDir_[3], sh_[9];
     gfx::M4 lightVP_[3], hallVP_;
     bool hallDirty_ = true;
+    std::vector<gfx::V3> shiftSeen_;     // in the hall's shadows
     int quality_ = 1;
     int w_ = 0, h_ = 0;           // window
     int rw_ = 0, rh_ = 0;         // the scene is drawn at this size

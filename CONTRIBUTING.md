@@ -7,10 +7,9 @@ real sport, so a change is judged by how he moves and how it plays, as well as b
 
 - **Bugs:** open an issue with the steps, your system, and the difficulty and
   keys you used. A screenshot or short film helps a lot.
-- **Small fixes:** send a pull request straight away.
-- **Anything bigger** (new skills, changes to controls, scoring, the look or the
-  physics): open an issue first and wait for a yes. These shape the whole game,
-  and the maintainer decides on them.
+- **Changes, small or big:** send a pull request straight away. The maintainer reviews it and decides.
+- **Something big** (new skills, changes to controls, scoring, the look or the physics)? You may open an
+  issue first, to hear whether it fits before you put the work in. You don't have to.
 
 ## How a change gets in
 
@@ -33,6 +32,9 @@ You need CMake 3.16, a C++17 compiler (GCC and Clang are used) and Git. macOS an
 are set up in the [README](README.md#build-it-yourself). On Windows, work in WSL2 with
 the Linux steps; building with Visual Studio has not been tried.
 
+Clone your fork with `git clone --filter=blob:none <address>`: about 170 MB instead of 700, because Git then fetches
+old versions of the big files only when you ask for them. The checked-out files take about 200 MB more.
+
 ```bash
 # Engine and its tests. "fly" measures time, so it runs by itself. About 5 minutes on 4 cores.
 cmake -S code -B build-code -DCMAKE_BUILD_TYPE=Release
@@ -42,7 +44,7 @@ ctest --test-dir build-code --output-on-failure -R fly
 
 # Game and its tests
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j --target tumbling_game score_test style_test crash_test update_test
+cmake --build build -j --target tumbling_game score_test style_test crash_test update_test bench_test menu_test
 ctest --test-dir build --output-on-failure
 ```
 
@@ -57,15 +59,18 @@ if you think a test is wrong, say why in the pull request.
 | You want to change | Start in |
 |---|---|
 | How a pass is played, flights, twists, landings | `code/src/skills.cpp`, explained in [code/README.md](code/README.md) |
-| A movement | `code/clips/`, one file per skill and per join |
-| Keys, timing, what the player sees in a pass | `game/src/game.cpp`, `main.cpp`, `hud.cpp` |
-| Menus, lessons, competitions, upgrades | `game/src/frontend.cpp`, `lessons.cpp`, `compete.cpp`, `career.cpp` |
+| A movement | `code/clips/`, one file per skill and per join; most are built by the scripts in [`anim/`](anim/README.md) |
+| Freestyle: trampolines, setups, the builder | `code/src/front.cpp`, `course.cpp`, `setup.cpp`; `game/src/builder.cpp`, `bench.cpp`, `equipment.cpp` |
+| Keys, timing, what the player sees in a pass | `game/src/controls.cpp`, `game.cpp`, `main.cpp`, `hud.cpp` |
+| Menus, lessons, competitions, careers and upgrades, saved progress | `game/src/frontend.cpp`, `lessons.cpp`, `compete.cpp`, `career.cpp`, `save.cpp` |
 | Judging | `game/src/score.cpp` |
+| Falls | `code/src/ragdoll.cpp` |
+| Sounds | `game/src/audio.cpp`, `impacts.cpp`; [recording new ones](#record-track-sounds) |
 | Halls, people, light | `game/src/venues.cpp`, `hall.cpp`, `crowd.cpp`, `scene.cpp`, `shaders.cpp` |
 | The gymnast's body, hair, clothes | `figure/`, explained in [figure/README.md](figure/README.md); in the game `game/src/wardrobe.cpp` |
-| The downloads | [packaging/README.md](packaging/README.md) |
+| The downloads and the update button | [packaging/README.md](packaging/README.md), `game/src/update.cpp` |
 
-Known gaps are listed at the end of [PLAY.md](PLAY.md) and in
+New here? Look for issues marked `good first issue`. Known gaps are listed at the end of [PLAY.md](PLAY.md) and in
 [code/README.md](code/README.md#known-limitations).
 
 ## Coding practices
@@ -140,6 +145,7 @@ The sounds of feet and hands on the track are cut from a broadcast and are not o
 | `feet` | feet after a round-off and in whips |
 | `big` | feet back on the track after a double or another big salto |
 | `mat` | the last landing, on the end mat |
+| `air` | hands and feet on an air track |
 
 - Put the phone close to the track, one or two metres from where the tumbler lands, on something that does not shake with it.
 - Record in an empty or quiet hall: no music, no voices, nothing else that can be heard. Several takes of each kind.

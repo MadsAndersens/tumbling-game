@@ -96,11 +96,53 @@ Shape shapeOf(const Sample& s) {
     q.open = 1 - ramp(15, 75, hip);
     q.tuck = ramp(50, 105, hip) * ramp(40, 95, knee);
     q.pike = ramp(45, 100, hip) * (1 - ramp(15, 55, knee));
-    q.whip = 1 - ramp(1.62, 1.85, z + vz * vz / (2 * kG));      // the top of this flight: whips stay low
+    const double top = z + vz * vz / (2 * kG);                   // the top of this flight
+    q.whip = 1 - ramp(1.62, 1.85, top);                          // whips stay low
+    q.behind = ramp(25, 110, knee) * ramp(0.6, 0.95, s.twist);   // a tuck after a full twist
     return q;
 }
 
 namespace {
+// A full-in: tucked again after the full twist he does not get round his shins any more, in a triple or in a double.
+// The hands go down the outside of the thighs and in behind the knees, and the tuck is looser and rounder [Mads,
+// 2026-12-29]. Set by eye after a triple seen from the side in the broadcast of the Face Off League final 2025; the way
+// there and off again, clear of the legs, is our own [GUESS].
+struct Hold { double tuck = 0, down = 0, knees = 0; };   // 0..1: this tuck, arms down beside the thighs, hands behind the knees
+Hold behindKnees(std::array<Vec3, kNumSeg>& a, const Shape& q) {
+    Hold h;
+    h.tuck = q.air * q.behind;
+    if (h.tuck <= 0) return h;
+    const double hips = 0.5 * (a[HipL].x + a[HipR].x) / kDeg, elbows = 0.5 * (a[ElbowL].x + a[ElbowR].x) / kDeg;
+    const double wrapped = ramp(80, 134, elbows), open = 1 - ramp(58, 96, hips);   // the arms still in for the twist; letting go
+    h.down = h.tuck * (1 - wrapped);
+    h.knees = h.down * ramp(50, 99, hips) * (1 - ramp(60, 126, elbows));
+    // joint angles in degrees: bend, out to the side, turn
+    auto to = [&](int j, const Vec3& deg, double w) { a[size_t(j)] = a[size_t(j)] + (deg * kDeg - a[size_t(j)]) * w; };
+    auto atMost = [&](int j, double deg) {
+        const double over = a[size_t(j)].x - deg * kDeg, soft = 5 * kDeg;
+        a[size_t(j)].x -= h.tuck * 0.5 * (over + std::sqrt(over * over + soft * soft));
+    };
+    const double round = h.tuck * ramp(52, 97, hips);
+    to(Lumbar, {51, 0, 0}, round);
+    to(Thoracic, {29, 0, 0}, round);
+    to(Neck, {-6, 0, 0}, round);
+    // on the way the arms go out to the side a little, 10 degrees down and 16 off, so that the hands pass outside the legs
+    const double aside = h.tuck * 4 * (10 * wrapped * (1 - wrapped) + 16 * open * (1 - open) * (1 - ramp(60, 90, elbows)));
+    for (int side = 0; side < 2; ++side) {
+        const int shoulder = side ? ShoulderR : ShoulderL, elbow = side ? ElbowR : ElbowL, wrist = side ? WristR : WristL;
+        atMost(side ? HipR : HipL, 80);
+        atMost(side ? KneeR : KneeL, 85);
+        to(shoulder, {40, 29, -64}, h.down);
+        to(elbow, {std::min(38.0, elbows), 0, -8}, h.down);
+        to(wrist, {12, 0, 0}, h.down);
+        to(shoulder, {61, 38, -76}, h.knees);
+        to(elbow, {65, 0, 4}, h.knees);
+        to(wrist, {43, 0, 0}, h.knees);
+        a[size_t(shoulder)].y += aside * kDeg;
+    }
+    return h;
+}
+
 Sample shape(const Sample& s, const Style& st) {
     const double loose = 1 - std::clamp(double(s.form), 0.0, 1.0);
     const Shape q = shapeOf(s);
@@ -129,9 +171,11 @@ Sample shape(const Sample& s, const Style& st) {
     // ... and his legs stay closed as in a layout: with his arms in the engine holds them as far apart as his hips
     const double shut = q.air * q.open * ramp(0, 0.1, s.twist) * ramp(0.06, 0.35, q.left);
     for (int j : {int(HipL), int(HipR)}) a[size_t(j)].y -= shut * std::max(0.0, a[size_t(j)].y + 2.3 * kDeg);
+    const Hold behind = behindKnees(a, q);
+    const double tight = st.tuck * (1 - 0.5 * behind.tuck);     // (loose there anyway: his style shows half as much)
     // legs: the thighs go behind in an arch, a little in front when hollow
-    const double fold = q.air * (q.pike * st.pike * (st.pike > 0 ? 7 : 14) + q.tuck * st.tuck * (st.tuck > 0 ? 9 : 17));
-    const double round = q.air * (q.pike * st.pike * (st.pike > 0 ? 3 : 5) + q.tuck * st.tuck * (st.tuck > 0 ? 6 : 8));
+    const double fold = q.air * (q.pike * st.pike * (st.pike > 0 ? 7 : 14) + q.tuck * tight * (tight > 0 ? 9 : 17));
+    const double round = q.air * (q.pike * st.pike * (st.pike > 0 ? 3 : 5) + q.tuck * tight * (tight > 0 ? 6 : 8));
     a[Lumbar].x += round * kDeg;
     a[Thoracic].x += 0.6 * round * kDeg;
     for (int j : {int(HipL), int(HipR)}) {
@@ -146,7 +190,7 @@ Sample shape(const Sample& s, const Style& st) {
     }
     for (int j : {int(KneeL), int(KneeR)}) {
         double& knee = a[size_t(j)].x;
-        knee = std::clamp(knee + (q.air * q.tuck * st.tuck * (st.tuck > 0 ? 12 : 18) + std::max(0.0, back) * 6) * kDeg, 0.0, std::max(knee, 148 * kDeg));
+        knee = std::clamp(knee + (q.air * q.tuck * tight * (tight > 0 ? 12 : 18) + std::max(0.0, back) * 6) * kDeg, 0.0, std::max(knee, 148 * kDeg));
     }
 
     // a beginner's form: knees soft, legs a little apart [GUESS]
@@ -183,10 +227,16 @@ Sample shape(const Sample& s, const Style& st) {
         const size_t shank = side ? size_t(ShankR) : size_t(ShankL), hand = size_t(upper) + 2;
         const Vec3 local = s.R[shank].transpose() * (s.o[hand] - s.o[shank]);
         const double off = std::hypot(local.x, local.y);
-        const double hold = ramp(0, 0.4, std::max(q.pike, q.tuck)) * (1 - ramp(0.15, 0.45, off)) * (1 - ramp(0.02, 0.30, local.z)) * (1 - ramp(0.42, 0.65, -local.z));
-        if (hold <= 0.001) continue;
-        const Vec3 want = r.o[shank] + r.R[shank] * local;
-        reach(r.R, r.o, upper, r.o[hand] + (want - r.o[hand]) * hold);
+        const double hold = ramp(0, 0.4, std::max(q.pike, q.tuck)) * (1 - ramp(0.15, 0.45, off)) * (1 - ramp(0.02, 0.30, local.z)) * (1 - ramp(0.42, 0.65, -local.z)) * (1 - behind.down);
+        if (hold > 0.001) {
+            const Vec3 want = r.o[shank] + r.R[shank] * local;
+            reach(r.R, r.o, upper, r.o[hand] + (want - r.o[hand]) * hold);
+        }
+        if (behind.knees > 0) {   // the palm in the hollow of the knee: the wrist behind the thigh, 11 cm above the joint
+            const size_t thigh = shank - 1;
+            const Vec3 want = r.o[thigh] + r.R[thigh] * Vec3{-0.056, side ? -0.068 : 0.068, -0.298};
+            reach(r.R, r.o, upper, r.o[hand] + (want - r.o[hand]) * behind.knees);
+        }
     }
     // same flight, same way round: the line from ankles to shoulders keeps its direction, the centre of mass its place
     auto line = [](const Sample& q_) { return (q_.o[UpperArmL] + q_.o[UpperArmR]) * 0.5 - (q_.o[FootL] + q_.o[FootR]) * 0.5; };
@@ -198,6 +248,18 @@ Sample shape(const Sample& s, const Style& st) {
         turn = about(ax, ang * q.open);
     }
     const Vec3 now = comOf(r.R, r.o), was = comOf(s.R, s.o);
+    // folded so differently from the engine's tuck it is the masses that keep their direction: he turns over as evenly
+    if (behind.tuck > 0) {
+        const Vec3 across = s.R[Pelvis].col(1);
+        double side = 0, along = 0;
+        for (size_t i = 0; i < size_t(kNumSeg); ++i) {
+            const Segment& g = body().segments()[i];
+            const Vec3 d = turn * (r.o[i] + r.R[i] * g.com - now), e = s.o[i] + s.R[i] * g.com - was;
+            side += g.mass * dot(cross(d, e), across);
+            along += g.mass * (dot(d, e) - dot(d, across) * dot(e, across));
+        }
+        turn = about(across, ramp(0, 0.4, behind.tuck) * std::atan2(side, along)) * turn;
+    }
     for (size_t i = 0; i < size_t(kNumSeg); ++i) {
         r.o[i] = was + turn * (r.o[i] - now);
         r.R[i] = turn * r.R[i];

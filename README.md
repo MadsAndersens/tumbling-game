@@ -1,55 +1,57 @@
-# Tumbling game
+# Open Power Tumbler
 
 A power tumbling game in C++. You control a tumbler through a whole pass: run-up,
 round-off, whips, and the saltos you choose and shape in the air, from a simple
 layout to a triple back or a Miller. We try to make it somewhat realistic, the movements follow
 real tumbling, and speed, height and timing decide what he can do.
 
-![A back layout in the World final hall](docs/screenshot.jpg)
+![A whole pass in the World final hall, seen from behind the tumbler](docs/pass.webp)
+
+*One of the maintainer's own passes, 33.4 points on Easy: full-full straight, two whips, Miller, two whips and a full-in triffis.*
 
 ## Download
 
 One file, installed like any other program. You need no account and no other software.
 
-### [Windows: download the setup](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling-Setup.exe)
+### [Windows: download the setup](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Open-Power-Tumbler-Setup.exe)
 
 For Windows 10 (version 1903) or newer, 64-bit.
 
 1. Your browser may say that the file isn't commonly downloaded. In Edge: click **...** next to the file,
    **Keep**, **Show more**, **Keep anyway**. In other browsers, choose to keep the file.
-2. Open `Power-Tumbling-Setup.exe` from your downloads.
+2. Open `Open-Power-Tumbler-Setup.exe` from your downloads.
 3. Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 4. Click **Install**. The game is then in the Start menu and on the desktop.
 
 Does the message say **Smart App Control**, with no way to run it anyway? That Windows 11 setting blocks every
 program without a certificate, and has no exception for a single one. The game can't run while it is on.
 
-To remove it: Settings > Apps > Installed apps > Power Tumbling > Uninstall.
+To remove it: Settings > Apps > Installed apps > Open Power Tumbler > Uninstall.
 
-### [Mac: download the disk image](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling.dmg)
+### [Mac: download the disk image](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Open-Power-Tumbler.dmg)
 
 For macOS 11 or newer, on Apple and Intel Macs.
 
-1. Open `Power-Tumbling.dmg` and drag **Power Tumbling** onto **Applications**.
+1. Open `Open-Power-Tumbler.dmg` and drag **Open Power Tumbler** onto **Applications**.
 2. Open the game from Applications. The Mac stops it the first time: click **Done**, not Move to Trash.
-3. Within an hour, open System Settings > **Privacy & Security** and scroll down to Power Tumbling. Click
+3. Within an hour, open System Settings > **Privacy & Security** and scroll down to Open Power Tumbler. Click
    **Open Anyway**, confirm, and enter your password. From then on it opens normally.
 
 To remove it, move it from Applications to the Trash.
 
-### [Linux: download the package](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling.deb)
+### [Linux: download the package](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Open-Power-Tumbler.deb)
 
 For 64-bit Ubuntu 22.04, Debian 12, Linux Mint 21 or newer. Open a terminal and run:
 
 ```bash
-sudo apt install ~/Downloads/Power-Tumbling.deb
+sudo apt install ~/Downloads/Open-Power-Tumbler.deb
 ```
 
 The game is then among your apps. On many systems you can also open the file and click **Install**.
-To remove it: `sudo apt remove power-tumbling`.
+To remove it: `sudo apt remove open-power-tumbler`.
 
-Another Linux? Unpack [Power-Tumbling-linux.tar.gz](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Power-Tumbling-linux.tar.gz)
-and start `power-tumbling` in the folder (glibc 2.35 or newer).
+Another Linux? Unpack [Open-Power-Tumbler-linux.tar.gz](https://github.com/MadsAndersens/tumbling-game/releases/latest/download/Open-Power-Tumbler-linux.tar.gz)
+and start `open-power-tumbler` in the folder (glibc 2.35 or newer).
 
 ### Why the warning?
 
@@ -60,11 +62,13 @@ Installing a newer version replaces the old one. Your progress is kept, also whe
 
 ## Build it yourself
 
-You need CMake 3.16 or newer, a C++17 compiler and OpenGL 3.3.
+You need Git, CMake 3.16 or newer, a C++17 compiler and OpenGL 3.3.
 
 ```bash
 # macOS:   xcode-select --install && brew install cmake
-# Ubuntu:  sudo apt install cmake g++ libglfw3-dev libgl1-mesa-dev
+# Ubuntu:  sudo apt install git cmake g++ libglfw3-dev libgl1-mesa-dev
+git clone --filter=blob:none https://github.com/MadsAndersens/tumbling-game.git   # skips old versions of big files
+cd tumbling-game
 cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/tumbling_game
@@ -82,10 +86,12 @@ does not work yet, are in [PLAY.md](PLAY.md).
 | [`game/`](game/README.md) | The game: window, input, camera, hall, sound, menus, lessons, scoring, replays |
 | [`figure/`](figure/README.md) | The 3D gymnast, and the scripts that build him |
 | [`packaging/`](packaging/README.md) | Makes the downloads for macOS, Windows and Linux |
+| [`anim/`](anim/README.md) | Builds the skill clips from what was measured in video of real tumblers, and checks them in the engine and the game |
+| `clips/` | The skill clips those scripts make, one JSON file per skill, before they become the engine's tables |
 | `tumbling_reference_data.json` | Published measurements of the sport that the engine is compared with |
 
-How well the physics matches published measurements, including where it does
-not, is in [code/VALIDATION.md](code/VALIDATION.md).
+The physics is checked against exact laws and published measurements in
+[code/VALIDATION.md](code/VALIDATION.md), which also says where it does not match.
 
 ## Contributing
 

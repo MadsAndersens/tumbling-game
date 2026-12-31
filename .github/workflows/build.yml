@@ -25,7 +25,7 @@ jobs:
         run: cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build -j 4
-      - name: Simulate the five fixed passes (no window)
+      - name: Simulate five passes (no window)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y xvfb
@@ -44,8 +44,8 @@ jobs:
         run: |   # fly measures time: alone
           ctest --test-dir build-code --output-on-failure -j 4 -E fly
           ctest --test-dir build-code --output-on-failure -R fly
-      - name: Scoring and style tests
+      - name: Game tests
         run: |
           cmake -S game -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j 4 --target score_test style_test crash_test update_test
+          cmake --build build -j 4 --target score_test style_test crash_test update_test bench_test menu_test
           ctest --test-dir build --output-on-failure

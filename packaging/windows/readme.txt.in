@@ -1,4 +1,4 @@
-Power Tumbling for Windows (Windows 10 version 1903 or newer, 64-bit)
+Open Power Tumbler for Windows (Windows 10 version 1903 or newer, 64-bit)
 
 Start it from the Start menu or the icon on the desktop.
 
@@ -7,10 +7,10 @@ How to play
   Begin with "Learn the controls": short lessons, one key at a time.
   F11 = full screen, M = sound, G = graphics quality (lower it if it stutters), Esc = pause.
 
-Your progress is in %APPDATA%\Power Tumbling (paste that into the address bar
+Your progress is in %APPDATA%\Open Power Tumbler (paste that into the address bar
 of a folder window). If the game does not start, log.txt in that folder says why.
 
-To remove the game: Settings > Apps > Installed apps > Power Tumbling > Uninstall.
+To remove the game: Settings > Apps > Installed apps > Open Power Tumbler > Uninstall.
 Your progress stays, in case you come back. Delete the folder above to remove it too.
 
 Free software under the GNU General Public License, version 3 (LICENSE.txt).

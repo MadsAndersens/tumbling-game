@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include "save.hpp"
 
 bool Look::operator==(const Look& o) const {
     return body == o.body && head == o.head && hair == o.hair && skin == o.skin && top == o.top && legs == o.legs && socks == o.socks &&
@@ -119,10 +118,10 @@ const Entry kEntries[] = {
     {"pattern", &Look::pattern, nullptr}, {"main", &Look::main, nullptr},   {"second", &Look::second, nullptr}, {"third", &Look::third, nullptr},
     {"whip_height", nullptr, &Style::whipHeight}, {"whip_arch", nullptr, &Style::whipArch}, {"layout_arch", nullptr, &Style::layoutArch},
     {"pike", nullptr, &Style::pike},      {"tuck", nullptr, &Style::tuck},  {"knees", nullptr, &Style::knees},  {"arms", nullptr, &Style::arms}};
-std::filesystem::path file() { return std::filesystem::path(save::directory()) / "tumbler.txt"; }
+std::filesystem::path file(const std::string& dir) { return std::filesystem::path(dir) / "tumbler.txt"; }
 }  // namespace
 
-Tumbler load() {
+Tumbler load(const std::string& dir) {
     Tumbler t;
     auto read = [&](std::istream& in) {
         for (std::string line; std::getline(in, line);) {
@@ -138,7 +137,7 @@ Tumbler load() {
             }
         }
     };
-    std::ifstream in(file());
+    std::ifstream in(file(dir));
     read(in);
     if (const char* e = std::getenv("TUMBLE_TUMBLER")) {   // tests: "body 1,top 2,layout_arch 0.5"
         std::string s = e;
@@ -150,9 +149,9 @@ Tumbler load() {
     return t;
 }
 
-bool store(const Tumbler& t) {
+bool store(const Tumbler& t, const std::string& dir) {
     std::error_code ec;
-    const auto to = file(), tmp = std::filesystem::path(to.string() + ".new");
+    const auto to = file(dir), tmp = std::filesystem::path(to.string() + ".new");
     std::filesystem::create_directories(to.parent_path(), ec);
     {
         std::ofstream o(tmp);

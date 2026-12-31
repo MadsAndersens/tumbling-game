@@ -8,8 +8,8 @@
 namespace audio {
 enum class Cue { TwistTick, TwistRelease };
 // Recorded hits: a running step, hands, whip or round-off feet, feet back on the
-// track after a big salto, the landing mat.
-enum class Impact { Step, Hand, Feet, Big, Mat };
+// track after a big salto, the landing mat, the air track (hands and feet).
+enum class Impact { Step, Hand, Feet, Big, Mat, Air };
 struct Hit {
     Impact kind = Impact::Feet;
     float gain = 1;

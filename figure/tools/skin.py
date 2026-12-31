@@ -1,6 +1,6 @@
 """Procedural skin maps for the MakeHuman body (UV set of hm08), baked per texel.
 
-Outputs (glTF v4 contract agreed with the game thread):
+Outputs (glTF v4 contract agreed with the game):
   baseColor RGBA: sRGB albedo, alpha = subsurface/thickness mask (1 = thin, light passes:
                   ears, nose, fingers, toes), material alphaMode stays OPAQUE.
   normal:         tangent space, OpenGL (green up): muscle definition (high-pass of a more
