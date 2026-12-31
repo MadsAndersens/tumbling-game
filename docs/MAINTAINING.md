@@ -54,6 +54,26 @@ A program or agent that is signed in as you can do what you can: give agents the
 - Look first at changes to `.github/`, `packaging/`, `CMakeLists.txt` and scripts. Those run on your computer or in the checks.
 - New files need an origin in `ASSETS.md`, and other people's files also who gave permission and for what. Unsure? Ask before you merge.
 
+## Claude on GitHub
+
+Write `@claude` and what you want in an issue, or in a comment on an issue or a pull request. `.github/workflows/claude.yml`
+starts Claude on GitHub's computers. It answers in a comment, and for a change it pushes a branch and links to a filled-in
+pull request that you open.
+
+To switch it on:
+
+1. Install the [Claude GitHub App](https://github.com/apps/claude) for this repository only.
+2. Run `claude setup-token` on your computer. It gives a token for your Claude subscription, good for one year.
+3. Save it under [Settings > Secrets and variables > Actions](https://github.com/MadsAndersens/tumbling-game/settings/secrets/actions)
+   as `CLAUDE_CODE_OAUTH_TOKEN`. Never put it anywhere else.
+
+- Only you can start it. For anybody else nothing runs. Each run counts against your Claude subscription.
+- It can't merge: the rules above hold for it too.
+- It reads the whole issue, also what others wrote there. Read that yourself first.
+- It doesn't work on pull requests from forks.
+
+To switch it off, delete the secret.
+
 ## Making a release
 
 The key for updates exists: its public half is `game/src/update_key.inc`, the private half is only on the maintainer's
