@@ -653,6 +653,7 @@ void Frontend::drawTitle(Hud& h) {
     h.type(x, 376 * u, "Tumbler", 190 * u, Face::Display, kChalk);
     list(h, x, 436 * u, 46 * u, 7 * u, 620 * u);
     note(h, x, h.height() - 80 * u);
+    h.type(h.width() - 30 * u, h.height() - 28 * u, "Version " + update::ownVersion(), 24 * u, Face::Body, kDusk, Align::Right);
     drawUpdate(h);
 }
 
