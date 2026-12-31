@@ -5,7 +5,9 @@ round-off, whips, and the saltos you choose and shape in the air, from a simple
 layout to a triple back or a Miller. We try to make it somewhat realistic, the movements follow
 real tumbling, and speed, height and timing decide what he can do.
 
-![A back layout in the World final hall](docs/screenshot.jpg)
+![A whole pass in the World final hall, seen from behind the tumbler](docs/pass.webp)
+
+*One of the maintainer's own passes, 33.4 points on Easy: full-full straight, two whips, Miller, two whips and a full-in triffis.*
 
 ## Download
 
