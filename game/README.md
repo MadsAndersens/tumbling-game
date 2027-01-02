@@ -346,7 +346,7 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 | 3 | World championships | World final, title screen, replays from before there were venues |
 
 - `Frontend::venue()` decides where he is, `Event::venue` where a competition is held, `Recording::venue` where a replay was done.
-- `venues.cpp` builds the halls 0-2 and holds the light, haze, mat colours and stands of all four (`venueLook`, `bleachers`);
+- `venues.cpp` builds the halls 0-2 and holds the light, haze, mat colours, walls, windows and stands of all four (`venueLook`, `roomBox`, `windowRow`, `bleachers`);
   `hall.cpp` builds 3; `hall_kit.hpp` has the parts they share. The people of each are in `crowd.cpp`.
 - Keep |y| < 3.2 and y 3.2 to 7.5 free of things: the athlete and the cameras are there. Hang lamps, roofs and flags in the
   list that casts no shadow (`over`), because the hall's shadows are taken from straight above.
@@ -358,12 +358,18 @@ mini-tramp, double mini, mat. The engine library holds the sizes, the rules (`se
 - `scene.cpp` draws a frame, `shaders.cpp` holds the GLSL (`kCommon` = the light every surface shares),
   `post.cpp` the lens and the picture, `hall.cpp` the arena, `crowd.cpp` the people, `env.hpp` what they share.
 - Light: three groups of arena lights, each with its own soft shadow of the athlete (sharp where he touches,
-  wide from high up), and the hall's own light from a picture taken of it once at the first frame.
+  wide from high up), and the hall's own light from a picture taken of it once at the first frame. Shiny things mirror
+  that picture as if it hung on the walls of `roomBox()` (`mirrored()`), so windows and lamps show at the right place in the floor.
+- Shade: what stands in the hall is drawn once from straight above; that gives its shadow (`uHallShadow`) and, blurred, the wide
+  soft shade round it (`uHallSoft`, `softenHallShadow()`). Corners and the foot of walls are darker by `cornerShade()`.
+- Sun: in the gym and the town hall it falls through the windows at -y (`windowRow()` in `venues.cpp`, `sunAt()`), with its own
+  shadow map of the still hall. It must not reach |y| < 3.2: the athlete has no shadow in it. Light beams in the haze of the
+  two arenas are cones added to the picture last (`MatBeam`, `drawBeams()`).
 - Picture: contact shade, motion blur (shutter 1/170 s), mild depth of field, bloom, tone curve, sharpening.
   The HUD is drawn after it. `Camera::dof` sets the depth of field per shot (0 sharp, 1 live, 2-3 replay).
 - **G** switches low / medium / high. The scene is drawn at most 810 / 1200 / 1800 lines high and scaled to the
   window; in live play it steps down by itself when the machine cannot keep up.
-- Tests: `TUMBLE_QUALITY=0..2`, `NO_DOF=1`, `NO_BLUR=1`, `TUMBLE_EXPOSURE`, `TUMBLE_GLCHECK=1` (reports GL errors),
+- Tests: `TUMBLE_QUALITY=0..2`, `NO_DOF=1`, `NO_BLUR=1`, `TUMBLE_EXPOSURE`, `TUMBLE_GLCHECK=1` (reports GL errors and broken pixels in the hall's picture),
   `CROWD_QUICK=1` (faster start of captures), `CROWD_CHEER=0..1`.
 - Speed: `TUMBLE_BENCH=1 ./build/tumbling_game --demo "back_tuck" --size 2560x1600 --shots /tmp` prints the time per frame. `TUMBLE_BENCH=2` also prints the time per stage (hall, crowd, athlete, picture); it waits for the GPU between stages, so the total is a little higher.
 - Wear (creases in the mats, rubs and scuffs) is painted once at the start into one texture (`makeWearTexture`, `uWear`).

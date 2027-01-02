@@ -88,6 +88,8 @@ private:
     void drawEnv(GLuint prog, const gfx::V3& hallOff, bool depthOnly);
     gfx::V3 pieceShift(const EnvPiece& p) const { return layout.building && p.piece >= 0 && size_t(p.piece) < shift.size() ? shift[size_t(p.piece)] : gfx::V3{}; }
     void drawHallShadow(const gfx::V3& hallOff);
+    void softenHallShadow();
+    void drawBeams(const gfx::M4& vp, const gfx::V3& eye, const gfx::V3& hallOff);
     void drawProbe(const gfx::V3& hallOff, const Sample& s);
     tumble::Body body_;
     tumble_figure::BindFrames bind_;
@@ -110,7 +112,10 @@ private:
     int venue_ = kVenues;         // none yet
     Crowd crowd_;
     GLuint litProg_ = 0, skinProg_ = 0, shadowSkinProg_ = 0, velProg_ = 0, hallDepthProg_ = 0;
-    gfx::Target hdr_, resolve_, hallShadow_;
+    gfx::Target hdr_, resolve_, hallShadow_, sunShadow_;
+    GLuint beamProg_ = 0, softProg_ = 0, softTex_[2] = {0, 0}, softFbo_ = 0, softVao_ = 0;   // the hall's shadow, wide and soft
+    gfx::V3 hallOff_;
+    gfx::M4 sunVP_;
     Post post_;
     GLuint shadowTex_ = 0, shadowFbo_[3] = {0, 0, 0}, samplers_[2] = {0, 0}, envTex_ = 0, noise_ = 0, wear_ = 0, white_ = 0;
     int shadowSize_ = 2048;

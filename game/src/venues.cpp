@@ -11,18 +11,33 @@ using namespace hallkit;
 const VenueLook& venueLook(int v) {
     static const VenueLook looks[kVenues] = {
         // daylight from the high windows and rows of tubes: even, soft, a little cool
-        {"Local gym", {{1.30f, 1.31f, 1.30f}, {0.80f, 0.86f, 0.95f}, {0.46f, 0.47f, 0.50f}}, 0.95f, 1.45f, 40, 50, 1.f, 40, 50, 1.f,
+        {"Local gym", {{1.16f, 1.17f, 1.16f}, {0.80f, 0.86f, 0.95f}, {0.46f, 0.47f, 0.50f}}, 0.95f, 1.45f, 40, 50, 1.f, 4.4f, 6.9f, 0.55f,
          {0.50f, 0.54f, 0.58f}, 0.0012f, 0.53f, srgb(0.20f, 0.34f, 0.58f), srgb(0.14f, 0.32f, 0.66f), srgb(0.12f, 0.27f, 0.58f)},
         // tubes on wood and brick: warm
         {"Town sports hall", {{1.55f, 1.44f, 1.25f}, {0.74f, 0.70f, 0.62f}, {0.50f, 0.47f, 0.42f}}, 0.95f, 1.5f, 9, 16, 0.72f, 5, 9, 0.8f,
          {0.34f, 0.28f, 0.21f}, 0.0014f, 0.53f, srgb(0.24f, 0.44f, 0.40f), srgb(0.16f, 0.42f, 0.36f), srgb(0.13f, 0.36f, 0.31f)},
         // spots on the floor, the timber roof in half light
-        {"National arena", {{1.90f, 1.84f, 1.76f}, {0.82f, 0.82f, 0.84f}, {0.56f, 0.55f, 0.55f}}, 0.95f, 1.7f, 9, 14, 0.40f, 4, 9, 0.5f,
+        {"National arena", {{1.90f, 1.84f, 1.76f}, {0.82f, 0.82f, 0.84f}, {0.56f, 0.55f, 0.55f}}, 0.95f, 1.7f, 4.5f, 14, 0.38f, 4, 9, 0.5f,
          {0.10f, 0.095f, 0.10f}, 0.0030f, 0.53f, srgb(0.56f, 0.56f, 0.59f), srgb(0.72f, 0.12f, 0.17f), srgb(0.66f, 0.10f, 0.15f)},
-        {"World championships", {{1.95f, 1.88f, 1.77f}, {0.78f, 0.82f, 0.90f}, {0.55f, 0.55f, 0.57f}}, 0.95f, 1.8f, 9.0f, 14.5f, 0.23f, 3.5f, 7.5f, 0.35f,
+        {"World championships", {{1.95f, 1.88f, 1.77f}, {0.78f, 0.82f, 0.90f}, {0.55f, 0.55f, 0.57f}}, 0.95f, 1.8f, 4.5f, 14.5f, 0.22f, 3.5f, 7.5f, 0.35f,
          {0.055f, 0.055f, 0.075f}, 0.0045f, 0.53f, srgb(0.55f, 0.55f, 0.58f), srgb(0.595f, 0.1575f, 0.1475f), srgb(0.70f, 0.14f, 0.12f)},
     };
     return looks[v < 0 || v >= kVenues ? kWorlds : v];
+}
+
+RoomBox roomBox(int v) {
+    switch (v) {
+        case kGym: return {{-46.6f, -12.6f, F}, {17.6f, 9.6f, 6.7f}};
+        case kTownHall: return {{-47.5f, -13.9f, F}, {19.0f, 13.2f, 8.0f}};
+        case kNational: return {{-46.6f, -10.9f, F}, {15.6f, 11.1f, 12.5f}};    // the boards round the floor; the roof is round: about its middle
+        default: return {{-47.4f, -12.5f, F}, {14.6f, 13.f, 15.f}};
+    }
+}
+int WindowRow::panes() const { return std::max(2, int(std::lround(wide / 1.1f))); }
+WindowRow windowRow(int v) {     // light and height of the sun: [GUESS], an afternoon
+    if (v == kGym) return {12, 2.4f, 5.0f, 3.6f, 3.5f, 5.3f, normalize(V3{-0.35f, -1.f, 0.98f}), {3.3f, 2.85f, 2.2f}};
+    if (v == kTownHall) return {10, 2.2f, 6.4f, 5.0f, 5.2f, 7.0f, normalize(V3{0.30f, -1.f, 0.80f}), {3.0f, 2.4f, 1.7f}};
+    return {};
 }
 
 std::vector<std::pair<float, float>> Bleacher::sections() const {
@@ -92,16 +107,17 @@ struct Walls {
 };
 
 // ------------------------------------------------------- things in every hall
-// Windows from z0 to z1 at the given places (left edges); fills the wall between them.
-void windows(Room& p, const Walls& W, int w, Geo& wall, float tile, V3 wallCol, const std::vector<float>& at, float wide, float z0, float z1, UV view, float bright, V3 frame) {
+// A row of windows; fills the wall between them.
+void windows(Room& p, const Walls& W, int w, Geo& wall, float tile, V3 wallCol, const WindowRow& row, UV view, float bright, V3 frame) {
     float s = 0;
-    const float deep = 0.22f, h = z1 - z0;
-    for (size_t k = 0; k <= at.size(); ++k) {
-        const float e = k < at.size() ? at[k] : W.len(w);
+    const float deep = 0.22f, wide = row.wide, z0 = row.z0, z1 = row.z1, h = z1 - z0;
+    const int panes = row.panes();
+    for (int k = 0; k <= row.n; ++k) {
+        const float e = k < row.n ? row.first + row.pitch * float(k) : W.len(w);
         W.face(wall, w, s, e, z0, z1, tile, wallCol);
-        if (k == at.size()) break;
+        if (k == row.n) break;
         s = e + wide;
-        const float cut = 0.12f * rnd(int(k) * 3 + w), u = view.u1 - view.u0;       // not the same clouds in each
+        const float cut = 0.12f * rnd(k * 3 + w), u = view.u1 - view.u0;       // not the same clouds in each
         const bool flip = k % 2;
         UV t{view.u0 + u * cut, view.v0, view.u1 - u * (0.12f - cut), view.v1};
         if (flip) std::swap(t.u0, t.u1);
@@ -109,7 +125,7 @@ void windows(Room& p, const Walls& W, int w, Geo& wall, float tile, V3 wallCol, 
         const V3 in = wallCol * 0.95f;                                              // the reveal
         W.bar(p.over, w, e - .02f, e, z0, z1, -deep, 0.005f, in); W.bar(p.over, w, s, s + .02f, z0, z1, -deep, 0.005f, in);
         W.bar(p.over, w, e, s, z1, z1 + .02f, -deep, 0.005f, in); W.bar(p.over, w, e - .06f, s + .06f, z0 - .05f, z0, -deep, 0.07f, frame);
-        const int n = std::max(2, int(std::lround(wide / 1.1f)));
+        const int n = panes;
         for (int i = 0; i <= n; ++i) { const float c = e + wide * float(i) / float(n); W.bar(p.over, w, std::max(e, c - .035f), std::min(s, c + .035f), z0, z1, -deep + .01f, -deep + .08f, frame); }
         for (float z : {z0, z0 + h * 0.62f, z1 - .06f}) W.bar(p.over, w, e, s, z, z + .06f, -deep + .01f, -deep + .075f, frame);
     }
@@ -241,8 +257,9 @@ const UV gName = shot(0, 0, 1024, 384), gView = shot(1024, 0, 512, 384), gCamp =
          gClock = shot(512, 384, 256, 256), gNotes = shot(768, 384, 512, 320), gLockers = shot(0, 720, 512, 304), gExit = shot(512, 720, 160, 80), gPit = shot(512, 848, 1024, 128);
 
 void gym(Room& p) {
-    const Walls W{-46.6f, 17.6f, -12.6f, 9.6f};
-    const float top = 6.7f, dado = F + 1.5f;
+    const RoomBox box = roomBox(kGym);
+    const Walls W{box.lo.x, box.hi.x, box.lo.y, box.hi.y};
+    const float top = box.hi.z, dado = F + 1.5f;
     const V3 white = srgb(.95f, .95f, .93f), blue = srgb(.16f, .35f, .66f), deep = srgb(.10f, .20f, .42f), sun = srgb(.93f, .70f, .16f), red = srgb(.78f, .16f, .17f), green = srgb(.20f, .55f, .34f);
     const V3 pine = srgb(.80f, .62f, .40f);
     // painted blocks: blue below, white above, a thin yellow line between
@@ -251,17 +268,16 @@ void gym(Room& p) {
         W.bar(p.matt, w, 0, W.len(w), dado, dado + .05f, 0, .006f, sun);
         W.bar(p.matt, w, 0, W.len(w), F, F + .10f, 0, .015f, srgb(.20f, .21f, .24f));
     }
-    std::vector<float> wins;
-    for (float s = 2.4f; s + 3.6f < W.len(wFar); s += 5.0f) wins.push_back(s);
+    const WindowRow wins = windowRow(kGym);
     for (int w : {int(wFar), int(wNear)}) {
         W.face(p.block, w, 0, W.len(w), dado, 3.5f, 2.f, white);
-        windows(p, W, w, p.block, 2.f, white, wins, 3.6f, 3.5f, 5.3f, gView, 2.1f, srgb(.86f, .87f, .88f));
+        windows(p, W, w, p.block, 2.f, white, wins, gView, 3.1f, srgb(.86f, .87f, .88f));
         W.face(p.block, w, 0, W.len(w), 5.3f, top, 2.f, white);
     }
     for (int w : {int(wEnd), int(wStart)}) W.face(p.block, w, 0, W.len(w), dado, top, 2.f, white);
 
     // floor: grey rubber, and blue carpet on springs with a white edge
-    p.floor.gridZ(W.x0, W.x1, W.y0, W.y1, F, 8, 4, srgb(.60f, .62f, .64f));
+    p.floor.gridZ(W.x0, W.x1, W.y0, W.y1, F, 8, 4, srgb(.50f, .53f, .56f));
     p.vinyl.padBox({-19.5f, -11.3f, F}, {-5.5f, -4.9f, F + .10f}, .03f, srgb(.17f, .36f, .72f));
     for (float x = -17.5f; x < -5.6f; x += 2.f) p.print.flat(x - .006f, -11.28f, x + .006f, -4.92f, F + .102f, deep);
     for (float y : {-11.0f, -5.25f}) p.print.flat(-19.2f, y, -5.8f, y + .05f, F + .104f, kWhite);
@@ -399,19 +415,19 @@ void basket(Room& p, const Walls& W, int w, float s) {
 }
 
 void town(Room& p) {
-    const Walls W{-47.5f, 19.0f, -13.9f, 13.2f};
-    const float top = 8.0f, bricks = 2.9f;
+    const RoomBox room = roomBox(kTownHall);
+    const Walls W{room.lo.x, room.hi.x, room.lo.y, room.hi.y};
+    const float top = room.hi.z, bricks = 2.9f;
     const V3 oak = srgb(.78f, .57f, .36f), white = srgb(.93f, .92f, .88f), green = srgb(.10f, .34f, .28f);
     for (int w = 0; w < 4; ++w) {
         W.face(p.brick, w, 0, W.len(w), F, bricks, 2.f);
         W.bar(p.matt, w, 0, W.len(w), bricks, bricks + .09f, 0, .03f, oak * .8f);
         W.bar(p.matt, w, 0, W.len(w), F, F + .10f, 0, .02f, oak * .7f);
     }
-    std::vector<float> wins;
-    for (float s = 2.2f; s + 5.f < W.len(wFar); s += 6.4f) wins.push_back(s);
+    const WindowRow wins = windowRow(kTownHall);
     for (int w : {int(wFar), int(wNear)}) {
         W.face(p.slat, w, 0, W.len(w), bricks + .09f, 5.2f, 1.f);
-        windows(p, W, w, p.slat, 1.f, {1, 1, 1}, wins, 5.0f, 5.2f, 7.0f, tView, 1.9f, oak);
+        windows(p, W, w, p.slat, 1.f, {1, 1, 1}, wins, tView, 2.9f, oak);
         W.face(p.slat, w, 0, W.len(w), 7.0f, top, 1.f);
     }
     for (int w : {int(wEnd), int(wStart)}) W.face(p.slat, w, 0, W.len(w), bricks + .09f, top, 1.f);
@@ -621,6 +637,7 @@ void national(Room& p) {
             const V3 c{x, y - s * .1f, z - .42f}, aim = normalize(V3{0, -s * .52f, -1});
             p.rig.tube(c - aim * .16f, c + aim * .16f, .15f, srgb(.10f, .10f, .11f), 12, true);
             p.lamps.disc(c + aim * .166f, aim, .125f, srgb(1.f, .97f, .92f) * .9f, 14);
+            p.beams.beam(c + aim * .17f, c + aim * 4.5f, .125f, .75f, V3{.085f, .078f, .068f});
         }
     }
     for (float x : {-44.f, -24.3f, -4.6f, 15.f}) {
@@ -667,8 +684,8 @@ void buildVenue(int v, std::vector<EnvPiece>& out) {
     add(p.over, MatPlain, 0.70f, true, false);
     add(p.dark, MatPlain, 0.50f, false, true);
     add(p.print, MatPlain, 0.90f, true, false);
-    add(p.floor, MatFloor, 0.95f, true, false);
-    if (!p.wood.i.empty()) add(p.wood, MatTex, 0.34f, true, false, tiled(1));
+    add(p.floor, MatFloor, v == kGym ? 0.30f : 0.60f, true, false);
+    if (!p.wood.i.empty()) add(p.wood, MatTex, 0.15f, true, false, tiled(1));
     add(p.pic, MatTex, 0.85f, true, false, pictures, 0.06f);
     add(p.glow, MatTex, 0.35f, true, false, pictures, 0.75f);
     add(p.glass, MatTex, 0.30f, true, false, pictures, 1.0f);
@@ -680,6 +697,7 @@ void buildVenue(int v, std::vector<EnvPiece>& out) {
     add(p.rig, MatPlain, 0.60f, false, false);
     add(p.lamps, MatEmissive, 1.0f, true, false);
     add(p.roof, MatPlain, 0.95f, true, false);
+    add(p.beams, MatBeam, 1.0f, false, false);
     if (std::getenv("TUMBLE_HALL_INFO")) {
         size_t t = 0;
         for (const auto& e : out) t += size_t(e.mesh.count / 3);

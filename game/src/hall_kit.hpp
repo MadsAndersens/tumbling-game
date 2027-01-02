@@ -133,6 +133,17 @@ struct Geo : MeshBuilder {
         for (int k = 0; k < n; ++k) quad4(b0 + 2 * k, b0 + 2 * k + 1, b0 + 2 * k + 3, b0 + 2 * k + 2);
         if (caps) { disc(a, -d, r, col, n); disc(b, d, r, col, n); }
     }
+    // Cone of light from a lamp at a, r0 wide there, r1 at b; v runs from 0 to 1 along it.
+    void beam(V3 a, V3 b, float r0, float r1, V3 col, int n = 20) {
+        const V3 d = normalize(b - a), s = normalize(cross(d, std::fabs(d.z) > 0.9f ? V3{1, 0, 0} : V3{0, 0, 1})), t = cross(d, s);
+        const unsigned b0 = unsigned(v.size());
+        for (int k = 0; k <= n; ++k) {
+            const float q = 2 * kPi * float(k) / float(n);
+            const V3 m = s * std::cos(q) + t * std::sin(q);
+            vert(a + m * r0, m, col, 0, 0); vert(b + m * r1, m, col, 0, 1);
+        }
+        for (unsigned k = 0; k < unsigned(n); ++k) quad4(b0 + 2 * k, b0 + 2 * k + 1, b0 + 2 * k + 3, b0 + 2 * k + 2);
+    }
     void path(const std::vector<V3>& p, float r, V3 col, int n = 6) { for (size_t k = 1; k < p.size(); ++k) tube(p[k - 1], p[k], r, col, n); }
     void disc(V3 c, V3 d, float r, V3 col, int n = 12) {
         const V3 s = normalize(cross(d, std::fabs(d.z) > 0.9f ? V3{1, 0, 0} : V3{0, 0, 1})), t = cross(d, s);
@@ -222,6 +233,7 @@ struct Parts {
     Geo ribbon;     // the sculpture (vinyl texture x colour, lit)
     Geo drape;      // plain black cloth round the hall
     Geo stands, seats, rig, lamps;
+    Geo beams;      // light of a lamp in the haze of the hall: cones, seen from outside
 };
 
 // rows of boards.jpg; the picture repeats every 16 heights along the board

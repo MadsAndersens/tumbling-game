@@ -19,6 +19,14 @@ uniform sampler2DShadow uHallShadow;
 uniform vec3 uSH[9];       // light arriving from the hall itself (its boards, stage, floor)
 uniform samplerCube uEnv;  // the hall seen from the track, blurrier in each mip level
 uniform float uEnvMips;
+uniform vec3 uEnvAt;       // where that picture was taken,
+uniform vec3 uRoomLo, uRoomHi;   // and the walls of the hall: things are mirrored where they are
+// Sun through the windows of one long wall (only some venues; uSunCol 0 = none). It never reaches the track.
+uniform vec3 uSunDir, uSunCol;
+uniform vec4 uSunRow;      // windows along x: first edge, pitch, width, pane width
+uniform vec4 uSunWall;     // y of the wall, z from, z to, how many windows
+uniform mat4 uSunVP;
+uniform sampler2DShadow uSunShadow;
 uniform sampler2D uNoise;  // tiling: r fibres, g clouds, b weave, a coarse clouds
 uniform vec3 uFogCol;
 uniform float uFog;        // haze per metre
@@ -112,13 +120,41 @@ vec3 hallDiffuse(vec3 n) {
         + uSH[6] * (3.0 * n.z * n.z - 1.0) + uSH[7] * (n.x * n.z) + uSH[8] * (n.x * n.x - n.y * n.y), vec3(0.0));
 }
 
+// How much sun gets in at P: follow it back to the wall and see if there is glass.
+float sunAt(vec3 P) {
+    if (uSunCol.r <= 0.0) return 0.0;
+    float t = (uSunWall.x - P.y) / uSunDir.y;
+    vec3 q = P + uSunDir * t;
+    float u = q.x - uSunRow.x, s = 0.01 + 0.006 * t;              // the sun is half a degree wide: softer further off
+    if (t <= 0.0 || u < 0.0 || u > uSunRow.y * uSunWall.w || q.z < uSunWall.y - s || q.z > uSunWall.z + s) return 0.0;
+    float a = mod(u, uSunRow.y), b = abs(mod(a + 0.5 * uSunRow.w, uSunRow.w) - 0.5 * uSunRow.w);
+    float bar = abs(q.z - mix(uSunWall.y, uSunWall.z, 0.62) - 0.03);
+    float k = smoothstep(-s, s, a) * (1.0 - smoothstep(-s, s, a - uSunRow.z))
+            * smoothstep(-s, s, q.z - uSunWall.y) * (1.0 - smoothstep(-s, s, q.z - uSunWall.z))
+            * (0.25 + 0.75 * smoothstep(0.035 - s, 0.035 + s, b)) * (0.25 + 0.75 * smoothstep(0.03 - s, 0.03 + s, bar));
+    if (k <= 0.0) return 0.0;
+    vec3 p = (uSunVP * vec4(P, 1.0)).xyz * 0.5 + 0.5;
+    vec2 e = 1.0 / vec2(textureSize(uSunShadow, 0));
+    float lit = 0.0;
+    for (int i = 0; i < 4; ++i) lit += texture(uSunShadow, vec3(p.xy + (vec2(i & 1, i >> 1) - 0.5) * e * vec2(1.5, 4.0), p.z - 0.0015));
+    return k * lit * 0.25;
+}
+vec3 sunLight(vec3 P, vec3 N) { float nl = dot(N, uSunDir); return nl > 0.0 ? uSunCol * (nl * sunAt(P)) : vec3(0.0); }
+
+// From P along R to the walls, as seen from where the picture of the hall was taken.
+vec3 mirrored(vec3 P, vec3 R) {
+    R += 1e-5;
+    vec3 t = max((uRoomLo - P) / R, (uRoomHi - P) / R);
+    return P - uEnvAt + R * max(min(t.x, min(t.y, t.z)), 0.0);
+}
+
 float gMirror = 1.0;       // share of the mirrored hall that reaches this point
 
 // wrap > 0 softens the terminator (skin, cloth); sss tints the wrapped part.
 // sh: how much of each light group arrives.
 vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 sss, vec3 sh, float ao, float sheen) {
     vec3 V = normalize(uEye - P);
-    float NoV = max(dot(N, V), 1e-3);
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);      // (rounding makes it a little more than 1, and pow() of less than 0 is no number)
     float a = max(rough * rough, 0.02);
     vec3 col = vec3(0.0);
     bool shiny = rough < 0.86;            // carpet and paint have no highlight worth its price
@@ -130,8 +166,8 @@ vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 
         float spec = 0.0;
         if (shiny && plain > 0.0) {
             vec3 H = normalize(L + V);
-            float NoH = max(dot(N, H), 0.0);
-            float F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+            float NoH = clamp(dot(N, H), 0.0, 1.0);
+            float F = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(H, V), 0.0, 1.0), 5.0);
             spec = D_GGX(NoH, a) * V_SmithGGX(NoV, max(plain, 1e-3), a) * F * plain;
         }
         // light that goes under the skin comes out red at the edge of a shadow
@@ -143,7 +179,7 @@ vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 
     col += albedo * hallDiffuse(N) * ao;
     if (!shiny) return col;
     vec3 R = reflect(-V, N);
-    vec3 env = textureLod(uEnv, R, sqrt(rough) * uEnvMips).rgb;
+    vec3 env = textureLod(uEnv, mirrored(P, R), sqrt(rough) * uEnvMips).rgb;
     vec4 kr = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
     vec2 ab = vec2(-1.04, 1.04) * (min(kr.x * kr.x, exp2(-9.28 * NoV)) * kr.x + kr.y) + kr.zw;
     col += env * max(f0 * ab.x + ab.y, 0.0) * aoS * gMirror;
@@ -162,9 +198,10 @@ vec3 hallLight(vec3 P, vec3 N, vec3 albedo, float rough, float ao) {
     if (rough > 0.8) {            // cloth, thousands of people: no mirror, that nobody could see
         vec3 e = hallDiffuse(N) * ao;
         for (int k = 0; k < 3; ++k) e += uLCol[k] * (dim * max((dot(N, uLDir[k]) + 0.15) / 1.15, 0.0));
+        e += sunLight(P, N);
         return haze(albedo * e, P);
     }
-    return haze(shade(P, N, albedo, rough, 0.04, 0.15, vec3(1.0), vec3(dim), ao, 0.0), P);
+    return haze(shade(P, N, albedo, rough, 0.04, 0.15, vec3(1.0), vec3(dim), ao, 0.0) + albedo * sunLight(P, N), P);
 }
 )GLSL";
 
@@ -285,6 +322,19 @@ vec3 bump(vec3 N, vec2 uv, float k) {      // small waves from the noise clouds 
 }
 // uWear, painted once by makeWearTexture: rg how a slack cover tips at its creases, b their depth, a rubs and scuffs.
 uniform sampler2D uWear;
+uniform sampler2D uHallSoft;    // mean of exp(-height) of what stands round a point, seen from above (Renderer::softenHallShadow)
+// Less of the hall's light gets in close to things that stand there.
+float softShade(vec3 P, vec3 N) {
+    vec3 p = (uHallVP * vec4(P + vec3(N.xy * 0.3, 0.0), 1.0)).xyz * 0.5 + 0.5;
+    if (any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
+    return clamp(texture(uHallSoft, p.xy).r * exp(SOFT_RATE * SOFT_RANGE * (1.0 - p.z)) * 1.04, 0.0, 1.0);
+}
+// ... and in the corners of the hall.
+float cornerShade(vec3 P, vec3 N) {
+    vec3 d = abs(min(P - uRoomLo, uRoomHi - P)), w = 1.0 - abs(N);
+    vec3 k = 1.0 - w * vec3(0.50, 0.50, 0.55) * exp(-d / vec3(1.4, 1.4, 0.6));
+    return k.x * k.y * k.z;
+}
 void main() {
     vec3 N = normalize(vNrm);
     if (!gl_FrontFacing) N = -N;
@@ -382,13 +432,21 @@ void main() {
             N = normalize(N + vec3(vec2(-sin(a), cos(a)) * (w - 0.5) * 0.45 * dent * ring, 0.0));
         }
         rough = 0.42;
+    } else if (uMaterial == 3 && uRough < 0.5) {  // gym floor: sports vinyl, welded every two metres
+        vec4 fine = texture(uNoise, p * 2.7), wide = texture(uNoise, p * 0.06);
+        albedo *= (0.93 + 0.14 * fine.r) * (0.86 + 0.28 * wide.g);
+        vec4 worn = texture(uWear, p * 0.07);
+        albedo *= 1.0 - 0.05 * worn.a;
+        albedo *= 1.0 - 0.25 * line((fract(p.y / 2.0 + 0.5) - 0.5) * 2.0, 0.004);
+        rough = uRough + 0.06 * worn.a + 0.16 * (wide.g - 0.5);       // feet have taken the shine off in places
+        N = bump(N, p * 0.12, 0.8);
     } else if (uMaterial == 3) {                  // arena floor: competition carpet
         vec4 fine = texture(uNoise, p * 1.9), wide = texture(uNoise, p * 0.045);
         albedo *= 0.74 * (0.70 + 0.60 * fine.r) * (0.80 + 0.40 * wide.g);
         // laid in rolls two metres wide: the pile leans the other way on every second one
         float lane = p.y / 2.0 + 0.5, odd = step(0.5, fract(lane * 0.5));
         albedo *= (0.975 + 0.05 * odd) * (1.0 - 0.22 * line((fract(lane + 0.5) - 0.5) * 2.0, 0.004));
-        rough = 0.95; sheen = 0.15;
+        rough = uRough; sheen = 0.15;
     } else if (uMaterial == 4) {                  // walls: painted panels
         albedo *= 0.9 + 0.15 * texture(uNoise, vUV * 0.2).g;
         rough = 0.9;
@@ -396,14 +454,17 @@ void main() {
         emit = vCol * 9.0;
         albedo = vec3(0.0);
     } else if (uMaterial == 6) {                  // foam mats in vinyl covers
-        albedo *= 0.90 + 0.18 * texture(uNoise, p * 0.4 + vPos.z).g;
+        albedo *= 0.95 + 0.09 * texture(uNoise, p * 0.4 + vPos.z).g;
         if (N.z > 0.5) {
-            N = bump(N, p * vec2(0.37, 0.31), 14.0);
+            N = bump(N, p * vec2(0.37, 0.31), 7.0);
             vec4 worn = texture(uWear, p * 0.1);
             N = normalize(N + vec3((worn.rg * 2.0 - 1.0) * 0.05, 0.0));
-            albedo = mix(albedo, albedo * 0.8 + 0.055, 0.4 * worn.a);      // chalk and rubbed vinyl
+            albedo = mix(albedo, albedo * 0.8 + 0.055, 0.14 * worn.a);      // chalk and rubbed vinyl
         }
         rough = 0.45;
+        float seam = smoothstep(0.15, 0.45, N.z) * (1.0 - smoothstep(0.80, 0.98, N.z));      // the rounded edges meet in a dark joint
+        albedo *= 1.0 - 0.55 * seam;
+        rough = mix(rough, 0.9, smoothstep(0.1, 0.5, seam));
     } else if (uMaterial == 11) {                 // textured (print, screens)
         vec4 t = texture(uTex, vUV);
         albedo = t.rgb * vCol * (1.0 - uEmissive);
@@ -447,15 +508,29 @@ void main() {
     vec3 sh = vec3(dim);
     if (uProbe == 0) {
         sh *= hallShadow(vPos);
-        ao = sphereAO(vPos, N);
+        float near = softShade(vPos, N);
+        sh *= mix(0.50, 1.0, near);
+        ao = sphereAO(vPos, N) * mix(0.22, 1.0, near) * cornerShade(vPos, N);
         vec3 b = vec3(bodyShadow(0, vPos, normalize(vNrm)), bodyShadow(1, vPos, normalize(vNrm)), bodyShadow(2, vPos, normalize(vNrm)));
         b = quadMean(b);
         sh *= b;
         ao *= mix(0.55, 1.0, dot(b, vec3(0.4, 0.3, 0.3)));     // he also hides part of the hall
     }
-    vec3 col = shade(vPos, N, albedo, rough, f0, 0.0, vec3(0.0), sh, ao * (0.35 + 0.65 * dim), sheen) + emit;
+    vec3 col = shade(vPos, N, albedo, rough, f0, 0.0, vec3(0.0), sh, ao * (0.35 + 0.65 * dim), sheen) + albedo * sunLight(vPos, N) + emit;
     col += uGlow * (0.10 + 0.5 * albedo) * vec3(0.9, 0.62, 0.16);
     fragColor = vec4(uProbe == 0 ? haze(col, vPos) : col, 1.0);
+}
+)GLSL";
+
+// A lamp's light in the haze, added to what is behind it: thickest through the middle of the cone, gone at its end.
+extern const char* const kBeamFS = R"GLSL(
+in vec3 vPos; in vec3 vNrm; in vec3 vCol; in vec2 vUV;
+uniform vec3 uEye;
+out vec4 fragColor;
+void main() {
+    vec3 V = uEye - vPos;
+    float d = length(V), mid = abs(dot(normalize(vNrm), V / d)), end = 1.0 - clamp(vUV.y, 0.0, 1.0);
+    fragColor = vec4(vCol * (mid * mid * end * end / (0.25 + 2.5 * vUV.y) * smoothstep(1.0, 4.0, d)), 0.0);
 }
 )GLSL";
 
