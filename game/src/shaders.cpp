@@ -118,7 +118,7 @@ float gMirror = 1.0;       // share of the mirrored hall that reaches this point
 // sh: how much of each light group arrives.
 vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 sss, vec3 sh, float ao, float sheen) {
     vec3 V = normalize(uEye - P);
-    float NoV = max(dot(N, V), 1e-3);
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);      // (rounding makes it a little more than 1, and pow() of less than 0 is no number)
     float a = max(rough * rough, 0.02);
     vec3 col = vec3(0.0);
     bool shiny = rough < 0.86;            // carpet and paint have no highlight worth its price
@@ -130,8 +130,8 @@ vec3 shade(vec3 P, vec3 N, vec3 albedo, float rough, float f0, float wrap, vec3 
         float spec = 0.0;
         if (shiny && plain > 0.0) {
             vec3 H = normalize(L + V);
-            float NoH = max(dot(N, H), 0.0);
-            float F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+            float NoH = clamp(dot(N, H), 0.0, 1.0);
+            float F = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(H, V), 0.0, 1.0), 5.0);
             spec = D_GGX(NoH, a) * V_SmithGGX(NoV, max(plain, 1e-3), a) * F * plain;
         }
         // light that goes under the skin comes out red at the edge of a shadow
