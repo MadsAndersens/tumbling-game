@@ -22,6 +22,21 @@ struct VenueLook {
 };
 const VenueLook& venueLook(int v);
 
+// The walls of a venue, or the boards round its floor: what the floor mirrors lies on them, and their foot is darker (hall frame).
+struct RoomBox { gfx::V3 lo, hi; };
+RoomBox roomBox(int v);
+
+// A row of equal windows high up in both long walls; the sun comes in through those at -y.
+struct WindowRow {
+    int n;                     // 0: no windows
+    float first, pitch, wide;  // left edge of the first one from the end of the wall behind the mat, pitch, width
+    float z0, z1;
+    gfx::V3 toSun;             // direction; steep enough that no sun reaches the track (|y| < 3.2)
+    gfx::V3 sun;               // its light
+    int panes() const;         // side by side in one window
+};
+WindowRow windowRow(int v);
+
 // Rows for spectators along one long side. Row r has its floor at z0 + r * rise,
 // its front edge at y0 + r * depth away from the track.
 struct Bleacher {

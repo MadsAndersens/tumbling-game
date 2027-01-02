@@ -8,7 +8,7 @@
 #include "gfx.hpp"
 
 enum Material { MatPlain = 0, MatTrack = 1, MatLanding = 2, MatFloor = 3, MatWall = 4, MatEmissive = 5, MatSafety = 6, MatSkirt = 7, MatLED = 8, MatCrowd = 9, MatCurtain = 10, MatTex = 11,
-                MatFreeTrack = 12, MatSplash = 13, MatBed = 14 };
+                MatFreeTrack = 12, MatSplash = 13, MatBed = 14, MatBeam = 15 };
 
 constexpr float kFloorZ = -0.3f;      // hall floor under the 0.3 m track platform
 constexpr float kHallStart = -40.f;   // start of the run-up strip

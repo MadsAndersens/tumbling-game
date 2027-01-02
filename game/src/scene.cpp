@@ -25,11 +25,44 @@ namespace {
 V3 toV3(const tumble::Vec3& v) { return {float(v.x), float(v.y), float(v.z)}; }
 
 GLuint makeWearTexture(GLuint noise);
+
+// Hall shadow map -> mean of exp(-rate * height) round every point, so that one look tells how much stands close by and how high it is.
+constexpr float kHallDepth = 13.f;                         // of the hall's shadow map (m)
+constexpr int kSoftW = 1024, kSoftH = 452;                 // 68 x 30 m: 6.6 cm each
+// (the rate per metre is a [GUESS])
+const char* const kSoftDefs = "#define SOFT_RATE 0.85\n#define SOFT_RANGE 13.0\n";
+const char* const kSoftVS = R"GLSL(
+out vec2 vUV;
+void main() { vUV = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(vUV * 2.0 - 1.0, 0.0, 1.0); }
+)GLSL";
+const char* const kSoftFS = R"GLSL(
+in vec2 vUV;
+uniform sampler2D uSrc;
+uniform vec2 uStep;        // 0: first pass, from depths
+uniform vec2 uCell;
+out vec4 o;
+void main() {
+    float s = 0.0, w = 0.0;
+    if (uStep == vec2(0.0)) {
+        for (int y = 0; y < 9; ++y) for (int x = 0; x < 4; ++x) {
+            float d = texture(uSrc, vUV + ((vec2(x, y) + 0.5) / vec2(4.0, 9.0) - 0.5) * uCell).r;
+            s += exp(-SOFT_RATE * max(SOFT_RANGE * (1.0 - d), 0.7));        // nothing lies below the floor
+        }
+        w = 36.0;
+    } else for (int i = -14; i <= 14; ++i) {
+        float k = exp(-float(i * i) / 72.0);                                // 0.4 m [GUESS]
+        s += k * texture(uSrc, vUV + uStep * float(i)).r; w += k;
+    }
+    o = vec4(s / w);
+}
+)GLSL";
 }  // namespace
 
 bool Renderer::init(std::string* err) {
     try {
-        litProg_ = compileProgram(kLitVS, std::string(kCommon) + kLitFS);
+        litProg_ = compileProgram(kLitVS, std::string(kCommon) + kLitFS, kSoftDefs);
+        beamProg_ = compileProgram(kLitVS, kBeamFS);
+        softProg_ = compileProgram(kSoftVS, kSoftFS, kSoftDefs);
         shadowSkinProg_ = compileProgram(std::string(kDrape) + kShadowSkinVS, kShadowFS);
         velProg_ = compileProgram(std::string(kDrape) + kVelSkinVS, kVelFS);
         hallDepthProg_ = compileProgram(kLitVS, kShadowFS);
@@ -212,10 +245,11 @@ GLuint makeWearTexture(GLuint noise) {
     while (glGetError() != GL_NO_ERROR) {}
     return t;
 }
+const V3 kEnvAt{-12.f, 0.f, 1.3f};     // the picture of the hall for its light is taken here (hall frame)
 constexpr float kShadowSpan = 5.4f, kShadowRange = 15.f;
 // How far his fingers close round the leg he holds on to (0 relaxed, 1 the fist of the run-up).
 constexpr float kHoldLegs = 0.5f;
-constexpr int kShadowUnit = 0, kShadowCmpUnit = 1, kEnvUnit = 2, kNoiseUnit = 3, kTexUnit = 7, kHallShadowUnit = 8, kWearUnit = 9;
+constexpr int kShadowUnit = 0, kShadowCmpUnit = 1, kEnvUnit = 2, kNoiseUnit = 3, kTexUnit = 7, kHallShadowUnit = 8, kWearUnit = 9, kSoftUnit = 10, kSunUnit = 11;   // (the crowd has 12 to 14)
 }  // namespace
 
 GLuint Renderer::makeNoise() { return makeNoiseTexture(); }
@@ -320,7 +354,7 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
     glCullFace(GL_BACK);
     const std::vector<EnvPiece>&track = env_, &hall = rooms_[venue_].pieces;
     for (const auto* list : {&track, &hall}) for (const auto& p : *list) {
-        if (depthOnly && !p.castShadow) continue;
+        if ((depthOnly && !p.castShadow) || p.material == MatBeam) continue;
         setV3(prog, "uHallOff", list == &hall ? hallOff : pieceShift(p));
         if (!depthOnly && list == &hall) setF(prog, "uGlow", 0.f);
         if (!depthOnly) {
@@ -346,10 +380,30 @@ void Renderer::drawEnv(GLuint prog, const V3& hallOff, bool depthOnly) {
     glActiveTexture(GL_TEXTURE0);
 }
 
+// Light in the haze: last of all, added to the picture.
+void Renderer::drawBeams(const M4& vp, const V3& eye, const V3& hallOff) {
+    for (const auto& p : rooms_[venue_].pieces) {
+        if (p.material != MatBeam) continue;
+        glUseProgram(beamProg_);
+        setM4(beamProg_, "uVP", vp);
+        setV3(beamProg_, "uEye", eye);
+        setV3(beamProg_, "uHallOff", hallOff);
+        setI(beamProg_, "uDeform", 0);
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_BACK);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+        glDepthMask(GL_FALSE);
+        p.mesh.draw();
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+}
+
 // The still hall from straight above: soft shade under trampolines, tables and people.
 void Renderer::drawHallShadow(const V3& off) {
     const V3 mid{off.x - 17.f, 0, 0};
-    hallVP_ = ortho(-34.f, 34.f, -15.f, 15.f, 0.f, 13.f) * lookAt(mid + V3{0.6f, 1.2f, 12.f}, mid, {0, 1, 0});
+    hallVP_ = ortho(-34.f, 34.f, -15.f, 15.f, 0.f, kHallDepth) * lookAt(mid + V3{0.6f, 1.2f, 12.f}, mid, {0, 1, 0});
     glBindFramebuffer(GL_FRAMEBUFFER, hallShadow_.fbo);
     glViewport(0, 0, hallShadow_.w, hallShadow_.h);
     glClear(GL_DEPTH_BUFFER_BIT);
@@ -358,12 +412,63 @@ void Renderer::drawHallShadow(const V3& off) {
     setM4(hallDepthProg_, "uVP", hallVP_);
     drawEnv(hallDepthProg_, off, true);
     crowd_.drawDepth(hallVP_, off);
+    softenHallShadow();
+    const WindowRow win = windowRow(venue_);
+    if (!win.n) return;
+    // the same things as the sun sees them
+    if (!sunShadow_.fbo) sunShadow_ = makeShadowTarget(2048);
+    const V3 m{off.x - 15.f, roomBox(venue_).lo.y + 5.f, 1.5f};
+    sunVP_ = ortho(-36.f, 36.f, -7.5f, 7.5f, 0.f, 50.f) * lookAt(m + win.toSun * 25.f, m, {0, 0, 1});
+    glBindFramebuffer(GL_FRAMEBUFFER, sunShadow_.fbo);
+    glViewport(0, 0, sunShadow_.w, sunShadow_.h);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glUseProgram(hallDepthProg_);
+    setM4(hallDepthProg_, "uVP", sunVP_);
+    drawEnv(hallDepthProg_, off, true);
+    crowd_.drawDepth(sunVP_, off);
+}
+
+void Renderer::softenHallShadow() {
+    if (!softFbo_) {
+        glGenFramebuffers(1, &softFbo_);
+        glGenVertexArrays(1, &softVao_);
+        glGenTextures(2, softTex_);
+        for (GLuint t : softTex_) {
+            glBindTexture(GL_TEXTURE_2D, t);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, kSoftW, kSoftH, 0, GL_RED, GL_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+    }
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glBindFramebuffer(GL_FRAMEBUFFER, softFbo_);
+    glViewport(0, 0, kSoftW, kSoftH);
+    glUseProgram(softProg_);
+    glBindVertexArray(softVao_);
+    glActiveTexture(GL_TEXTURE0);
+    setI(softProg_, "uSrc", 0);
+    glUniform2f(glGetUniformLocation(softProg_, "uCell"), 1.f / kSoftW, 1.f / kSoftH);
+    const float step[3][2] = {{0, 0}, {1.f / kSoftW, 0}, {0, 1.f / kSoftH}};
+    const GLuint from[3] = {hallShadow_.depth, softTex_[0], softTex_[1]}, to[3] = {softTex_[0], softTex_[1], softTex_[0]};
+    for (int k = 0; k < 3; ++k) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, to[k], 0);
+        glBindTexture(GL_TEXTURE_2D, from[k]);
+        glBindSampler(0, k ? 0 : samplers_[0]);      // depths as they are, not compared
+        glUniform2fv(glGetUniformLocation(softProg_, "uStep"), 1, step[k]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    glBindSampler(0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 // A picture of the hall in all directions from the track: its light on the
 // athlete (soft part as spherical harmonics) and what shiny things mirror.
 void Renderer::drawProbe(const V3& off, const Sample& s) {
-    const int N = 128;
+    const int N = 256;
     GLuint black = 0;
     if (!envTex_) {
         glGenTextures(1, &envTex_);
@@ -392,7 +497,7 @@ void Renderer::drawProbe(const V3& off, const Sample& s) {
     static const V3 dir[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     static const V3 up[6] = {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
     Camera c;
-    c.eye = V3{off.x - 12.f, 0.f, 1.3f};
+    c.eye = off + kEnvAt;
     const GLuint keep = envTex_;
     envTex_ = black;
     for (int f = 0; f < 6; ++f) {
@@ -417,7 +522,7 @@ void Renderer::drawProbe(const V3& off, const Sample& s) {
     glBindTexture(GL_TEXTURE_CUBE_MAP, envTex_);
     glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
     // spherical harmonics (Ramamoorthi and Hanrahan 2001) from the 16 x 16 pictures
-    const int lod = 3, n = N >> lod;
+    const int lod = 4, n = N >> lod;
     std::vector<float> px(size_t(n) * n * 4);
     V3 L[9];
     float total = 0;
@@ -429,6 +534,10 @@ void Renderer::drawProbe(const V3& off, const Sample& s) {
             const V3 d = normalize(dir[f] + r * a + up[f] * b);
             const float w = 1.f / std::pow(1 + a * a + b * b, 1.5f);
             const float* q = &px[(size_t(y) * n + x) * 4];
+            if (!std::isfinite(q[0] + q[1] + q[2])) {      // one such pixel shows as white spots on everything shiny
+                if (std::getenv("TUMBLE_GLCHECK")) std::fprintf(stderr, "%s: a pixel without a number in the picture of the hall, side %d\n", venueLook(venue_).name, f);
+                continue;
+            }
             const V3 col{std::min(q[0], 6.f), std::min(q[1], 6.f), std::min(q[2], 6.f)};
             const float Y[9] = {0.282095f, 0.488603f * d.y, 0.488603f * d.z, 0.488603f * d.x, 1.092548f * d.x * d.y, 1.092548f * d.y * d.z,
                                 0.315392f * (3 * d.z * d.z - 1), 1.092548f * d.x * d.z, 0.546274f * (d.x * d.x - d.y * d.y)};
@@ -581,7 +690,19 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     setF(p, "uFog", look.hazePerMetre);
     setV3(p, "uPoolSide", {look.y0, look.y1, look.yMin});
     setV3(p, "uPoolUp", {look.z0, look.z1, look.zMin});
-    setF(p, "uEnvMips", 6.f);
+    setF(p, "uEnvMips", 7.f);
+    const RoomBox room = roomBox(venue_);
+    setV3(p, "uEnvAt", hallOff_ + kEnvAt);
+    setV3(p, "uRoomLo", hallOff_ + room.lo);
+    setV3(p, "uRoomHi", hallOff_ + room.hi);
+    const WindowRow win = windowRow(venue_);
+    setV3(p, "uSunCol", win.n ? win.sun : V3{});
+    if (win.n) {
+        setV3(p, "uSunDir", win.toSun);
+        glUniform4f(glGetUniformLocation(p, "uSunRow"), hallOff_.x + room.hi.x - win.first - win.pitch * float(win.n - 1) - win.wide, win.pitch, win.wide, win.wide / float(win.panes()));
+        glUniform4f(glGetUniformLocation(p, "uSunWall"), hallOff_.y + room.lo.y, win.z0, win.z1, float(win.n));
+        setM4(p, "uSunVP", sunVP_);
+    }
     setF(p, "uSkinShade", him ? 1.f : 0.f);
     setF(p, "uTrackLen", layout.trackLen);
     glUniform2f(glGetUniformLocation(p, "uMatSize"), layout.matLen, layout.matWid);
@@ -598,6 +719,8 @@ void Renderer::setFrameUniforms(GLuint p, const Sample& s, const Camera& c, cons
     tex(kNoiseUnit, GL_TEXTURE_2D, noise_, "uNoise", 0);
     tex(kWearUnit, GL_TEXTURE_2D, wear_, "uWear", 0);
     tex(kHallShadowUnit, GL_TEXTURE_2D, hallShadow_.depth, "uHallShadow", 0);
+    tex(kSoftUnit, GL_TEXTURE_2D, softTex_[0], "uHallSoft", 0);
+    tex(kSunUnit, GL_TEXTURE_2D, win.n ? sunShadow_.depth : hallShadow_.depth, "uSunShadow", 0);
     glActiveTexture(GL_TEXTURE0);
     // occluder spheres for contact AO: one per segment at its centre
     float occ[16 * 4];
@@ -771,6 +894,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
     // the hall stands still relative to the start of the run-up
     // (a setup ends where the hall has its mat; a very long one a little further on, so that he starts in front of the people at that end)
     const V3 hallOff{layout.building ? layout.setupX + kLongestBack : layout.setup ? layout.setupX + std::min(float(layout.setup->length()) - kHallMatEnd, kLongestBack) : layout.trackEnd - layout.trackLen - layout.runUp - kHallStart, 0, 0};
+    hallOff_ = hallOff;
     if (layout.building && !std::equal(shift.begin(), shift.end(), shiftSeen_.begin(), shiftSeen_.end(), [](const V3& a, const V3& b) { return length(a - b) < 1e-4f; })) hallDirty_ = true;
     if (hallDirty_) {
         shiftSeen_ = shift;
@@ -1005,6 +1129,7 @@ void Renderer::draw(const Sample& shown, const Camera& c) {
         f.setLighting = [&](GLuint p) { setFrameUniforms(p, s, c, vp); };
         crowd_.draw(f);
     }
+    drawBeams(vp, c.eye, hallOff);
     stage("crowd");
 
     for (int u = 0; u < 2; ++u) glBindSampler(u, 0);

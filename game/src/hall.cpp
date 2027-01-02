@@ -547,6 +547,8 @@ void rig(Parts& p) {
         p.rig.tube(c + aim * .06f, c + aim * .22f, .135f, body, 12, true);
         const bool tint = n % 4 == 3;
         p.lamps.disc(c + aim * .226f, aim, .108f, tint ? srgb(.62f, .45f, 1.f) : srgb(1.f, .97f, .92f), 14);
+        // every third one of the outer rows shows in the haze; they end above the heads, away from the track
+        if (std::fabs(y) > 9 && n % 3 == 0) p.beams.beam(c + aim * .23f, c + aim * 9.5f, .11f, .85f, tint ? V3{.075f, .045f, .17f} : V3{.10f, .104f, .12f});
     }
     // flat white panels on the inner trusses (the even light on the track)
     for (float y : {-5.f, 5.f}) for (float x = -41.6f; x < 16.f; x += 2.9f) {
@@ -661,7 +663,7 @@ void buildHall(std::vector<EnvPiece>& out) {
     add(p.matt, MatPlain, 0.60f, true, true);
     add(p.dark, MatPlain, 0.50f, false, true);
     add(p.print, MatPlain, 0.95f, true, false);
-    add(floor, MatFloor, 0.95f, true, false);
+    add(floor, MatFloor, 0.55f, true, false);
     add(p.boards, MatTex, 0.40f, true, false, boards, 0.62f);
     add(p.cloths, MatTex, 0.85f, true, false, boards, 0.22f);
     add(p.screens, MatTex, 0.30f, true, false, screens, 0.85f);
@@ -674,6 +676,7 @@ void buildHall(std::vector<EnvPiece>& out) {
     add(p.rig, MatPlain, 0.60f, false, false);
     add(p.lamps, MatEmissive, 1.0f, true, false);
     add(p.drape, MatCurtain, 0.95f, true, false);
+    add(p.beams, MatBeam, 1.0f, false, false);
     if (std::getenv("TUMBLE_HALL_INFO")) {
         size_t t = 0;
         for (const auto& e : out) { std::fprintf(stderr, "hall piece: material %d, %d triangles\n", e.material, e.mesh.count / 3); t += e.mesh.count / 3; }

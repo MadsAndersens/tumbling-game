@@ -86,7 +86,7 @@ def slats():
 
 # ------------------------------------------------------------------- pictures
 def outdoors(w, h, seed, sky=((150, 190, 232), (226, 236, 244)), trees=True):
-    """What one sees through a high window: sky, clouds, the tops of trees."""
+    """What a camera set for the hall sees through a high window: bright sky, pale trees, all out of focus."""
     rng = np.random.default_rng(seed)
     v = (np.arange(h) / h)[:, None].repeat(w, 1)
     c = ramp(v, [(0, sky[0]), (1, sky[1])])
@@ -98,8 +98,9 @@ def outdoors(w, h, seed, sky=((150, 190, 232), (226, 236, 244)), trees=True):
         top = 0.80 - 0.10 * noise(rng, 2, w, 1, 5)[0] - 0.14 * noise(rng, 2, w, 1, 17)[0] - 0.05 * noise(rng, 2, w, 1, 60)[0]
         leaf = 0.55 * noise(rng, h, w, 14, 22) + 0.45 * noise(rng, h, w, 40, 60)
         t = np.clip((v - top[None]) * 26 + (leaf - 0.5) * 2, 0, 1)[..., None]
-        c = c * (1 - t) + t * (np.array([0.16, 0.27, 0.13]) + leaf[..., None] * np.array([0.22, 0.27, 0.12]))
-    return to_img(c).filter(ImageFilter.GaussianBlur(2.2)).convert("RGBA")
+        c = c * (1 - t) + t * (np.array([0.40, 0.47, 0.37]) + leaf[..., None] * np.array([0.20, 0.20, 0.16]))
+    c = c * 0.72 + 0.28 * np.array([1.0, 0.99, 0.96])
+    return to_img(c).filter(ImageFilter.GaussianBlur(7)).convert("RGBA")
 
 
 def flat(w, h, c):

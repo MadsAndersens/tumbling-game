@@ -2,7 +2,7 @@
 #pragma once
 extern const char* const kCommon;
 extern const char* const kLitVS;
-extern const char* const kLitFS;
+extern const char* const kLitFS, *const kBeamFS;
 extern const char* const kDrape;
 extern const char* const kSkinVS;
 extern const char* const kSkinFS;
